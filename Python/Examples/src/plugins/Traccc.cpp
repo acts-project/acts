@@ -6,24 +6,31 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+<<<<<<< HEAD
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/TrackingGeometry.hpp"
+=======
+>>>>>>> c8e212220 (feat: Add backend agnostic traccc infrastructure to the examples)
 #include "Acts/Utilities/Logger.hpp"
 #include "ActsExamples/Traccc/TracccBackend.hpp"
 #include "ActsExamples/Traccc/TracccCopyAlgs.hpp"
 #include "ActsExamples/Traccc/TracccCopyTool.hpp"
 #include "ActsExamples/Traccc/TracccDetector.hpp"
 #include "ActsExamples/Traccc/TracccEventData.hpp"
+<<<<<<< HEAD
 #include "ActsExamples/Traccc/TracccMagneticField.hpp"
 #include "ActsPlugins/Covfie/FieldConversion.hpp"
 #include "ActsPlugins/Detray/DetrayGeometryConverter.hpp"
 #include "ActsPlugins/Detray/DetraySurfaceIdMap.hpp"
+=======
+>>>>>>> c8e212220 (feat: Add backend agnostic traccc infrastructure to the examples)
 #include "ActsPython/Utilities/Helpers.hpp"
 #include "ActsPython/Utilities/Macros.hpp"
 
 #ifdef ACTS_EXAMPLES_TRACCC_CUDA
 #include "ActsExamples/Traccc/Cuda/CudaTracccBackend.hpp"
 #endif
+<<<<<<< HEAD
 #ifdef ACTS_EXAMPLES_TRACCC_HIP
 #include "ActsExamples/Traccc/Hip/HipTracccBackend.hpp"
 #endif
@@ -31,16 +38,23 @@
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
+=======
+
+#include <memory>
+>>>>>>> c8e212220 (feat: Add backend agnostic traccc infrastructure to the examples)
 #include <string>
 
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
+<<<<<<< HEAD
 #include <pybind11/stl/filesystem.h>
 #include <traccc/bfield/magnetic_field.hpp>
 #include <traccc/geometry/detector.hpp>
 #include <traccc/geometry/host_detector.hpp>
 #include <traccc/io/read_magnetic_field.hpp>
 #include <vecmem/memory/memory_resource.hpp>
+=======
+>>>>>>> c8e212220 (feat: Add backend agnostic traccc infrastructure to the examples)
 
 namespace py = pybind11;
 using namespace pybind11::literals;
@@ -65,6 +79,7 @@ void addBackends(py::module_& m) {
            }),
            "device"_a = 0, "level"_a = Acts::Logging::INFO);
 #endif
+<<<<<<< HEAD
 
 #ifdef ACTS_EXAMPLES_TRACCC_HIP
   py::class_<HipTracccBackend, TracccBackend,
@@ -112,6 +127,11 @@ void addDetector(py::module_& m) {
       },
       "converter"_a, "mr"_a, "gctx"_a, "trackingGeometry"_a);
 
+=======
+}
+
+void addDetector(py::module_& m) {
+>>>>>>> c8e212220 (feat: Add backend agnostic traccc infrastructure to the examples)
   auto d = py::class_<TracccDetector, std::shared_ptr<TracccDetector>>(
                m, "TracccDetector")
                .def(py::init([](const TracccDetector::Config& cfg,
@@ -123,6 +143,7 @@ void addDetector(py::module_& m) {
                .def_property_readonly("config", &TracccDetector::config);
 
   auto c = py::class_<TracccDetector::Config>(d, "Config").def(py::init<>());
+<<<<<<< HEAD
   ACTS_PYTHON_STRUCT(c, backend, trackingGeometry, detrayDetector, surfaceIds);
 }
 
@@ -162,6 +183,10 @@ void addMagneticField(py::module_& m) {
   auto c =
       py::class_<TracccMagneticField::Config>(f, "Config").def(py::init<>());
   ACTS_PYTHON_STRUCT(c, backend, field);
+=======
+  ACTS_PYTHON_STRUCT(c, backend, trackingGeometry, detrayMemoryResource,
+                     detrayDetector, constantBField, bFieldFile);
+>>>>>>> c8e212220 (feat: Add backend agnostic traccc infrastructure to the examples)
 }
 
 void addCopyTool(py::module_& m) {
@@ -206,6 +231,10 @@ void addAlgorithms(py::module_& m) {
     ACTS_PYTHON_DECLARE_ALGORITHM(Alg, m, "TracccDeviceToHostTrackCopyAlg",
                                   copyTool, input, output, inputMeasurements);
   }
+<<<<<<< HEAD
+=======
+
+>>>>>>> c8e212220 (feat: Add backend agnostic traccc infrastructure to the examples)
 }
 
 }  // namespace
@@ -213,7 +242,10 @@ void addAlgorithms(py::module_& m) {
 PYBIND11_MODULE(ActsExamplesPythonBindingsTraccc, traccc) {
   addBackends(traccc);
   addDetector(traccc);
+<<<<<<< HEAD
   addMagneticField(traccc);
+=======
+>>>>>>> c8e212220 (feat: Add backend agnostic traccc infrastructure to the examples)
   addCopyTool(traccc);
   addAlgorithms(traccc);
 }

@@ -316,11 +316,7 @@ add_examples_binding_if(
 
 add_examples_binding_if(
     NAME Traccc
-    LINK_LIBRARIES
-        Acts::ExamplesTraccc
-        Acts::PluginDetray
-        Acts::PluginCovfie
-        traccc::io
+    LINK_LIBRARIES Acts::ExamplesTraccc
     FLAG ACTS_BUILD_PLUGIN_TRACCC
     PLUGIN_IMPORT FALSE
 )
