@@ -66,6 +66,8 @@ struct count_doublets {
   ALPAKA_FN_ACC void operator()(
       TAcc const& acc, seedfinder_config config,
       const edm::spacepoint_collection::const_view spacepoints,
+      strip_spacepoint_calibration_collection_types::const_view
+          strip_calibrations,
       const traccc::details::spacepoint_grid_types::const_view sp_grid,
       const vecmem::data::vector_view<const device::prefix_sum_element_t>
           sp_prefix_sum,
@@ -73,9 +75,9 @@ struct count_doublets {
       unsigned int* nMidBot, unsigned int* nMidTop) const {
     auto const globalThreadIdx =
         ::alpaka::getIdx<::alpaka::Grid, ::alpaka::Threads>(acc)[0u];
-    device::count_doublets<use_dphi_cut>(globalThreadIdx, config, spacepoints,
-                                         sp_grid, sp_prefix_sum,
-                                         doublet_counter, *nMidBot, *nMidTop);
+    device::count_doublets<use_dphi_cut>(
+        globalThreadIdx, config, spacepoints, strip_calibrations, sp_grid,
+        sp_prefix_sum, doublet_counter, *nMidBot, *nMidTop);
   }
 };
 
@@ -86,15 +88,17 @@ struct find_doublets {
   ALPAKA_FN_ACC void operator()(
       TAcc const& acc, seedfinder_config config,
       edm::spacepoint_collection::const_view spacepoints,
+      strip_spacepoint_calibration_collection_types::const_view
+          strip_calibrations,
       traccc::details::spacepoint_grid_types::const_view sp_grid,
       device::doublet_counter_collection_types::view doublet_counter,
       device::device_doublet_collection_types::view mb_doublets,
       device::device_doublet_collection_types::view mt_doublets) const {
     auto const globalThreadIdx =
         ::alpaka::getIdx<::alpaka::Grid, ::alpaka::Threads>(acc)[0u];
-    device::find_doublets<use_dphi_cut>(globalThreadIdx, config, spacepoints,
-                                        sp_grid, doublet_counter, mb_doublets,
-                                        mt_doublets);
+    device::find_doublets<use_dphi_cut>(
+        globalThreadIdx, config, spacepoints, strip_calibrations, sp_grid,
+        doublet_counter, mb_doublets, mt_doublets);
   }
 };
 
@@ -286,11 +290,11 @@ void triplet_seeding_algorithm::count_doublets_kernel(
       (payload.n_spacepoints + n_threads - 1) / n_threads;
   // The azimuthal separation cut is compiled into its own kernel instance
   const auto launch = [&](auto kernel) {
-    ::alpaka::exec<Acc>(details::get_queue(queue()),
-                        makeWorkDiv<Acc>(n_blocks, n_threads), kernel,
-                        payload.config, payload.spacepoints, payload.grid,
-                        payload.grid_prefix_sum, payload.doublet_counter,
-                        &(payload.nMidBot), &(payload.nMidTop));
+    ::alpaka::exec<Acc>(
+        details::get_queue(queue()), makeWorkDiv<Acc>(n_blocks, n_threads),
+        kernel, payload.config, payload.spacepoints, payload.strip_calibrations,
+        payload.grid, payload.grid_prefix_sum, payload.doublet_counter,
+        &(payload.nMidBot), &(payload.nMidTop));
   };
   if (payload.config.doubletDPhiCut) {
     launch(kernels::count_doublets<true>{});
@@ -308,8 +312,9 @@ void triplet_seeding_algorithm::find_doublets_kernel(
   const auto launch = [&](auto kernel) {
     ::alpaka::exec<Acc>(
         details::get_queue(queue()), makeWorkDiv<Acc>(n_blocks, n_threads),
-        kernel, payload.config, payload.spacepoints, payload.grid,
-        payload.doublet_counter, payload.mb_doublets, payload.mt_doublets);
+        kernel, payload.config, payload.spacepoints, payload.strip_calibrations,
+        payload.grid, payload.doublet_counter, payload.mb_doublets,
+        payload.mt_doublets);
   };
   if (payload.config.doubletDPhiCut) {
     launch(kernels::find_doublets<true>{});
