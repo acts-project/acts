@@ -83,34 +83,26 @@ void addDetector(py::module_& m) {
   py::class_<traccc::host_detector, std::shared_ptr<traccc::host_detector>>(
       m, "TracccHostDetector");
 
-  // Convert the ACTS tracking geometry of the ODD into a type erased detray
-  // detector of the traccc ODD type, returned together with the ACTS <->
-  // detray surface identifier map of the conversion. The detray detector is
-  // move only, so it is moved into the type erased container right after the
-  // conversion. The detector keeps the memory resource it was created with
-  // alive.
+  // Convert an ACTS tracking geometry into a type erased detray detector,
+  // returned together with the ACTS <-> detray surface identifier map of the
+  // conversion. The detray detector is move only, so it is moved into the
+  // type erased container right after the conversion.
   m.def(
-      "convertToTracccOddDetector",
+      "convertToTracccHostDetector",
       [](const ActsPlugins::DetrayGeometryConverter& converter,
-         const std::shared_ptr<vecmem::memory_resource>& mr,
-         const Acts::GeometryContext& gctx,
-         const std::shared_ptr<const Acts::TrackingGeometry>&
-             trackingGeometry) {
-        if (mr == nullptr) {
-          throw std::invalid_argument(
-              "convertToTracccOddDetector: memory resource is not set");
-        }
+         vecmem::memory_resource& mr, const Acts::GeometryContext& gctx,
+         const std::shared_ptr<const Acts::TrackingGeometry>& trackingGeometry,
+         const std::string& detectorName) {
         auto geometry = converter.convert<traccc::odd_detector::metadata>(
-            *mr, gctx, trackingGeometry);
-        std::shared_ptr<traccc::host_detector> hostDetector(
-            new traccc::host_detector(),
-            [mr](traccc::host_detector* detector) { delete detector; });
+            mr, gctx, trackingGeometry, detectorName);
+        auto hostDetector = std::make_shared<traccc::host_detector>();
         hostDetector->set<traccc::odd_detector>(std::move(*geometry.detector));
         auto surfaceIds = std::make_shared<ActsPlugins::DetraySurfaceIdMap>(
             std::move(geometry.surfaceIds));
         return std::make_pair(hostDetector, surfaceIds);
       },
-      "converter"_a, "mr"_a, "gctx"_a, "trackingGeometry"_a);
+      "converter"_a, "mr"_a, "gctx"_a, "trackingGeometry"_a,
+      "detectorName"_a = "");
 
   auto d = py::class_<TracccDetector, std::shared_ptr<TracccDetector>>(
                m, "TracccDetector")
@@ -123,7 +115,8 @@ void addDetector(py::module_& m) {
                .def_property_readonly("config", &TracccDetector::config);
 
   auto c = py::class_<TracccDetector::Config>(d, "Config").def(py::init<>());
-  ACTS_PYTHON_STRUCT(c, backend, trackingGeometry, detrayDetector, surfaceIds);
+  ACTS_PYTHON_STRUCT(c, backend, trackingGeometry, detrayMemoryResource,
+                     detrayDetector, surfaceIds);
 }
 
 void addMagneticField(py::module_& m) {

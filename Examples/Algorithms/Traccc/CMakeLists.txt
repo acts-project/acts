@@ -13,8 +13,12 @@ target_include_directories(
 
 target_link_libraries(
     ActsExamplesTraccc
-    PUBLIC Acts::Core Acts::ExamplesFramework traccc::core vecmem::core
-    PRIVATE traccc::io
+    PUBLIC
+        Acts::Core
+        Acts::ExamplesFramework
+        Acts::PluginDetray
+        traccc::core
+        vecmem::core
 )
 
 acts_compile_headers(ExamplesTraccc GLOB "include/**/*.hpp")
