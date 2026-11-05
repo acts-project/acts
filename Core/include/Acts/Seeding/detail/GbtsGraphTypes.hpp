@@ -80,8 +80,9 @@ struct GbtsEtaBinInfo final {
   float maxRadius{std::numeric_limits<float>::lowest()};
   float minZ{std::numeric_limits<float>::max()};
   float maxZ{std::numeric_limits<float>::lowest()};
-  /// Inside-out pixel barrel ordinal of the bin's layer, -1 for the rest.
-  std::int32_t barrelOrder{-1};
+  /// How deep the bin's layer sits, -1 if it is out of the innermost-layer
+  /// cuts.
+  std::int32_t depth{-1};
 
   /// Type of the layer this bin belongs to.
   GbtsLayerType type{};
