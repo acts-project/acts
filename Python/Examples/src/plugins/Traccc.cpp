@@ -281,20 +281,20 @@ void addAlgorithms(py::module_& m) {
                                 "TracccDeviceSpacepointFormationAlg", detector,
                                 inputMeasurements, outputSpacepoints);
 
-  ACTS_PYTHON_DECLARE_ALGORITHM(TracccDeviceTripletSeedingAlg, m,
-                                "TracccDeviceTripletSeedingAlg", detector,
-                                inputSpacepoints, outputSeeds, seedFinder,
-                                seedFilter);
+  ACTS_PYTHON_DECLARE_ALGORITHM(
+      TracccDeviceTripletSeedingAlg, m, "TracccDeviceTripletSeedingAlg",
+      detector, inputSpacepoints, outputSeeds, seedFinder, seedFilter);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(TracccDeviceTrackParamEstimationAlg, m,
                                 "TracccDeviceTrackParamEstimationAlg", detector,
-                                magneticField, inputMeasurements, inputSpacepoints,
-                                inputSeeds, outputTrackParameters, estimation);
+                                magneticField, inputMeasurements,
+                                inputSpacepoints, inputSeeds,
+                                outputTrackParameters, estimation);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(TracccDeviceTrackFindingAlg, m,
                                 "TracccDeviceTrackFindingAlg", detector,
-                                magneticField, inputMeasurements, inputTrackParameters,
-                                outputTracks, finding);
+                                magneticField, inputMeasurements,
+                                inputTrackParameters, outputTracks, finding);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(TracccTrackToActsAlg, m, "TracccTrackToActsAlg",
                                 detector, inputTracks, inputMeasurements,
