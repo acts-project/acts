@@ -11,6 +11,7 @@
 #include "Acts/Definitions/Units.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/detail/GbtsFilterTypes.hpp"
+#include "Acts/Seeding/detail/GbtsProfilerTypes.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
 #include <array>
@@ -103,6 +104,22 @@ class GbtsTrackingFilter final {
   /// @return False if the node is rejected
   bool update(const detail::GbtsNodeView& nodeView, const GbtsEdge& edge,
               detail::GbtsEdgeState& state) const;
+
+  /// `update`, saying which cut failed on a rejection.
+  /// @param nodeView View of the node positions and layers
+  /// @param edge Edge whose inner node is added
+  /// @param state State at the outer node of the edge
+  /// @param failure Set to the failed cut on a rejection
+  /// @return False if the node is rejected
+  bool update(const detail::GbtsNodeView& nodeView, const GbtsEdge& edge,
+              detail::GbtsEdgeState& state,
+              detail::GbtsFilterFailure& failure) const;
+
+  /// Both `update`s, with the failure reported only if not null.
+  template <bool kProfile>
+  bool updateImpl(const detail::GbtsNodeView& nodeView, const GbtsEdge& edge,
+                  detail::GbtsEdgeState& state,
+                  detail::GbtsFilterFailure* failure) const;
 
   /// Get layer type from layer index
   /// @param layerIndex Layer index

@@ -15,6 +15,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -34,10 +35,12 @@ GraphBasedTrackSeeder::DerivedConfig::DerivedConfig(const Config& config)
 
 GraphBasedTrackSeeder::GraphBasedTrackSeeder(
     const DerivedConfig& config, std::shared_ptr<GbtsGeometry> geometry,
-    std::unique_ptr<const Acts::Logger> logger)
+    std::unique_ptr<const Acts::Logger> logger,
+    std::shared_ptr<GbtsProfiler> profiler)
     : m_cfg(config),
       m_geometry(std::move(geometry)),
-      m_logger(std::move(logger)) {
+      m_logger(std::move(logger)),
+      m_profiler(std::move(profiler)) {
   if (m_cfg.useClusterWidthCuts && m_cfg.tauLookupTable.empty()) {
     throw std::invalid_argument(
         "GraphBasedTrackSeeder: the cluster width cuts need a tau lookup "
@@ -71,6 +74,7 @@ GbtsNodeStorage GraphBasedTrackSeeder::makeNodeStorage() const {
   config.phiSliceWidth = m_cfg.phiSliceWidth;
   config.phiIndexMargin = m_cfg.phiIndexMargin;
   config.tauLutBinWidth = m_cfg.tauLutBinWidth;
+  config.recordRejected = m_profiler != nullptr;
 
   return GbtsNodeStorage(config, m_geometry, m_cfg.tauLookupTable);
 }
@@ -102,8 +106,17 @@ void GraphBasedTrackSeeder::createSeeds(
     std::vector<std::optional<GbtsSeedFit>>* outputFits) const {
   ACTS_DEBUG("Loaded " << nodeStorage.numberOfNodes() << " graph nodes");
 
+  // filled locally and handed over at the end, so that concurrent calls do not
+  // share it
+  std::optional<GbtsProfiler::Event> profileEvent;
+  GbtsProfiler::Event* profile = nullptr;
+  if (m_profiler != nullptr) {
+    profile = &profileEvent.emplace();
+    profile->rejectedNodes = std::move(nodeStorage.m_rejectedNodes);
+  }
+
   GbtsGraph graph =
-      graphBuilder.buildTheGraph(roi, nodeStorage, options.bFieldInZ);
+      graphBuilder.buildTheGraph(roi, nodeStorage, options.bFieldInZ, profile);
 
   ACTS_DEBUG("Created graph with " << graph.edgeStorage.size() << " edges and "
                                    << graph.neighbours.size() << " edge links");
@@ -114,7 +127,7 @@ void GraphBasedTrackSeeder::createSeeds(
 
   std::vector<OutputSeedProperties> vOutputSeeds;
   extractSeedsFromTheGraph(nodeStorage, graph, vOutputSeeds, filter,
-                           outputFits != nullptr);
+                           outputFits != nullptr, profile);
 
   ACTS_DEBUG("GBTS created " << vOutputSeeds.size() << " seeds");
   if (vOutputSeeds.empty()) {
@@ -130,12 +143,17 @@ void GraphBasedTrackSeeder::createSeeds(
       outputFits->push_back(seed.fit);
     }
   }
+
+  if (profile != nullptr) {
+    m_profiler->add(std::move(*profile));
+  }
 }
 
 void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     const GbtsNodeStorage& nodeStorage, const GbtsGraph& graph,
     std::vector<OutputSeedProperties>& vOutputSeeds,
-    const GbtsTrackingFilter& filter, const bool withFits) const {
+    const GbtsTrackingFilter& filter, const bool withFits,
+    GbtsProfiler::Event* const profile) const {
   const detail::GbtsNodeView nodeView = nodeStorage.nodeView();
 
   std::vector<SeedCandidateProperties> vSeedCandidates;
@@ -144,12 +162,30 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 
   std::uint32_t seedCounter = 0;
 
+  // profiling: a seed candidate and what became of it
+  const auto recordCandidate =
+      [&](const std::vector<SpacePointIndex>& nodes, const float quality,
+          const detail::GbtsCandidateFate fate, const std::uint32_t nShared = 0,
+          const float shareThreshold = 0.f,
+          const std::int32_t sharedWith = -1) {
+        auto& candidate = profile->candidates.emplace_back();
+        std::ranges::transform(nodes, std::back_inserter(candidate.spacePoints),
+                               [&](const SpacePointIndex node) {
+                                 return nodeStorage.spacePointIndex(node);
+                               });
+        candidate.quality = quality;
+        candidate.fate = fate;
+        candidate.nShared = nShared;
+        candidate.shareThreshold = shareThreshold;
+        candidate.sharedWith = sharedWith;
+      };
+
   // the outer node of each edge too far out to head a path, by node index
   std::vector<std::uint8_t> outerHits(nodeStorage.numberOfNodes(), 0);
 
   // Turn the fitted path of every head edge into a seed candidate.
   for (const auto& [rs, edges] :
-       extractBestPathPerEdge(nodeView, graph, filter, outerHits)) {
+       extractBestPathPerEdge(nodeStorage, graph, filter, outerHits, profile)) {
     std::vector<SpacePointIndex> vN;
     vN.reserve(edges.size() + 1);
     vN.push_back(graph.edgeStorage[edges.back()].n1);
@@ -212,6 +248,15 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 
   std::uint32_t trackIdx = 0;
 
+  // profiling: per candidate, the space points better ones own and the track
+  // id of the one owning most of them, zero for none
+  using IdCount = std::pair<std::uint32_t, std::uint32_t>;
+  std::vector<IdCount> shared;
+  std::vector<IdCount> owners;
+  if (profile != nullptr) {
+    shared.assign(vSeedCandidates.size(), {0, 0});
+  }
+
   for (const auto& args : vArgSort) {
     const auto& seed = vSeedCandidates[args.second].nodes;
 
@@ -222,6 +267,10 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     trackId = trackIdx + 1;
 
     ++trackIdx;
+
+    if (profile != nullptr) {
+      owners.clear();
+    }
 
     for (const SpacePointIndex node : seed) {
       const std::uint32_t hitId = node + 1;
@@ -234,7 +283,27 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
         nOther += 2;
       } else if (tid != trackId) {
         nOther++;
+        if (profile != nullptr) {
+          auto it = std::ranges::find(owners, tid, &IdCount::first);
+          if (it == owners.end()) {
+            owners.emplace_back(tid, 1);
+          } else {
+            ++it->second;
+          }
+        }
       }
+    }
+
+    if (profile != nullptr) {
+      std::uint32_t owner = 0;
+      std::uint32_t nOwned = 0;
+      for (const auto& [tid, n] : owners) {
+        if (n > nOwned || (n == nOwned && tid < owner)) {
+          owner = tid;
+          nOwned = n;
+        }
+      }
+      shared[args.second] = {nOther, owner};
     }
 
     if (nOther > m_cfg.hitShareThreshold * nTotal) {
@@ -243,6 +312,24 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     }
   }
   vOutputSeeds.reserve(vSeedCandidates.size());
+
+  if (profile != nullptr) {
+    // the candidates go in in the order of vSeedCandidates, after the ones
+    // with too few space points; a track id is one past the position in
+    // vArgSort
+    const auto first = static_cast<std::int32_t>(profile->candidates.size());
+    for (std::size_t k = 0; k < vSeedCandidates.size(); ++k) {
+      const SeedCandidateProperties& seed = vSeedCandidates[k];
+      const auto [nShared, owner] = shared[k];
+      const std::int32_t sharedWith =
+          owner == 0
+              ? -1
+              : first + static_cast<std::int32_t>(vArgSort[owner - 1].second);
+      using enum detail::GbtsCandidateFate;
+      recordCandidate(seed.nodes, seed.seedQuality, seed.isClone ? Clone : Seed,
+                      nShared, m_cfg.hitShareThreshold, sharedWith);
+    }
+  }
 
   // drop the clones
   for (const auto& args : vArgSort) {
@@ -265,9 +352,23 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 
 std::vector<GraphBasedTrackSeeder::FittedPath>
 GraphBasedTrackSeeder::extractBestPathPerEdge(
-    const detail::GbtsNodeView& nodeView, const GbtsGraph& graph,
-    const GbtsTrackingFilter& filter,
-    std::vector<std::uint8_t>& outerHits) const {
+    const GbtsNodeStorage& nodeStorage, const GbtsGraph& graph,
+    const GbtsTrackingFilter& filter, std::vector<std::uint8_t>& outerHits,
+    GbtsProfiler::Event* const profile) const {
+  return profile != nullptr
+             ? extractBestPathPerEdgeImpl<true>(nodeStorage, graph, filter,
+                                                outerHits, profile)
+             : extractBestPathPerEdgeImpl<false>(nodeStorage, graph, filter,
+                                                 outerHits, nullptr);
+}
+
+template <bool kProfile>
+std::vector<GraphBasedTrackSeeder::FittedPath>
+GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
+    const GbtsNodeStorage& nodeStorage, const GbtsGraph& graph,
+    const GbtsTrackingFilter& filter, std::vector<std::uint8_t>& outerHits,
+    GbtsProfiler::Event* const profile) const {
+  const detail::GbtsNodeView nodeView = nodeStorage.nodeView();
   const std::vector<GbtsEdge>& edgeStorage = graph.edgeStorage;
   const auto nEdges = static_cast<std::uint32_t>(edgeStorage.size());
   const auto maxLength = static_cast<std::uint32_t>(m_cfg.maxChainLength);
@@ -331,6 +432,65 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
   float bestQuality = 0;
   detail::GbtsEdgeState bestState;
 
+  // profiling: the head being searched from, and why the filter rejected an
+  // edge
+  std::uint32_t currentHead = 0;
+  detail::GbtsFilterFailure failure;
+  // the filter without the failure argument where nothing is profiled
+  const auto update = [&](const GbtsEdge& edge, detail::GbtsEdgeState& state) {
+    if constexpr (kProfile) {
+      return filter.update(nodeView, edge, state, failure);
+    } else {
+      return filter.update(nodeView, edge, state);
+    }
+  };
+  [[maybe_unused]] const auto rejectEdge = [&](const std::uint32_t e,
+                                               const std::uint32_t pathLength) {
+    const GbtsEdge& head = edgeStorage[currentHead];
+    const GbtsEdge& edge = edgeStorage[e];
+    GbtsProfiler::FilterRejection& rejection =
+        profile->filterRejections.emplace_back(GbtsProfiler::FilterRejection{
+            .headInner = nodeStorage.spacePointIndex(head.n1),
+            .headOuter = nodeStorage.spacePointIndex(head.n2),
+            .inner = nodeStorage.spacePointIndex(edge.n1),
+            .outer = nodeStorage.spacePointIndex(edge.n2),
+            .cut = failure.cut,
+            .pathLength = pathLength,
+            .value = failure.value,
+            .threshold = failure.threshold,
+            .spacePoints = {}});
+    // the failed edge, then the outer ends of the path's edges from the
+    // innermost out: each edge's inner end is the outer end of the next one in
+    rejection.spacePoints.reserve(path.size() + 2);
+    rejection.spacePoints.push_back(rejection.inner);
+    rejection.spacePoints.push_back(rejection.outer);
+    for (auto it = path.rbegin(); it != path.rend(); ++it) {
+      rejection.spacePoints.push_back(
+          nodeStorage.spacePointIndex(edgeStorage[*it].n2));
+    }
+  };
+  [[maybe_unused]] const auto recordHead =
+      [&](const std::uint32_t e, const detail::GbtsHeadOutcome outcome) {
+        const GbtsEdge& edge = edgeStorage[e];
+        profile->heads.push_back({.inner = nodeStorage.spacePointIndex(edge.n1),
+                                  .outer = nodeStorage.spacePointIndex(edge.n2),
+                                  .outcome = outcome,
+                                  .maxPathLength = edgesToRoot[e]});
+      };
+  // profiling: an edge without an inner neighbour heads no path of three
+  // space points, so the search below leaves it out; a profiler still records
+  // it, in the order of the edges
+  [[maybe_unused]] std::uint32_t nextUnheaded = 0;
+  [[maybe_unused]] const auto recordUnlinkedHeads =
+      [&](const std::uint32_t end) {
+        for (; nextUnheaded < end; ++nextUnheaded) {
+          recordHead(nextUnheaded,
+                     edgesToRoot[nextUnheaded] == 0
+                         ? detail::GbtsHeadOutcome::ChainTooLong
+                         : detail::GbtsHeadOutcome::ChainTooShort);
+        }
+      };
+
   const auto search = [&](const auto& self, const std::uint32_t e,
                           const detail::GbtsEdgeState& state) -> void {
     path.push_back(e);
@@ -345,8 +505,23 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
           m_cfg.postFitQOverPtFactor > 0 &&
           std::abs(state.transverse[2]) * m_cfg.postFitQOverPtFactor >
               filter.m_maxQOverPt;
-      if (!postFitQOverPtCut && path.size() >= edgeStorage[e].minSeedLevel &&
-          quality < bestQuality) {
+      // the root sets how long its chain must be
+      const bool longEnough = path.size() >= edgeStorage[e].minSeedLevel;
+      if (postFitQOverPtCut) {
+        if constexpr (kProfile) {
+          // recorded like an edge that failed to extend the path, which does
+          // not hold that edge yet
+          if (longEnough) {
+            failure = {
+                detail::GbtsFilterCut::PostFitQOverPt,
+                std::abs(state.transverse[2]) * m_cfg.postFitQOverPtFactor,
+                filter.m_maxQOverPt};
+            path.pop_back();
+            rejectEdge(e, static_cast<std::uint32_t>(path.size()));
+            path.push_back(e);
+          }
+        }
+      } else if (longEnough && quality < bestQuality) {
         bestQuality = quality;
         bestState = state;
         bestPath = path;
@@ -373,8 +548,10 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
           }
         }
         detail::GbtsEdgeState innerState = state;
-        if (filter.update(nodeView, edgeStorage[inner], innerState)) {
+        if (update(edgeStorage[inner], innerState)) {
           self(self, inner, innerState);
+        } else if constexpr (kProfile) {
+          rejectEdge(inner, static_cast<std::uint32_t>(path.size()));
         }
       }
     }
@@ -387,7 +564,17 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
   for (const std::uint32_t head : linkedEdges) {
     const GbtsEdge& headEdge = edgeStorage[head];
 
+    if constexpr (kProfile) {
+      recordUnlinkedHeads(head);
+      nextUnheaded = head + 1;
+    }
+
     if (edgesToRoot[head] < minLength) {
+      if constexpr (kProfile) {
+        recordHead(head, edgesToRoot[head] == 0
+                             ? detail::GbtsHeadOutcome::ChainTooLong
+                             : detail::GbtsHeadOutcome::ChainTooShort);
+      }
       continue;
     }
 
@@ -404,10 +591,16 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
       continue;
     }
 
+    currentHead = head;
+
     detail::GbtsEdgeState state;
     state.initialize(headEdge, nodeView, filter.m_cfg.initialVarianceTransverse,
                      filter.m_cfg.initialVarianceLongitudinal);
-    if (!filter.update(nodeView, headEdge, state)) {
+    if (!update(headEdge, state)) {
+      if constexpr (kProfile) {
+        rejectEdge(head, 0);
+        recordHead(head, detail::GbtsHeadOutcome::FilterRejected);
+      }
       continue;
     }
 
@@ -415,10 +608,21 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
     bestPath.clear();
     search(search, head, state);
     if (bestPath.empty()) {
+      if constexpr (kProfile) {
+        recordHead(head, detail::GbtsHeadOutcome::NoPathSurvived);
+      }
       continue;
     }
 
+    if constexpr (kProfile) {
+      recordHead(head, detail::GbtsHeadOutcome::Candidate);
+    }
+
     candidates.emplace_back(bestState, bestPath);
+  }
+
+  if constexpr (kProfile) {
+    recordUnlinkedHeads(nEdges);
   }
 
   return candidates;
