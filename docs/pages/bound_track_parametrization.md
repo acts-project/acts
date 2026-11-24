@@ -50,6 +50,21 @@ terms. The canonicalization Jacobian is still undefined there. If the input
 angles require wrapping or folding onto a pole, covariance canonicalization
 returns @ref Acts::BoundParametrizationError::UndefinedCanonicalization.
 
+# Reference trajectories
+
+@ref Acts::Experimental::ReferenceTrajectoryBuilder::filter uses each surface's
+parametrization to form the filtered correction relative to the original
+reference prediction. Transported predictions are canonicalized together with
+their covariance; the stored transport Jacobian is transformed into that same
+prediction basis for smoothing. Phi wrapping therefore does not introduce a
+spurious full-turn correction into subsequent transport. Undefined
+canonicalization at an exact pole returns an error before replacing that
+prediction. Earlier states may already have been filtered.
+The filter consumes the stored reference predictions, so rebuild the reference
+trajectory before filtering again. It remains a local linear approximation:
+large direction changes require rebuilding the reference transport Jacobians.
+Only canonical global-spherical coordinates are currently supported.
+
 # Material effects
 
 Pointwise material physics computes a projected scattering variance independently
