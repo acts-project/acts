@@ -198,12 +198,18 @@ class TrackProxyCommon {
   /// Access the theta parameter of the track at the reference surface
   /// @return The theta parameter
   /// @deprecated Use theta(gctx) instead.
-  double theta() const { return derived().parameters()[eBoundDir1]; }
+  [[deprecated("Use theta(gctx) instead")]]
+  double theta() const {
+    return derived().parameters()[eBoundDir1];
+  }
 
   /// Access the phi parameter of the track at the reference surface
   /// @return The phi parameter
   /// @deprecated Use phi(gctx) instead.
-  double phi() const { return derived().parameters()[eBoundDir0]; }
+  [[deprecated("Use phi(gctx) instead")]]
+  double phi() const {
+    return derived().parameters()[eBoundDir0];
+  }
 
   /// Access the loc0 parameter of the track at the reference surface
   /// @return The loc0 parameter
@@ -236,6 +242,7 @@ class TrackProxyCommon {
   /// Get the transverse momentum
   /// @return The transverse momentum value
   /// @deprecated Use transverseMomentum(gctx) instead.
+  [[deprecated("Use transverseMomentum(gctx) instead")]]
   double transverseMomentum() const {
     return std::sin(derived().parameters()[eBoundDir1]) *
            derived().absoluteMomentum();
@@ -244,11 +251,15 @@ class TrackProxyCommon {
   /// Get a unit vector along the track direction at the reference surface
   /// @return The direction unit vector
   /// @deprecated Use direction(gctx) instead.
-  Vector3 direction() const { return canonicalDirection(); }
+  [[deprecated("Use direction(gctx) instead")]]
+  Vector3 direction() const {
+    return canonicalDirection();
+  }
 
   /// Get the global momentum vector
   /// @return the global momentum vector
   /// @deprecated Use momentum(gctx) instead.
+  [[deprecated("Use momentum(gctx) instead")]]
   Vector3 momentum() const {
     return derived().absoluteMomentum() * canonicalDirection();
   }
@@ -298,6 +309,7 @@ class TrackProxyCommon {
   /// Get the four-momentum vector: (px, py, pz, e)
   /// @return the four-momentum vector
   /// @deprecated Use fourMomentum(gctx) instead.
+  [[deprecated("Use fourMomentum(gctx) instead")]]
   Vector4 fourMomentum() const {
     Vector4 p4 = Vector4::Zero();
 
