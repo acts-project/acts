@@ -34,6 +34,7 @@
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 
+#include <cassert>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -664,8 +665,12 @@ class CombinatorialKalmanFilter {
       if (tsRes.ok() && !(*tsRes).empty()) {
         const CkfTypes::BranchVector<TrackIndexType>& newTrackStateList =
             *tsRes;
+        // Track states are only created on sensitive surfaces, which are never
+        // material-only, so the covariance is anchored on this surface.
+        assert(isSensitive && !isMaterialOnly);
         const Result<void> procRes =
-            processNewTrackStates(state, stepper, newTrackStateList, result);
+            processNewTrackStates(state, stepper, newTrackStateList,
+                                  covarianceParametrization, result);
         if (!procRes.ok()) {
           ACTS_DEBUG("Processing of selected track states failed: "
                      << procRes.error().message());
@@ -722,6 +727,9 @@ class CombinatorialKalmanFilter {
         // Update stepping state using filtered parameters of last track
         // state on this surface
         updateStepper(state, stepper, currentState);
+        // Measurements only exist on sensitive surfaces, whose covariance is
+        // already anchored on the surface parametrization.
+        assert(isSensitive && !isMaterialOnly);
         ACTS_VERBOSE("Stepping state is updated with filtered parameter:");
         ACTS_VERBOSE("-> " << currentState.filtered().transpose()
                            << " of track state with tip = "
@@ -755,13 +763,14 @@ class CombinatorialKalmanFilter {
     /// @param state The mutable propagator state object
     /// @param stepper The stepper in use
     /// @param newTrackStateList index list of new track states
+    /// @param parametrization Bound parametrization of the current surface
     /// @param result which contains among others the new states, and the pending branches
     /// @return success or an error
     template <typename propagator_state_t, typename stepper_t>
     Result<void> processNewTrackStates(
         propagator_state_t& state, const stepper_t& stepper,
         const CkfTypes::BranchVector<TrackIndexType>& newTrackStateList,
-        State& result) const {
+        const BoundParametrization& parametrization, State& result) const {
       TrackProxy currentBranch = *result.currentBranch;
 
       // The current branch comes last, since the forks copy it and since the
@@ -771,7 +780,8 @@ class CombinatorialKalmanFilter {
         fork.copyFromShallow(currentBranch);
         fork.tipIndex() = newTrackStateList[i];
 
-        const Result<void> updateRes = updateBranch(state, stepper, fork);
+        const Result<void> updateRes =
+            updateBranch(state, stepper, parametrization, fork);
         if (!updateRes.ok()) {
           return updateRes.error();
         }
@@ -779,7 +789,7 @@ class CombinatorialKalmanFilter {
       }
 
       currentBranch.tipIndex() = newTrackStateList.front();
-      return updateBranch(state, stepper, currentBranch);
+      return updateBranch(state, stepper, parametrization, currentBranch);
     }
 
     /// Set the filtered state of a new track state at the tip of a branch and
@@ -787,6 +797,7 @@ class CombinatorialKalmanFilter {
     template <typename propagator_state_t, typename stepper_t>
     Result<void> updateBranch(propagator_state_t& state,
                               const stepper_t& stepper,
+                              const BoundParametrization& parametrization,
                               TrackProxy& branch) const {
       using PM = TrackStatePropMask;
 
@@ -804,7 +815,8 @@ class CombinatorialKalmanFilter {
         // Allocate the filtered parameters right before they are written
         trackState.addComponents(PM::Filtered);
         // Kalman update
-        const auto updateRes = kalmanUpdate(state, stepper, trackState);
+        const auto updateRes =
+            kalmanUpdate(state, stepper, parametrization, trackState);
         if (!updateRes.ok()) {
           ACTS_DEBUG("Update step failed: " << updateRes.error().message());
           return updateRes.error();
@@ -1009,9 +1021,11 @@ class CombinatorialKalmanFilter {
     template <typename propagator_state_t, typename stepper_t>
     Result<void> kalmanUpdate(propagator_state_t& state,
                               const stepper_t& stepper,
+                              const BoundParametrization& parametrization,
                               TrackStateProxy& trackState) const {
       if constexpr (!IsMultiStepper) {
-        return extensions.updater(state.geoContext, trackState, *updaterLogger);
+        return extensions.updater(state.geoContext, parametrization, trackState,
+                                  *updaterLogger);
       } else {
         using PrtProjector = detail::Gsf::MultiTrajectoryProjector<
             detail::Gsf::StatesType::ePredicted, TrackStateContainerBackend>;
@@ -1067,8 +1081,9 @@ class CombinatorialKalmanFilter {
           // Allocate the filtered parameters right before they are written
           trackStateProxy.addComponents(TrackStatePropMask::Filtered);
 
-          const auto updateRes = extensions.updater(
-              state.geoContext, trackStateProxy, *updaterLogger);
+          const auto updateRes =
+              extensions.updater(state.geoContext, parametrization,
+                                 trackStateProxy, *updaterLogger);
           if (!updateRes.ok()) {
             return updateRes.error();
           }
