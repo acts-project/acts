@@ -9,9 +9,11 @@
 #pragma once
 
 #include "Acts/Definitions/TrackParametrization.hpp"
+#include "Acts/EventData/BoundParametrization.hpp"
 #include "Acts/EventData/MeasurementHelpers.hpp"
 #include "Acts/EventData/MultiTrajectory.hpp"
 #include "Acts/EventData/Types.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/GeometryHierarchyMap.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
 #include "Acts/TrackFinding/CombinatorialKalmanFilterError.hpp"
@@ -84,6 +86,8 @@ class MeasurementSelector {
   /// @brief Function that select the measurements compatible with
   /// the given track parameter on a surface
   ///
+  /// Coordinate residuals use the canonical global-spherical parametrization.
+  ///
   /// @param candidates The track state candidates which already contain predicted parameters
   /// @param isOutlier The indicator for outlier or not
   /// @param logger The logger wrapper
@@ -122,8 +126,12 @@ class MeasurementSelector {
   static Cuts getCutsByTheta(const InternalCutBins& config, double theta);
   Result<Cuts> getCuts(const GeometryIdentifier& geoID, double theta) const;
 
+  /// Compute the chi2 of a candidate, or NaN for a non-finite measurement.
+  /// @pre @p predicted is finite, which the caller checks once per distinct
+  ///      prediction.
   double calculateChi2(
-      const double* fullCalibrated, const double* fullCalibratedCovariance,
+      const BoundParametrization& parametrization, const double* fullCalibrated,
+      const double* fullCalibratedCovariance,
       TrackStateTraits<kMeasurementSizeMax, false>::Parameters predicted,
       TrackStateTraits<kMeasurementSizeMax, false>::Covariance
           predictedCovariance,
