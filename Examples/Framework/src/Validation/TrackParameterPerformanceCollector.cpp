@@ -258,7 +258,7 @@ void TrackParameterPerformanceCollector::fillTrackStates(
                      : Acts::BoundParametrization::globalSpherical();
       const auto direction = parametrization.direction(reco->parameters());
       const double pt = reco->absoluteMomentum() *
-                        std::sin(parametrization.theta(reco->parameters()));
+                        parametrization.sinTheta(reco->parameters());
       const ResPlotTool::Binning binning{eta(direction), phi(direction), pt};
 
       m_resPlotTool.fill(binning, residual->subspace, residual->residual,

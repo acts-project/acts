@@ -200,10 +200,9 @@ void ResPlotTool::fill(const Acts::BoundParametrization& parametrization,
       parametrization.direction(truthParameters.parameters());
   const double truthCharge = truthParameters.charge();
   fill(truthParameters.parameters(),
-       Binning{
-           eta(direction), phi(direction),
-           truthParameters.absoluteMomentum() *
-               std::sin(parametrization.theta(truthParameters.parameters()))},
+       Binning{eta(direction), phi(direction),
+               truthParameters.absoluteMomentum() *
+                   parametrization.sinTheta(truthParameters.parameters())},
        truthCharge, std::abs(truthCharge), fittedParameters);
 }
 
