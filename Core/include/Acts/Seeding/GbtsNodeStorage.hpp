@@ -13,6 +13,7 @@
 #include "Acts/EventData/StripSpacePointCalibrationDetails.hpp"
 #include "Acts/EventData/Types.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
+#include "Acts/Seeding/GbtsProfiler.hpp"
 #include "Acts/Seeding/GbtsTauLookupTable.hpp"
 #include "Acts/Seeding/detail/GbtsGraphTypes.hpp"
 
@@ -168,6 +169,8 @@ class GbtsNodeStorage final {
     float phiIndexMargin = 1.5f;
     /// Cluster width covered by one bin of the tau lookup table.
     float tauLutBinWidth = 0.05f;
+    /// Keep the rejected nodes for the profiler.
+    bool recordRejected = false;
   };
 
   /// @param config Node loading configuration
@@ -271,6 +274,9 @@ class GbtsNodeStorage final {
   /// Inserted nodes, per eta bin in insertion order, so that finalize reads
   /// each bin's nodes contiguously instead of through an index list.
   std::vector<std::vector<StagedNode>> m_stagedPerBin;
+
+  /// Nodes `insert` rejected, kept only with `Config::recordRejected`.
+  std::vector<GbtsProfiler::Node> m_rejectedNodes;
 };
 
 }  // namespace Acts::Experimental
