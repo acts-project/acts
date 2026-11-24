@@ -58,7 +58,8 @@ basis through free coordinates into the destination basis and accounts for
 the change in path length.
 Surfaces store
 the selected parametrization; plane and curvilinear construction accept it explicitly.
-Only the canonical global-spherical value is selectable.
+Only the canonical global-spherical value is selectable. Cartesian and Ridders
+steppers retain the last bound anchor's parametrization for curvilinear output.
 
 @ref Acts::Surface::freeToBoundJacobian "Surface inverse Jacobians" and
 @ref Acts::Surface::alignmentToBoundDerivative "alignment derivatives" return
@@ -123,7 +124,8 @@ direction coordinates.
 The circular-mean implementation checks for global-spherical support before
 interpreting the direction slots. An unsupported parametrization throws a
 `std::system_error` with @ref Acts::GsfError::UnsupportedBoundParametrization and
-the surface identifier; it is not converted into a rejected component. No
+the surface identifier; it is not converted into a rejected component. The
+multi-stepper also checks the parametrization when it consumes bound states. No
 alternative parametrization is selectable yet, so that rejection path awaits
 validation when one is introduced. Custom mixture-reducer callbacks now take
 `const GeometryContext&` as their first argument; parameter merging takes
