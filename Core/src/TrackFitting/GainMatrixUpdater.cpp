@@ -17,13 +17,14 @@
 namespace Acts {
 
 Result<void> GainMatrixUpdater::visitMeasurement(
+    const BoundParametrization& parametrization,
     AnyMutableTrackStateProxy trackState, const Logger& logger) const {
   // default-constructed error represents success, i.e. an invalid error code
 
-  return visit_measurement(trackState.calibratedSize(),
-                           [&, this]<std::size_t N>() -> Result<void> {
-                             return visitMeasurementImpl<N>(trackState, logger);
-                           });
+  return visit_measurement(
+      trackState.calibratedSize(), [&, this]<std::size_t N>() -> Result<void> {
+        return visitMeasurementImpl<N>(parametrization, trackState, logger);
+      });
 }
 
 }  // namespace Acts
