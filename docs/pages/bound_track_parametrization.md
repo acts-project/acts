@@ -56,6 +56,9 @@ Surface Jacobians use the direction coordinates selected by
 @ref Acts::Surface::boundParametrization. Covariance transport maps the source
 basis through free coordinates into the destination basis and accounts for
 the change in path length.
+Surfaces store
+the selected parametrization; plane and curvilinear construction accept it explicitly.
+Only the canonical global-spherical value is selectable.
 
 @ref Acts::Surface::freeToBoundJacobian "Surface inverse Jacobians" and
 @ref Acts::Surface::alignmentToBoundDerivative "alignment derivatives" return
