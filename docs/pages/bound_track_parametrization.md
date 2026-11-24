@@ -65,6 +65,11 @@ trajectory before filtering again. It remains a local linear approximation:
 large direction changes require rebuilding the reference transport Jacobians.
 Only canonical global-spherical coordinates are currently supported.
 
+@ref Acts::Experimental::RiddersStepper forms its numerical transport residuals
+using the destination surface's parametrization, including periodic direction
+differences. Its perturbation generation and finite-difference algorithm are
+unchanged.
+
 # Material effects
 
 Pointwise material physics computes a projected scattering variance independently
