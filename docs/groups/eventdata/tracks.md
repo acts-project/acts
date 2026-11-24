@@ -33,6 +33,63 @@ detailed information produced during track reconstruction.
 
 ---
 
+## Bound coordinates and physical observables
+
+@ref Acts::BoundVector "BoundVector" remains a six-component Eigen vector in
+the order `(loc0, loc1, dir0, dir1, q/p, time)`. Use the @ref Acts::BoundIndices
+values `eBoundDir0` and `eBoundDir1` for the raw direction slots.
+`eBoundPhi` and `eBoundTheta` remain compatible aliases, deprecated in favor of the
+neutral names. `parameters()[index]` and @ref Acts::BoundTrackParameters::get
+"get<Index>()" always read stored coordinates; they do not calculate physical
+observables. Covariance rows and columns and measurement projector indices refer
+to that same stored basis. Integer indexing remains available and carries the
+same responsibility for interpreting the basis.
+
+Only the canonical global-spherical parametrization is currently supported:
+`dir0` is global phi and `dir1` is global theta. @ref Acts::BoundTrackParameters
+"Bound parameters" and @ref Acts::TrackProxyCommon "track proxies" provide
+@ref Acts::BoundTrackParameters::direction "direction(gctx)",
+@ref Acts::BoundTrackParameters::phi "phi(gctx)",
+@ref Acts::BoundTrackParameters::theta "theta(gctx)",
+@ref Acts::BoundTrackParameters::momentum "momentum(gctx)" and
+@ref Acts::BoundTrackParameters::transverseMomentum "transverseMomentum(gctx)"
+for physical observables. Track proxies also provide
+@ref Acts::TrackProxyCommon::fourMomentum "fourMomentum(gctx)". The context is
+unused for canonical direction interpretation; these overloads agree with the
+existing no-context accessors. The no-context `phi()`, `theta()`, `direction()`,
+`momentum()`, `transverseMomentum()` and proxy `fourMomentum()` overloads are
+deprecated; pass the caller's geometry context instead. Raw `get<Index>()` access
+remains available. Absolute momentum and charge depend only on q/p and the
+particle hypothesis and need no context.
+
+@ref Acts::BoundParametrization::globalSpherical "BoundParametrization::globalSpherical()"
+provides the current interpretation as an allocation-free value with private
+variant storage. It exposes direction encoding/decoding, forward and inverse
+derivatives, coordinate validation, canonicalization, differences and updates.
+It owns no surface or context and can be kept independently of either.
+Raw-vector callers can use @ref Acts::BoundParametrization::direction
+"direction(parameters)", which accepts Eigen maps and expressions without a
+parameter object or additional stored metadata. Existing parameter and proxy
+concepts do not require the new context overloads from client-defined types.
+@ref Acts::Surface::boundParametrization "surface.boundParametrization(gctx)"
+resolves the interpretation for a surface. Context-aware observables and
+bound/free value conversions use this lookup. It currently returns the canonical
+global-spherical interpretation for every surface, including curvilinear planes;
+surface placement and alignment do not rotate the direction axes. Track proxies
+without a reference surface retain the canonical interpretation. No chart state
+is added to surfaces. Chart configuration and alternative charts remain follow-up work.
+
+The canonical-only wrappers in @ref TrackParameterHelpers.hpp are deprecated:
+@ref Acts::isBoundVectorValid,
+@ref Acts::normalizeBoundParameters, @ref Acts::addBoundParameters and
+@ref Acts::subtractBoundParameters. Use the corresponding
+@ref Acts::BoundParametrization "parametrization" operations instead. For
+explicitly canonical callers, construct it with `globalSpherical()`.
+@ref Acts::isFreeVectorValid remains independent of the bound parametrization.
+
+See @ref bound_track_parametrization for the canonical coordinate ranges,
+direction Jacobians, and covariance transformation when folding across a pole.
+
 ## Conceptual {#edm_track_conceptual}
 
 ### Architecture
