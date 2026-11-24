@@ -37,10 +37,13 @@ using ckf_interactor_t =
     detray::actor::pointwise_material_interactor<traccc::default_algebra>;
 
 /// Actor chain used in the Combinatorial Kalman Filter (CKF)
+///
+/// The perigee stopper only acts during backward navigation (inward pass).
 using ckf_actor_chain_t = detray::actor_chain<
     detray::actor::pathlimit_aborter<traccc::scalar>,
     detray::actor::parameter_updater_mbf<traccc::default_algebra,
                                          ckf_interactor_t>,
+    detray::actor::perigee_stopper<traccc::default_algebra>,
     detray::actor::momentum_aborter<traccc::scalar>, ckf_aborter>;
 
 /// Propagator type used in the Combinatorial Kalman Filter (CKF)

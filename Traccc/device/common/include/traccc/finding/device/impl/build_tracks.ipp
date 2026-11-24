@@ -43,6 +43,7 @@ TRACCC_HOST_DEVICE inline void build_tracks(
       payload.link_predicted_parameter_view);
   bound_track_parameters_collection_types::device link_filtered_params(
       payload.link_filtered_parameter_view);
+  vecmem::device_vector<unsigned int> state_links(payload.state_link_view);
 
   if (globalIndex >= tips.size()) {
     return;
@@ -99,6 +100,9 @@ TRACCC_HOST_DEVICE inline void build_tracks(
       const unsigned int track_state_index = track_states.push_back(
           edm::make_track_state<default_algebra>(measurements, L.meas_idx));
       auto track_state = track_states.at(track_state_index);
+      if (state_links.capacity() > 0u) {
+        state_links.at(track_state_index) = link_idx;
+      }
 
       track_state.set_hole(false);
       track_state.set_smoothed(true);

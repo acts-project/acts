@@ -69,6 +69,8 @@ traccc_add_library( traccc_cuda cuda TYPE SHARED
   "src/finding/kernels/remove_duplicates.cu"
   "src/finding/kernels/build_tracks.cu"
   "src/finding/kernels/build_tracks.cuh"
+  "src/finding/kernels/inward_pass.cu"
+  "src/finding/kernels/inward_pass.cuh"
   "src/finding/kernels/condense_tracks.cuh"
   "src/finding/kernels/condense_tracks.cu"
   "src/finding/kernels/create_device_detector.cuh"

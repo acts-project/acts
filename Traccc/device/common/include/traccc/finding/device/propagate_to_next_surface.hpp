@@ -17,6 +17,9 @@
 #include "traccc/finding/candidate_link.hpp"
 #include "traccc/finding/finding_config.hpp"
 
+// Detray include(s).
+#include <detray/definitions/navigation.hpp>
+
 // VecMem include(s).
 #include <vecmem/containers/data/vector_view.hpp>
 
@@ -76,6 +79,20 @@ struct propagate_to_next_surface_payload {
   vecmem::data::vector_view<unsigned int> tip_lengths_view;
 
   vecmem::data::vector_view<bound_matrix<default_algebra> > jacobian_view;
+
+  /**
+   * @brief Navigation direction (backward for the inward pass)
+   */
+  detray::navigation::direction direction{
+      detray::navigation::direction::e_forward};
+
+  /**
+   * @brief Run the material interaction on the initial surface at step 0
+   *
+   * Set to @c false if the material of the initial surface is already
+   * included in the input parameters, e.g. for the inward pass
+   */
+  bool notify_on_initial{true};
 };
 
 /// Function for propagating the kalman-updated tracks to the next surface

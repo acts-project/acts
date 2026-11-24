@@ -98,6 +98,12 @@ struct finding_config {
   bool run_pkf = false;
   /// The type of smoother to be run in track finding
   smoother_type run_smoother = smoother_type::e_mbf;
+  /// Run a second, inward CKF pass from the smoothed first measurement of
+  /// every track to the perigee, to find measurements that the seed missed.
+  /// The two segments are joined without a new propagation (two-way track
+  /// finding). Needs the MBF smoother and the CKF (not the PKF).
+  /// @note Device track finding only
+  bool two_way = false;
 
   /// Minimum step length that track should make to reach the next surface. It
   /// should be set higher than the overstep tolerance not to make it stay on

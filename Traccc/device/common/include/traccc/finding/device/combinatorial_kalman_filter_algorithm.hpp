@@ -19,6 +19,7 @@
 #include "traccc/finding/device/find_tracks_payload.hpp"
 #include "traccc/finding/device/gather_best_tips_per_measurement.hpp"
 #include "traccc/finding/device/gather_measurement_votes.hpp"
+#include "traccc/finding/device/inward_pass.hpp"
 #include "traccc/finding/device/progressive_kalman_filter.hpp"
 #include "traccc/finding/device/propagate_to_next_surface.hpp"
 #include "traccc/finding/device/remove_duplicates.hpp"
@@ -41,6 +42,7 @@
 
 // VecMem include(s).
 #include <vecmem/containers/data/vector_buffer.hpp>
+#include <vecmem/containers/vector.hpp>
 
 // System include(s).
 #include <memory>
@@ -262,12 +264,104 @@ class combinatorial_kalman_filter_algorithm
       const measurement_selector::config& calib_cfg,
       const device::build_tracks_payload& payload) const = 0;
 
+  /// Launch the @c prepare_inward_pass kernel
+  ///
+  /// @note Needed only for @c finding_config::two_way. The default
+  ///       implementation throws @c std::logic_error.
+  ///
+  /// @param n_threads The number of threads to launch the kernel with
+  /// @param payload The payload for the kernel
+  ///
+  virtual void prepare_inward_pass_kernel(
+      unsigned int n_threads,
+      const device::prepare_inward_pass_payload& payload) const;
+
+  /// Launch the @c map_inward_tips kernel
+  ///
+  /// @note Needed only for @c finding_config::two_way. The default
+  ///       implementation throws @c std::logic_error.
+  ///
+  /// @param n_threads The number of threads to launch the kernel with
+  /// @param payload The payload for the kernel
+  ///
+  virtual void map_inward_tips_kernel(
+      unsigned int n_threads,
+      const device::map_inward_tips_payload& payload) const;
+
+  /// Launch the @c join_inward_tracks kernel
+  ///
+  /// @note Needed only for @c finding_config::two_way. The default
+  ///       implementation throws @c std::logic_error.
+  ///
+  /// @param n_threads The number of threads to launch the kernel with
+  /// @param calib_cfg The measurement selector calibration configuration
+  /// @param payload The payload for the kernel
+  ///
+  virtual void join_inward_tracks_kernel(
+      unsigned int n_threads, const measurement_selector::config& calib_cfg,
+      const device::join_inward_tracks_payload& payload) const;
+
   virtual move_only_any create_device_detector(
       const detector_buffer& det) const = 0;
 
   /// @}
 
  private:
+  /// Links, tips and MBF smoother data of one CKF pass
+  struct ckf_pass_result;
+
+  /// Run the CKF steps of one pass
+  ///
+  /// @param cfg The configuration of this pass
+  /// @param det The detector object
+  /// @param device_detector The device detector object
+  /// @param bfield The magnetic field object
+  /// @param measurements All measurements in an event
+  /// @param n_measurements The number of measurements in the event
+  /// @param meas_ranges The measurement ranges per surface
+  /// @param in_params The start parameters (one per seed)
+  /// @param n_seeds The number of seeds
+  /// @param inward_tracks If set, run the inward pass from the smoothed first
+  ///                      state of these tracks: The pass starts with a
+  ///                      backward propagation step
+  /// @return The links, tips and MBF smoother data of the pass
+  ///
+  ckf_pass_result run_ckf_pass(
+      const finding_config& cfg, const detector_buffer& det,
+      const move_only_any& device_detector, const magnetic_field& bfield,
+      const edm::measurement_collection::const_view& measurements,
+      unsigned int n_measurements,
+      vecmem::data::vector_buffer<unsigned int>& meas_ranges,
+      bound_track_parameters_collection_types::buffer&& in_params,
+      unsigned int n_seeds,
+      const edm::track_container<default_algebra>::const_view* inward_tracks)
+      const;
+
+  /// Run the inward pass and join it to the tracks of the outward pass
+  ///
+  /// @param det The detector object
+  /// @param device_detector The device detector object
+  /// @param bfield The magnetic field object
+  /// @param measurements All measurements in an event
+  /// @param n_measurements The number of measurements in the event
+  /// @param meas_ranges The measurement ranges per surface
+  /// @param outward The links and MBF data of the outward pass
+  /// @param outward_tracks The smoothed tracks of the outward pass
+  /// @param outward_track_sizes The number of states per outward track
+  /// @param state_links The link index per track state of the outward pass
+  /// @return The joined tracks
+  ///
+  edm::track_container<default_algebra>::buffer run_inward_pass(
+      const detector_buffer& det, const move_only_any& device_detector,
+      const magnetic_field& bfield,
+      const edm::measurement_collection::const_view& measurements,
+      unsigned int n_measurements,
+      vecmem::data::vector_buffer<unsigned int>& meas_ranges,
+      const ckf_pass_result& outward,
+      const edm::track_container<default_algebra>::buffer& outward_tracks,
+      const vecmem::vector<unsigned int>& outward_track_sizes,
+      const vecmem::data::vector_buffer<unsigned int>& state_links) const;
+
   /// Internal data type
   struct data;
   /// Pointer to internal data

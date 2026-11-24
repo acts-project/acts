@@ -97,6 +97,11 @@ track_finding::track_finding() : interface("Track Finding Options") {
       "finding-run-smoother",
       po::value(&m_config.run_smoother)->default_value(m_config.run_smoother),
       "Configure the smoother [none, MBF, Kalman]");
+  m_desc.add_options()(
+      "finding-two-way",
+      po::value(&m_config.two_way)->default_value(m_config.two_way),
+      "Whether to run an inward pass to the perigee after the outward pass "
+      "(needs the MBF smoother, device track finding only)");
   m_desc.add_options()("initial-links-per-seed",
                        po::value(&m_config.initial_links_per_seed)
                            ->default_value(m_config.initial_links_per_seed),
@@ -167,6 +172,8 @@ std::unique_ptr<configuration_printable> track_finding::as_printable() const {
   os << m_config.run_smoother;
   cat->add_child(
       std::make_unique<configuration_kv_pair>("Run smoother", os.str()));
+  cat->add_child(std::make_unique<configuration_kv_pair>(
+      "Two-way", m_config.two_way ? "true" : "false"));
   cat->add_child(std::make_unique<configuration_kv_pair>(
       "Initial links per seed",
       std::to_string(m_config.initial_links_per_seed)));

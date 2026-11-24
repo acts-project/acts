@@ -54,6 +54,10 @@ struct build_tracks_payload {
   bound_matrix<default_algebra>* jacobian_ptr = nullptr;
   bound_track_parameters_collection_types::view link_predicted_parameter_view;
   bound_track_parameters_collection_types::view link_filtered_parameter_view;
+  /**
+   * @brief Optional output: the link index of every track state (MBF only)
+   */
+  vecmem::data::vector_view<unsigned int> state_link_view;
 };
 
 /// Function for building full tracks from the link container:

@@ -18,6 +18,7 @@
 #include "./kernels/find_tracks.cuh"
 #include "./kernels/gather_best_tips_per_measurement.cuh"
 #include "./kernels/gather_measurement_votes.cuh"
+#include "./kernels/inward_pass.cuh"
 #include "./kernels/progressive_kalman_filter.hpp"
 #include "./kernels/propagate_to_next_surface.hpp"
 #include "./kernels/remove_duplicates.cuh"
@@ -359,6 +360,49 @@ void combinatorial_kalman_filter_algorithm::build_tracks_kernel(
   kernels::build_tracks<<<deviceBlocks, deviceThreads, 0,
                           details::get_stream(stream())>>>(run_mbf_smoother,
                                                            calib_cfg, payload);
+  TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
+}
+
+void combinatorial_kalman_filter_algorithm::prepare_inward_pass_kernel(
+    unsigned int n_threads,
+    const device::prepare_inward_pass_payload& payload) const {
+  // Establish the kernel launch parameters.
+  const unsigned int deviceThreads = warp_size() * 2;
+  const unsigned int deviceBlocks =
+      (n_threads + deviceThreads - 1) / deviceThreads;
+
+  // Launch the kernel.
+  kernels::prepare_inward_pass<<<deviceBlocks, deviceThreads, 0,
+                                 details::get_stream(stream())>>>(payload);
+  TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
+}
+
+void combinatorial_kalman_filter_algorithm::map_inward_tips_kernel(
+    unsigned int n_threads,
+    const device::map_inward_tips_payload& payload) const {
+  // Establish the kernel launch parameters.
+  const unsigned int deviceThreads = warp_size() * 2;
+  const unsigned int deviceBlocks =
+      (n_threads + deviceThreads - 1) / deviceThreads;
+
+  // Launch the kernel.
+  kernels::map_inward_tips<<<deviceBlocks, deviceThreads, 0,
+                             details::get_stream(stream())>>>(payload);
+  TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
+}
+
+void combinatorial_kalman_filter_algorithm::join_inward_tracks_kernel(
+    unsigned int n_threads, const measurement_selector::config& calib_cfg,
+    const device::join_inward_tracks_payload& payload) const {
+  // Establish the kernel launch parameters.
+  const unsigned int deviceThreads = warp_size() * 2;
+  const unsigned int deviceBlocks =
+      (n_threads + deviceThreads - 1) / deviceThreads;
+
+  // Launch the kernel.
+  kernels::join_inward_tracks<<<deviceBlocks, deviceThreads, 0,
+                                details::get_stream(stream())>>>(calib_cfg,
+                                                                 payload);
   TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
 }
 
