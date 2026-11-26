@@ -267,7 +267,7 @@ class FitTestSpacePoint {
         Acts::square(halfLength);
   }
 
- private:
+ protected:
   Vector3 m_position{Vector3::Zero()};
   Vector3 m_sensorDir{Vector3::UnitX()};
   Vector3 m_toNextSen{Vector3::UnitY()};
