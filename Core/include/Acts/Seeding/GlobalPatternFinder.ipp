@@ -12,65 +12,78 @@
 
 #include "Acts/Definitions/Units.hpp"
 #include "Acts/Seeding/detail/CompSpacePointAuxiliaries.hpp"
-#include "Acts/Utilities/Helpers.hpp"
 #include "Acts/Utilities/VectorHelpers.hpp"
 #include "Acts/Utilities/detail/periodic.hpp"
 
 namespace Acts::Experimental::detail {
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-template <PatternSeedSelector<Hit_t, Topology_t> SeedSelector_t>
-std::vector<
-    typename GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::OutputPattern>
-GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::findPatterns(
-    const GeometryContext& gctx, const SearchTree_t& treeData,
-    const SeedSelector_t& seedSelector,
-    const BeamspotInfo& beamspotInfo) const {
-  PatternStateAuxVec patterns{
-      findPatternsInEta(gctx, treeData, seedSelector, beamspotInfo)};
-  /// Without the phi-only hit search, the phi layers come only from eta hits
-  /// that also measure phi: apply the same minimum phi layer cut
-  std::erase_if(patterns, [this](const PatternStateAux& pat) {
-    return !passPhiLayerCut(pat);
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+GlobalPatternFinder<Hit_t, Sector_t, nGroups>::GlobalPatternFinder(
+    Config&& config, std::unique_ptr<const Logger> outputLogger)
+    : m_cfg{std::move(config)}, m_logger{std::move(outputLogger)} {
+  static_assert(std::is_move_assignable_v<PatternStateAux>);
+  static_assert(std::is_move_constructible_v<PatternStateAux>);
+  static_assert(std::is_copy_assignable_v<PatternStateAux>);
+  static_assert(std::is_copy_constructible_v<PatternStateAux>);
+  static_assert(std::is_nothrow_move_constructible_v<PatternStateAux>);
+  static_assert(std::is_nothrow_move_assignable_v<PatternStateAux>);
+  
+  if (!m_cfg.layerOrder.connected()) {
+    throw std::invalid_argument("layerOrder must be connected");
+  }
+  if (!m_cfg.groupIndex.connected() || !m_cfg.isPrecision.connected()) {
+    throw std::invalid_argument("groupIndex and isPrecision must be connected");
+  }
+  if (!m_cfg.goodForSeeding.connected()) {
+    throw std::invalid_argument("goodForSeeding must be connected");
+  }
+  if (!m_cfg.thetaSearchWindow.connected()) {
+    throw std::invalid_argument("thetaSearchWindow must be connected");
+  }
+  if (!m_cfg.hitOverlap.connected()) {
+    ACTS_INFO(__func__ << "() hit overlap delegate is not connected, "
+                  "using default implementation");
+    m_cfg.hitOverlap.template connect<&defaultHitOverlap>();
+  }
+}
+
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+auto GlobalPatternFinder<Hit_t, Sector_t, nGroups>::findPatterns(
+    SearchEntries_t searchEntries,
+    const BeamspotInfo& beamspotInfo) const -> std::vector<OutputPattern> {
+  /// Sort the entries by sector and theta: the candidates of a seed are a
+  /// contiguous range
+  std::ranges::stable_sort(searchEntries, std::less{}, [](const SearchEntry& e) {
+    return std::make_pair(e.sector, e.theta);
   });
+  PatternStateAuxVec patterns{findPatternsInEta(searchEntries, beamspotInfo)};
+  if (m_cfg.phiOnlyHits.connected()) {
+    /// Remove the patterns that do not have enough phi layers and add phi-only
+    /// hits to the others
+    addPhiOnlyHits(beamspotInfo, patterns);
+  } else {
+    /// Without the phi-only hit search, the phi layers come only from eta hits
+    /// that also measure phi: apply the same minimum phi layer cut
+    std::erase_if(patterns, [this](const PatternStateAux& pat) {
+      return !passPhiLayerCut(pat);
+    });
+  }
   return convertToPattern(std::move(patterns));
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-template <PatternSeedSelector<Hit_t, Topology_t> SeedSelector_t,
-          OnlyPhiHitsProvider<Hit_t, Topology_t, Sector_t> OnlyPhiProvider_t>
-std::vector<
-    typename GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::OutputPattern>
-GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::findPatterns(
-    const GeometryContext& gctx, const SearchTree_t& treeData,
-    const SeedSelector_t& seedSelector,
-    const OnlyPhiProvider_t& onlyPhiProvider,
-    const BeamspotInfo& beamspotInfo) const {
-  PatternStateAuxVec patterns{
-      findPatternsInEta(gctx, treeData, seedSelector, beamspotInfo)};
-  /// Add phi-only hits to the patterns and remove those that do not have enough
-  /// phi layers afterwards
-  addPhiOnlyHits(gctx, beamspotInfo, onlyPhiProvider, patterns);
-  return convertToPattern(std::move(patterns));
-}
-
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-template <PatternSeedSelector<Hit_t, Topology_t> SeedSelector_t>
-std::vector<
-    typename GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::PatternStateAux>
-GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::findPatternsInEta(
-    const GeometryContext& gctx, const SearchTree_t& orderedSpacepoints,
-    const SeedSelector_t& seedSelector,
-    const BeamspotInfo& beamspotInfo) const {
-  constexpr auto thetaIdx{Acts::toUnderlying(HitCoords::eTheta)};
-  constexpr auto sectorIdx{Acts::toUnderlying(HitCoords::eSector)};
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+auto GlobalPatternFinder<Hit_t, Sector_t, nGroups>::findPatternsInEta(
+    const SearchEntries_t& searchEntries,
+    const BeamspotInfo& beamspotInfo) const -> PatternStateAuxVec {
+  /// Sector and theta of an entry, the sort key of the search entries
+  auto entryKey = [](const SearchEntry& e) { return std::make_pair(e.sector, e.theta); };
 
   /// Define candidate hit buffer
   std::vector<OrderedHit> orderedHits{};
-  orderedHits.reserve(Topology_t::nGroups * 15);
+  orderedHits.reserve(nGroups * 15);
 
   /// Define two PatternStateAux buffers to avoid reallocations
   PatternStateAuxVec startPatternBuff{}, endPatternBuff{};
@@ -80,51 +93,51 @@ GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::findPatternsInEta(
   PatternStateAuxVec outPatterns{};
   outPatterns.reserve(10);
 
-  /// We try to build a pattern in eta starting from every hit in the tree
-  for (const auto& [seedCoords, seedPtr] : orderedSpacepoints) {
+  /// We try to build a pattern in eta starting from every search entry
+  for (const SearchEntry& seedEntry : searchEntries) {
     /// Get the seed hit
+    const Hit_t* seedPtr{seedEntry.hit};
     const Hit_t& seed{*seedPtr};
-    if (!seedSelector.goodForSeeding(seed)) {
+    if (!m_cfg.goodForSeeding(seed)) {
       continue;
     }
     ACTS_VERBOSE(__func__ << "() New seed hit "
-                          << Acts::toString(seed.spacePoint())
-                          << " , coordinates [" << seedCoords[sectorIdx] << ", "
-                          << seedCoords[thetaIdx] << "]");
+                          << Acts::toString(seed)
+                          << " , coordinates [" << static_cast<int>(seedEntry.sector) << ", "
+                          << seedEntry.theta << "]");
 
     /// Check how many existing patterns contain this hit
-    if (countPatterns(outPatterns, seed, seedCoords) >= m_cfg.maxSeedAttempts) {
+    if (countPatterns(outPatterns, seed, seedEntry) >= m_cfg.maxSeedAttempts) {
       ACTS_VERBOSE(__func__
                    << "() Seed has already been used in "
                    << static_cast<int>(
-                          countPatterns(outPatterns, seed, seedCoords))
+                          countPatterns(outPatterns, seed, seedEntry))
                    << " patterns, which is above the limit - skip this seed.");
       continue;
     }
     /// Define the search range.
-    const auto& windowPerGroup{seedSelector.thetaSearchWindow(seed)};
+    const auto& windowPerGroup{m_cfg.thetaSearchWindow(seed)};
     const double thetaHalfWindow{std::ranges::max(windowPerGroup)};
 
-    typename SearchTree_t::range_t selectRange{};
-    /// The sector coordinate is an integer index: +-0.1 selects only the seed
-    /// sector
-    selectRange[sectorIdx].shrink(seedCoords[sectorIdx] - 0.1,
-                                  seedCoords[sectorIdx] + 0.1);
-    selectRange[thetaIdx].shrink(seedCoords[thetaIdx] - thetaHalfWindow,
-                                 seedCoords[thetaIdx] + thetaHalfWindow);
+    /// The entries of the seed sector with theta in [theta - window, theta + window)
+    const auto first{std::ranges::lower_bound(
+        searchEntries, std::make_pair(seedEntry.sector, seedEntry.theta - thetaHalfWindow),
+        std::less{}, entryKey)};
+    const auto last{std::ranges::lower_bound(
+        first, searchEntries.end(),
+        std::make_pair(seedEntry.sector, seedEntry.theta + thetaHalfWindow),
+        std::less{}, entryKey)};
 
     /// Search for compatible spacepoints with the seed and check if there are
     /// enough to build a pattern
     orderedHits.clear();
-    orderedSpacepoints.rangeSearchMapDiscard(
-        selectRange,
-        [&](const SearchTree_t::coordinate_t& coords, const Hit_t* hit) {
-          if (Acts::abs(coords[thetaIdx] - seedCoords[thetaIdx]) >
-              windowPerGroup[Topology_t::groupIndex(*hit)]) {
-            return;  // skip hits outside the theta search window
-          }
-          orderedHits.emplace_back(hit, 0u);
-        });
+    for (const SearchEntry& entry : std::ranges::subrange(first, last)) {
+      const std::uint8_t group{m_cfg.groupIndex(*entry.hit)};
+      if (Acts::abs(entry.theta - seedEntry.theta) > windowPerGroup[group]) {
+        continue;  // skip hits outside the theta search window
+      }
+      orderedHits.emplace_back(entry.hit, 0u, group, m_cfg.isPrecision(*entry.hit));
+    }
     if (orderedHits.size() <
         m_cfg.minStripEtaLayers + m_cfg.minPrecisionLayers) {
       ACTS_VERBOSE(__func__
@@ -134,11 +147,10 @@ GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::findPatternsInEta(
     }
     /// Check that at least minGroups groups contain minGroupLayers candidate
     /// hits each
-    std::array<std::uint8_t, Topology_t::nGroups> groupCounts{};
+    std::array<std::uint8_t, nGroups> groupCounts{};
     std::uint8_t nValidGroups{0u};
     for (const OrderedHit& c : orderedHits) {
-      const std::uint8_t groupIdx{Topology_t::groupIndex(*c)};
-      if (++groupCounts[groupIdx] == m_cfg.minGroupLayers) {
+      if (++groupCounts[c.groupIdx] == m_cfg.minGroupLayers) {
         ++nValidGroups;
       }
       if (nValidGroups >= m_cfg.minGroups) {
@@ -152,22 +164,16 @@ GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::findPatternsInEta(
                    << " groups, below the minimum required - skip seed.");
       continue;
     }
-    /// Sort the compatible spacepoints by global logical layer and, if they
-    /// are on the same layer, by their position along the bending coordinate
-    std::ranges::sort(orderedHits, [&](const OrderedHit& c1,
-                                       const OrderedHit& c2) {
-      const std::weak_ordering layerOrder{Topology_t::compareLayers(*c1, *c2)};
-      if (std::is_eq(layerOrder)) {
-        return c1->spacePoint().localPosition().y() <
-               c2->spacePoint().localPosition().y();
-      }
-      return std::is_lt(layerOrder);
+    /// Sort the compatible spacepoints by global logical layer. The sort is
+    /// stable: the hits on the same layer keep the order of the search tree
+    std::ranges::stable_sort(orderedHits, [&](const OrderedHit& c1,
+                                              const OrderedHit& c2) {
+      return std::is_lt(m_cfg.layerOrder(*c1, *c2));
     });
-    /// Assign global layer number. This will avoid re-computing it many times
-    /// later
+    /// Assign global layer number.
     for (std::size_t i = 1; i < orderedHits.size(); ++i) {
       orderedHits[i].globLayer = orderedHits[i - 1].globLayer +
-                                 std::is_neq(Topology_t::compareLayers(
+                                 std::is_neq(m_cfg.layerOrder(
                                      *orderedHits[i - 1], *orderedHits[i]));
     }
     if (orderedHits.back().globLayer + 1u <
@@ -193,12 +199,12 @@ GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::findPatternsInEta(
     assert(seedItr != orderedHits.end());
     const OrderedHit& seedCand{*seedItr};
 
-    /// m_cfg is sliced on purpose: only the PatternStateAux::Config part
-    /// is copied into the pattern state
+    /// The pattern state keeps a pointer to the PatternStateAux::Config base
+    /// of m_cfg
     PatternStateAux patternSeed{
-        gctx, seedCand,
-        static_cast<typename Sector_t::Index_t>(seedCoords[sectorIdx]), m_cfg,
-        m_logger.get()};
+        seedCand,
+        seedEntry.sector, m_cfg,
+        logger()};
 
     /// @brief Helper function to extend a given pattern with a set of hits. We can have pattern
     ///         branching when a pattern is compatible with multiple hits on the
@@ -221,7 +227,7 @@ GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::findPatternsInEta(
         if (testHit.globLayer == seedCand.globLayer) {
           continue;  // skip hits on the same layer as the seed
         }
-        extendPatterns(gctx, startPatternBuff, endPatternBuff, testHit,
+        extendPatterns(startPatternBuff, endPatternBuff, testHit,
                        beamspotInfo);
         /// Swap the buffers for the next iteration
         std::swap(startPatternBuff, endPatternBuff);
@@ -237,13 +243,13 @@ GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::findPatternsInEta(
           /// We need to update the last inserted hit and line anchor when the
           /// search direction is inverted
           pat.lastInsertedHit = seedCand;
-          pat.moveLineAnchorHit(seedCand);
+          pat.resetLineAnchorHit(seedCand);
         } else if (!passPatternCuts(pat)) {
           continue;
         }
-        pat.syncState(gctx, beamspotInfo);
+        pat.syncState(beamspotInfo);
         /// Resolve patterns produced from the same pattern seed
-        insertIfBest(gctx, result, std::move(pat));
+        insertIfBest(result, std::move(pat));
       }
       return result;
     };
@@ -270,13 +276,13 @@ GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::findPatternsInEta(
                            /*isForward*/ false, std::move(pat))) {
         /// Resolve siblings produced by different backward searches (one for
         /// each forward pattern)
-        insertIfBest(gctx, backwardExtended, std::move(backwardCand));
+        insertIfBest(backwardExtended, std::move(backwardCand));
       }
     }
     /// Siblings are now mutually non-overlapping: insert the survivors into the
     /// output
     for (PatternStateAux& pat : backwardExtended) {
-      if (insertIfBest(gctx, outPatterns, std::move(pat))) {
+      if (insertIfBest(outPatterns, std::move(pat))) {
         ACTS_VERBOSE(__func__ << "() Added new pattern "
                               << PatternStateAux::detailed(outPatterns.back()));
       } else {
@@ -291,10 +297,11 @@ GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::findPatternsInEta(
                         << " patterns in eta.");
   return outPatterns;
 }
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-void GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::extendPatterns(
-    const Acts::GeometryContext& gctx, PatternStateAuxVec& startPatterns,
+
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+void GlobalPatternFinder<Hit_t, Sector_t, nGroups>::extendPatterns(
+    PatternStateAuxVec& startPatterns,
     PatternStateAuxVec& endPatterns, const OrderedHit& testHit,
     const BeamspotInfo& beamSpot) const {
   endPatterns.clear();
@@ -325,8 +332,8 @@ void GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::extendPatterns(
     }
     /// Check the pattern has not already missed too many layers compared to
     /// other patterns.
-    if (Topology_t::groupIndex(*pat.lastInsertedHit) ==
-            Topology_t::groupIndex(*testHit) &&
+    if (pat.lastInsertedHit.groupIdx ==
+            testHit.groupIdx &&
         missedLayers(pat) >
             std::max(m_cfg.maxMissLayersInGroup, minMissedLayers)) {
       ACTS_VERBOSE(__func__
@@ -366,7 +373,7 @@ void GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::extendPatterns(
     /// Check angular compatibility of the test hit and the pattern
     ACTS_VERBOSE(__func__ << "() " << PatternStateAux::brief(pat));
     const auto [decision,
-                testRes]{checkLineCompatibility(gctx, pat, testHit, beamSpot)};
+                testRes]{checkLineCompatibility(pat, testHit, beamSpot)};
     switch (decision) {
       case LineTestDecision::eAddHit: {
         /// TO DO: Study feasibility of loosening the criteria for
@@ -453,19 +460,18 @@ void GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::extendPatterns(
   }
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::LineTestResult_t
-GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::checkLineCompatibility(
-    const GeometryContext& gctx, PatternStateAux& pat,
-    const OrderedHit& testHit, const BeamspotInfo& beamSpot) const {
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+auto GlobalPatternFinder<Hit_t, Sector_t, nGroups>::checkLineCompatibility(
+    PatternStateAux& pat,
+    const OrderedHit& testHit, const BeamspotInfo& beamSpot) const -> LineTestResult_t {
   const bool searchInNewLayer{testHit.globLayer !=
                               pat.lastInsertedHit.globLayer};
   if (searchInNewLayer) {
-    pat.syncState(gctx, beamSpot);
+    pat.syncState(beamSpot);
   }
-  if (testHit->spacePoint().measuresLoc0() &&
-      !isPhiCompatible(pat, testHit->globalPosition(gctx))) {
+  if (testHit->measuresLoc0() &&
+      !isPhiCompatible(pat, testHit->localPosition())) {
     return std::make_pair(LineTestDecision::eRejectHit, LineTestRes{});
   }
 
@@ -473,17 +479,17 @@ GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::checkLineCompatibility(
   ///  @param decision The decision for the test result if the residual is within the acceptance window
   ///  @return The test result
   auto makeResult = [&](const LineTestDecision decision) -> LineTestResult_t {
-    LineTestRes res{pat.computeLineResidual(gctx, testHit, beamSpot)};
+    LineTestRes res{pat.computeLineResidual(testHit, beamSpot)};
     double accWindow{(res.nDof == 1u ? m_cfg.nResidualSigma : m_cut2Dof) *
                      res.sigma};
     /// Loosen the window when we use the beamspot or when we are looking for
     /// hits in a new group, as the straight line approximation becomes less
     /// accurate on large distances. TO DO: investigate this further
-    const auto testHitGroup{Topology_t::groupIndex(*testHit)};
+    const auto testHitGroup{testHit.groupIdx};
     const bool searchInNewGroup{testHitGroup !=
-                                Topology_t::groupIndex(*pat.lastInsertedHit)};
+                                pat.lastInsertedHit.groupIdx};
     if (pat.useBeamspot || searchInNewGroup ||
-        (testHitGroup != Topology_t::groupIndex(*pat.prevLayerHit) &&
+        (testHitGroup != pat.prevLayerHit.groupIdx &&
          !searchInNewLayer)) {
       accWindow *= m_cfg.loosenAcceptanceFactor;
     }
@@ -510,8 +516,8 @@ GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::checkLineCompatibility(
   /// Same layer, one precision and one non-precision hit: decide whether they
   /// are the same crossing (keep only the precision hit) or whether both
   /// hypotheses must be kept (branch).
-  const bool testPrec{testHit->isPrecision()};
-  const bool lastPrec{pat.lastInsertedHit->isPrecision()};
+  const bool testPrec{testHit.isPrecision};
+  const bool lastPrec{pat.lastInsertedHit.isPrecision};
   if (testPrec != lastPrec) {
     ACTS_VERBOSE(__func__ << "() Test hit on same layer as last inserted hit "
                              "with different precision - check compatibility.");
@@ -548,9 +554,9 @@ GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::checkLineCompatibility(
   return makeResult(LineTestDecision::eBranchPattern);
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::isPhiCompatible(
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+bool GlobalPatternFinder<Hit_t, Sector_t, nGroups>::isPhiCompatible(
     const PatternStateAux& pat, const Vector3& pos) const {
   /// We check that the test hit is compatible with the pattern phi, if
   /// available. If not, we check that the test hit is in the same pattern
@@ -577,9 +583,9 @@ bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::isPhiCompatible(
   return true;
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::passPatternCuts(
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+bool GlobalPatternFinder<Hit_t, Sector_t, nGroups>::passPatternCuts(
     const PatternStateAux& pat) const {
   /// Check that the pattern meets the minimum requirements for trigger and
   /// precision layers
@@ -606,9 +612,9 @@ bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::passPatternCuts(
   return true;
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::passPhiLayerCut(
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+bool GlobalPatternFinder<Hit_t, Sector_t, nGroups>::passPhiLayerCut(
     const PatternStateAux& pat) const {
   if (pat.nPhiLayers < m_cfg.minPhiLayers) {
     ACTS_VERBOSE(
@@ -621,14 +627,13 @@ bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::passPhiLayerCut(
   return true;
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::insertIfBest(
-    const GeometryContext& gctx, PatternStateAuxVec& patterns,
-    PatternStateAux&& cand) const {
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+bool GlobalPatternFinder<Hit_t, Sector_t, nGroups>::insertIfBest(
+    PatternStateAuxVec& patterns, PatternStateAux&& cand) const {
   std::vector<std::size_t> losers{};
   for (const auto& [otherIdx, other] : Acts::enumerate(patterns)) {
-    if (!areOverlapping(gctx, other, cand)) {
+    if (!areOverlapping(other, cand)) {
       continue;
     }
     if (isBetterOverlap(other, cand)) {
@@ -652,11 +657,10 @@ bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::insertIfBest(
   return true;
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::areOverlapping(
-    const GeometryContext& gctx, const PatternStateAux& a,
-    const PatternStateAux& b) const {
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+bool GlobalPatternFinder<Hit_t, Sector_t, nGroups>::areOverlapping(
+    const PatternStateAux& a, const PatternStateAux& b) const {
   /// Check first the geometrical overlap
   if (!a.sector.isNeighbour(b.sector)) {
     return false;
@@ -668,7 +672,7 @@ bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::areOverlapping(
   /// Common reference radius: where the patterns actually live, e.g. the anchor
   /// hit of either one.
   const double refR{
-      a.lineAnchorHit->globalPosition(gctx).template head<2>().norm()};
+      a.lineAnchorHit->localPosition().template head<2>().norm()};
   if (a.nPhiLayers > 1 && b.nPhiLayers > 1) {
     if (Acts::abs(Acts::detail::difference_periodic(
             a.phiAtRadius(refR), b.phiAtRadius(refR), 2. * std::numbers::pi)) >
@@ -687,7 +691,7 @@ bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::areOverlapping(
   /// If we reach here, the patterns can overlap geometrically, so check the hit
   /// content
   std::size_t nSharedHits{0}, nSharedGroups{0}, nCommonGroups{0};
-  for (std::size_t st{0u}; st < Topology_t::nGroups; ++st) {
+  for (std::size_t st{0u}; st < nGroups; ++st) {
     const auto& hitsA{a.hitsPerGroup[st]};
     const auto& hitsB{b.hitsPerGroup[st]};
     if (hitsA.empty() || hitsB.empty()) {
@@ -696,8 +700,8 @@ bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::areOverlapping(
     ++nCommonGroups;
     const std::size_t nSharedInGroup =
         std::ranges::count_if(hitsA, [&](const OrderedHit& hitA) {
-          return std::ranges::any_of(hitsB, [&hitA](const OrderedHit& hitB) {
-            return hitA == hitB || hitA->overlaps(*hitB);
+          return std::ranges::any_of(hitsB, [&](const OrderedHit& hitB) {
+            return hitA == hitB || m_cfg.hitOverlap(*hitA, *hitB);
           });
         });
     nSharedHits += nSharedInGroup;
@@ -714,9 +718,9 @@ bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::areOverlapping(
          nSharedGroups >= std::min<std::size_t>(m_cfg.minGroups, nCommonGroups);
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::isBetterOverlap(
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+bool GlobalPatternFinder<Hit_t, Sector_t, nGroups>::isBetterOverlap(
     const PatternStateAux& a, const PatternStateAux& b) const {
   if (a.isOverlap != b.isOverlap) {
     return b.isOverlap;
@@ -745,9 +749,9 @@ bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::isBetterOverlap(
   return nLayerDiff > 0;
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::isBetterBranch(
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+bool GlobalPatternFinder<Hit_t, Sector_t, nGroups>::isBetterBranch(
     const PatternStateAux& a, const PatternStateAux& b) {
   if (a.isOverlap != b.isOverlap) {
     return b.isOverlap;
@@ -761,161 +765,222 @@ bool GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::isBetterBranch(
   return a.getMeanResidual2() < b.getMeanResidual2();
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-unsigned GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::countPatterns(
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+bool GlobalPatternFinder<Hit_t, Sector_t, nGroups>::defaultHitOverlap(
+    const Hit_t& a, const Hit_t& b) {
+  return std::addressof(a) == std::addressof(b);
+}
+
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+unsigned GlobalPatternFinder<Hit_t, Sector_t, nGroups>::countPatterns(
     const PatternStateAuxVec& patterns, const Hit_t& seed,
-    const SearchTree_t::coordinate_t& seedCoords) const {
-  constexpr auto thetaIdx{Acts::toUnderlying(HitCoords::eTheta)};
-  constexpr auto sectorIdx{Acts::toUnderlying(HitCoords::eSector)};
+    const SearchEntry& seedEntry) const {
   return std::ranges::count_if(patterns, [&](const PatternStateAux& pattern) {
-    if (Acts::abs(pattern.patTheta - seedCoords[thetaIdx]) >
+    if (Acts::abs(pattern.patTheta - seedEntry.theta) >
             m_cfg.maxThetaSizeOverlap ||
-        !pattern.sector.isNeighbour(Sector_t{
-            static_cast<typename Sector_t::Index_t>(seedCoords[sectorIdx])})) {
+        !pattern.sector.isNeighbour(Sector_t{seedEntry.sector})) {
       return false;
     }
-    return pattern.isInPattern(seed);
+    return pattern.isInPattern(seed, m_cfg.groupIndex(seed));
   });
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-std::uint8_t GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::countGoodGroups(
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+std::uint8_t GlobalPatternFinder<Hit_t, Sector_t, nGroups>::countGoodGroups(
     const PatternStateAux& pat) const {
   return std::ranges::count_if(pat.hitsPerGroup, [this](const auto& hits) {
     return hits.size() >= m_cfg.minGroupLayers;
   });
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-template <OnlyPhiHitsProvider<Hit_t, Topology_t, Sector_t> OnlyPhiProvider_t>
-void GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::addPhiOnlyHits(
-    const GeometryContext& gctx, const BeamspotInfo& beamspotInfo,
-    const OnlyPhiProvider_t& onlyPhiProvider,
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+void GlobalPatternFinder<Hit_t, Sector_t, nGroups>::addPhiOnlyHits(
+    const BeamspotInfo& beamspotInfo,
     PatternStateAuxVec& patterns) const {
+  using namespace Acts::UnitLiterals;
+  /// Tolerance on the strip edges
+  constexpr double margin{10._mm};
+
   PatternStateAuxVec survivingPatterns{};
   survivingPatterns.reserve(patterns.size());
   for (PatternStateAux& pat : patterns) {
-    /// We look for phi-only hits in the buckets associated with the pattern
+    /// Phi-only hits refine the phi of the pattern, but cannot make it pass the
+    /// minimum number of phi layers on their own: the cut is applied to the phi
+    /// layers of the pattern hits, before the search
+    if (!passPhiLayerCut(pat)) {
+      continue;
+    }
+    /// We look for phi-only hits in the regions of the pattern hits
     ACTS_VERBOSE(__func__ << "() Search for phi-only hits for pattern: "
                           << PatternStateAux::brief(pat));
 
     std::optional<std::uint8_t> patternLineGroup{std::nullopt};
+    /// Phi-only hits accepted in the current bucket. They are all tested against
+    /// the same bending plane and merged into the pattern at the end of the
+    /// bucket, so that an accepted hit does not bias the test of the next ones.
+    /// Each candidate is stored with its pull w.r.t. that plane.
+    std::vector<std::pair<typename PatternStateAux::PhiOnlyHit, double>>
+        candidates{};
+    /// Pull of a phi-only hit w.r.t. the current bending plane
+    auto phiPull = [&pat](const Hit_t& hit, const Vector3& crossPos) {
+      const LineTestRes res{pat.phiHitResidual(hit, crossPos)};
+      return Acts::abs(res.residual) / res.sigma;
+    };
 
-    std::array<std::vector<Hit_t>, Topology_t::nGroups> phiHitsPerGroup{
-        onlyPhiProvider.getPhiOnlyHits(pat, gctx)};
-
-    for (auto [group, bucket] : Acts::enumerate(phiHitsPerGroup)) {
-      for (Hit_t& newHit : bucket) {
-        ACTS_VERBOSE(__func__ << "() *** Test phi-only hit "
-                              << Acts::toString(newHit.spacePoint())
-                              << " in group " << static_cast<int>(group));
-
-        /// Reject hits on a layer where an eta hit already measures phi
-        const auto& groupHits{pat.hitsPerGroup[group]};
-        if (std::ranges::any_of(groupHits, [&](const OrderedHit& h) {
-              return h->spacePoint().measuresLoc0() &&
-                     std::is_eq(Topology_t::compareLayers(*h, newHit));
-            })) {
-          ACTS_VERBOSE(__func__ << "() Found eta hit measuring also phi on "
-                                   "same layer - skip hit.");
+    /// Regions already searched, identified by the data pointer of their phi-only hits
+    std::vector<const Hit_t*> searchedRegions{};
+    for (const auto& [group, groupHits] : Acts::enumerate(pat.hitsPerGroup)) {
+      for (const OrderedHit& refHit : groupHits) {
+        /// The first pattern hit of each region is the reference hit
+        const std::span<const Hit_t> regionHits{m_cfg.phiOnlyHits(*refHit)};
+        if (regionHits.empty() ||
+            std::ranges::find(searchedRegions, regionHits.data()) != searchedRegions.end()) {
           continue;
         }
-
-        if (!patternLineGroup || *patternLineGroup != group) {
-          if (!pat.defineLineAroundHit(gctx, newHit)) {
-            ACTS_VERBOSE(__func__ << "() Invalid projection model for group "
-                                  << group << " - skip hit.");
+        searchedRegions.push_back(regionHits.data());
+        for (const Hit_t& phiHit : regionHits) {
+          /// Phi-only hits do not measure the bending coordinate
+          if (phiHit.measuresLoc1()) {
             continue;
           }
-          patternLineGroup = group;
-        }
-        const auto [crossPos, distOutsideStrip] =
-            pat.phiStripCrossing(gctx, newHit);
-        ACTS_VERBOSE(__func__ << "() Distance of the pattern line crossing "
-                                 "outside the strip: "
-                              << distOutsideStrip);
-        /// Tolerance on the strip edges
-        constexpr double margin{10._mm};
-        if (distOutsideStrip > margin) {
-          ACTS_VERBOSE(__func__ << "() The pattern falls outside the test hit "
-                                   "strip in eta - skip hit.");
-          continue;
-        }
-        if (!isPhiCompatible(pat, crossPos)) {
-          ACTS_VERBOSE(__func__ << "() Phi-only hit not compatible");
-          continue;
-        }
+          const Hit_t& newHit{phiHit};
+          ACTS_VERBOSE(__func__ << "() *** Test phi-only hit "
+                                << Acts::toString(newHit)
+                                << " in group " << static_cast<int>(group));
 
-        /// Keep only the phi-only hit closest to the bending plane on each
-        /// layer
-        if (const auto it = std::ranges::find_if(
-                pat.phiOnlyHits,
-                [&](const typename PatternStateAux::PhiOnlyHit& h) {
-                  return std::is_eq(Topology_t::compareLayers(h.hit, newHit));
-                });
-            it != pat.phiOnlyHits.end()) {
-          if (Acts::abs(pat.angleToBendPlane(it->crossPos)) <
-              Acts::abs(pat.angleToBendPlane(crossPos))) {
-            ACTS_VERBOSE(__func__ << "() A phi hit with better pull exists on "
-                                     "same layer - skip hit.");
+          /// Reject hits on a layer where an eta hit already measures phi
+          if (std::ranges::any_of(groupHits, [&](const OrderedHit& h) {
+                return h->measuresLoc0() &&
+                      std::is_eq(m_cfg.layerOrder(*h, newHit));
+              })) {
+            ACTS_VERBOSE(__func__ << "() Found eta hit measuring also phi on "
+                                    "same layer - skip hit.");
             continue;
           }
-          *it = {std::move(newHit), crossPos};
-        } else {
-          pat.phiOnlyHits.push_back({std::move(newHit), crossPos});
+
+          if (!patternLineGroup || *patternLineGroup != group) {
+            if (!pat.defineLineAroundHit(refHit)) {
+              ACTS_VERBOSE(__func__ << "() Invalid projection model for group "
+                                    << group << " - skip hit.");
+              continue;
+            }
+            patternLineGroup = static_cast<std::uint8_t>(group);
+          }
+          const auto [crossPos, distOutsideStrip] =
+              pat.phiStripCrossing(newHit);
+          ACTS_VERBOSE(__func__ << "() Distance of the pattern line crossing "
+                                  "outside the strip: "
+                                << distOutsideStrip);
+          if (distOutsideStrip > margin) {
+            ACTS_VERBOSE(__func__ << "() The pattern falls outside the test hit "
+                                    "strip in eta - skip hit.");
+            continue;
+          }
+          if (!isPhiCompatible(pat, crossPos)) {
+            ACTS_VERBOSE(__func__ << "() Phi-only hit not compatible");
+            continue;
+          }
+          const double pull{phiPull(newHit, crossPos)};
+          if (pull > m_cfg.nResidualSigma) {
+            ACTS_VERBOSE(__func__ << "() Phi-only hit with pull " << pull
+                                  << " w.r.t. the bending plane - skip hit.");
+            continue;
+          }
+
+          /// Keep only the candidate with the smallest pull on each layer
+          if (const auto it = std::ranges::find_if(
+                  candidates,
+                  [&](const auto& cand) {
+                    return std::is_eq(m_cfg.layerOrder(*cand.first.hit, newHit));
+                  });
+              it != candidates.end()) {
+            if (it->second < pull) {
+              ACTS_VERBOSE(__func__ << "() A phi hit with better pull exists on "
+                                      "same layer - skip hit.");
+              continue;
+            }
+            *it = {{&newHit, crossPos}, pull};
+          } else {
+            candidates.push_back({{&newHit, crossPos}, pull});
+          }
         }
-        pat.updateBendPlane(gctx, beamspotInfo);
+        /// Add the candidates to the pattern one at a time, the most compatible
+        /// first. Each candidate is re-tested against the bending plane and the
+        /// pattern line updated with the previous ones, keeping the hit with the
+        /// smallest pull on each layer.
+        std::ranges::sort(candidates, std::less{},
+                          [](const auto& cand) { return cand.second; });
+        for (auto& [cand, _] : candidates) {
+          const auto [crossPos, distOutsideStrip] =
+              pat.phiStripCrossing(*cand.hit);
+          const double newPull{phiPull(*cand.hit, crossPos)};
+          if (distOutsideStrip > margin || newPull > m_cfg.nResidualSigma) {
+            ACTS_VERBOSE(__func__ << "() Phi-only hit with pull " << newPull
+                                  << " and distance outside the strip "
+                                  << distOutsideStrip
+                                  << " after the update - skip hit.");
+            continue;
+          }
+          if (const auto it = std::ranges::find_if(
+                  pat.phiOnlyHits,
+                  [&](const typename PatternStateAux::PhiOnlyHit& h) {
+                    return std::is_eq(m_cfg.layerOrder(*h.hit, *cand.hit));
+                  });
+              it != pat.phiOnlyHits.end()) {
+            if (phiPull(*it->hit, it->crossPos) < newPull) {
+              continue;
+            }
+            *it = {cand.hit, crossPos};
+          } else {
+            pat.phiOnlyHits.push_back({cand.hit, crossPos});
+          }
+          pat.updateBendPlane(beamspotInfo);
+          /// The line hits are projected again onto the updated bending plane.
+          /// If the lever arm becomes too short, the line is defined again
+          /// around the reference hit: without a valid line the remaining
+          /// candidates cannot be re-tested, so they are dropped.
+          pat.updateLineParameters(BeamspotInfo{});
+          if (pat.useBeamspot && !pat.defineLineAroundHit(refHit)) {
+            ACTS_VERBOSE(__func__ << "() No valid pattern line after the "
+                                     "update - skip the remaining candidates.");
+            patternLineGroup.reset();
+            break;
+          }
+        }
+        candidates.clear();
       }
-    }
-    if (!passPhiLayerCut(pat)) {
-      continue;
     }
     survivingPatterns.push_back(std::move(pat));
   }
   std::swap(patterns, survivingPatterns);
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::GlobalPatternFinder(
-    Config&& config, std::unique_ptr<const Logger> logger)
-    : m_cfg{std::move(config)}, m_logger{std::move(logger)} {
-  static_assert(std::is_move_assignable_v<PatternStateAux>);
-  static_assert(std::is_move_constructible_v<PatternStateAux>);
-  static_assert(std::is_copy_assignable_v<PatternStateAux>);
-  static_assert(std::is_copy_constructible_v<PatternStateAux>);
-  static_assert(std::is_nothrow_move_constructible_v<PatternStateAux>);
-  static_assert(std::is_nothrow_move_assignable_v<PatternStateAux>);
-}
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-typename GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::OutputPattern
-GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::convertToPattern(
-    PatternStateAux&& candidate) const {
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+auto GlobalPatternFinder<Hit_t, Sector_t, nGroups>::convertToPattern(
+    PatternStateAux&& candidate) const -> OutputPattern {
   OutputPattern output{
       static_cast<typename Sector_t::Index_t>(candidate.sector.sector())};
-  for (std::uint8_t g = 0u; g < Topology_t::nGroups; ++g) {
+  for (std::uint8_t g = 0u; g < nGroups; ++g) {
     output.hitsPerGroup[g].reserve(candidate.hitsPerGroup[g].size());
     std::ranges::transform(candidate.hitsPerGroup[g],
                            std::back_inserter(output.hitsPerGroup[g]),
                            [](const OrderedHit& hit) { return hit.hitPtr; });
   }
-  output.phiOnlyHits.reserve(candidate.phiOnlyHits.size());
-  std::ranges::transform(candidate.phiOnlyHits,
-                         std::back_inserter(output.phiOnlyHits),
-                         [](typename PatternStateAux::PhiOnlyHit& phiHit) {
-                           return std::move(phiHit.hit);
-                         });
+  /// The phi-only hits after the eta hits of their group
+  for (const typename PatternStateAux::PhiOnlyHit& phiHit : candidate.phiOnlyHits) {
+    output.hitsPerGroup[m_cfg.groupIndex(*phiHit.hit)].push_back(phiHit.hit);
+  }
   output.meanNormResidual2 = candidate.getMeanResidual2();
   output.patTheta = candidate.patTheta;
   output.patPhi = candidate.patPhi;
   output.patPhiOffset = candidate.patPhiOffset;
-  output.bendPlaneCov = std::move(candidate.bendPlaneCov);
-  output.sector = Sector_t{candidate.sector.sector()};
+  output.bendPlaneCov = candidate.bendPlaneCov;
   output.nPrecisionLayers = candidate.nPrecisionLayers;
   output.nTriggerLayers = candidate.nTriggerLayers;
   output.nPhiLayers = candidate.nPhiLayers;
@@ -923,12 +988,10 @@ GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::convertToPattern(
   return output;
 }
 
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
-std::vector<
-    typename GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::OutputPattern>
-GlobalPatternFinder<Hit_t, Sector_t, Topology_t>::convertToPattern(
-    PatternStateAuxVec&& candidates) const {
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
+auto GlobalPatternFinder<Hit_t, Sector_t, nGroups>::convertToPattern(
+    PatternStateAuxVec&& candidates) const -> std::vector<OutputPattern> {
   std::vector<OutputPattern> outPatterns{};
   outPatterns.reserve(candidates.size());
 

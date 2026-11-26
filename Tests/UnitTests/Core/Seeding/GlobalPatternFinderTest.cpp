@@ -28,10 +28,13 @@
 #include <chrono>
 #include <cmath>
 #include <compare>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <TFile.h>
@@ -171,146 +174,8 @@ class TestSector {
 static_assert(SectorType<TestSector>);
 
 ///////////////////////////////////////////////////////////////////////////////
-/// Mocked GPF ingredients - global pattern finder hit, topology, seed selector
-/// and phi-only hit provider
+/// Muon & track generator
 ///////////////////////////////////////////////////////////////////////////////
-/// @brief GPF hit. It wraps a space point created in the local chamber frame by
-///         the MeasurementGenerator and caches its global representation.
-struct TestHit {
-  const FitTestSpacePoint* sp{nullptr};
-  /// @brief Global position
-  Vector3 position{Vector3::Zero()};
-  /// @brief Global sensor direction (strip in the bending direction for
-  ///         combined strip space points)
-  Vector3 sensorDir{Vector3::UnitX()};
-  /// @brief Global measured directions of the strip: the first is orthogonal
-  ///  to the sensor direction, the second is the measured direction of the
-  ///  complementary strip, only for non-orthogonal combined strips
-  StripMeasurementDirections measDirs{Vector3::UnitY(), std::nullopt};
-  /// @brief Station of the hit
-  Station station{Station::BI};
-  /// @brief Sector of the hit
-  TestSector::Index_t sector{0u};
-  /// @brief Distance of the measurement layer plane from the beam axis
-  ///         (barrel) or from the transverse plane through the origin (endcap)
-  double layerDistance{0.};
-  /// @brief Index of the generating muon (-1 for background)
-  int muonIdx{-1};
-
-  const FitTestSpacePoint& spacePoint() const { return *sp; }
-  const Vector3& globalPosition(const GeometryContext& /*gctx*/) const {
-    return position;
-  }
-  const Vector3& globalSensorDirection(const GeometryContext& /*gctx*/) const {
-    return sensorDir;
-  }
-  StripMeasurementDirections stripMeasurementDirections(
-      const GeometryContext& /*gctx*/) const {
-    return measDirs;
-  }
-  bool isPrecision() const { return sp->isStraw(); }
-  bool overlaps(const TestHit& other) const { return sp == other.sp; }
-};
-static_assert(GlobPatFinderHit<TestHit>);
-
-/// @brief Pattern topology: one group per station. The stations are ordered
-///         Inner -> Middle -> Outer and, inside a station, the layers by their
-///         distance from the interaction point.
-struct TestTopology {
-  static constexpr std::uint8_t nGroups{s_nStations};
-  /// @brief Compare two hits by measurement layer.
-  static std::weak_ordering compareLayers(const TestHit& hit1,
-                                          const TestHit& hit2) {
-    if (hit1.station != hit2.station) {
-      if (toStationLayer(hit1.station) != toStationLayer(hit2.station)) {
-        return toStationLayer(hit1.station) <=> toStationLayer(hit2.station);
-      }
-      return toUnderlying(hit1.station) <=> toUnderlying(hit2.station);
-    }
-    if (std::abs(hit1.layerDistance - hit2.layerDistance) < s_epsilon) {
-      return std::weak_ordering::equivalent;
-    }
-    return hit1.layerDistance < hit2.layerDistance
-               ? std::weak_ordering::less
-               : std::weak_ordering::greater;
-  }
-  /// @brief Return the group index of a hit.
-  static std::uint8_t groupIndex(const TestHit& hit) {
-    return toUnderlying(hit.station);
-  }
-};
-static_assert(PatternTopology<TestTopology, TestHit>);
-
-using GlobalPatternFinder_t =
-    GlobalPatternFinder<TestHit, TestSector, TestTopology>;
-using SearchTree_t = GlobalPatternFinder_t::SearchTree_t;
-using HitCoords = GlobalPatternFinder_t::HitCoords;
-
-/// @brief Seed selector: seeds from middle & outer strip hits. A single,
-///         large theta window is used for all the station pairs, since the
-///         test probes the pattern building and not the CPU performance.
-class TestSeedSelector {
- public:
-  /// @brief Default constructor
-  explicit TestSeedSelector(const double thetaWindow)
-      : m_thetaWindow{thetaWindow} {};
-  /// @brief Whether the hit is good for seeding a pattern: strip hits of the
-  ///        Middle and Outer stations
-  bool goodForSeeding(const TestHit& hit) const {
-    return !hit.sp->isStraw() &&
-           toStationLayer(hit.station) != StationLayer::Inner;
-  }
-  /// @brief Return the theta search window(s) for a given hit.
-  std::array<double, TestTopology::nGroups> thetaSearchWindow(
-      const TestHit& /*hit*/) const {
-    return filledArray<double, TestTopology::nGroups>(m_thetaWindow);
-  }
-
- private:
-  double m_thetaWindow{3._degree};
-};
-static_assert(PatternSeedSelector<TestSeedSelector, TestHit, TestTopology>);
-
-/// @brief Provides the phi-only hits from the chambers (station & sector)
-///         contributing eta hits to the pattern
-struct TestPhiProvider {
-  using PatternState_t = GlobalPatternFinder_t::PatternStateAux;
-  using PhiHitsPerGroup =
-      std::array<std::vector<TestHit>, TestTopology::nGroups>;
-
-  /// @brief Constructor from the phi-only hits of the event
-  explicit TestPhiProvider(std::vector<TestHit>&& phiHits)
-      : phiOnlyHits{std::move(phiHits)} {}
-
-  /// @brief Return the phi-only hits for each group in the pattern.
-  PhiHitsPerGroup getPhiOnlyHits(const PatternState_t& pattern,
-                                 const GeometryContext& /*gctx*/) const {
-    PhiHitsPerGroup result{};
-    for (const auto [group, hits] : enumerate(pattern.hitsPerGroup)) {
-      std::vector<TestSector::Index_t> sectors{};
-      for (const auto& hit : hits) {
-        if (std::ranges::find(sectors, hit->sector) == sectors.end()) {
-          sectors.push_back(hit->sector);
-        }
-      }
-      for (const TestHit& phiHit : phiOnlyHits) {
-        if (TestTopology::groupIndex(phiHit) == group &&
-            std::ranges::find(sectors, phiHit.sector) != sectors.end()) {
-          result[group].push_back(phiHit);
-        }
-      }
-    }
-    return result;
-  }
-  std::vector<TestHit> phiOnlyHits{};
-};
-static_assert(
-    OnlyPhiHitsProvider<TestPhiProvider, TestHit, TestTopology, TestSector>);
-
-///////////////////////////////////////////////////////////////////////////////
-/// Muon generator
-///////////////////////////////////////////////////////////////////////////////
-
 /// @brief Truth information of the generated muon.
 struct MuonTruth {
   Region region{Region::Barrel};
@@ -321,10 +186,6 @@ struct MuonTruth {
   /// @brief z of the production vertex, on the beam axis
   double z0{0.};
 };
-/// @brief Point and tangent of the muon trajectory at the centre plane of each
-///  station of its sector (nullopt if the station is not crossed)
-using StationCrossings =
-    std::array<std::optional<std::pair<Vector3, Vector3>>, s_nStations>;
 /// @brief Trajectory of a muon from its production vertex on the beam axis,
 ///         in the half plane at constant phi. The toroidal field is along phi,
 ///         so the muon bends in the (rho, z) plane and phi stays constant. The
@@ -372,8 +233,11 @@ class ToroidTrajectory {
       m_points.push_back(point);
     }
   }
-  /// @brief Point and tangent of the trajectory at the centre plane of each
-  ///  station of the muon sector (nullopt if the station is not crossed)
+  /// @brief Point and tangent of the muon trajectory at the centre plane of each
+  ///  station of its sector (nullopt if the station is not crossed)
+  using StationCrossings =
+      std::array<std::optional<std::pair<Vector3, Vector3>>, s_nStations>;
+  /// @brief Compute the crossings of the trajectry with the stations
   StationCrossings stationCrossings() const {
     StationCrossings crossings{};
     for (std::size_t st = 0; st < s_nStations; ++st) {
@@ -417,23 +281,84 @@ class ToroidTrajectory {
     }
     return std::nullopt;
   }
-
+  /// @brief Phi of the muon trajectory
   double m_phi{0.};
+  /// @brief Cached radial direction along the bending plane
   const Vector3 m_radialDir{Acts::makeDirectionFromPhiTheta(m_phi, 90._degree)};
+  /// @brief Points of the muon trajectory, stepped in the bending plane
   std::vector<Point> m_points{};
 };
-/// @brief Configuration of the measurement generator
-using StrawGenCfg_t = ActsTests::MeasurementGenerator::Config;
-/// @brief Container of the space points
-using StrawContainer_t = std::vector<std::shared_ptr<FitTestSpacePoint>>;
+
+///////////////////////////////////////////////////////////////////////////////
+/// Hit generator
+///////////////////////////////////////////////////////////////////////////////
+class TestHit;
+/// @brief Bucket of space-points: all the space points of one chamber section (station, sector,
+///        side and section of Config::bucketLength along the chamber), of every
+///        muon and background line crossing it, with their global-frame hits.
+///        The TestHit pointers and spans handed to the GPF are taken only after
+///        the generation of the event.
+struct TestBucket_t : public std::vector<std::shared_ptr<FitTestSpacePoint>> {
+  /// @brief Transform from local to global coordinates.
+  Transform3 localToGlobal{Transform3::Identity()};
+  /// @brief Sector of this bucket.
+  TestSector sector{TestSector::Index_t{0}};
+  /// @brief Group index (station) of this bucket.
+  Station station{Station::BI};
+  /// @brief Eta hits (measuring the bending coordinate), in the global frame.
+  std::vector<TestHit> etaHits{};
+  /// @brief Phi-only hits, in the global frame.
+  std::vector<TestHit> phiOnlyHits{};
+};
+static_assert(CompositeSpacePointContainer<TestBucket_t>);
+
+/// @brief Hit of the GPF: a space point of a bucket expressed in the global
+///  frame. The hit carries its truth (the generating muon).
+class TestHit : public FitTestSpacePoint {
+ public:
+  static constexpr bool isGlobalFrame = true;
+  /// @brief Constructor: the space point moved to the global frame
+  ///        (position and directions transformed, everything else copied).
+  TestHit(const FitTestSpacePoint& sp, const TestBucket_t& bucket,
+          const std::uint8_t layerIdx, const int muonIdx)
+      : FitTestSpacePoint{sp},
+        m_sp{std::addressof(sp)},
+        m_bucket{std::addressof(bucket)},
+        m_layerIdx{layerIdx},
+        m_muonIdx{muonIdx} {
+    const Transform3& trf{bucket.localToGlobal};
+    m_position = trf * m_position;
+    m_sensorDir = trf.linear() * m_sensorDir;
+    m_toNextSen = trf.linear() * m_toNextSen;
+    m_planeNorm = trf.linear() * m_planeNorm;
+  }
+  /// @brief Original space point in the local frame
+  const FitTestSpacePoint& localSpacePoint() const { return *m_sp; }
+  /// @brief Bucket of the space point
+  const TestBucket_t& parentBucket() const { return *m_bucket; }
+  /// @brief Layer index in the local frame
+  std::uint8_t layerIdx() const { return m_layerIdx; }
+  /// @brief Index of the muon that generated the hit, -1 for background
+  int muonIdx() const { return m_muonIdx; }
+
+ private:
+  const FitTestSpacePoint* m_sp{nullptr};
+  const TestBucket_t* m_bucket{nullptr};
+  std::uint8_t m_layerIdx{0u};
+  int m_muonIdx{-1};
+};
+static_assert(CompositeSpacePoint<TestHit>);
+
 /// @brief Generator of the muons and of their hits in the toy spectrometer.
 ///  It owns the random engine and the space points of the current event.
 class GlobalPatternFinderHitGen {
  public:
+  /// @brief Configuration of the measurement generator
+  using StrawGenCfg_t = ActsTests::MeasurementGenerator::Config;
   /// @brief Configuration of the hit generation in each chamber.
   struct Config : StrawGenCfg_t {
     /// @brief MDT + combined trigger strips (RPC/TGC like): 2 gas gaps below
-    ///  and above the tubes
+    ///  and above the tubes. Here the options relevant for this test:
     Config() {
       createStraws = true;
       twinStraw = false;
@@ -465,11 +390,16 @@ class GlobalPatternFinderHitGen {
     ///  muon in the bending plane
     double bkgMaxAngle{40._degree};
     /// @brief Maximum distance of a background line from the muon in the
-    ///  crossed station, measured at the station center.
+    ///  crossed station, measured at the station center, in the bending and
+    ///  (independently) in the non-bending direction.
     double bkgMaxOffset{30._cm};
     /// @brief Maximum inclination of a background line and the muon in
     ///  the non-bending plane. Keep it small to stress eta-only separation.
     double bkgMaxTilt{5._degree};
+    /// @brief Length of a bucket along the chamber (z in the barrel, the
+    ///  radius in the endcap): lines crossing the same station, sector and
+    ///  side further apart than this go to different buckets.
+    double bucketLength{2._m};
   };
   /// @brief Constructor from the hit generation configuration and the random
   ///  engine seed.
@@ -479,7 +409,10 @@ class GlobalPatternFinderHitGen {
                               Vector3::UnitY());
   }
   /// @brief Clear the space points of the previous event
-  void newEvent() { m_spacePoints.clear(); }
+  void newEvent() {
+    m_buckets.clear();
+    m_sectionBuckets.clear();
+  }
   /// @brief Generate a muon with random energy, eta and phi. |eta| is uniform
   ///  over the barrel and the endcap ranges together, so the region of
   ///  the muon is sampled as well.
@@ -502,17 +435,18 @@ class GlobalPatternFinderHitGen {
   /// @brief Create the space points of the muon in the chambers of its sector.
   ///  In each station, the MeasurementGenerator is run on the tangent to
   ///  the trajectory at the station centre plane.
-  std::vector<TestHit> spawnHits(const MuonTruth& muon, const int muonIdx) {
+  void spawnHits(const MuonTruth& muon, const int muonIdx) {
     const TestSector sector{muon.phi};
+    using StationCrossings = ToroidTrajectory::StationCrossings;
     const StationCrossings crossings{ToroidTrajectory{muon}.stationCrossings()};
-    std::vector<TestHit> hits{};
-    std::vector<std::size_t> crossedStations{};
-    for (const auto [st, crossing] : enumerate(crossings)) {
+    std::vector<TestBucket_t*> muonBuckets{};
+    for (const auto [stIdx, crossing] : enumerate(crossings)) {
       if (crossing) {
-        const auto& [globLinePos, globLineDir] = *crossing;
-        spawnInStation(globLinePos, globLineDir, static_cast<Station>(st),
-                       sector, muonIdx, hits);
-        crossedStations.push_back(st);
+        const auto& [muonPos, muonDir] = *crossing;
+        TestBucket_t& bucket{
+            stationBucket(static_cast<Station>(stIdx), sector, muonPos)};
+        spawnInBucket(muonPos, muonDir, muonIdx, bucket);
+        muonBuckets.push_back(&bucket);
       }
     }
     /// Create the background space points crossing the pattern of the
@@ -521,12 +455,12 @@ class GlobalPatternFinderHitGen {
     /// stations get uncorrelated lines. Each line passes close to the point
     /// where the muon crosses the station, with a random inclination w.r.t.
     /// the muon in the bending plane and a small one in the non-bending plane.
-    std::ranges::shuffle(crossedStations, m_engine);
-    crossedStations.resize(
-        std::min(crossedStations.size(), m_cfg.nBkgStationsPerMuon));
+    std::ranges::shuffle(muonBuckets, m_engine);
+    muonBuckets.resize(std::min(muonBuckets.size(), m_cfg.nBkgStationsPerMuon));
 
-    for (const std::size_t st : crossedStations) {
-      const auto& [muonPos, muonDir] = *crossings[st];
+    for (TestBucket_t* bucket : muonBuckets) {
+      const auto stIdx = toUnderlying(bucket->station);
+      const auto& [muonPos, muonDir] = *crossings[stIdx];
       /// Directions in the bending plane orthogonal to the muon and tangent to
       /// the sector
       const Vector3 normDir{(Vector3::UnitZ().cross(muonPos)).normalized()};
@@ -539,15 +473,64 @@ class GlobalPatternFinderHitGen {
           uniform{-m_cfg.bkgMaxOffset, m_cfg.bkgMaxOffset}(m_engine)};
       const double nonBendAngle{
           uniform{-m_cfg.bkgMaxTilt, m_cfg.bkgMaxTilt}(m_engine)};
-      const Vector3 globLinePos{muonPos + bendOffset * bendDir};
-      const Vector3 globLineDir{(std::cos(bendAngle) * muonDir +
-                                 std::sin(bendAngle) * bendDir +
-                                 std::tan(nonBendAngle) * normDir)
-                                    .normalized()};
-      spawnInStation(globLinePos, globLineDir, static_cast<Station>(st), sector,
-                     -1, hits);
+      const double nonBendOffset{
+          uniform{-m_cfg.bkgMaxOffset, m_cfg.bkgMaxOffset}(m_engine)};
+      const Vector3 bkgPos{muonPos + bendOffset * bendDir +
+                           nonBendOffset * normDir};
+      const Vector3 bkgDir{(std::cos(bendAngle) * muonDir +
+                            std::sin(bendAngle) * bendDir +
+                            std::tan(nonBendAngle) * normDir)
+                               .normalized()};
+      spawnInBucket(bkgPos, bkgDir, -1, *bucket);
     }
-    return hits;
+  }
+  /// @brief Buckets of the current event (one per chamber), with their hits
+  const std::vector<std::unique_ptr<TestBucket_t>>& buckets() const {
+    return m_buckets;
+  }
+  /// @brief Define the local layer index for the test spacepoints
+  std::uint8_t localLayerIdx(const FitTestSpacePoint& hit) const {
+    /// Distance of the hit from the chamber centre plane
+    const double layerDistance{hit.localPosition().z() -
+                               MeasurementGenerator::tubeLayersCentreZ()};
+    /// Whether the hit is above or below the chamber centre plane
+    const bool upperSide{layerDistance > 0.};
+    /// Thickness of each tube layer
+    constexpr double tubeLayerThickness{MeasurementGenerator::tubeRadius *
+                                        std::numbers::sqrt3};
+    /// Distance of the outermost tube layer from the chamber centre plane
+    constexpr double lastTubeDist{MeasurementGenerator::tubeLayersCentreZ() -
+                                  MeasurementGenerator::chamberDistance};
+    /// Distance of the innermost tube layer from the chamber centre plane
+    constexpr double firstTubeDist{lastTubeDist -
+                                   (MeasurementGenerator::nLayersPerMl - 1) *
+                                       tubeLayerThickness};
+    /// Distance of the first strip layer from the chamber centre plane
+    constexpr double firstStripDist{lastTubeDist +
+                                    MeasurementGenerator::tubeStripDist};
+    /// Number of strip layers per side
+    const std::size_t nStripLayers =
+        m_cfg.stripDirLoc1.size() + m_cfg.nPhiOnlyLayers;
+    /// Thickness of the strip layers
+    const double stripLayerThickness{MeasurementGenerator::stripLayDist};
+
+    if (hit.isStraw()) {
+      /// Tube layers counted outwards from the chamber centre (0 = innermost)
+      const auto nTubes = static_cast<std::size_t>(std::lround(
+          (std::abs(layerDistance) - firstTubeDist) / tubeLayerThickness));
+      /// Below the centre, outwards is along -z: mirror the count inside the
+      /// multilayer
+      return nStripLayers +
+             (upperSide ? MeasurementGenerator::nLayersPerMl + nTubes
+                        : MeasurementGenerator::nLayersPerMl - 1 - nTubes);
+    }
+    /// Strip layers counted outwards from the tubes (0 = closest to the tubes)
+    const auto nStrips = static_cast<std::size_t>(std::lround(
+        (std::abs(layerDistance) - firstStripDist) / stripLayerThickness));
+    /// Above: after the lower strips and all the tube layers. Below: mirrored.
+    return upperSide
+               ? nStripLayers + 2 * MeasurementGenerator::nLayersPerMl + nStrips
+               : nStripLayers - 1 - nStrips;
   }
 
  private:
@@ -572,13 +555,32 @@ class GlobalPatternFinderHitGen {
     }
     return localToGlobal;
   }
-  /// @brief Create the space points of a straight line crossing a station.
-  void spawnInStation(const Vector3& globLinePos, const Vector3& globLineDir,
-                      const Station station, const TestSector& sector,
-                      const int muonIdx, std::vector<TestHit>& outHits) {
+  /// @brief Bucket of the chamber section crossed at the global position pos.
+  TestBucket_t& stationBucket(const Station station, const TestSector& sector,
+                              const Vector3& pos) {
+    const int side{static_cast<int>(copySign(1., pos.z()))};
+    const double alongChamber{toRegion(station) == Region::Barrel
+                                  ? pos.z()
+                                  : VectorHelpers::perp(pos)};
+    const auto section{
+        static_cast<int>(std::floor(alongChamber / m_cfg.bucketLength))};
+    TestBucket_t*& bucket{m_sectionBuckets[{toUnderlying(station),
+                                            sector.sector(), side, section}]};
+    if (bucket == nullptr) {
+      bucket = m_buckets.emplace_back(std::make_unique<TestBucket_t>()).get();
+      bucket->station = station;
+      bucket->sector = sector;
+      bucket->localToGlobal = chamberFrame(station, sector, side);
+    }
+    return *bucket;
+  }
+  /// @brief Create the space points of a straight line crossing the chamber of
+  ///  a bucket.
+  void spawnInBucket(const Vector3& globLinePos, const Vector3& globLineDir,
+                     const int muonIdx, TestBucket_t& bucket) {
+    const Station station{bucket.station};
     const auto st{toUnderlying(station)};
-    const Transform3 localToGlobal{
-        chamberFrame(station, sector, copySign(1., globLinePos.z()))};
+    const Transform3& localToGlobal{bucket.localToGlobal};
     const Vector3 locLinePos{localToGlobal.inverse() * globLinePos};
     const Vector3 locLineDir{localToGlobal.linear().transpose() * globLineDir};
 
@@ -599,16 +601,9 @@ class GlobalPatternFinderHitGen {
     /// strips are the loc0 strip layers beyond the loc1 ones
     StrawGenCfg_t genCfg{m_cfg};
     genCfg.localToGlobal = localToGlobal;
-    /// For background we don't create phi-only strips
-    if (muonIdx < 0) {
-      genCfg.stripDirLoc0.resize(genCfg.stripDirLoc1.size());
-    }
-    StrawContainer_t spacePoints{
-        MeasurementGenerator::spawn(line, 0., m_engine, genCfg, logger())};
 
-    for (auto& sp : spacePoints) {
-      TestHit hit{};
-      hit.sp = sp.get();
+    for (auto& sp :
+         MeasurementGenerator::spawn(line, 0., m_engine, genCfg, logger())) {
       /// Phi-only strips are created at the local y = 0: the strip covers the
       /// whole chamber along the bending direction, so place it at the chamber
       /// centre and store its half length. The chamber is on the side of the
@@ -626,53 +621,196 @@ class GlobalPatternFinderHitGen {
             sp->localPosition().z()});
         sp->setStripHalfLength(0.5 * (s_extMax[st] - s_extMin[st]));
       }
-      hit.position = localToGlobal * sp->localPosition();
       /// The generated chambers are unbounded: apply the station extension. For
       /// phi-only strips, the track position on the strip plane is checked.
       const Vector3 extPos{isPhiOnly ? Vector3{localToGlobal * locTrackPos}
-                                     : hit.position};
+                                     : localToGlobal * sp->localPosition()};
       const double ext{toRegion(station) == Region::Barrel
                            ? std::abs(extPos.z())
                            : VectorHelpers::perp(extPos)};
       if (ext < s_extMin[st] || ext > s_extMax[st]) {
         continue;
       }
-      /// Combined strip space points: the sensor direction is the strip
-      /// measuring the bending direction, toNextSensor the complementary strip
-      hit.sensorDir = localToGlobal.linear() * sp->sensorDirection();
-      hit.measDirs.first = localToGlobal.linear() *
-                           sp->sensorDirection().cross(Vector3::UnitZ());
-      /// The second measured direction is needed only when the complementary
-      /// strip is not orthogonal to the sensor direction
-      if (!sp->isStraw() && sp->measuresLoc0() && sp->measuresLoc1() &&
-          std::abs(sp->sensorDirection().dot(sp->toNextSensor())) > s_epsilon) {
-        hit.measDirs.second =
-            localToGlobal.linear() * sp->toNextSensor().cross(Vector3::UnitZ());
-      }
-      hit.station = station;
-      hit.sector = sector.sector();
-      hit.layerDistance = chamberOffset(station) + sp->localPosition().z();
-      hit.muonIdx = muonIdx;
-      outHits.push_back(std::move(hit));
-      m_spacePoints.push_back(std::move(sp));
+      (isPhiOnly ? bucket.phiOnlyHits : bucket.etaHits)
+          .emplace_back(*sp, bucket, localLayerIdx(*sp), muonIdx);
+      bucket.push_back(std::move(sp));
     }
   }
+  /// @brief Configuration of the hit generator
   Config m_cfg{};
+  /// @brief Random engine for the hit generation
   RandomEngine m_engine;
-  StrawContainer_t m_spacePoints{};
+  /// @brief Buckets of space points of the current event, owned by the hit
+  ///        generator. Heap allocated, since the hits keep their address.
+  std::vector<std::unique_ptr<TestBucket_t>> m_buckets{};
+  /// @brief Bucket of each chamber section of the current event, by (station,
+  ///        sector, side, section along the chamber)
+  std::map<std::tuple<std::uint8_t, TestSector::Index_t, int, int>,
+           TestBucket_t*>
+      m_sectionBuckets{};
 };
-/// @brief Fill the search tree.
-SearchTree_t buildSearchTree(const std::vector<TestHit>& etaHits) {
-  SearchTree_t::vector_t entries{};
-  entries.reserve(etaHits.size());
-  for (const TestHit& hit : etaHits) {
-    SearchTree_t::coordinate_t coords{};
-    coords[toUnderlying(HitCoords::eTheta)] =
-        VectorHelpers::theta(hit.position);
-    coords[toUnderlying(HitCoords::eSector)] = hit.sector;
-    entries.emplace_back(coords, &hit);
+/// @brief Type alias for the configuration of the hit generator
+using genCfg_t = GlobalPatternFinderHitGen::Config;
+
+///////////////////////////////////////////////////////////////////////////////
+/// Mocked GPF ingredients - global pattern finder hit, topology, seed selector
+/// and phi-only hit provider
+///////////////////////////////////////////////////////////////////////////////
+/// @brief Global pattern finder class
+using GlobalPatternFinder_t =
+    GlobalPatternFinder<TestHit, TestSector, s_nStations>;
+/// @brief Type alias for the configuration of the GPF
+using PatternFinderCfg_t = GlobalPatternFinder_t::Config;
+/// @brief Type alias for the search entries of the hits
+using SearchEntries_t = GlobalPatternFinder_t::SearchEntries_t;
+/// @brief Fixed ordering of two different stations along the trajectory: by
+///        station layer, and barrel before endcap in the same station layer
+static std::partial_ordering stationOrder(const std::uint8_t stIdx1,
+                                          const std::uint8_t stIdx2) {
+  const auto st1{static_cast<Station>(stIdx1)};
+  const auto st2{static_cast<Station>(stIdx2)};
+  const StationLayer stLayer1{toStationLayer(st1)};
+  const StationLayer stLayer2{toStationLayer(st2)};
+  return stLayer1 != stLayer2 ? stLayer1 <=> stLayer2 : st1 <=> st2;
+}
+/// @brief Order of two hits by their measurement layer (Config::layerOrder): in the same bucket by
+///        the layer index, in different stations by the station order,
+///        otherwise (same station, different buckets) by the depth along the
+///        outward direction of the two frames
+std::weak_ordering layerOrder(const TestHit& a, const TestHit& b) {
+  if (std::addressof(a.parentBucket()) == std::addressof(b.parentBucket())) {
+    return a.layerIdx() <=> b.layerIdx();
   }
-  return SearchTree_t{std::move(entries)};
+  if (a.parentBucket().station != b.parentBucket().station) {
+    return std::is_lt(stationOrder(toUnderlying(a.parentBucket().station),
+                                   toUnderlying(b.parentBucket().station)))
+               ? std::weak_ordering::less
+               : std::weak_ordering::greater;
+  }
+  const Vector3 outward{a.parentBucket().localToGlobal.linear().col(2) +
+                        b.parentBucket().localToGlobal.linear().col(2)};
+  const double delta{(a.localPosition() - b.localPosition()).dot(outward)};
+  if (std::abs(delta) <= 1._um) {
+    return std::weak_ordering::equivalent;
+  }
+  return delta < 0. ? std::weak_ordering::less : std::weak_ordering::greater;
+}
+/// @brief Overlap of two hits (Config::hitOverlap): the same space point, or the same layer of the
+///        same bucket with bending coordinates compatible within the
+///        measurement uncertainty
+bool hitOverlap(const TestHit& a, const TestHit& b) {
+  if (std::addressof(a.localSpacePoint()) ==
+      std::addressof(b.localSpacePoint())) {
+    return true;
+  }
+  if (std::addressof(a.parentBucket()) != std::addressof(b.parentBucket()) ||
+      a.layerIdx() != b.layerIdx()) {
+    return false;
+  }
+  using ResidualIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  const double dLocY{std::abs(a.localSpacePoint().localPosition().y() -
+                              b.localSpacePoint().localPosition().y())};
+  const double dSigY{
+      std::sqrt(a.covariance()[toUnderlying(ResidualIdx::bending)] +
+                b.covariance()[toUnderlying(ResidualIdx::bending)])};
+  return dLocY < dSigY;
+}
+/// @brief Group index, precision flag and phi-only hits of a hit (Config delegates)
+std::uint8_t hitGroup(const TestHit& hit) {
+  return toUnderlying(hit.parentBucket().station);
+}
+bool hitIsPrecision(const TestHit& hit) {
+  return hit.isStraw();
+}
+/// The phi-only hits of the region of a hit are those of its bucket, in the
+/// global frame: the storage is owned by the bucket, so all the hits of a
+/// bucket return the same region
+std::span<const TestHit> hitPhiOnlyHits(const TestHit& hit) {
+  return hit.parentBucket().phiOnlyHits;
+}
+/// @brief Seed selector: seeds from middle & outer strip hits. A single,
+///         large theta window is used for all the station pairs, since the
+///         test probes the pattern building and not the CPU performance.
+class TestSeedSelector {
+ public:
+  /// @brief Default constructor
+  explicit TestSeedSelector(const double thetaWindow)
+      : m_thetaWindows{filledArray<double, s_nStations>(thetaWindow)} {};
+  /// @brief Whether the hit is good for seeding a pattern: strip hits of the
+  ///        Middle and Outer stations
+  bool goodForSeeding(const TestHit& hit) const {
+    return !hit.isStraw() &&
+           toStationLayer(hit.parentBucket().station) != StationLayer::Inner;
+  }
+  /// @brief Return the theta search window(s) for a given hit.
+  const std::array<double, s_nStations>& thetaSearchWindow(
+      const TestHit& /*hit*/) const {
+    return m_thetaWindows;
+  }
+
+ private:
+  std::array<double, s_nStations> m_thetaWindows{};
+};
+/// @brief Fill the search entries with the eta hits of all the buckets.
+SearchEntries_t buildSearchEntries(
+    const std::vector<std::unique_ptr<TestBucket_t>>& buckets) {
+  SearchEntries_t entries{};
+  for (const auto& bucket : buckets) {
+    for (const TestHit& hit : bucket->etaHits) {
+      entries.push_back({bucket->sector.sector(),
+                         VectorHelpers::theta(hit.localPosition()), &hit});
+    }
+  }
+  return entries;
+}
+/// @brief Whether two hits are on the same layer of the same bucket
+bool sameLayer(const TestHit& a, const TestHit& b) {
+  return std::addressof(a.parentBucket()) == std::addressof(b.parentBucket()) &&
+         a.layerIdx() == b.layerIdx();
+}
+/// @brief Check the consistency of a pattern returned by the GPF
+///  @return: the broken invariants, empty if the pattern is consistent
+std::vector<std::string> brokenInvariants(
+    const GlobalPatternFinder_t::OutputPattern& pattern) {
+  std::vector<std::string> broken{};
+  std::vector<const TestHit*> etaHits{}, phiOnlyHits{};
+  for (const auto [group, groupHits] : enumerate(pattern.hitsPerGroup)) {
+    for (const TestHit* hit : groupHits) {
+      if (toUnderlying(hit->parentBucket().station) != group) {
+        broken.emplace_back("hit stored in the wrong group");
+      }
+      (hit->measuresLoc1() ? etaHits : phiOnlyHits).push_back(hit);
+    }
+  }
+  const auto nPrecision{static_cast<std::size_t>(std::ranges::count_if(
+      etaHits, [](const TestHit* hit) { return hit->isStraw(); }))};
+  if (nPrecision != pattern.nPrecisionLayers ||
+      etaHits.size() - nPrecision != pattern.nTriggerLayers) {
+    broken.emplace_back("precision/trigger layer counts differ from the hits");
+  }
+  for (const auto [i, hitA] : enumerate(etaHits)) {
+    for (const TestHit* hitB : std::span{etaHits}.subspan(i + 1)) {
+      if (hitA == hitB) {
+        broken.emplace_back("eta hit added twice");
+      } else if (sameLayer(*hitA, *hitB)) {
+        broken.emplace_back("two eta hits on the same layer");
+      }
+    }
+  }
+  for (const auto [i, hitA] : enumerate(phiOnlyHits)) {
+    if (std::ranges::any_of(etaHits, [hitA](const TestHit* etaHit) {
+          return etaHit->measuresLoc0() && sameLayer(*etaHit, *hitA);
+        })) {
+      broken.emplace_back(
+          "phi-only hit on a layer with an eta hit measuring phi");
+    }
+    for (const TestHit* hitB : std::span{phiOnlyHits}.subspan(i + 1)) {
+      if (sameLayer(*hitA, *hitB)) {
+        broken.emplace_back("two phi-only hits on the same layer");
+      }
+    }
+  }
+  return broken;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -695,10 +833,17 @@ struct TestConfig {
   /// @brief Required fraction of found muons
   double minFoundFraction{0.99};
   /// @brief Required fraction of the muon phi-only hits attached to their
-  ///        pattern (the background lines have no phi-only strips)
+  ///        pattern (the phi-only strips of the other lines crossing the
+  ///        chamber compete with them)
   double minPhiOnlyFraction{0.95};
+  /// @brief Whether to check the invariants of the found patterns
+  bool checkInvariants{true};
   /// @brief Seed of the random number generator
   RandomEngine::result_type seed{1602};
+  /// @brief Configuration of the hit generator
+  genCfg_t genCfg{};
+  /// @brief Configuration of the global pattern finder.
+  PatternFinderCfg_t gpfCfg{};
 };
 struct TestResult {
   /// @brief Fraction of the muons whose pattern was found
@@ -712,14 +857,14 @@ struct TestResult {
   /// @brief Fraction of the phi-only hits of the muons attached to their
   ///        best pattern
   double phiOnlyFraction{0.};
+  /// @brief Number of patterns breaking at least one invariant
+  std::size_t nBrokenPatterns{0};
 };
-using genCfg_t = GlobalPatternFinderHitGen::Config;
 
 #define DECLARE_BRANCH(dType, bName) \
   dType bName{};                     \
   outTree->Branch(#bName, &bName);
-TestResult runPatternTest(const TestConfig& testCfg, genCfg_t&& genCfg,
-                          TFile& outFile) {
+TestResult runPatternTest(const TestConfig& testCfg, TFile& outFile) {
   auto outTree =
       std::make_unique<TTree>("GlobalPatternFinderTree", "MonitorTree");
   outTree->SetDirectory(nullptr);
@@ -755,14 +900,26 @@ TestResult runPatternTest(const TestConfig& testCfg, genCfg_t&& genCfg,
   DECLARE_BRANCH(double, patPhi);
   DECLARE_BRANCH(double, meanNormRes2);
 
-  const GeometryContext gctx{GeometryContext::dangerouslyDefaultConstruct()};
+  genCfg_t genCfgCopy{testCfg.genCfg};
+  GlobalPatternFinderHitGen hitGenerator{std::move(genCfgCopy), testCfg.seed};
+
   const TestSeedSelector selector{testCfg.thetaSearchWindow};
+  PatternFinderCfg_t gpfCfgCopy{testCfg.gpfCfg};
+  gpfCfgCopy.layerOrder.connect<&layerOrder>();
+  gpfCfgCopy.hitOverlap.connect<&hitOverlap>();
+  gpfCfgCopy.groupIndex.connect<&hitGroup>();
+  gpfCfgCopy.isPrecision.connect<&hitIsPrecision>();
+  gpfCfgCopy.phiOnlyHits.connect<&hitPhiOnlyHits>();
+  gpfCfgCopy.goodForSeeding.connect<&TestSeedSelector::goodForSeeding>(
+      &selector);
+  gpfCfgCopy.thetaSearchWindow.connect<&TestSeedSelector::thetaSearchWindow>(
+      &selector);
   const GlobalPatternFinder_t finder{
-      GlobalPatternFinder_t::Config{},
+      std::move(gpfCfgCopy),
       getDefaultLogger("GlobalPatternFinder", gpfLogLvl)};
 
-  GlobalPatternFinderHitGen hitGenerator{std::move(genCfg), testCfg.seed};
-  std::size_t nFound{0}, nFakes{0}, nTruePhiOnly{0}, nMatchedPhiOnly{0};
+  std::size_t nFound{0}, nFakes{0}, nTruePhiOnly{0}, nMatchedPhiOnly{0},
+      nBrokenPatterns{0};
   double totGpfTime{0.};
   const TimePoint_t start = std::chrono::system_clock::now();
   const std::size_t nMuons{testCfg.nMuonsPerEvent};
@@ -772,31 +929,32 @@ TestResult runPatternTest(const TestConfig& testCfg, genCfg_t&& genCfg,
     hitGenerator.newEvent();
     event = evt;
     std::vector<MuonTruth> muons{};
-    std::vector<TestHit> etaHits{}, phiOnlyHits{};
     std::vector<unsigned> nEtaHitsPerMuon(nMuons, 0),
         nPhiHitsPerMuon(nMuons, 0);
     std::vector<std::bitset<s_nStations>> stationsPerMuon(nMuons);
     nBkgEtaHits = 0;
     for (std::size_t iMuon = 0; iMuon < nMuons; ++iMuon) {
-      const MuonTruth& muon{muons.emplace_back(hitGenerator.generateMuon())};
-
-      for (TestHit& hit :
-           hitGenerator.spawnHits(muon, static_cast<int>(iMuon))) {
-        if (hit.sp->measuresLoc1()) {
-          if (hit.muonIdx >= 0) {
-            ++nEtaHitsPerMuon[iMuon];
-            stationsPerMuon[iMuon].set(toUnderlying(hit.station));
-          } else {
-            ++nBkgEtaHits;
-          }
-          etaHits.push_back(std::move(hit));
+      hitGenerator.spawnHits(muons.emplace_back(hitGenerator.generateMuon()),
+                             static_cast<int>(iMuon));
+    }
+    /// Truth counts from the hits of all the buckets
+    for (const auto& bucket : hitGenerator.buckets()) {
+      for (const TestHit& hit : bucket->etaHits) {
+        if (hit.muonIdx() >= 0) {
+          ++nEtaHitsPerMuon[hit.muonIdx()];
+          stationsPerMuon[hit.muonIdx()].set(
+              toUnderlying(hit.parentBucket().station));
         } else {
-          if (hit.muonIdx >= 0) {
-            ++nPhiHitsPerMuon[iMuon];
-          }
-          phiOnlyHits.push_back(std::move(hit));
+          ++nBkgEtaHits;
         }
       }
+      for (const TestHit& hit : bucket->phiOnlyHits) {
+        if (hit.muonIdx() >= 0) {
+          ++nPhiHitsPerMuon[hit.muonIdx()];
+        }
+      }
+    }
+    for (const auto [iMuon, muon] : enumerate(muons)) {
       ACTS_DEBUG("Event " << evt << ", muon " << iMuon << ": E = "
                           << muon.energy / 1._GeV << " GeV, eta = " << muon.eta
                           << ", phi = " << muon.phi / 1._degree
@@ -805,12 +963,10 @@ TestResult runPatternTest(const TestConfig& testCfg, genCfg_t&& genCfg,
                           << nPhiHitsPerMuon[iMuon] << " phi hits.");
     }
     std::vector<GlobalPatternFinder_t::OutputPattern> patterns{};
-    if (!etaHits.empty()) {
-      const SearchTree_t tree{buildSearchTree(etaHits)};
-      const TestPhiProvider phiProvider{std::move(phiOnlyHits)};
+    SearchEntries_t entries{buildSearchEntries(hitGenerator.buckets())};
+    if (!entries.empty()) {
       const TimePoint_t gpfStart = std::chrono::system_clock::now();
-      patterns = finder.findPatterns(gctx, tree, selector, phiProvider,
-                                     testCfg.beamSpot);
+      patterns = finder.findPatterns(std::move(entries), testCfg.beamSpot);
       gpfTime = std::chrono::duration<double, std::micro>(
                     std::chrono::system_clock::now() - gpfStart)
                     .count();
@@ -827,11 +983,24 @@ TestResult runPatternTest(const TestConfig& testCfg, genCfg_t&& genCfg,
     std::vector<unsigned> nHits(patterns.size(), 0);
     std::vector<int> patternMuon(patterns.size(), -1);
     for (const auto [iPat, pattern] : enumerate(patterns)) {
+      if (testCfg.checkInvariants) {
+        if (const std::vector<std::string> broken{brokenInvariants(pattern)};
+            !broken.empty()) {
+          ++nBrokenPatterns;
+          for (const std::string& msg : broken) {
+            ACTS_ERROR("Event " << evt << ", pattern " << iPat << ": " << msg);
+          }
+        }
+      }
       for (const auto& groupHits : pattern.hitsPerGroup) {
         for (const TestHit* hit : groupHits) {
+          /// Only the eta hits: the phi-only hits are counted apart
+          if (!hit->measuresLoc1()) {
+            continue;
+          }
           ++nHits[iPat];
-          if (hit->muonIdx >= 0) {
-            ++nMatched[iPat][hit->muonIdx];
+          if (hit->muonIdx() >= 0) {
+            ++nMatched[iPat][hit->muonIdx()];
           }
         }
       }
@@ -879,11 +1048,17 @@ TestResult runPatternTest(const TestConfig& testCfg, genCfg_t&& genCfg,
         nPatPrecision = pattern.nPrecisionLayers;
         nPatTrigger = pattern.nTriggerLayers;
         nPatPhi = pattern.nPhiLayers;
-        nPatPhiOnly = pattern.phiOnlyHits.size();
-        nPatPhiOnlyMatched =
-            std::ranges::count_if(pattern.phiOnlyHits, [&](const TestHit& hit) {
-              return hit.muonIdx == static_cast<int>(iMuon);
-            });
+        nPatPhiOnly = 0;
+        nPatPhiOnlyMatched = 0;
+        for (const auto& groupHits : pattern.hitsPerGroup) {
+          for (const TestHit* hit : groupHits) {
+            if (hit->measuresLoc1()) {
+              continue;
+            }
+            ++nPatPhiOnly;
+            nPatPhiOnlyMatched += hit->muonIdx() == static_cast<int>(iMuon);
+          }
+        }
         patSector = pattern.sector.sector();
         patTheta = pattern.patTheta / 1._degree;
         patPhi = pattern.patPhi / 1._degree;
@@ -922,6 +1097,7 @@ TestResult runPatternTest(const TestConfig& testCfg, genCfg_t&& genCfg,
   result.phiOnlyFraction =
       nTruePhiOnly > 0 ? static_cast<double>(nMatchedPhiOnly) / nTruePhiOnly
                        : 0.;
+  result.nBrokenPatterns = nBrokenPatterns;
   outFile.WriteObject(outTree.get(), outTree->GetName());
   ACTS_INFO("Test finished. Found "
             << nFound << "/" << nEvents * nMuons << " muons, " << nFakes
@@ -939,9 +1115,79 @@ BOOST_AUTO_TEST_CASE(MuonPatternFinding) {
   auto outFile =
       std::make_unique<TFile>("GlobalPatternFinderTest.root", "RECREATE");
   const TestConfig testCfg{};
-  const TestResult result{runPatternTest(testCfg, genCfg_t{}, *outFile)};
+  const TestResult result{runPatternTest(testCfg, *outFile)};
   BOOST_CHECK_GE(result.foundFraction, testCfg.minFoundFraction);
   BOOST_CHECK_GE(result.phiOnlyFraction, testCfg.minPhiOnlyFraction);
+  BOOST_CHECK_EQUAL(result.nBrokenPatterns, 0u);
+}
+
+/// @brief The GPF assumes that the layer index of the hits increases strictly
+///        along the local z-axis and is the same for all the hits of a layer
+BOOST_AUTO_TEST_CASE(HitGeneratorLayerIndex) {
+  GlobalPatternFinderHitGen hitGenerator{genCfg_t{}, 1602};
+  std::size_t nPairs{0}, nBadPairs{0};
+  for (int iMuon = 0; iMuon < 100; ++iMuon) {
+    hitGenerator.newEvent();
+    hitGenerator.spawnHits(hitGenerator.generateMuon(), iMuon);
+    for (const auto& bucket : hitGenerator.buckets()) {
+      std::vector<const TestHit*> hits{};
+      for (const TestHit& hit : bucket->etaHits) {
+        hits.push_back(&hit);
+      }
+      for (const TestHit& hit : bucket->phiOnlyHits) {
+        hits.push_back(&hit);
+      }
+      for (const TestHit* hitAPtr : hits) {
+        for (const TestHit* hitBPtr : hits) {
+          if (hitAPtr == hitBPtr) {
+            continue;
+          }
+          const TestHit& hitA{*hitAPtr};
+          const TestHit& hitB{*hitBPtr};
+          ++nPairs;
+          const double dZ{hitB.localSpacePoint().localPosition().z() -
+                          hitA.localSpacePoint().localPosition().z()};
+          const bool good{std::abs(dZ) < 1._um
+                              ? hitA.layerIdx() == hitB.layerIdx()
+                              : (dZ > 0.) ==
+                                    (hitA.layerIdx() < hitB.layerIdx())};
+          if (!good) {
+            ++nBadPairs;
+            ACTS_ERROR("Layer indices "
+                       << static_cast<int>(hitA.layerIdx()) << " and "
+                       << static_cast<int>(hitB.layerIdx())
+                       << " for hits at a local distance " << dZ << " along z");
+          }
+        }
+      }
+    }
+  }
+  BOOST_CHECK_GT(nPairs, 0u);
+  BOOST_CHECK_EQUAL(nBadPairs, 0u);
+}
+
+/// @brief The GPF constructor rejects configurations without the required delegates
+BOOST_AUTO_TEST_CASE(ConfigValidation) {
+  auto makeFinder = [](PatternFinderCfg_t cfg) {
+    return GlobalPatternFinder_t{
+        std::move(cfg), getDefaultLogger("GlobalPatternFinder", gpfLogLvl)};
+  };
+  const TestSeedSelector selector{3._degree};
+  PatternFinderCfg_t cfg{};
+  BOOST_CHECK_THROW(makeFinder(cfg), std::invalid_argument);
+  cfg.layerOrder.connect<&layerOrder>();
+  BOOST_CHECK_THROW(makeFinder(cfg), std::invalid_argument);
+  cfg.groupIndex.connect<&hitGroup>();
+  cfg.isPrecision.connect<&hitIsPrecision>();
+  BOOST_CHECK_THROW(makeFinder(cfg), std::invalid_argument);
+  cfg.goodForSeeding.connect<&TestSeedSelector::goodForSeeding>(&selector);
+  BOOST_CHECK_THROW(makeFinder(cfg), std::invalid_argument);
+  cfg.thetaSearchWindow.connect<&TestSeedSelector::thetaSearchWindow>(
+      &selector);
+  /// The hit overlap and the phi-only hits are optional
+  BOOST_CHECK_NO_THROW(makeFinder(cfg));
+  cfg.phiOnlyHits.connect<&hitPhiOnlyHits>();
+  BOOST_CHECK_NO_THROW(makeFinder(cfg));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

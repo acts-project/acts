@@ -8,11 +8,12 @@
 
 #pragma once
 
-#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Seeding/detail/GlobalPatternFinderAuxiliaries.hpp"
-#include "Acts/Utilities/Helpers.hpp"
-#include "Acts/Utilities/KDTree.hpp"
+#include "Acts/Utilities/Delegate.hpp"
 #include "Acts/Utilities/Logger.hpp"
+
+#include <compare>
+#include <span>
 
 /// The Global Pattern Finder (GPF) is a fast reconstruction algorithm whose
 /// primary purpose is to identify and collect detector hits belonging to the
@@ -24,79 +25,80 @@
 ///  The basic assumption of the GPF is that, to first order, the trajectory can
 /// be described by a bending and a non-bending coordinate, where the bending
 /// coordinate describes the direction in which the trajectory changes due to
-/// bending, while the non-bending coordinate remains approximately constant
+/// the magnetic field, while the non-bending coordinate remains approximately constant
 /// over the relevant detector region. As a consequence, the detector can be
 /// sectorized in the non-bending coordinate. This sectorization reduces the
 /// search space and allows the GPF to efficiently identify compatible hits
 /// across the detector layers.
 ///
-///  The GPF also abstracts the detector topology through a pattern topology,
-/// which describes how detector layers are organised into groups for pattern
-/// finding. The topology defines the ordering of layers, the grouping of
-/// layers, and the association of hits with the corresponding layer/group. This
-/// allows the pattern-finding algorithm to operate independently of the
-/// specific layer and grouping structure of the detector.
+///  The detector is assumed to be organized in layers, which are grouped
+/// into a number of groups. The layers are ordered along the trajectory by a
+/// user-provided ordering of the hits (Config::layerOrder). This allows the
+/// pattern-finding algorithm to operate independently of the actual detector
+/// geometry.
 ///
 ///  The precise definition of the bending and non-bending coordinates, as well
-/// as the corresponding sectorization, is detector-dependent. The
-/// pattern-finding strategy itself is independent of these specific coordinate
-/// choices.
+/// as the corresponding sectorization, is detector-dependent. The pattern-finding
+/// strategy itself is independent of these specific coordinate choices.
 ///  **** This first implementation is developed for a toroidal magnetic field
 /// where the bending coordinate is the polar angle theta, while the non-bending
 /// one is the azimuthal angle phi. ****
 ///
-///  The definition of the concepts for the hit type, pattern topology, and
-/// sectorization, together
+///  The hits are space points satisfying the @ref CompositeSpacePoint concept,
+/// expressed in the global frame: their localPosition(), sensorDirection(),
+/// toNextSensor() and planeNormal() are global. The hit type declares it with
+/// static constexpr bool isGlobalFrame = true and provides its group index and
+/// precision flag. The detector geometry stays with the experiment: the layer 
+/// ordering, the hit overlap and the phi-only hits that can be attached to a 
+/// pattern hit are provided by the user. All the hits are owned by the user and 
+/// must outlive the output patterns.
+///
+///  The definition of the sectorization concept, together
 ///  with the main @ref PatternStateAux object used by the GPF, are provided in the GlobalPatternFinderAuxiliaries.
 namespace Acts::Experimental::detail {
-/// @brief Concept for a pattern seed selector
-template <typename Selector_t, typename Hit_t, typename Topology_t>
-concept PatternSeedSelector =
-    GlobPatFinderHit<Hit_t> && PatternTopology<Topology_t, Hit_t> &&
-    requires(const Selector_t& selector, const Hit_t& hit) {
-      /// Whether the hit is good for seeding a pattern
-      { selector.goodForSeeding(hit) } -> std::same_as<bool>;
-      /// The (half) search window in the theta coordinate for compatible hits
-      /// with a pattern for a given seed hit. The search window is defined per
-      /// group of the pattern topology.
-      {
-        selector.thetaSearchWindow(hit)
-      } -> std::convertible_to<std::array<double, Topology_t::nGroups>>;
-    };
-
-/// @brief Concept for a provider of phi-only hits given a pattern state
-template <typename Provider_t, typename Hit_t, typename Topology_t,
-          typename Sector_t>
-concept OnlyPhiHitsProvider =
-    GlobPatFinderHit<Hit_t> && SectorType<Sector_t> &&
-    PatternTopology<Topology_t, Hit_t> &&
-    requires(const Provider_t& provider,
-             const PatternStateAux<Hit_t, Sector_t, Topology_t>& pattern,
-             const GeometryContext& gctx) {
-      {
-        provider.getPhiOnlyHits(pattern, gctx)
-      } -> std::same_as<std::array<std::vector<Hit_t>, Topology_t::nGroups>>;
-    };
-
-template <GlobPatFinderHit Hit_t, SectorType Sector_t,
-          PatternTopology<Hit_t> Topology_t>
+template <CompositeSpacePoint Hit_t, SectorType Sector_t,
+          std::uint8_t nGroups>
 class GlobalPatternFinder {
  public:
-  using PatternStateAux = detail::PatternStateAux<Hit_t, Sector_t, Topology_t>;
+  /// @brief Pattern state auxiliaries used during the pattern building
+  using PatternStateAux = detail::PatternStateAux<Hit_t, Sector_t, nGroups>;
+  /// @brief Beamspot information
   using BeamspotInfo = PatternStateAux::BeamspotInfo;
+  /// The hits must be expressed in the global frame: the hit type declares it
+  /// with static constexpr bool isGlobalFrame = true
+  static_assert(requires { requires Hit_t::isGlobalFrame; },
+                "GlobalPatternFinder: the hits must be expressed in the global frame "
+                "(static constexpr bool isGlobalFrame = true in the hit class)");
+  /// Whether two hits represent overlapping detector information. This
+  /// relation may be less restrictive than requiring equality and is used
+  /// when determining whether reconstructed patterns share detector
+  /// information.
+  using HitOverlap_t = Delegate<bool(const Hit_t&, const Hit_t&)>;
+  /// @brief Delegate to order two hits by their measurement layer along the trajectory
+  using LayerOrder_t = Delegate<std::weak_ordering(const Hit_t&, const Hit_t&)>;
+  /// @brief Delegate returning the phi-only hits that can be attached to a pattern hit
+  using PhiOnlyHits_t = Delegate<std::span<const Hit_t>(const Hit_t&)>;
+  /// @brief Delegate returning the group index of a hit in the pattern topology
+  using GroupIndex_t = Delegate<std::uint8_t(const Hit_t&)>;
+  /// @brief Delegate returning whether a hit is a precision measurement
+  using IsPrecision_t = Delegate<bool(const Hit_t&)>;
+  /// @brief Delegate deciding whether a hit seeds a pattern
+  using SeedSelection_t = Delegate<bool(const Hit_t&)>;
+  /// @brief Delegate returning the theta search window, per group, around a seed hit
+  using ThetaSearchWindow_t = Delegate<const std::array<double, nGroups>&(const Hit_t&)>;
   /// @brief Configuration object for the pattern finder
   struct Config : PatternStateAux::Config {
     /// Pattern building acceptance
     /// @brief Number of standard deviations to consider for residual acceptance
     double nResidualSigma{3.0};
     /// @brief Maximum phi difference [rad] allowed between two hits belonging to the same pattern
-    double phiTolerance{3.5 * 1._degree};
+    double phiTolerance{3.5 * UnitConstants::degree};
     /// @brief Maximum theta difference [rad] allowed between two patterns to be considered overlapping
-    double maxThetaSizeOverlap{6._degree};
+    double maxThetaSizeOverlap{6. * UnitConstants::degree};
     /// @brief Residual uncertainty to consider the hit as low confidence
     double lowConfidenceResSigma{50.};
     /// @brief Factor by which the acceptance window is loosened when using the beamspot or searching in a new group
-    double loosenAcceptanceFactor{2.};
+    double loosenAcceptanceFactor{2.5};
     /// Pile-up & Fake rate suppression
     /// @brief Minimum number of strip layers in the bending direction required to accept a pattern
     unsigned int minStripEtaLayers{2};
@@ -119,29 +121,44 @@ class GlobalPatternFinder {
     ///        (0: no limit). The best branches according to isBetterBranch are
     ///        kept.
     unsigned int maxActivePatterns{0};
+    /// @brief (optional) Delegate to determine whether two hits represent overlapping detector information.
+    ///        If not provided, only a hit with itself is considered overlapping.
+    HitOverlap_t hitOverlap{};
+    /// @brief Delegate ordering two hits by their measurement layer along the trajectory.
+    ///        The hits on the same layer keep the order in which the user provided them.
+    LayerOrder_t layerOrder{};
+    /// @brief (optional) Delegate returning the phi-only hits that can be attached to a pattern hit,
+    ///        i.e. those of the same detector region. Each region is searched only once.
+    PhiOnlyHits_t phiOnlyHits{};
+    /// @brief Delegate returning the group index of a hit in the pattern topology.
+    GroupIndex_t groupIndex{};
+    /// @brief Delegate returning whether a hit is a precision measurement.
+    IsPrecision_t isPrecision{};
+    /// @brief Delegate deciding whether a hit seeds a pattern.
+    SeedSelection_t goodForSeeding{};
+    /// @brief Delegate returning the (half) search window in the theta coordinate, per group of the
+    ///        pattern topology, of the hits compatible with a pattern seeded by a hit.
+    ThetaSearchWindow_t thetaSearchWindow{};
   };
-  /// @brief Abbreviation of the seed coordinates
-  enum class HitCoords : std::uint8_t {
-    /// Sector coordinate of the associated spectrometer sector
-    eSector = 0,
-    /// Global Theta
-    eTheta = 1,
-    /// Number of coordinates
-    eNCoords = 2
+  /// @brief Entry of the hit search: a hit with the sector and the theta coordinate in which it is
+  ///        searched. A hit can have several entries, e.g. in the overlap of two sectors.
+  struct SearchEntry {
+    /// @brief Sector index
+    typename Sector_t::Index_t sector{};
+    /// @brief Theta coordinate [rad]
+    double theta{0.};
+    /// @brief The hit, owned by the user
+    const Hit_t* hit{nullptr};
   };
-
-  /// @brief Definition of the search tree class
-  using SearchTree_t = KDTree<toUnderlying(HitCoords::eNCoords), const Hit_t*,
-                              double, std::array, 50>;
+  /// @brief Entries of the hit search
+  using SearchEntries_t = std::vector<SearchEntry>;
 
   /// @brief Structure to hold the pattern result
   struct OutputPattern {
     explicit OutputPattern(typename Sector_t::Index_t sectorIdx)
         : sector{sectorIdx} {}
-    /// @brief Vector of hits in the pattern
-    std::array<std::vector<const Hit_t*>, Topology_t::nGroups> hitsPerGroup{};
-    /// @brief Vector of phi-only hits
-    std::vector<Hit_t> phiOnlyHits{};
+    /// @brief Hits of the pattern per group, owned by the user, including phi-only hits
+    std::array<std::vector<const Hit_t*>, nGroups> hitsPerGroup{};
     /// @brief Mean over eta hits of the square of their residual divided by residual uncertainty
     double meanNormResidual2{0.};
     /// @brief Pattern phi, which is the phi of the bending plane where the pattern lies
@@ -162,44 +179,23 @@ class GlobalPatternFinder {
 
   /// @brief Standard constructor
   ///  @param config: Configuration parameters
-  ///  @param logger: Logger instance used for the messaging
+  ///  @param outputLogger: Logger instance used for the messaging
   explicit GlobalPatternFinder(Config&& config,
-                               std::unique_ptr<const Logger> logger =
+                               std::unique_ptr<const Logger> outputLogger =
                                    getDefaultLogger("GlobalPatternFinder",
                                                     Logging::Level::INFO));
 
-  /// @brief Main method steering the pattern finding. Given the search tree of
-  ///         space points, it builds patterns in eta and converts them into
-  ///         OutputPatterns. No phi-only hits are attached to the patterns.
-  ///         Patterns with fewer phi layers than Config::minPhiLayers are
-  ///         rejected.
-  ///  @param gctx: Geometry context
-  ///  @param treeData: Data for the search tree
-  ///  @param seedSelector: Selector for the seed
+  /// @brief Main method steering the pattern finding. Given the search entries
+  ///        of the hits, it builds patterns in eta, attaches the compatible
+  ///        phi-only hits if Config::phiOnlyHits is connected, and converts the
+  ///        patterns into OutputPatterns. The entries are sorted by sector and
+  ///        theta (stable: equal entries keep their order); the seeds are tried
+  ///        in this order and the candidate hits of a seed come in theta order.
+  ///  @param searchEntries: Search entries of the hits (any order)
   ///  @param beamspotInfo: Beamspot information
   ///  @return: Vector of found patterns
-  template <PatternSeedSelector<Hit_t, Topology_t> SeedSelector_t>
   std::vector<OutputPattern> findPatterns(
-      const GeometryContext& gctx, const SearchTree_t& treeData,
-      const SeedSelector_t& seedSelector,
-      const BeamspotInfo& beamspotInfo) const;
-  /// @brief Main method steering the pattern finding. Given the search tree of
-  ///         space points, it builds patterns in eta, attaches the compatible
-  ///         phi-only hits, and converts the patterns into OutputPatterns.
-  ///         Patterns with fewer phi layers than Config::minPhiLayers are
-  ///         rejected.
-  ///  @param gctx: Geometry context
-  ///  @param treeData: Data for the search tree
-  ///  @param seedSelector: Selector for the seed
-  ///  @param onlyPhiProvider: Provider for phi-only hits
-  ///  @param beamspotInfo: Beamspot information
-  ///  @return: Vector of found patterns
-  template <PatternSeedSelector<Hit_t, Topology_t> SeedSelector_t,
-            OnlyPhiHitsProvider<Hit_t, Topology_t, Sector_t> OnlyPhiProvider_t>
-  std::vector<OutputPattern> findPatterns(
-      const GeometryContext& gctx, const SearchTree_t& treeData,
-      const SeedSelector_t& seedSelector,
-      const OnlyPhiProvider_t& onlyPhiProvider,
+      SearchEntries_t searchEntries,
       const BeamspotInfo& beamspotInfo) const;
 
  private:
@@ -221,40 +217,33 @@ class GlobalPatternFinder {
   using LineTestResult_t = std::pair<LineTestDecision, LineTestRes>;
 
   /// @brief Method steering the global pattern building in the bending plane.
-  ///  @param gctx: Geometry context
-  ///  @param orderedSpacepoints: Search tree with spacepoints ordered by their corresponding coordinates
-  ///  @param seedSelector: The seed selector to use for selecting the initial seed
+  ///  @param searchEntries: Search entries of the hits, sorted by sector and theta
   ///  @param beamspotInfo: Information about the beam spot
   ///  @return: resulting vector of PatternStateAuxs successfully built
-  template <PatternSeedSelector<Hit_t, Topology_t> SeedSelector_t>
-  PatternStateAuxVec findPatternsInEta(const GeometryContext& gctx,
-                                       const SearchTree_t& orderedSpacepoints,
-                                       const SeedSelector_t& seedSelector,
-                                       const BeamspotInfo& beamspotInfo) const;
+  PatternStateAuxVec 
+    findPatternsInEta(const SearchEntries_t& searchEntries,
+                      const BeamspotInfo& beamspotInfo) const;
   /// @brief Main function controlling the development of patterns, including pattern branching when necessary.
   ///         It tests pattern compatibility of a set of active patterns
   /// (patterns produced from the same seed hit) against one test hit. At the
   /// end, endPatterns contains the surviving patterns.
-  ///  @param gctx: Geometry context
   ///  @param startPatterns: Vector of active patterns to be extended
   ///  @param endPatterns: Vector to store the surviving patterns after testing against the test hit.
   ///  @param testHit: Hit to be tested against the patterns
   ///  @param beamSpotInfo: Information about the beam spot, needed when the pattern line cannot be reliably defined from the pattern hits
-  void extendPatterns(const GeometryContext& gctx,
-                      PatternStateAuxVec& startPatterns,
+  void extendPatterns(PatternStateAuxVec& startPatterns,
                       PatternStateAuxVec& endPatterns,
                       const OrderedHit& testHit,
                       const BeamspotInfo& beamSpotInfo) const;
   /// @brief Method checking line compatibility of a test hit against the pattern
-  ///  @param gctx: geometry context
   ///  @param pat: pattern to be tested, synchronized when the test hit is on a new layer
   ///  @param testHit: test hit information
   ///  @param beamSpot: Beam spot information, needed to update the pattern line
   ///  @return: result of the test, including the computed line residual and acceptance window
-  LineTestResult_t checkLineCompatibility(const GeometryContext& gctx,
-                                          PatternStateAux& pat,
-                                          const OrderedHit& testHit,
-                                          const BeamspotInfo& beamSpot) const;
+  LineTestResult_t 
+    checkLineCompatibility(PatternStateAux& pat,
+                           const OrderedHit& testHit,
+                           const BeamspotInfo& beamSpot) const;
   /// @brief Method to check the phi compatibility of a test hit with the pattern
   ///  @param pat: pattern to be checked
   ///  @param pos: global position at which the phi of the test hit is
@@ -270,19 +259,16 @@ class GlobalPatternFinder {
   ///  @return: true if the pattern passes the cut, false otherwise
   bool passPhiLayerCut(const PatternStateAux& pat) const;
   /// @brief Method to insert a pattern into a vector if it is better than the existing patterns
-  ///  @param gctx: geometry context
   ///  @param patterns: vector of patterns to insert into
   ///  @param candidate: candidate pattern to be inserted
   ///  @return: true if the candidate was inserted, false otherwise
-  bool insertIfBest(const GeometryContext& gctx, PatternStateAuxVec& patterns,
+  bool insertIfBest(PatternStateAuxVec& patterns,
                     PatternStateAux&& candidate) const;
   /// @brief Check if two patterns overlap in space or in hit content
-  ///  @param gctx: geometry context
   ///  @param a: first pattern
   ///  @param b: second pattern
   ///  @return: true if the patterns overlap, false otherwise
-  bool areOverlapping(const GeometryContext& gctx, const PatternStateAux& a,
-                      const PatternStateAux& b) const;
+  bool areOverlapping(const PatternStateAux& a, const PatternStateAux& b) const;
   /// @brief Overlap resolution: Compare two patterns and define which one is better.
   ///  @param a: first pattern
   ///  @param b: second pattern
@@ -297,27 +283,31 @@ class GlobalPatternFinder {
   ///  @return: true if pattern a is ranked before pattern b
   static bool isBetterBranch(const PatternStateAux& a,
                              const PatternStateAux& b);
+  /// @brief Default hit overlap: only a hit with itself
+  ///  @param a: first hit
+  ///  @param b: second hit
+  ///  @return: true if the hits are overlapping, false otherwise
+  static bool defaultHitOverlap(const Hit_t& a, 
+                                const Hit_t& b);
   /// @brief Count the number of good groups in a pattern
   ///  @param pat: pattern to be checked
   ///  @return: number of good groups in the pattern
   std::uint8_t countGoodGroups(const PatternStateAux& pat) const;
-  /// @brief Method to add phi-only measurements to existing PatternStateAuxs. Patterns
-  ///         with too few phi layers afterwards are removed.
-  ///  @param gctx: Geometry context
+  /// @brief Method to add phi-only measurements to existing PatternStateAuxs. The
+  ///         phi-only hits are searched in the parent buckets of the
+  ///         pattern hits. Patterns with too few phi layers afterwards are
+  ///         removed.
   ///  @param beamSpot: Beam spot information, needed to update the bending plane
-  ///  @param onlyPhiProvider: Provider for only-phi hits
   ///  @param patterns: Vector of pattern states to which to add phi-only hits
-  template <OnlyPhiHitsProvider<Hit_t, Topology_t, Sector_t> OnlyPhiProvider_t>
-  void addPhiOnlyHits(const GeometryContext& gctx, const BeamspotInfo& beamSpot,
-                      const OnlyPhiProvider_t& onlyPhiProvider,
+  void addPhiOnlyHits(const BeamspotInfo& beamSpot,
                       PatternStateAuxVec& patterns) const;
   /// @brief Count the number of patterns that contain a specific hit
   ///  @param patterns: Vector of pattern states to check
   ///  @param seed: The seed hit to check
-  ///  @param seedCoords: The coordinates of the seed hit
+  ///  @param seedEntry: The search entry of the seed hit
   ///  @return: The number of patterns that contain the hit
   unsigned countPatterns(const PatternStateAuxVec& patterns, const Hit_t& seed,
-                         const SearchTree_t::coordinate_t& seedCoords) const;
+                         const SearchEntry& seedEntry) const;
   /// @brief Convert a PatternStateAux into an OutputPattern object
   ///  @param candidate: PatternStateAux to be converted
   ///  @return: Converted OutputPattern
