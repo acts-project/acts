@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <utility>
@@ -351,15 +352,17 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
 
     const float rb1 = B1.minRadius;
 
-    const std::int32_t depth1 = B1.depth;
+    const std::optional<std::uint32_t> barrelDepth1 = B1.barrelDepth;
 
     const bool isPixel1 = B1.technology == GbtsLayerTechnology::Pixel;
     const bool isPixelBarrel1 = isPixel1 && B1.type == GbtsLayerType::Barrel;
 
     const bool useZ0Histogram =
-        depth1 >= 0 && depth1 <= m_cfg.z0HistogramMaxDepth;
-    const bool useMatchBeforeCreate = m_cfg.matchBeforeCreate && depth1 >= 0 &&
-                                      depth1 <= m_cfg.matchBeforeCreateMaxDepth;
+        barrelDepth1.has_value() &&
+        std::cmp_less_equal(*barrelDepth1, m_cfg.z0HistogramMaxDepth);
+    const bool useMatchBeforeCreate =
+        m_cfg.matchBeforeCreate && barrelDepth1.has_value() &&
+        std::cmp_less_equal(*barrelDepth1, m_cfg.matchBeforeCreateMaxDepth);
 
     // An edge of this bin below this level is on no chain long enough for a
     // seed. Its level is final once it is linked, as the outer bins are built

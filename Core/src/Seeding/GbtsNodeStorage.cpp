@@ -210,7 +210,7 @@ void GbtsNodeStorage::finalize() {
     // every node in a bin is on the same layer, so any of them will do
     const GbtsLayerDescription& description =
         m_geometry->layerDescription(staged.front().layer);
-    binInfo.depth = description.depth;
+    binInfo.barrelDepth = description.barrelDepth;
     binInfo.type = description.type;
     binInfo.technology = description.technology;
 
