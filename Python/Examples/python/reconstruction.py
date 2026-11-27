@@ -504,7 +504,7 @@ def addSeeding(
                 outputFreeParameters=(
                     f"{prefix}seedfreeparameters" if gbtsSeedParameters else None
                 ),
-                magneticField=field if gbtsSeedParameters else None,
+                magneticField=field,
             )
         elif seedingAlgorithm == SeedingAlgorithm.HashingPrototype:
             logger.info("Using Hashing seeding")

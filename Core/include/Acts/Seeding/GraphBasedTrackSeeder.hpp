@@ -72,9 +72,8 @@ class GraphBasedTrackSeeder {
     float maxSeedSplitEta = 0.6;
     /// Max allowed curvature for seed self consistency check.
     float maxInvRadDiff = 0.7e-2 / UnitConstants::m;
-    /// Reject a complete chain whose fitted |curvature| times this factor
-    /// exceeds `GbtsTrackingFilter::Config::maxCurvature`: a tighter minimum
-    /// pT once the whole chain has been fitted. Values below 1 does nothing.
+    /// Tighter |q/pT| cut on the fitted chain, as a factor on the filter's
+    /// largest |q/pT|; values below 1 do nothing.
     float postFitCurvatureFactor = 0.0f;
     // GbtsNodeStorage options
     /// Maximum endcap cluster width.
@@ -217,11 +216,14 @@ class GraphBasedTrackSeeder {
   /// @param graph The graph
   /// @param vOutputSeeds Output vector for seed candidates
   /// @param filter Tracking filter to be applied
+  /// @param bFieldInZ Magnetic field along z
+  /// @param maxInvPt Largest |q/pT| the filter keeps
   /// @param withFits Whether the fit of the filter to each seed is kept
   void extractSeedsFromTheGraph(const GbtsNodeStorage& nodeStorage,
                                 const GbtsGraph& graph,
                                 std::vector<OutputSeedProperties>& vOutputSeeds,
                                 const GbtsTrackingFilter& filter,
+                                float bFieldInZ, float maxInvPt,
                                 bool withFits) const;
 
   /// A fitted path: the filter's state at its end, and its edges, the head
@@ -235,10 +237,12 @@ class GraphBasedTrackSeeder {
   /// @param nodeView View of the node positions and layers
   /// @param graph The graph
   /// @param filter Tracking filter fitting the paths
+  /// @param bFieldInZ Magnetic field along z
+  /// @param maxInvPt Largest |q/pT| the filter keeps
   /// @return The fitted paths
   std::vector<FittedPath> extractBestPathPerEdge(
       const detail::GbtsNodeView& nodeView, const GbtsGraph& graph,
-      const GbtsTrackingFilter& filter) const;
+      const GbtsTrackingFilter& filter, float bFieldInZ, float maxInvPt) const;
 
   /// Estimate the inverse radius of the circle through three nodes.
   /// @param nodeView View of the node positions and layers

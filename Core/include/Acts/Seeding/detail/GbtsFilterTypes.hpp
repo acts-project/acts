@@ -15,31 +15,58 @@
 
 namespace Acts::Experimental::detail {
 
-/// Per-edge tracking state used by the GBTS filter.
+/// Frame rotated so that its x axis lies along the head edge of a chain.
+struct GbtsEdgeFrame final {
+  /// Cosine and sine of the direction of the head edge in x-y
+  float cosAngle{1};
+  float sinAngle{};
+
+  /// @param x Global x
+  /// @param y Global y
+  /// @return (edgeFrameX, edgeFrameY)
+  std::array<float, 2> transformToEdgeFrame(const float x,
+                                            const float y) const {
+    return {x * cosAngle + y * sinAngle, -x * sinAngle + y * cosAngle};
+  }
+
+  /// @param edgeFrameX Coordinate along the head edge
+  /// @param edgeFrameY Coordinate across the head edge
+  /// @return (x, y)
+  std::array<float, 2> transformToGlobal(const float edgeFrameX,
+                                         const float edgeFrameY) const {
+    return {edgeFrameX * cosAngle - edgeFrameY * sinAngle,
+            edgeFrameX * sinAngle + edgeFrameY * cosAngle};
+  }
+};
+
+/// State of the GBTS tracking filter at the current node of a chain.
 struct GbtsEdgeState final {
  public:
   GbtsEdgeState() = default;
 
-  /// Initialize from edge
-  /// @param pS Edge to initialize from
+  /// @param edge Head edge of the chain
   /// @param nodeView View of the node positions and layers
-  /// @param varianceX Initial variance of the transverse state
-  /// @param varianceY Initial variance of the longitudinal state
-  void initialize(const GbtsEdge& pS, const GbtsNodeView& nodeView,
-                  const std::array<float, 3>& varianceX,
-                  const std::array<float, 2>& varianceY);
+  /// @param initialTransverseVar Variance of (y' (edgeFrameY), phi, q/pT)
+  /// @param initialLongitudinalVar Variance of (z, cot(theta))
+  void initialize(const GbtsEdge& edge, const GbtsNodeView& nodeView,
+                  const std::array<float, 3>& initialTransverseVar,
+                  const std::array<float, 2>& initialLongitudinalVar);
 
-  /// Score for comparison
-  float j{};
+  /// Score of the chain so far
+  float score{};
 
-  std::array<float, 3> x{};
-  std::array<float, 2> y{};
-  std::array<std::array<float, 3>, 3> cx{};
-  std::array<std::array<float, 2>, 2> cy{};
-  float refX{};
-  float refY{};
-  float c{};
-  float s{};
+  /// (edgeFrameY, phi against the head edge, q/pT)
+  std::array<float, 3> transverse{};
+  /// (z, cot(theta))
+  std::array<float, 2> longitudinal{};
+  /// Covariances as upper triangles by rows
+  std::array<float, 6> transverseCov{};
+  std::array<float, 3> longitudinalCov{};
+  /// Position of the state along the head edge and in r
+  float edgeFrameX{};
+  float radius{};
+  /// Frame of the head edge
+  GbtsEdgeFrame edgeFrame{};
 };
 
 }  // namespace Acts::Experimental::detail

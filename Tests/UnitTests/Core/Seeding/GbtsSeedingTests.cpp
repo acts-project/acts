@@ -15,6 +15,7 @@
 #include "Acts/Seeding/GbtsGraphBuilder.hpp"
 #include "Acts/Seeding/GbtsLayerConnection.hpp"
 #include "Acts/Seeding/GbtsRoiDescriptor.hpp"
+#include "Acts/Seeding/GbtsSeedFit.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
 
@@ -402,12 +403,12 @@ struct SeederSetup {
 /// @param pruneShortChains leave out edges too short for a seed
 /// @param addTriplets accept a chain one edge short at low eta
 /// @param minSeedLevel chain length a seed needs
-SeederSetup makeSeeder(const ToyDetector& detector,
-                       const bool calibrateStrips = true,
-                       const bool quiet = false,
-                       const bool pruneShortChains = false,
-                       const bool addTriplets = false,
-                       const std::uint8_t minSeedLevel = 3) {
+/// @param filterConfig configuration of the tracking filter
+SeederSetup makeSeeder(
+    const ToyDetector& detector, const bool calibrateStrips = true,
+    const bool quiet = false, const bool pruneShortChains = false,
+    const bool addTriplets = false, const std::uint8_t minSeedLevel = 3,
+    const Experimental::GbtsTrackingFilter::Config& filterConfig = {}) {
   auto geometry = makeGeometry(detector);
 
   const auto makeLogger = [quiet]() -> std::unique_ptr<const Logger> {
@@ -433,8 +434,8 @@ SeederSetup makeSeeder(const ToyDetector& detector,
           makeLogger()),
       .graphBuilder =
           Experimental::GbtsGraphBuilder(graphConfig, geometry, makeLogger()),
-      .filter = Experimental::GbtsTrackingFilter(
-          Experimental::GbtsTrackingFilter::Config{}, geometry, makeLogger()),
+      .filter = Experimental::GbtsTrackingFilter(filterConfig, geometry,
+                                                 makeLogger()),
       .roi = Experimental::GbtsRoiDescriptor(-4.5, 4.5, -kBarrelHalfZ,
                                              kBarrelHalfZ),
       .options = Experimental::GraphBasedTrackSeeder::Options{.bFieldInZ = 2_T},
@@ -1153,6 +1154,103 @@ BOOST_AUTO_TEST_CASE(AdaptiveTauRatioCuts) {
     BOOST_CHECK_CLOSE(connections[i].tauRatioCutOuter, expected[i].second,
                       1e-4);
   }
+}
+
+/// Hits of a helix from the origin on the barrel layers of the toy detector.
+SpacePointContainer makeHelixSpacePoints(const ToyDetector& detector,
+                                         const float qOverPt, const float field,
+                                         const float phi0, const float tau) {
+  SpacePointContainer container(SpacePointColumns::CopiedFromIndex |
+                                SpacePointColumns::X | SpacePointColumns::Y |
+                                SpacePointColumns::Z | SpacePointColumns::R |
+                                SpacePointColumns::Phi);
+  auto layerColumn =
+      container.createColumn<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
+  auto clusterWidthColumn = container.createColumn<float>("clusterWidth");
+  auto localPositionColumn = container.createColumn<float>("localPositionY");
+
+  const float curvature = qOverPt * field;
+  for (std::size_t layer = 0; layer < detector.layers.size(); ++layer) {
+    if (detector.layers[layer].type != GbtsLayerType::Barrel) {
+      continue;
+    }
+    const float r = detector.layers[layer].refCoord;
+    // a circle through the origin: the chord r turns by asin(r curvature / 2)
+    const float halfTurn = std::asin(0.5f * r * curvature);
+    const float arc = curvature != 0 ? 2 * halfTurn / curvature : r;
+    const float phi = phi0 + halfTurn;
+
+    auto sp = container.createSpacePoint();
+    sp.x() = r * std::cos(phi);
+    sp.y() = r * std::sin(phi);
+    sp.z() = arc * tau;
+    sp.r() = r;
+    sp.phi() = phi;
+    sp.copiedFromIndex() = sp.index();
+    sp.extra(layerColumn) = static_cast<Experimental::GbtsLayerIndex>(layer);
+    sp.extra(clusterWidthColumn) = 0.f;
+    sp.extra(localPositionColumn) = 0.f;
+  }
+  return container;
+}
+
+/// The q/pT the tracking filter fits to the one seed of a helix.
+double fittedQOverPt(
+    const ToyDetector& detector, const SpacePointContainer& spacePoints,
+    const Experimental::GbtsTrackingFilter::Config& filterConfig = {}) {
+  const SeederSetup setup =
+      makeSeeder(detector, true, false, false, false, 3, filterConfig);
+
+  Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
+  auto layerColumn =
+      spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
+  for (const auto& sp : spacePoints) {
+    storage.insert(sp.index(), sp.x(), sp.y(), sp.z(), sp.r(), sp.phi(),
+                   sp.extra(layerColumn));
+  }
+  storage.finalize();
+
+  SeedContainer seeds;
+  seeds.assignSpacePointContainer(spacePoints);
+  std::vector<std::optional<Experimental::GbtsSeedFit>> fits;
+  setup.seeder.createSeeds(storage, setup.roi, setup.graphBuilder, setup.filter,
+                           setup.options, seeds, &fits);
+
+  BOOST_REQUIRE_EQUAL(seeds.size(), 1u);
+  BOOST_REQUIRE(fits.at(0).has_value());
+  return fits.at(0)->qOverPt;
+}
+
+// The filter fits the q/pT of a helix in the nominal field, sign included.
+BOOST_AUTO_TEST_CASE(FilterFitsQOverPtOfAHelix) {
+  const ToyDetector detector = barrelDetector();
+  const float qOverPt = 0.5f / 1_GeV;
+
+  const double positive = fittedQOverPt(
+      detector, makeHelixSpacePoints(detector, qOverPt, 2_T, 0.4f, 0.3f));
+  const double negative = fittedQOverPt(
+      detector, makeHelixSpacePoints(detector, -qOverPt, 2_T, 0.4f, 0.3f));
+
+  BOOST_CHECK_CLOSE(std::abs(positive), qOverPt, 5.);
+  BOOST_CHECK_CLOSE(positive, -negative, 1.);
+}
+
+// A helix in half the nominal field: true q/pT with the grid, half without.
+BOOST_AUTO_TEST_CASE(FilterBendsWithTheFieldGrid) {
+  const ToyDetector detector = barrelDetector();
+  const float qOverPt = 0.5f / 1_GeV;
+  const SpacePointContainer spacePoints =
+      makeHelixSpacePoints(detector, qOverPt, 1_T, 0.4f, 0.3f);
+
+  Experimental::GbtsTrackingFilter::Config withGrid;
+  withGrid.fieldGridStep = 20_mm;
+  withGrid.fieldGridNBinsZ = 10;
+  withGrid.fieldGrid.assign(100, {static_cast<float>(1_T), 0.f});
+
+  BOOST_CHECK_CLOSE(std::abs(fittedQOverPt(detector, spacePoints, withGrid)),
+                    qOverPt, 5.);
+  BOOST_CHECK_CLOSE(std::abs(fittedQOverPt(detector, spacePoints)),
+                    0.5f * qOverPt, 5.);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
