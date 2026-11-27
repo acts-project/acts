@@ -9,6 +9,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include "ActsPlugins/Gnn/detail/ConnectedComponents.cuh"
+#include "ActsPlugins/Gnn/detail/async_device_memory_resource.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -19,6 +20,8 @@
 
 #include <boost/graph/adjacency_list.hpp>
 #include <boost/graph/connected_components.hpp>
+#include <vecmem/utils/cuda/async_copy.hpp>
+#include <vecmem/utils/cuda/stream_wrapper.hpp>
 
 using namespace ActsPlugins::detail;
 
@@ -247,6 +250,9 @@ void testFullConnectedComponents(const Vi &src, const Vi &tgt) {
   */
   cudaStream_t stream;
   BOOST_REQUIRE_EQUAL(cudaStreamCreate(&stream), cudaSuccess);
+  const vecmem::cuda::stream_wrapper streamWrapper(stream);
+  async_device_memory_resource mr(streamWrapper);
+  const vecmem::cuda::async_copy copy(streamWrapper);
 
   // copy src and tgt to device
   int *cudaSrc, *cudaTgt;
@@ -269,8 +275,8 @@ void testFullConnectedComponents(const Vi &src, const Vi &tgt) {
       cudaMallocAsync(&cudaLabels, nNodes * sizeof(int), stream), cudaSuccess);
 
   // run connected components
-  int cudaNumLabels = connectedComponentsCuda(src.size(), cudaSrc, cudaTgt,
-                                              nNodes, cudaLabels, stream);
+  int cudaNumLabels = connectedComponentsCuda(
+      src.size(), cudaSrc, cudaTgt, nNodes, cudaLabels, mr, copy, stream);
   BOOST_REQUIRE_EQUAL(cudaStreamSynchronize(stream), cudaSuccess);
 
   // print message from last cuda error code
@@ -404,6 +410,8 @@ BOOST_AUTO_TEST_CASE(find_bounds) {
 
   cudaStream_t stream{};
   BOOST_REQUIRE_EQUAL(cudaStreamCreate(&stream), cudaSuccess);
+  const vecmem::cuda::stream_wrapper streamWrapper(stream);
+  async_device_memory_resource mr(streamWrapper);
 
   // Copy space point IDs to device
   int *cudaSpacePointIDs{};
@@ -433,7 +441,7 @@ BOOST_AUTO_TEST_CASE(find_bounds) {
 
   ActsPlugins::detail::findTrackCandidateBounds(cudaLabels, cudaSpacePointIDs,
                                                 cudaBounds, spids.size(),
-                                                numberLabels, stream);
+                                                numberLabels, mr, stream);
   BOOST_REQUIRE_EQUAL(cudaGetLastError(), cudaSuccess);
 
   // Copy bounds back to host

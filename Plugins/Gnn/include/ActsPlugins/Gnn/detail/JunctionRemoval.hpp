@@ -12,6 +12,9 @@
 #include <utility>
 
 #include <cuda_runtime_api.h>
+#include <vecmem/containers/data/vector_buffer.hpp>
+#include <vecmem/memory/memory_resource.hpp>
+#include <vecmem/utils/copy.hpp>
 
 namespace ActsPlugins::detail {
 
@@ -19,12 +22,12 @@ namespace ActsPlugins::detail {
 /// scored edges: In case a node has more than one in/out edge, only the
 /// edge with the largest score is kept.
 /// NOTE: The function expects pointers on the device
-/// NOTE: The function returns a pointer to device memory. The caller is
-/// responsible for freeing the memory with cudaFreeAsync(ptr, stream).
-/// TODO: Use some type of RAII type in the future
-std::pair<std::int64_t *, std::size_t> junctionRemovalCuda(
-    std::size_t nEdges, std::size_t nNodes, const float *scores,
-    const std::int64_t *srcNodes, const std::int64_t *dstNodes,
-    cudaStream_t stream);
+/// @return The remaining source nodes followed by the remaining target nodes
+///         in device memory from @p mr, and the number of remaining edges
+std::pair<vecmem::data::vector_buffer<std::int64_t>, std::size_t>
+junctionRemovalCuda(std::size_t nEdges, std::size_t nNodes, const float *scores,
+                    const std::int64_t *srcNodes, const std::int64_t *dstNodes,
+                    vecmem::memory_resource &mr, const vecmem::copy &copy,
+                    cudaStream_t stream);
 
 }  // namespace ActsPlugins::detail

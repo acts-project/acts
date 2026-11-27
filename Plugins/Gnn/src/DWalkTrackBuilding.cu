@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <memory_resource>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -29,6 +30,11 @@
 #include <thrust/scan.h>
 #include <thrust/sort.h>
 #include <thrust/tuple.h>
+#include <vecmem/containers/data/vector_buffer.hpp>
+#include <vecmem/containers/data/vector_view.hpp>
+#include <vecmem/containers/vector.hpp>
+#include <vecmem/memory/memory_resource.hpp>
+#include <vecmem/utils/copy.hpp>
 
 #include "CudaStream.hpp"
 
@@ -48,208 +54,39 @@ struct Edge {
   int dst = 0;
 };
 
-template <typename T>
-void cudaFreeAsyncNoThrow(T *ptr, cudaStream_t stream) noexcept {
-  if (ptr != nullptr) {
-    static_cast<void>(cudaFreeAsync(ptr, stream));
-  }
-}
-
 struct DeviceOrientedEdges {
-  int *src = nullptr;
-  int *dst = nullptr;
-  float *score = nullptr;
-  unsigned char *valid = nullptr;
-  unsigned char *activeNodes = nullptr;
+  vecmem::data::vector_buffer<int> src;
+  vecmem::data::vector_buffer<int> dst;
+  vecmem::data::vector_buffer<float> score;
+  vecmem::data::vector_buffer<unsigned char> valid;
+  vecmem::data::vector_buffer<unsigned char> activeNodes;
   std::size_t numEdges = 0;
   std::size_t numNodes = 0;
-
-  DeviceOrientedEdges() = default;
-  ~DeviceOrientedEdges() { reset(); }
-
-  DeviceOrientedEdges(const DeviceOrientedEdges &) = delete;
-  DeviceOrientedEdges &operator=(const DeviceOrientedEdges &) = delete;
-
-  DeviceOrientedEdges(DeviceOrientedEdges &&other) noexcept {
-    *this = std::move(other);
-  }
-
-  DeviceOrientedEdges &operator=(DeviceOrientedEdges &&other) noexcept {
-    if (this != &other) {
-      reset();
-      src = std::exchange(other.src, nullptr);
-      dst = std::exchange(other.dst, nullptr);
-      score = std::exchange(other.score, nullptr);
-      valid = std::exchange(other.valid, nullptr);
-      activeNodes = std::exchange(other.activeNodes, nullptr);
-      numEdges = std::exchange(other.numEdges, 0);
-      numNodes = std::exchange(other.numNodes, 0);
-      stream = std::exchange(other.stream, nullptr);
-    }
-    return *this;
-  }
-
-  void setStream(cudaStream_t owningStream) { stream = owningStream; }
-
-  void reset() noexcept {
-    cudaFreeAsyncNoThrow(src, stream);
-    cudaFreeAsyncNoThrow(dst, stream);
-    cudaFreeAsyncNoThrow(score, stream);
-    cudaFreeAsyncNoThrow(valid, stream);
-    cudaFreeAsyncNoThrow(activeNodes, stream);
-    src = nullptr;
-    dst = nullptr;
-    score = nullptr;
-    valid = nullptr;
-    activeNodes = nullptr;
-    numEdges = 0;
-    numNodes = 0;
-  }
-
- private:
-  cudaStream_t stream = nullptr;
 };
 
 struct DeviceCompactEdges {
-  int *src = nullptr;
-  int *dst = nullptr;
-  float *score = nullptr;
+  vecmem::data::vector_buffer<int> src;
+  vecmem::data::vector_buffer<int> dst;
+  vecmem::data::vector_buffer<float> score;
   std::size_t numEdges = 0;
   std::size_t numNodes = 0;
-
-  DeviceCompactEdges() = default;
-  ~DeviceCompactEdges() { reset(); }
-
-  DeviceCompactEdges(const DeviceCompactEdges &) = delete;
-  DeviceCompactEdges &operator=(const DeviceCompactEdges &) = delete;
-
-  DeviceCompactEdges(DeviceCompactEdges &&other) noexcept {
-    *this = std::move(other);
-  }
-
-  DeviceCompactEdges &operator=(DeviceCompactEdges &&other) noexcept {
-    if (this != &other) {
-      reset();
-      src = std::exchange(other.src, nullptr);
-      dst = std::exchange(other.dst, nullptr);
-      score = std::exchange(other.score, nullptr);
-      numEdges = std::exchange(other.numEdges, 0);
-      numNodes = std::exchange(other.numNodes, 0);
-      stream = std::exchange(other.stream, nullptr);
-    }
-    return *this;
-  }
-
-  void setStream(cudaStream_t owningStream) { stream = owningStream; }
-
-  void reset() noexcept {
-    cudaFreeAsyncNoThrow(src, stream);
-    cudaFreeAsyncNoThrow(dst, stream);
-    cudaFreeAsyncNoThrow(score, stream);
-    src = nullptr;
-    dst = nullptr;
-    score = nullptr;
-    numEdges = 0;
-    numNodes = 0;
-  }
-
- private:
-  cudaStream_t stream = nullptr;
 };
 
 struct DeviceCsrGraph {
-  int *rowPtr = nullptr;
-  int *colIdx = nullptr;
-  float *edgeWeight = nullptr;
-  int *incomingRowPtr = nullptr;
-  int *incomingColIdx = nullptr;
+  vecmem::data::vector_buffer<int> rowPtr;
+  vecmem::data::vector_buffer<int> colIdx;
+  vecmem::data::vector_buffer<float> edgeWeight;
+  vecmem::data::vector_buffer<int> incomingRowPtr;
+  vecmem::data::vector_buffer<int> incomingColIdx;
   std::size_t numNodes = 0;
   std::size_t numEdges = 0;
-
-  DeviceCsrGraph() = default;
-  ~DeviceCsrGraph() { reset(); }
-
-  DeviceCsrGraph(const DeviceCsrGraph &) = delete;
-  DeviceCsrGraph &operator=(const DeviceCsrGraph &) = delete;
-
-  DeviceCsrGraph(DeviceCsrGraph &&other) noexcept { *this = std::move(other); }
-
-  DeviceCsrGraph &operator=(DeviceCsrGraph &&other) noexcept {
-    if (this != &other) {
-      reset();
-      rowPtr = std::exchange(other.rowPtr, nullptr);
-      colIdx = std::exchange(other.colIdx, nullptr);
-      edgeWeight = std::exchange(other.edgeWeight, nullptr);
-      incomingRowPtr = std::exchange(other.incomingRowPtr, nullptr);
-      incomingColIdx = std::exchange(other.incomingColIdx, nullptr);
-      numNodes = std::exchange(other.numNodes, 0);
-      numEdges = std::exchange(other.numEdges, 0);
-      stream = std::exchange(other.stream, nullptr);
-    }
-    return *this;
-  }
-
-  void setStream(cudaStream_t owningStream) { stream = owningStream; }
-
-  void reset() noexcept {
-    cudaFreeAsyncNoThrow(rowPtr, stream);
-    cudaFreeAsyncNoThrow(colIdx, stream);
-    cudaFreeAsyncNoThrow(edgeWeight, stream);
-    cudaFreeAsyncNoThrow(incomingRowPtr, stream);
-    cudaFreeAsyncNoThrow(incomingColIdx, stream);
-    rowPtr = nullptr;
-    colIdx = nullptr;
-    edgeWeight = nullptr;
-    incomingRowPtr = nullptr;
-    incomingColIdx = nullptr;
-    numNodes = 0;
-    numEdges = 0;
-  }
-
- private:
-  cudaStream_t stream = nullptr;
 };
 
 struct DpCudaState {
-  float *bestScore = nullptr;
-  int *bestChild = nullptr;
-  unsigned char *sourceMask = nullptr;
+  vecmem::data::vector_buffer<float> bestScore;
+  vecmem::data::vector_buffer<int> bestChild;
+  vecmem::data::vector_buffer<unsigned char> sourceMask;
   std::size_t numNodes = 0;
-
-  DpCudaState() = default;
-  ~DpCudaState() { reset(); }
-
-  DpCudaState(const DpCudaState &) = delete;
-  DpCudaState &operator=(const DpCudaState &) = delete;
-
-  DpCudaState(DpCudaState &&other) noexcept { *this = std::move(other); }
-
-  DpCudaState &operator=(DpCudaState &&other) noexcept {
-    if (this != &other) {
-      reset();
-      bestScore = std::exchange(other.bestScore, nullptr);
-      bestChild = std::exchange(other.bestChild, nullptr);
-      sourceMask = std::exchange(other.sourceMask, nullptr);
-      numNodes = std::exchange(other.numNodes, 0);
-      stream = std::exchange(other.stream, nullptr);
-    }
-    return *this;
-  }
-
-  void setStream(cudaStream_t owningStream) { stream = owningStream; }
-
-  void reset() noexcept {
-    cudaFreeAsyncNoThrow(bestScore, stream);
-    cudaFreeAsyncNoThrow(bestChild, stream);
-    cudaFreeAsyncNoThrow(sourceMask, stream);
-    bestScore = nullptr;
-    bestChild = nullptr;
-    sourceMask = nullptr;
-    numNodes = 0;
-  }
-
- private:
-  cudaStream_t stream = nullptr;
 };
 
 std::vector<int> orderedSimpleComponentNodes(const std::vector<int> &nodes,
@@ -777,62 +614,54 @@ std::vector<Edge> createOrientedEdgesCuda(
     const ActsPlugins::Tensor<std::int64_t> &edgeTensor,
     const ActsPlugins::Tensor<float> &scoreTensor,
     const ActsPlugins::Tensor<float> &featureTensor,
-    std::size_t radialFeatureIndex, cudaStream_t stream,
-    DeviceOrientedEdges &deviceGraph, int **cudaInitialLabels = nullptr,
+    std::size_t radialFeatureIndex, vecmem::memory_resource &mr,
+    const vecmem::copy &copy, cudaStream_t stream,
+    DeviceOrientedEdges &deviceGraph,
+    vecmem::data::vector_buffer<int> *cudaInitialLabels = nullptr,
     int *initialNumComponents = nullptr,
     std::vector<int> *initialLabels = nullptr) {
   const auto numNodes = featureTensor.shape().at(0);
   const auto numFeatures = featureTensor.shape().at(1);
   const auto numEdges = edgeTensor.shape().at(1);
 
-  deviceGraph.setStream(stream);
   deviceGraph.numEdges = numEdges;
   deviceGraph.numNodes = numNodes;
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&deviceGraph.src, numEdges * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&deviceGraph.dst, numEdges * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&deviceGraph.score, numEdges * sizeof(float), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&deviceGraph.valid,
-                                  numEdges * sizeof(unsigned char), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&deviceGraph.activeNodes,
-                                  numNodes * sizeof(unsigned char), stream));
-  ACTS_CUDA_CHECK(cudaMemsetAsync(deviceGraph.activeNodes, 0,
-                                  numNodes * sizeof(unsigned char), stream));
+  deviceGraph.src = vecmem::data::vector_buffer<int>(numEdges, mr);
+  deviceGraph.dst = vecmem::data::vector_buffer<int>(numEdges, mr);
+  deviceGraph.score = vecmem::data::vector_buffer<float>(numEdges, mr);
+  deviceGraph.valid = vecmem::data::vector_buffer<unsigned char>(numEdges, mr);
+  deviceGraph.activeNodes =
+      vecmem::data::vector_buffer<unsigned char>(numNodes, mr);
+  copy.memset(deviceGraph.activeNodes, 0)->ignore();
 
   const dim3 edgeGrid((numEdges + kBlockSize - 1) / kBlockSize);
   orientEdgesKernel<<<edgeGrid, kBlockSize, 0, stream>>>(
       numEdges, numNodes, numFeatures, radialFeatureIndex, edgeTensor.data(),
-      scoreTensor.data(), featureTensor.data(), deviceGraph.src,
-      deviceGraph.dst, deviceGraph.score, deviceGraph.valid);
+      scoreTensor.data(), featureTensor.data(), deviceGraph.src.ptr(),
+      deviceGraph.dst.ptr(), deviceGraph.score.ptr(), deviceGraph.valid.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
   markActiveNodesKernel<<<edgeGrid, kBlockSize, 0, stream>>>(
-      numEdges, deviceGraph.src, deviceGraph.dst, deviceGraph.valid,
-      deviceGraph.activeNodes);
+      numEdges, deviceGraph.src.ptr(), deviceGraph.dst.ptr(),
+      deviceGraph.valid.ptr(), deviceGraph.activeNodes.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   if (cudaInitialLabels != nullptr || initialLabels != nullptr ||
       initialNumComponents != nullptr) {
-    int *cudaLabels{};
-    ACTS_CUDA_CHECK(
-        cudaMallocAsync(&cudaLabels, numNodes * sizeof(int), stream));
+    vecmem::data::vector_buffer<int> cudaLabels(numNodes, mr);
     int numComponents = ActsPlugins::detail::connectedComponentsCuda(
-        numEdges, deviceGraph.src, deviceGraph.dst, numNodes, cudaLabels,
-        stream, false);
+        numEdges, deviceGraph.src.ptr(), deviceGraph.dst.ptr(), numNodes,
+        cudaLabels.ptr(), mr, copy, stream, false);
     if (initialNumComponents != nullptr) {
       *initialNumComponents = numComponents;
     }
     if (initialLabels != nullptr) {
       initialLabels->assign(numNodes, -1);
-      ACTS_CUDA_CHECK(cudaMemcpyAsync(initialLabels->data(), cudaLabels,
-                                      numNodes * sizeof(int),
-                                      cudaMemcpyDeviceToHost, stream));
+      copy(cudaLabels, vecmem::get_data(*initialLabels),
+           vecmem::copy::type::device_to_host)
+          ->ignore();
     }
     if (cudaInitialLabels != nullptr) {
-      *cudaInitialLabels = cudaLabels;
-    } else {
-      ACTS_CUDA_CHECK(cudaFreeAsync(cudaLabels, stream));
+      *cudaInitialLabels = std::move(cudaLabels);
     }
   }
 
@@ -840,17 +669,15 @@ std::vector<Edge> createOrientedEdgesCuda(
   std::vector<int> dst(numEdges);
   std::vector<unsigned char> valid(numEdges);
 
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(src.data(), deviceGraph.src,
-                                  numEdges * sizeof(int),
-                                  cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(dst.data(), deviceGraph.dst,
-                                  numEdges * sizeof(int),
-                                  cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(valid.data(), deviceGraph.valid,
-                                  numEdges * sizeof(unsigned char),
-                                  cudaMemcpyDeviceToHost, stream));
-
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+  copy(deviceGraph.src, vecmem::get_data(src),
+       vecmem::copy::type::device_to_host)
+      ->ignore();
+  copy(deviceGraph.dst, vecmem::get_data(dst),
+       vecmem::copy::type::device_to_host)
+      ->ignore();
+  copy(deviceGraph.valid, vecmem::get_data(valid),
+       vecmem::copy::type::device_to_host)
+      ->wait();
 
   std::vector<Edge> edges;
   edges.reserve(numEdges);
@@ -862,458 +689,358 @@ std::vector<Edge> createOrientedEdgesCuda(
   return edges;
 }
 
-DeviceCompactEdges compactDeviceEdges(const int *src, const int *dst,
-                                      const float *score,
-                                      const unsigned char *keepMask,
-                                      std::size_t numEdges,
-                                      std::size_t numNodes,
-                                      cudaStream_t stream) {
+DeviceCompactEdges compactDeviceEdges(
+    const int *src, const int *dst, const float *score,
+    const unsigned char *keepMask, std::size_t numEdges, std::size_t numNodes,
+    vecmem::memory_resource &mr, cudaStream_t stream) {
+  const auto thrustPolicy =
+      thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream);
   DeviceCompactEdges compact;
-  compact.setStream(stream);
   compact.numNodes = numNodes;
-  compact.numEdges = thrust::count(thrust::device.on(stream), keepMask,
-                                   keepMask + numEdges, 1);
+  compact.numEdges =
+      thrust::count(thrustPolicy, keepMask, keepMask + numEdges, 1);
   if (compact.numEdges == 0) {
     return compact;
   }
 
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&compact.src, compact.numEdges * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&compact.dst, compact.numEdges * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&compact.score,
-                                  compact.numEdges * sizeof(float), stream));
+  compact.src = vecmem::data::vector_buffer<int>(compact.numEdges, mr);
+  compact.dst = vecmem::data::vector_buffer<int>(compact.numEdges, mr);
+  compact.score = vecmem::data::vector_buffer<float>(compact.numEdges, mr);
 
-  thrust::copy_if(thrust::device.on(stream), src, src + numEdges, keepMask,
-                  compact.src, IsNonZero{});
-  thrust::copy_if(thrust::device.on(stream), dst, dst + numEdges, keepMask,
-                  compact.dst, IsNonZero{});
-  thrust::copy_if(thrust::device.on(stream), score, score + numEdges, keepMask,
-                  compact.score, IsNonZero{});
+  thrust::copy_if(thrustPolicy, src, src + numEdges, keepMask,
+                  compact.src.ptr(), IsNonZero{});
+  thrust::copy_if(thrustPolicy, dst, dst + numEdges, keepMask,
+                  compact.dst.ptr(), IsNonZero{});
+  thrust::copy_if(thrustPolicy, score, score + numEdges, keepMask,
+                  compact.score.ptr(), IsNonZero{});
   return compact;
 }
 
 DeviceCompactEdges maxAddCompactDeviceEdgesCuda(
     const DeviceOrientedEdges &deviceGraph, const unsigned char *activeNodes,
-    float thMin, float thAdd, cudaStream_t stream) {
+    float thMin, float thAdd, vecmem::memory_resource &mr,
+    cudaStream_t stream) {
   if (deviceGraph.numEdges == 0) {
     return {};
   }
 
-  float *cudaBestOut{};
-  float *cudaBestIn{};
-  unsigned char *cudaKeep{};
-  ACTS_CUDA_CHECK(cudaMallocAsync(
-      &cudaBestOut, deviceGraph.numNodes * sizeof(float), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(
-      &cudaBestIn, deviceGraph.numNodes * sizeof(float), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(
-      &cudaKeep, deviceGraph.numEdges * sizeof(unsigned char), stream));
+  vecmem::data::vector_buffer<float> cudaBestOut(deviceGraph.numNodes, mr);
+  vecmem::data::vector_buffer<float> cudaBestIn(deviceGraph.numNodes, mr);
+  vecmem::data::vector_buffer<unsigned char> cudaKeep(deviceGraph.numEdges, mr);
 
   const dim3 nodeGrid((deviceGraph.numNodes + kBlockSize - 1) / kBlockSize);
   const dim3 edgeGrid((deviceGraph.numEdges + kBlockSize - 1) / kBlockSize);
   initFloatKernel<<<nodeGrid, kBlockSize, 0, stream>>>(
       deviceGraph.numNodes, -std::numeric_limits<float>::infinity(),
-      cudaBestOut);
+      cudaBestOut.ptr());
   initFloatKernel<<<nodeGrid, kBlockSize, 0, stream>>>(
       deviceGraph.numNodes, -std::numeric_limits<float>::infinity(),
-      cudaBestIn);
+      cudaBestIn.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
   maxAddBestScoresKernel<<<edgeGrid, kBlockSize, 0, stream>>>(
-      deviceGraph.numEdges, deviceGraph.src, deviceGraph.dst, deviceGraph.score,
-      deviceGraph.valid, activeNodes, cudaBestOut, cudaBestIn);
+      deviceGraph.numEdges, deviceGraph.src.ptr(), deviceGraph.dst.ptr(),
+      deviceGraph.score.ptr(), deviceGraph.valid.ptr(), activeNodes,
+      cudaBestOut.ptr(), cudaBestIn.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
   maxAddMaskKernel<<<edgeGrid, kBlockSize, 0, stream>>>(
-      deviceGraph.numEdges, deviceGraph.src, deviceGraph.dst, deviceGraph.score,
-      deviceGraph.valid, activeNodes, cudaBestOut, cudaBestIn, thMin, thAdd,
-      cudaKeep);
+      deviceGraph.numEdges, deviceGraph.src.ptr(), deviceGraph.dst.ptr(),
+      deviceGraph.score.ptr(), deviceGraph.valid.ptr(), activeNodes,
+      cudaBestOut.ptr(), cudaBestIn.ptr(), thMin, thAdd, cudaKeep.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  auto compact = compactDeviceEdges(
-      deviceGraph.src, deviceGraph.dst, deviceGraph.score, cudaKeep,
-      deviceGraph.numEdges, deviceGraph.numNodes, stream);
-
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaBestOut, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaBestIn, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaKeep, stream));
-  return compact;
+  return compactDeviceEdges(
+      deviceGraph.src.ptr(), deviceGraph.dst.ptr(), deviceGraph.score.ptr(),
+      cudaKeep.ptr(), deviceGraph.numEdges, deviceGraph.numNodes, mr, stream);
 }
 
 DeviceCompactEdges compactActiveEdgesCuda(const DeviceCompactEdges &edges,
                                           const unsigned char *activeNodes,
+                                          vecmem::memory_resource &mr,
                                           cudaStream_t stream) {
   if (edges.numEdges == 0) {
     return {};
   }
 
-  unsigned char *cudaKeep{};
-  ACTS_CUDA_CHECK(cudaMallocAsync(
-      &cudaKeep, edges.numEdges * sizeof(unsigned char), stream));
+  vecmem::data::vector_buffer<unsigned char> cudaKeep(edges.numEdges, mr);
   const dim3 edgeGrid((edges.numEdges + kBlockSize - 1) / kBlockSize);
   maskEdgesByActiveNodesKernel<<<edgeGrid, kBlockSize, 0, stream>>>(
-      edges.numEdges, edges.src, edges.dst, activeNodes, cudaKeep);
+      edges.numEdges, edges.src.ptr(), edges.dst.ptr(), activeNodes,
+      cudaKeep.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
-  auto compact = compactDeviceEdges(edges.src, edges.dst, edges.score, cudaKeep,
-                                    edges.numEdges, edges.numNodes, stream);
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaKeep, stream));
-  return compact;
+  return compactDeviceEdges(edges.src.ptr(), edges.dst.ptr(), edges.score.ptr(),
+                            cudaKeep.ptr(), edges.numEdges, edges.numNodes, mr,
+                            stream);
 }
 
-void classifyInitialComponentsCuda(const DeviceOrientedEdges &deviceGraph,
-                                   const int *cudaLabels, int numComponents,
-                                   int minCandidateSize,
-                                   unsigned char **cudaSimpleNodeMask,
-                                   unsigned char **cudaComplexNodeMask,
-                                   cudaStream_t stream) {
-  int *cudaInDegree{};
-  int *cudaOutDegree{};
-  int *cudaComponentSizes{};
-  int *cudaBadComponents{};
-  ACTS_CUDA_CHECK(cudaMallocAsync(&cudaInDegree,
-                                  deviceGraph.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&cudaOutDegree,
-                                  deviceGraph.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&cudaComponentSizes,
-                                  numComponents * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&cudaBadComponents, numComponents * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(cudaSimpleNodeMask,
-                                  deviceGraph.numNodes * sizeof(unsigned char),
-                                  stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(cudaComplexNodeMask,
-                                  deviceGraph.numNodes * sizeof(unsigned char),
-                                  stream));
+/// @return The masks of the nodes in simple and in complex components
+std::pair<vecmem::data::vector_buffer<unsigned char>,
+          vecmem::data::vector_buffer<unsigned char>>
+classifyInitialComponentsCuda(const DeviceOrientedEdges &deviceGraph,
+                              const int *cudaLabels, int numComponents,
+                              int minCandidateSize, vecmem::memory_resource &mr,
+                              const vecmem::copy &copy, cudaStream_t stream) {
+  const std::size_t numNodes = deviceGraph.numNodes;
+  vecmem::data::vector_buffer<int> cudaInDegree(numNodes, mr);
+  vecmem::data::vector_buffer<int> cudaOutDegree(numNodes, mr);
+  vecmem::data::vector_buffer<int> cudaComponentSizes(numComponents, mr);
+  vecmem::data::vector_buffer<int> cudaBadComponents(numComponents, mr);
+  vecmem::data::vector_buffer<unsigned char> cudaSimpleNodeMask(numNodes, mr);
+  vecmem::data::vector_buffer<unsigned char> cudaComplexNodeMask(numNodes, mr);
 
-  ACTS_CUDA_CHECK(cudaMemsetAsync(cudaInDegree, 0,
-                                  deviceGraph.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMemsetAsync(cudaOutDegree, 0,
-                                  deviceGraph.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMemsetAsync(cudaComponentSizes, 0,
-                                  numComponents * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMemsetAsync(cudaBadComponents, 0,
-                                  numComponents * sizeof(int), stream));
+  copy.memset(cudaInDegree, 0)->ignore();
+  copy.memset(cudaOutDegree, 0)->ignore();
+  copy.memset(cudaComponentSizes, 0)->ignore();
+  copy.memset(cudaBadComponents, 0)->ignore();
 
   const dim3 edgeGrid((deviceGraph.numEdges + kBlockSize - 1) / kBlockSize);
-  const dim3 nodeGrid((deviceGraph.numNodes + kBlockSize - 1) / kBlockSize);
+  const dim3 nodeGrid((numNodes + kBlockSize - 1) / kBlockSize);
   computeComponentDegreeKernel<<<edgeGrid, kBlockSize, 0, stream>>>(
-      deviceGraph.numEdges, deviceGraph.src, deviceGraph.dst, deviceGraph.valid,
-      cudaInDegree, cudaOutDegree);
+      deviceGraph.numEdges, deviceGraph.src.ptr(), deviceGraph.dst.ptr(),
+      deviceGraph.valid.ptr(), cudaInDegree.ptr(), cudaOutDegree.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
   countActiveComponentNodesKernel<<<nodeGrid, kBlockSize, 0, stream>>>(
-      deviceGraph.numNodes, deviceGraph.activeNodes, cudaLabels,
-      cudaComponentSizes);
+      numNodes, deviceGraph.activeNodes.ptr(), cudaLabels,
+      cudaComponentSizes.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
   markBadComponentsKernel<<<nodeGrid, kBlockSize, 0, stream>>>(
-      deviceGraph.numNodes, deviceGraph.activeNodes, cudaLabels, cudaInDegree,
-      cudaOutDegree, cudaBadComponents);
+      numNodes, deviceGraph.activeNodes.ptr(), cudaLabels, cudaInDegree.ptr(),
+      cudaOutDegree.ptr(), cudaBadComponents.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
   buildInitialComponentMasksKernel<<<nodeGrid, kBlockSize, 0, stream>>>(
-      deviceGraph.numNodes, deviceGraph.activeNodes, cudaLabels,
-      cudaComponentSizes, cudaBadComponents, minCandidateSize,
-      *cudaSimpleNodeMask, *cudaComplexNodeMask);
+      numNodes, deviceGraph.activeNodes.ptr(), cudaLabels,
+      cudaComponentSizes.ptr(), cudaBadComponents.ptr(), minCandidateSize,
+      cudaSimpleNodeMask.ptr(), cudaComplexNodeMask.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaInDegree, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaOutDegree, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaComponentSizes, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaBadComponents, stream));
+  return {std::move(cudaSimpleNodeMask), std::move(cudaComplexNodeMask)};
 }
 
 DeviceCsrGraph buildCsrGraphCuda(const DeviceCompactEdges &edges,
                                  const std::string &pathMetric,
+                                 vecmem::memory_resource &mr,
+                                 const vecmem::copy &copy,
                                  cudaStream_t stream) {
   DeviceCsrGraph graph;
-  graph.setStream(stream);
   graph.numNodes = edges.numNodes;
   graph.numEdges = edges.numEdges;
   if (edges.numEdges == 0) {
     return graph;
   }
 
-  int *sortedSrc{};
-  int *sortedDst{};
-  float *sortedScore{};
-  int *sortedIncomingDst{};
-  int *sortedIncomingSrc{};
-  int *rowCounts{};
-  int *incomingCounts{};
-  int *cursor{};
-  int *incomingCursor{};
+  const std::size_t numNodes = edges.numNodes;
+  const std::size_t numEdges = edges.numEdges;
+  const auto thrustPolicy =
+      thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream);
 
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&sortedSrc, edges.numEdges * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&sortedDst, edges.numEdges * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&sortedScore, edges.numEdges * sizeof(float), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&sortedIncomingDst,
-                                  edges.numEdges * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&sortedIncomingSrc,
-                                  edges.numEdges * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&rowCounts, edges.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&incomingCounts, edges.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&cursor, edges.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&incomingCursor, edges.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&graph.rowPtr,
-                                  (edges.numNodes + 1) * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&graph.colIdx, edges.numEdges * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&graph.edgeWeight,
-                                  edges.numEdges * sizeof(float), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&graph.incomingRowPtr,
-                                  (edges.numNodes + 1) * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&graph.incomingColIdx,
-                                  edges.numEdges * sizeof(int), stream));
+  vecmem::data::vector_buffer<int> sortedSrc(numEdges, mr);
+  vecmem::data::vector_buffer<int> sortedDst(numEdges, mr);
+  vecmem::data::vector_buffer<float> sortedScore(numEdges, mr);
+  vecmem::data::vector_buffer<int> sortedIncomingDst(numEdges, mr);
+  vecmem::data::vector_buffer<int> sortedIncomingSrc(numEdges, mr);
+  vecmem::data::vector_buffer<int> rowCounts(numNodes, mr);
+  vecmem::data::vector_buffer<int> incomingCounts(numNodes, mr);
+  vecmem::data::vector_buffer<int> cursor(numNodes, mr);
+  vecmem::data::vector_buffer<int> incomingCursor(numNodes, mr);
+  graph.rowPtr = vecmem::data::vector_buffer<int>(numNodes + 1, mr);
+  graph.colIdx = vecmem::data::vector_buffer<int>(numEdges, mr);
+  graph.edgeWeight = vecmem::data::vector_buffer<float>(numEdges, mr);
+  graph.incomingRowPtr = vecmem::data::vector_buffer<int>(numNodes + 1, mr);
+  graph.incomingColIdx = vecmem::data::vector_buffer<int>(numEdges, mr);
 
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(rowCounts, 0, edges.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(incomingCounts, 0, edges.numNodes * sizeof(int), stream));
-  const dim3 edgeGrid((edges.numEdges + kBlockSize - 1) / kBlockSize);
-  fillCountsKernel<<<edgeGrid, kBlockSize, 0, stream>>>(edges.numEdges,
-                                                        edges.src, rowCounts);
+  copy.memset(rowCounts, 0)->ignore();
+  copy.memset(incomingCounts, 0)->ignore();
+  const dim3 edgeGrid((numEdges + kBlockSize - 1) / kBlockSize);
   fillCountsKernel<<<edgeGrid, kBlockSize, 0, stream>>>(
-      edges.numEdges, edges.dst, incomingCounts);
+      numEdges, edges.src.ptr(), rowCounts.ptr());
+  fillCountsKernel<<<edgeGrid, kBlockSize, 0, stream>>>(
+      numEdges, edges.dst.ptr(), incomingCounts.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  ACTS_CUDA_CHECK(cudaMemsetAsync(graph.rowPtr, 0, sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(graph.incomingRowPtr, 0, sizeof(int), stream));
-  thrust::inclusive_scan(thrust::device.on(stream), rowCounts,
-                         rowCounts + edges.numNodes, graph.rowPtr + 1);
-  thrust::inclusive_scan(thrust::device.on(stream), incomingCounts,
-                         incomingCounts + edges.numNodes,
-                         graph.incomingRowPtr + 1);
+  copy.memset(vecmem::data::vector_view<int>(1, graph.rowPtr.ptr()), 0)
+      ->ignore();
+  copy.memset(vecmem::data::vector_view<int>(1, graph.incomingRowPtr.ptr()), 0)
+      ->ignore();
+  thrust::inclusive_scan(thrustPolicy, rowCounts.ptr(),
+                         rowCounts.ptr() + numNodes, graph.rowPtr.ptr() + 1);
+  thrust::inclusive_scan(thrustPolicy, incomingCounts.ptr(),
+                         incomingCounts.ptr() + numNodes,
+                         graph.incomingRowPtr.ptr() + 1);
 
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(sortedSrc, edges.src,
-                                  edges.numEdges * sizeof(int),
-                                  cudaMemcpyDeviceToDevice, stream));
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(sortedDst, edges.dst,
-                                  edges.numEdges * sizeof(int),
-                                  cudaMemcpyDeviceToDevice, stream));
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(sortedScore, edges.score,
-                                  edges.numEdges * sizeof(float),
-                                  cudaMemcpyDeviceToDevice, stream));
-  thrust::sort_by_key(
-      thrust::device.on(stream), sortedSrc, sortedSrc + edges.numEdges,
-      thrust::make_zip_iterator(thrust::make_tuple(sortedDst, sortedScore)));
+  using CopyType = vecmem::copy::type;
+  copy(edges.src, sortedSrc, CopyType::device_to_device)->ignore();
+  copy(edges.dst, sortedDst, CopyType::device_to_device)->ignore();
+  copy(edges.score, sortedScore, CopyType::device_to_device)->ignore();
+  thrust::sort_by_key(thrustPolicy, sortedSrc.ptr(), sortedSrc.ptr() + numEdges,
+                      thrust::make_zip_iterator(thrust::make_tuple(
+                          sortedDst.ptr(), sortedScore.ptr())));
 
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(sortedIncomingDst, edges.dst,
-                                  edges.numEdges * sizeof(int),
-                                  cudaMemcpyDeviceToDevice, stream));
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(sortedIncomingSrc, edges.src,
-                                  edges.numEdges * sizeof(int),
-                                  cudaMemcpyDeviceToDevice, stream));
-  thrust::sort_by_key(thrust::device.on(stream), sortedIncomingDst,
-                      sortedIncomingDst + edges.numEdges, sortedIncomingSrc);
+  copy(edges.dst, sortedIncomingDst, CopyType::device_to_device)->ignore();
+  copy(edges.src, sortedIncomingSrc, CopyType::device_to_device)->ignore();
+  thrust::sort_by_key(thrustPolicy, sortedIncomingDst.ptr(),
+                      sortedIncomingDst.ptr() + numEdges,
+                      sortedIncomingSrc.ptr());
 
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(cursor, 0, edges.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(incomingCursor, 0, edges.numNodes * sizeof(int), stream));
+  copy.memset(cursor, 0)->ignore();
+  copy.memset(incomingCursor, 0)->ignore();
   scatterSortedOutgoingKernel<<<edgeGrid, kBlockSize, 0, stream>>>(
-      edges.numEdges, sortedSrc, sortedDst, sortedScore, graph.rowPtr, cursor,
-      graph.colIdx, graph.edgeWeight, pathMetric == "length");
+      numEdges, sortedSrc.ptr(), sortedDst.ptr(), sortedScore.ptr(),
+      graph.rowPtr.ptr(), cursor.ptr(), graph.colIdx.ptr(),
+      graph.edgeWeight.ptr(), pathMetric == "length");
   scatterSortedIncomingKernel<<<edgeGrid, kBlockSize, 0, stream>>>(
-      edges.numEdges, sortedIncomingDst, sortedIncomingSrc,
-      graph.incomingRowPtr, incomingCursor, graph.incomingColIdx);
+      numEdges, sortedIncomingDst.ptr(), sortedIncomingSrc.ptr(),
+      graph.incomingRowPtr.ptr(), incomingCursor.ptr(),
+      graph.incomingColIdx.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  ACTS_CUDA_CHECK(cudaFreeAsync(sortedSrc, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(sortedDst, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(sortedScore, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(sortedIncomingDst, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(sortedIncomingSrc, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(rowCounts, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(incomingCounts, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cursor, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(incomingCursor, stream));
   return graph;
 }
 
 DpCudaState runDpOnCsrCuda(const DeviceCsrGraph &graph,
                            const unsigned char *cudaActiveNodes,
-                           cudaStream_t stream) {
+                           vecmem::memory_resource &mr,
+                           const vecmem::copy &copy, cudaStream_t stream) {
+  const std::size_t numNodes = graph.numNodes;
   DpCudaState state;
-  state.setStream(stream);
-  state.numNodes = graph.numNodes;
-  ACTS_CUDA_CHECK(cudaMallocAsync(&state.bestScore,
-                                  graph.numNodes * sizeof(float), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&state.bestChild, graph.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(
-      &state.sourceMask, graph.numNodes * sizeof(unsigned char), stream));
+  state.numNodes = numNodes;
+  state.bestScore = vecmem::data::vector_buffer<float>(numNodes, mr);
+  state.bestChild = vecmem::data::vector_buffer<int>(numNodes, mr);
+  state.sourceMask = vecmem::data::vector_buffer<unsigned char>(numNodes, mr);
   if (graph.numEdges == 0) {
     return state;
   }
 
-  int *cudaInDegree{};
-  int *cudaRemainingOutDegree{};
-  int *cudaFrontier{};
-  int *cudaNextFrontier{};
-  int *cudaFrontierSize{};
-  int *cudaNextFrontierSize{};
-  float *cudaFrontierBestScore{};
-  int *cudaFrontierBestChild{};
+  vecmem::data::vector_buffer<int> cudaInDegree(numNodes, mr);
+  vecmem::data::vector_buffer<int> cudaRemainingOutDegree(numNodes, mr);
+  vecmem::data::vector_buffer<float> cudaFrontierBestScore(numNodes, mr);
+  vecmem::data::vector_buffer<int> cudaFrontierBestChild(numNodes, mr);
+  // The current and the next frontier swap roles every step
+  vecmem::data::vector_buffer<int> cudaFrontier(numNodes, mr);
+  vecmem::data::vector_buffer<int> cudaNextFrontier(numNodes, mr);
+  vecmem::data::vector_buffer<int> cudaFrontierSize(1, mr);
+  vecmem::data::vector_buffer<int> cudaNextFrontierSize(1, mr);
 
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&cudaInDegree, graph.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&cudaRemainingOutDegree,
-                                  graph.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&cudaFrontier, graph.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&cudaNextFrontier, graph.numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&cudaFrontierSize, sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&cudaNextFrontierSize, sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&cudaFrontierBestScore,
-                                  graph.numNodes * sizeof(float), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&cudaFrontierBestChild,
-                                  graph.numNodes * sizeof(int), stream));
-
-  const dim3 nodeGrid((graph.numNodes + kBlockSize - 1) / kBlockSize);
+  const dim3 nodeGrid((numNodes + kBlockSize - 1) / kBlockSize);
   initializeDpKernel<<<nodeGrid, kBlockSize, 0, stream>>>(
-      state.bestScore, state.bestChild, state.sourceMask, cudaInDegree,
-      cudaRemainingOutDegree, graph.numNodes);
+      state.bestScore.ptr(), state.bestChild.ptr(), state.sourceMask.ptr(),
+      cudaInDegree.ptr(), cudaRemainingOutDegree.ptr(), numNodes);
   ACTS_CUDA_CHECK(cudaGetLastError());
   computeActiveDegreeKernel<<<nodeGrid, kBlockSize, 0, stream>>>(
-      graph.rowPtr, graph.colIdx, cudaActiveNodes, cudaInDegree,
-      cudaRemainingOutDegree, graph.numNodes);
+      graph.rowPtr.ptr(), graph.colIdx.ptr(), cudaActiveNodes,
+      cudaInDegree.ptr(), cudaRemainingOutDegree.ptr(), numNodes);
   ACTS_CUDA_CHECK(cudaGetLastError());
-  ACTS_CUDA_CHECK(cudaMemsetAsync(cudaFrontierSize, 0, sizeof(int), stream));
+  copy.memset(cudaFrontierSize, 0)->ignore();
   initializeFrontierKernel<<<nodeGrid, kBlockSize, 0, stream>>>(
-      cudaActiveNodes, cudaRemainingOutDegree, cudaFrontier, cudaFrontierSize,
-      graph.numNodes);
+      cudaActiveNodes, cudaRemainingOutDegree.ptr(), cudaFrontier.ptr(),
+      cudaFrontierSize.ptr(), numNodes);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   int currentFrontierSize = 0;
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(&currentFrontierSize, cudaFrontierSize,
-                                  sizeof(int), cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+  const auto frontierSizeToHost = [&]() {
+    copy(cudaFrontierSize,
+         vecmem::data::vector_view<int>(1, &currentFrontierSize),
+         vecmem::copy::type::device_to_host)
+        ->wait();
+  };
+  frontierSizeToHost();
   while (currentFrontierSize > 0) {
     const dim3 frontierGrid((currentFrontierSize + kBlockSize - 1) /
                             kBlockSize);
     processFrontierKernel<<<frontierGrid, kBlockSize, 0, stream>>>(
-        cudaFrontier, currentFrontierSize, graph.rowPtr, graph.colIdx,
-        graph.edgeWeight, cudaActiveNodes, state.bestScore,
-        cudaFrontierBestScore, cudaFrontierBestChild);
+        cudaFrontier.ptr(), currentFrontierSize, graph.rowPtr.ptr(),
+        graph.colIdx.ptr(), graph.edgeWeight.ptr(), cudaActiveNodes,
+        state.bestScore.ptr(), cudaFrontierBestScore.ptr(),
+        cudaFrontierBestChild.ptr());
     ACTS_CUDA_CHECK(cudaGetLastError());
     finalizeFrontierKernel<<<frontierGrid, kBlockSize, 0, stream>>>(
-        cudaFrontier, currentFrontierSize, cudaFrontierBestScore,
-        cudaFrontierBestChild, state.bestScore, state.bestChild);
+        cudaFrontier.ptr(), currentFrontierSize, cudaFrontierBestScore.ptr(),
+        cudaFrontierBestChild.ptr(), state.bestScore.ptr(),
+        state.bestChild.ptr());
     ACTS_CUDA_CHECK(cudaGetLastError());
-    ACTS_CUDA_CHECK(
-        cudaMemsetAsync(cudaNextFrontierSize, 0, sizeof(int), stream));
+    copy.memset(cudaNextFrontierSize, 0)->ignore();
     enqueueParentFrontierKernel<<<frontierGrid, kBlockSize, 0, stream>>>(
-        cudaFrontier, currentFrontierSize, graph.incomingRowPtr,
-        graph.incomingColIdx, cudaActiveNodes, cudaRemainingOutDegree,
-        cudaNextFrontier, cudaNextFrontierSize);
+        cudaFrontier.ptr(), currentFrontierSize, graph.incomingRowPtr.ptr(),
+        graph.incomingColIdx.ptr(), cudaActiveNodes,
+        cudaRemainingOutDegree.ptr(), cudaNextFrontier.ptr(),
+        cudaNextFrontierSize.ptr());
     ACTS_CUDA_CHECK(cudaGetLastError());
     std::swap(cudaFrontier, cudaNextFrontier);
     std::swap(cudaFrontierSize, cudaNextFrontierSize);
-    ACTS_CUDA_CHECK(cudaMemcpyAsync(&currentFrontierSize, cudaFrontierSize,
-                                    sizeof(int), cudaMemcpyDeviceToHost,
-                                    stream));
-    ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+    frontierSizeToHost();
   }
 
   buildSourceMaskKernel<<<nodeGrid, kBlockSize, 0, stream>>>(
-      cudaActiveNodes, cudaInDegree, state.bestScore, state.sourceMask,
-      graph.numNodes);
+      cudaActiveNodes, cudaInDegree.ptr(), state.bestScore.ptr(),
+      state.sourceMask.ptr(), numNodes);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaInDegree, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaRemainingOutDegree, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaFrontier, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaNextFrontier, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaFrontierSize, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaNextFrontierSize, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaFrontierBestScore, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaFrontierBestChild, stream));
   return state;
 }
 
 std::pair<std::vector<int>, std::vector<int>> selectAndTracePathsCuda(
     const DpCudaState &dpState, const int *cudaComponentLabels,
     int numComponents, float minRootScore, unsigned char *cudaActiveNodes,
+    vecmem::memory_resource &mr, const vecmem::copy &copy,
     cudaStream_t stream) {
   if (numComponents <= 0) {
     return {};
   }
 
   const std::size_t numNodes = dpState.numNodes;
-  int *cudaSelectedRoots{};
-  float *cudaComponentBestScore{};
-  int *cudaSelectedTrackLabels{};
-  int *cudaSelectedNodes{};
-  int *cudaSelectedCount{};
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&cudaSelectedRoots, numComponents * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&cudaComponentBestScore,
-                                  numComponents * sizeof(float), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&cudaSelectedTrackLabels,
-                                  numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&cudaSelectedNodes, numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&cudaSelectedCount, sizeof(int), stream));
+  vecmem::data::vector_buffer<int> cudaSelectedRoots(numComponents, mr);
+  vecmem::data::vector_buffer<float> cudaComponentBestScore(numComponents, mr);
+  vecmem::data::vector_buffer<int> cudaSelectedTrackLabels(numNodes, mr);
+  vecmem::data::vector_buffer<int> cudaSelectedNodes(numNodes, mr);
+  vecmem::data::vector_buffer<int> cudaSelectedCount(1, mr);
 
   const dim3 componentGrid((numComponents + kBlockSize - 1) / kBlockSize);
   initFloatKernel<<<componentGrid, kBlockSize, 0, stream>>>(
       numComponents, -std::numeric_limits<float>::infinity(),
-      cudaComponentBestScore);
+      cudaComponentBestScore.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
-  ACTS_CUDA_CHECK(cudaMemsetAsync(cudaSelectedRoots, 0xff,
-                                  numComponents * sizeof(int), stream));
+  copy.memset(cudaSelectedRoots, 0xff)->ignore();
   const dim3 nodeGrid((numNodes + kBlockSize - 1) / kBlockSize);
   selectComponentScoresKernel<<<nodeGrid, kBlockSize, 0, stream>>>(
-      numNodes, cudaComponentLabels, dpState.sourceMask, dpState.bestScore,
-      cudaComponentBestScore);
+      numNodes, cudaComponentLabels, dpState.sourceMask.ptr(),
+      dpState.bestScore.ptr(), cudaComponentBestScore.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
   selectRootsKernel<<<nodeGrid, kBlockSize, 0, stream>>>(
-      numNodes, cudaComponentLabels, dpState.sourceMask, dpState.bestScore,
-      cudaComponentBestScore, minRootScore, cudaSelectedRoots);
+      numNodes, cudaComponentLabels, dpState.sourceMask.ptr(),
+      dpState.bestScore.ptr(), cudaComponentBestScore.ptr(), minRootScore,
+      cudaSelectedRoots.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
-  ACTS_CUDA_CHECK(cudaMemsetAsync(cudaSelectedCount, 0, sizeof(int), stream));
+  copy.memset(cudaSelectedCount, 0)->ignore();
 
   const dim3 pathGrid((numComponents + kBlockSize - 1) / kBlockSize);
   traceSelectedPathsKernel<<<pathGrid, kBlockSize, 0, stream>>>(
-      dpState.bestChild, cudaSelectedRoots, cudaSelectedTrackLabels,
-      cudaSelectedNodes, cudaSelectedCount, numNodes, numComponents);
+      dpState.bestChild.ptr(), cudaSelectedRoots.ptr(),
+      cudaSelectedTrackLabels.ptr(), cudaSelectedNodes.ptr(),
+      cudaSelectedCount.ptr(), numNodes, numComponents);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   int selectedCount = 0;
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(&selectedCount, cudaSelectedCount,
-                                  sizeof(int), cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+  copy(cudaSelectedCount, vecmem::data::vector_view<int>(1, &selectedCount),
+       vecmem::copy::type::device_to_host)
+      ->wait();
 
   if (selectedCount > 0 && cudaActiveNodes != nullptr) {
     const dim3 selectedGrid((selectedCount + kBlockSize - 1) / kBlockSize);
     deactivateSelectedNodesKernel<<<selectedGrid, kBlockSize, 0, stream>>>(
-        selectedCount, cudaSelectedNodes, cudaActiveNodes);
+        selectedCount, cudaSelectedNodes.ptr(), cudaActiveNodes);
     ACTS_CUDA_CHECK(cudaGetLastError());
   }
 
   std::vector<int> labels(selectedCount);
   std::vector<int> nodes(selectedCount);
   if (selectedCount > 0) {
-    ACTS_CUDA_CHECK(cudaMemcpyAsync(labels.data(), cudaSelectedTrackLabels,
-                                    selectedCount * sizeof(int),
-                                    cudaMemcpyDeviceToHost, stream));
-    ACTS_CUDA_CHECK(cudaMemcpyAsync(nodes.data(), cudaSelectedNodes,
-                                    selectedCount * sizeof(int),
-                                    cudaMemcpyDeviceToHost, stream));
-    ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+    copy(vecmem::data::vector_view<const int>(selectedCount,
+                                              cudaSelectedTrackLabels.ptr()),
+         vecmem::get_data(labels), vecmem::copy::type::device_to_host)
+        ->ignore();
+    copy(vecmem::data::vector_view<const int>(selectedCount,
+                                              cudaSelectedNodes.ptr()),
+         vecmem::get_data(nodes), vecmem::copy::type::device_to_host)
+        ->wait();
   }
-
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaSelectedRoots, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaComponentBestScore, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaSelectedTrackLabels, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaSelectedNodes, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaSelectedCount, stream));
 
   return {std::move(labels), std::move(nodes)};
 }
@@ -1321,7 +1048,7 @@ std::pair<std::vector<int>, std::vector<int>> selectAndTracePathsCuda(
 void appendSmallResidualDWalkTracks(
     const DeviceCompactEdges &edges,
     const std::vector<int> &complexSpacePointIds, std::size_t minCandidateSize,
-    const std::string &pathMetric, cudaStream_t stream,
+    const std::string &pathMetric, const vecmem::copy &copy,
     std::vector<std::vector<int>> &trackCandidates) {
   if (edges.numEdges == 0) {
     return;
@@ -1330,16 +1057,12 @@ void appendSmallResidualDWalkTracks(
   std::vector<int> src(edges.numEdges);
   std::vector<int> dst(edges.numEdges);
   std::vector<float> score(edges.numEdges);
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(src.data(), edges.src,
-                                  edges.numEdges * sizeof(int),
-                                  cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(dst.data(), edges.dst,
-                                  edges.numEdges * sizeof(int),
-                                  cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(score.data(), edges.score,
-                                  edges.numEdges * sizeof(float),
-                                  cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+  copy(edges.src, vecmem::get_data(src), vecmem::copy::type::device_to_host)
+      ->ignore();
+  copy(edges.dst, vecmem::get_data(dst), vecmem::copy::type::device_to_host)
+      ->ignore();
+  copy(edges.score, vecmem::get_data(score), vecmem::copy::type::device_to_host)
+      ->wait();
 
   std::vector<unsigned char> activeEdge(edges.numEdges, 1);
   const float rootScoreCut = minRootScore(pathMetric);
@@ -1514,37 +1237,35 @@ std::vector<std::vector<int>> DWalkTrackBuilding::operator()(
   }
 
   auto stream = detail::getCudaStream(execContext);
+  assert(execContext.memoryResource != nullptr);
+  assert(execContext.copy != nullptr);
+  vecmem::memory_resource &mr = *execContext.memoryResource;
+  const vecmem::copy &copy = *execContext.copy;
   std::vector<int> initialLabels;
   DeviceOrientedEdges deviceGraph;
-  int *cudaInitialLabels{};
+  vecmem::data::vector_buffer<int> cudaInitialLabels;
   int initialNumComponents = 0;
   auto edges = createOrientedEdgesCuda(
       tensors.edgeIndex, *tensors.edgeScores, tensors.nodeFeatures,
-      m_cfg.radialFeatureIndex, stream, deviceGraph, &cudaInitialLabels,
-      &initialNumComponents, &initialLabels);
+      m_cfg.radialFeatureIndex, mr, copy, stream, deviceGraph,
+      &cudaInitialLabels, &initialNumComponents, &initialLabels);
   if (edges.empty()) {
-    deviceGraph.reset();
-    ACTS_CUDA_CHECK(cudaFreeAsync(cudaInitialLabels, stream));
-    ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
     return {};
   }
 
-  unsigned char *cudaSimpleNodeMask{};
-  unsigned char *cudaComplexNodeMask{};
-  classifyInitialComponentsCuda(
-      deviceGraph, cudaInitialLabels, initialNumComponents,
-      static_cast<int>(m_cfg.minCandidateSize), &cudaSimpleNodeMask,
-      &cudaComplexNodeMask, stream);
+  auto [cudaSimpleNodeMask, cudaComplexNodeMask] =
+      classifyInitialComponentsCuda(
+          deviceGraph, cudaInitialLabels.ptr(), initialNumComponents,
+          static_cast<int>(m_cfg.minCandidateSize), mr, copy, stream);
 
   std::vector<unsigned char> simpleNodeMask(numNodes, 0);
   std::vector<unsigned char> complexNodeMask(numNodes, 0);
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(simpleNodeMask.data(), cudaSimpleNodeMask,
-                                  numNodes * sizeof(unsigned char),
-                                  cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(complexNodeMask.data(), cudaComplexNodeMask,
-                                  numNodes * sizeof(unsigned char),
-                                  cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+  copy(cudaSimpleNodeMask, vecmem::get_data(simpleNodeMask),
+       vecmem::copy::type::device_to_host)
+      ->ignore();
+  copy(cudaComplexNodeMask, vecmem::get_data(complexNodeMask),
+       vecmem::copy::type::device_to_host)
+      ->wait();
 
   std::vector<int> inDegree(numNodes, 0);
   std::vector<int> outDegree(numNodes, 0);
@@ -1587,81 +1308,71 @@ std::vector<std::vector<int>> DWalkTrackBuilding::operator()(
   ACTS_DEBUG("CUDA D-WALK complex nodes: " << numComplexNodes);
 
   if (numComplexNodes == 0) {
-    deviceGraph.reset();
-    ACTS_CUDA_CHECK(cudaFreeAsync(cudaInitialLabels, stream));
-    ACTS_CUDA_CHECK(cudaFreeAsync(cudaSimpleNodeMask, stream));
-    ACTS_CUDA_CHECK(cudaFreeAsync(cudaComplexNodeMask, stream));
-    ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
     ACTS_DEBUG("CUDA D-WALK found " << trackCandidates.size()
                                     << " track candidates");
     return trackCandidates;
   }
 
-  int *cudaOriginalToComplex{};
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&cudaOriginalToComplex, numNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMemcpyAsync(cudaOriginalToComplex, originalToComplex.data(),
-                      numNodes * sizeof(int), cudaMemcpyHostToDevice, stream));
+  vecmem::data::vector_buffer<int> cudaOriginalToComplex(numNodes, mr);
+  copy(vecmem::get_data(originalToComplex), cudaOriginalToComplex,
+       vecmem::copy::type::host_to_device)
+      ->ignore();
 
-  auto complexEdges = maxAddCompactDeviceEdgesCuda(
-      deviceGraph, cudaComplexNodeMask, m_cfg.thMin, m_cfg.thAdd, stream);
-  deviceGraph.reset();
+  auto complexEdges =
+      maxAddCompactDeviceEdgesCuda(deviceGraph, cudaComplexNodeMask.ptr(),
+                                   m_cfg.thMin, m_cfg.thAdd, mr, stream);
+  deviceGraph = {};
   if (complexEdges.numEdges != 0) {
     const dim3 remapGrid((complexEdges.numEdges + kBlockSize - 1) / kBlockSize);
     remapEdgesKernel<<<remapGrid, kBlockSize, 0, stream>>>(
-        complexEdges.numEdges, complexEdges.src, complexEdges.dst,
-        cudaOriginalToComplex);
+        complexEdges.numEdges, complexEdges.src.ptr(), complexEdges.dst.ptr(),
+        cudaOriginalToComplex.ptr());
     ACTS_CUDA_CHECK(cudaGetLastError());
     complexEdges.numNodes = numComplexNodes;
   }
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaInitialLabels, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaSimpleNodeMask, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaComplexNodeMask, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaOriginalToComplex, stream));
+  cudaInitialLabels = {};
+  cudaSimpleNodeMask = {};
+  cudaComplexNodeMask = {};
+  cudaOriginalToComplex = {};
   ACTS_DEBUG("CUDA D-WALK initial complex edges: " << complexEdges.numEdges);
 
-  unsigned char *cudaComplexActiveNodes{};
-  ACTS_CUDA_CHECK(cudaMallocAsync(&cudaComplexActiveNodes,
-                                  numComplexNodes * sizeof(unsigned char),
-                                  stream));
-  ACTS_CUDA_CHECK(cudaMemsetAsync(cudaComplexActiveNodes, 1,
-                                  numComplexNodes * sizeof(unsigned char),
-                                  stream));
+  vecmem::data::vector_buffer<unsigned char> cudaComplexActiveNodes(
+      numComplexNodes, mr);
+  copy.memset(cudaComplexActiveNodes, 1)->ignore();
 
   int iteration = 0;
   while (complexEdges.numEdges != 0) {
     if (complexEdges.numEdges <= kSmallResidualEdgeThreshold) {
       appendSmallResidualDWalkTracks(complexEdges, complexSpacePointIds,
                                      m_cfg.minCandidateSize, m_cfg.pathMetric,
-                                     stream, trackCandidates);
+                                     copy, trackCandidates);
       break;
     }
 
     ++iteration;
-    int *cudaCurrentLabels{};
-    ACTS_CUDA_CHECK(cudaMallocAsync(&cudaCurrentLabels,
-                                    numComplexNodes * sizeof(int), stream));
+    vecmem::data::vector_buffer<int> cudaCurrentLabels(numComplexNodes, mr);
     int currentNumComponents = ActsPlugins::detail::connectedComponentsCuda(
-        complexEdges.numEdges, complexEdges.src, complexEdges.dst,
-        numComplexNodes, cudaCurrentLabels, stream, false);
+        complexEdges.numEdges, complexEdges.src.ptr(), complexEdges.dst.ptr(),
+        numComplexNodes, cudaCurrentLabels.ptr(), mr, copy, stream, false);
     ACTS_DEBUG("CUDA D-WALK iteration "
                << iteration << ": components=" << currentNumComponents
                << ", edges=" << complexEdges.numEdges);
     if (currentNumComponents == 0) {
-      ACTS_CUDA_CHECK(cudaFreeAsync(cudaCurrentLabels, stream));
       break;
     }
 
-    auto csrGraph = buildCsrGraphCuda(complexEdges, m_cfg.pathMetric, stream);
-    auto dpState = runDpOnCsrCuda(csrGraph, cudaComplexActiveNodes, stream);
-    csrGraph.reset();
+    auto csrGraph =
+        buildCsrGraphCuda(complexEdges, m_cfg.pathMetric, mr, copy, stream);
+    auto dpState = runDpOnCsrCuda(csrGraph, cudaComplexActiveNodes.ptr(), mr,
+                                  copy, stream);
+    csrGraph = {};
 
     auto [selectedTrackLabels, selectedNodes] = selectAndTracePathsCuda(
-        dpState, cudaCurrentLabels, currentNumComponents,
-        minRootScore(m_cfg.pathMetric), cudaComplexActiveNodes, stream);
-    dpState.reset();
-    ACTS_CUDA_CHECK(cudaFreeAsync(cudaCurrentLabels, stream));
+        dpState, cudaCurrentLabels.ptr(), currentNumComponents,
+        minRootScore(m_cfg.pathMetric), cudaComplexActiveNodes.ptr(), mr, copy,
+        stream);
+    dpState = {};
+    cudaCurrentLabels = {};
     if (selectedNodes.empty()) {
       break;
     }
@@ -1690,14 +1401,10 @@ std::vector<std::vector<int>> DWalkTrackBuilding::operator()(
       trackCandidates.push_back(std::move(track));
     }
 
-    auto updatedEdges =
-        compactActiveEdgesCuda(complexEdges, cudaComplexActiveNodes, stream);
+    auto updatedEdges = compactActiveEdgesCuda(
+        complexEdges, cudaComplexActiveNodes.ptr(), mr, stream);
     complexEdges = std::move(updatedEdges);
   }
-
-  complexEdges.reset();
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaComplexActiveNodes, stream));
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
 
   ACTS_DEBUG("CUDA D-WALK found " << trackCandidates.size()
                                   << " track candidates");
