@@ -637,8 +637,7 @@ class DefaultPrintPolicy final : public OutputPrintPolicy {
           "ACTS_LOG_FAILURE_THRESHOLD=" +
           std::string{levelName(getFailureThreshold())} +
           " configuration, bailing out. See "
-          "https://acts.readthedocs.io/en/latest/core/misc/"
-          "logging.html#logging-thresholds");
+          "https://acts-project.github.io/group__logging__thresholds.html");
     }
   }
 
