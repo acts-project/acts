@@ -216,7 +216,7 @@ The Acts CI system will automatically check code formatting using the
 provided clang-format configuration and will notify incompatible formatting.
 
 In addition, some conventions are used in Acts code, details can be
-found [here](https://acts.readthedocs.io/en/latest/codeguide.html).
+found in the [code guidelines](https://acts-project.github.io/codeguide.html).
 For Doxygen documentation, please follow these recommendations:
 
 - Put all documentation in the header files.
