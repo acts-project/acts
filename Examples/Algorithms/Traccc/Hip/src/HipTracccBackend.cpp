@@ -8,6 +8,11 @@
 
 #include "ActsExamples/Traccc/Hip/HipTracccBackend.hpp"
 
+#include <traccc/hip/clusterization/measurement_sorting_algorithm.hpp>
+#include <traccc/hip/finding/combinatorial_kalman_filter_algorithm.hpp>
+#include <traccc/hip/seeding/seed_parameter_estimation_algorithm.hpp>
+#include <traccc/hip/seeding/silicon_pixel_spacepoint_formation_algorithm.hpp>
+#include <traccc/hip/seeding/triplet_seeding_algorithm.hpp>
 #include <traccc/hip/utils/make_magnetic_field.hpp>
 #include <traccc/hip/utils/stream_wrapper.hpp>
 #include <vecmem/memory/hip/device_memory_resource.hpp>
@@ -61,6 +66,56 @@ void HipTracccBackend::synchronize() const {
 traccc::magnetic_field HipTracccBackend::makeMagneticField(
     const traccc::magnetic_field& hostField) const {
   return traccc::hip::make_magnetic_field(hostField);
+}
+
+TracccDeviceAlgorithm<TracccBackend::MeasurementSortingAlgorithm>
+HipTracccBackend::makeMeasurementSorting(
+    std::unique_ptr<const Acts::Logger> logger) const {
+  return {m_impl->copy,
+          std::make_shared<traccc::hip::measurement_sorting_algorithm>(
+              m_impl->mr, m_impl->copy, m_impl->stream, std::move(logger))};
+}
+
+TracccDeviceAlgorithm<
+    traccc::device::silicon_pixel_spacepoint_formation_algorithm>
+HipTracccBackend::makeSpacepointFormation(
+    std::unique_ptr<const Acts::Logger> logger) const {
+  return {m_impl->copy,
+          std::make_shared<
+              traccc::hip::silicon_pixel_spacepoint_formation_algorithm>(
+              m_impl->mr, m_impl->copy, m_impl->stream, std::move(logger))};
+}
+
+TracccDeviceAlgorithm<traccc::device::triplet_seeding_algorithm>
+HipTracccBackend::makeTripletSeeding(
+    const traccc::seedfinder_config& finderConfig,
+    const traccc::spacepoint_grid_config& gridConfig,
+    const traccc::seedfilter_config& filterConfig,
+    std::unique_ptr<const Acts::Logger> logger) const {
+  return {m_impl->copy,
+          std::make_shared<traccc::hip::triplet_seeding_algorithm>(
+              finderConfig, gridConfig, filterConfig, m_impl->mr, m_impl->copy,
+              m_impl->stream, std::move(logger))};
+}
+
+TracccDeviceAlgorithm<traccc::device::seed_parameter_estimation_algorithm>
+HipTracccBackend::makeSeedParameterEstimation(
+    const traccc::track_params_estimation_config& config,
+    std::unique_ptr<const Acts::Logger> logger) const {
+  return {
+      m_impl->copy,
+      std::make_shared<traccc::hip::seed_parameter_estimation_algorithm>(
+          config, m_impl->mr, m_impl->copy, m_impl->stream, std::move(logger))};
+}
+
+TracccDeviceAlgorithm<traccc::device::combinatorial_kalman_filter_algorithm>
+HipTracccBackend::makeCombinatorialKalmanFilter(
+    const traccc::finding_config& config,
+    std::unique_ptr<const Acts::Logger> logger) const {
+  return {
+      m_impl->copy,
+      std::make_shared<traccc::hip::combinatorial_kalman_filter_algorithm>(
+          config, m_impl->mr, m_impl->copy, m_impl->stream, std::move(logger))};
 }
 
 }  // namespace ActsExamples

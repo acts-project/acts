@@ -148,6 +148,10 @@ def makeBackend(name, logLevel):
         if not hasattr(traccc, "CudaTracccBackend"):
             raise RuntimeError("ACTS was built without the traccc CUDA backend")
         return traccc.CudaTracccBackend(device=0, level=logLevel)
+    if name == "hip":
+        if not hasattr(traccc, "HipTracccBackend"):
+            raise RuntimeError("ACTS was built without the traccc HIP backend")
+        return traccc.HipTracccBackend(device=0, level=logLevel)
     raise ValueError(f"Unknown traccc backend '{name}'")
 
 
@@ -279,7 +283,7 @@ def main():
     parser.add_argument("--output", "-o", type=Path, default=Path.cwd() / "traccc_odd")
     parser.add_argument("--events", "-n", type=int, default=10)
     parser.add_argument("--skip", type=int, default=0)
-    parser.add_argument("--backend", choices=["cuda"], default="cuda")
+    parser.add_argument("--backend", choices=["cuda", "hip"], default="cuda")
     parser.add_argument("--gun-particles", type=int, default=4)
     parser.add_argument("--gun-multiplicity", type=int, default=50)
     parser.add_argument(

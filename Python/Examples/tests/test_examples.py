@@ -22,6 +22,7 @@ from helpers import (
     onnxEnabled,
     hashingSeedingEnabled,
     tracccCudaEnabled,
+    tracccHipEnabled,
     assert_entries,
     AssertCollectionExistsAlg,
 )
@@ -1049,13 +1050,29 @@ def test_full_chain_odd_example(tmp_path):
         raise
 
 
-@pytest.mark.skipif(
-    not dd4hepEnabled or not tracccCudaEnabled,
-    reason="DD4hep and/or traccc CUDA backend / CUDA device not available",
+@pytest.mark.parametrize(
+    "backend",
+    [
+        pytest.param(
+            "cuda",
+            marks=pytest.mark.skipif(
+                not tracccCudaEnabled,
+                reason="traccc CUDA backend / CUDA device not available",
+            ),
+        ),
+        pytest.param(
+            "hip",
+            marks=pytest.mark.skipif(
+                not tracccHipEnabled,
+                reason="traccc HIP backend / HIP device not available",
+            ),
+        ),
+    ],
 )
+@pytest.mark.skipif(not dd4hepEnabled, reason="DD4hep not set up")
 @pytest.mark.odd
 @pytest.mark.slow
-def test_full_chain_odd_traccc_example(tmp_path):
+def test_full_chain_odd_traccc_example(tmp_path, backend):
     script = (
         Path(__file__).parent.parent.parent.parent
         / "Examples"
@@ -1071,6 +1088,7 @@ def test_full_chain_odd_traccc_example(tmp_path):
             [
                 sys.executable,
                 str(script),
+                f"--backend={backend}",
                 "-n1",
                 "--gun-multiplicity=10",
                 f"--output={tmp_path}",
