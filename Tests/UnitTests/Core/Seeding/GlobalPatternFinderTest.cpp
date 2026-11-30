@@ -12,6 +12,7 @@
 #include "Acts/Definitions/Units.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Seeding/GlobalPatternFinder.hpp"
+#include "Acts/Seeding/GlobalPatternFinder2.hpp"
 #include "Acts/Utilities/AngleHelpers.hpp"
 #include "Acts/Utilities/Enumerate.hpp"
 #include "Acts/Utilities/Helpers.hpp"
@@ -1190,8 +1191,8 @@ BOOST_AUTO_TEST_CASE(ConfigValidation) {
   cfg.phiOnlyHits.connect<&hitPhiOnlyHits>();
   BOOST_CHECK_NO_THROW(makeFinder(cfg));
 }
-/*
-/// @brief GlobalHit: the four vectors transformed with the bucket transform, the space point and its bucket kept
+
+/// GlobalHit: the four vectors transformed with the bucket transform, the space point and its bucket kept
 BOOST_AUTO_TEST_CASE(GlobalHitConversion) {
   TestBucket_t bucket{};
   bucket.push_back(std::make_shared<FitTestSpacePoint>(
@@ -1200,7 +1201,7 @@ BOOST_AUTO_TEST_CASE(GlobalHitConversion) {
   Transform3 trf{Transform3::Identity()};
   trf.rotate(AngleAxis3{30._degree, Vector3::UnitZ()});
   trf.pretranslate(Vector3{1._m, 2._m, 3._m});
-  const GlobalHit<TestBucket_t> hit{local, bucket, trf, 4u, 2u};
+  const v2::GlobalHit<TestBucket_t> hit{local, bucket, trf, 4u, 2u};
   BOOST_CHECK(hit.position.isApprox(trf * local.localPosition()));
   BOOST_CHECK(hit.sensorDirection.isApprox(trf.linear() * local.sensorDirection()));
   BOOST_CHECK(hit.toNextSensor.isApprox(trf.linear() * local.toNextSensor()));
@@ -1210,7 +1211,7 @@ BOOST_AUTO_TEST_CASE(GlobalHitConversion) {
   BOOST_CHECK_EQUAL(hit.group, 4u);
   BOOST_CHECK_EQUAL(hit.layer, 2u);
 }
-*/
+
 BOOST_AUTO_TEST_SUITE_END()
 
 }  // namespace ActsTests
