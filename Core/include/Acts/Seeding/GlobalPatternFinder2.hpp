@@ -75,13 +75,16 @@ class GlobalPatternFinder {
   /// Configuration
   struct Config {
     ///////// Seed lines
+    /// Number of layers at each end of a bucket from which the two hits of a seed
+    /// pair are taken
+    std::uint8_t seedLinePairLayers{2u};
     /// Minimum number of layers of a seed line
     std::uint8_t minSeedLineLayers{4u};
     /// Number of standard deviations (discs for straws) of a hit attached to a seed line
     double seedLineNSigma{2.};
-    /// Collision mode: number of standard deviations of the beam spot from a seed
-    /// pair line (the straight-line extrapolation has a long tail at low pT)
-    double beamSpotNSigma{6.};
+    /// Collision mode: number of allowed standard deviations of the beam spot, widened 
+    /// by the deviation of the bucket, from a seed pair line
+    double beamSpotNSigma{3.};
     /// Maximum fraction of its hits that a seed line may share with a better
     /// (longer) seed line of the same bucket; above it the line is dropped
     double seedLineMaxSharedFraction{0.5};
@@ -96,6 +99,9 @@ class GlobalPatternFinder {
     double bendingTolerance{0.05};
     /// Non-bending tolerance per unit path from the seed to the target bucket
     double nonBendingTolerance{0.1};
+    /// Number of standard deviations of the bending fit of the seed line, propagated to a
+    /// bucket, added to the bending tolerance
+    double seedLineNSigmaTolerance{3.};
   };
 
   /// Pattern found by the finder: the user's space points of the pattern
@@ -152,16 +158,14 @@ class GlobalPatternFinder {
     prepareEvent(const GeometryContext& gctx, 
                  const Topology_t& topology,
                  BucketSpan_t<Topology_t> buckets) const;
-  /// Seed line of a bucket: a straight line in the bending plane of the bucket,
-  /// expressed in the global frame, with its hits (one per layer)
+  /// Seed line of a bucket: a straight-line fit in the bending plane and
+  /// non-bending plane of the bucket, expressed in the local frame
   template <PatternTopology Topology_t>
   struct SeedLine {
-    /// Point of the line (at the reference depth of the bucket), local frame
-    Vector3 position{Vector3::Zero()};
-    /// Direction of the line, local frame
-    Vector3 direction{Vector3::UnitZ()};
-    /// Whether the seed line has phi information
-    bool hasPhi{false};
+    /// The fit of the bending coordinate, y(z), in the local frame of the seed bucket
+    LinearFit bendLine{};
+    /// The fit of the non-bending coordinate, x(z), if the line has hits measuring phi
+    std::optional<LinearFit> nonBendLine{};
     /// The hits of the line (one per layer): positions in the bucket
     std::vector<const LocalHit_t<Topology_t>*> hits{};
   };
@@ -176,18 +180,18 @@ class GlobalPatternFinder {
                   const Topology_t& topology,
                   const BeamspotOpt_t& bs) const;
   /// Find the compatible buckets of a seed line
-  ///  @param seed: The seed bucket information
-  ///  @param seedLine: The seed line in the local frame
+  ///  @param seedBkt: The seed bucket information
+  ///  @param seed: The seed line in the local frame
   ///  @param topology: The pattern topology of the user's buckets
   ///  @param targets: The buckets of the event, ordered by phi
   ///  @param bs: Beam spot information, for collision mode
   ///  @return: The compatible buckets in targets
   template <PatternTopology Topology_t>
   std::vector<const BucketInfo<Topology_t>*>
-    compatibleBuckets(const BucketInfo<Topology_t>& seed, 
-                      const SeedLine<Topology_t>& seedLine,
+    compatibleBuckets(const BucketInfo<Topology_t>& seedBkt, 
+                      const SeedLine<Topology_t>& seed,
                       const Topology_t& topology,
-                      const std::vector<BucketInfo<Topology_t>>& targets,
+                      std::span<const BucketInfo<Topology_t>> targets,
                       const BeamspotOpt_t& bs) const;
 
   /// Configuration

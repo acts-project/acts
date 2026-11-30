@@ -50,6 +50,10 @@ concept PatternTopology =
       { topology.sameChamber(bucket, bucket) } -> std::same_as<bool>;
       /// Logical layer of a space point inside its bucket
       { topology.layer(spacePoint) } -> std::same_as<std::uint8_t>;
+      /// Extra size of the beam spot in the fits of the seed lines of a bucket: the distance
+      /// by which a straight line from a muon in the bucket can miss it (e.g. 0 before the
+      /// bending field), added in quadrature to the beam spot of the event
+      { topology.beamSpotDeviation(bucket) } -> std::same_as<double>;
       /// Number of groups (stations) of the pattern topology, a constant expression
       { Topology_t::nGroups } -> std::convertible_to<std::uint8_t>;
       requires (Topology_t::nGroups > 0u);
@@ -107,16 +111,10 @@ struct GlobalHit {
   std::uint8_t layer{0u};
 };
 
-/// @brief Beamspot information, used as an additional constraint on the
-///  pattern line when the lever arm of the hits is too small. The beamspot
-///  is also used to compute the pattern bending plane through linear
-///  regression in the transverse plane. The beamspot is modelled as a
-///  cylinder along the beam axis (z), whose radius and half-length act as
-///  the transverse and longitudinal uncertainties of the constraint. They
-///  should therefore be large enough to also cover the deviation of the
-///  straight pattern line from the true trajectory in the transverse plane
-///  close to the beam, e.g. due to the bending in the solenoidal field of the
-///  inner detector.
+/// Beamspot of the event: position and physical size (transverse radius, 
+/// half-length along the beam). The deviation of a straight line from 
+/// the beam spot because of a bending field is added per bucket by the
+/// pattern topology (beamSpotDeviation).
 struct BeamspotInfo {
   /// @brief Beamspot position
   Vector3 position{Vector3::Zero()};
