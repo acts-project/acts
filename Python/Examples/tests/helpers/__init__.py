@@ -105,8 +105,14 @@ with warnings.catch_warnings():
             hasattr(acts.examples.traccc, "CudaTracccBackend")
             and shutil.which("nvidia-smi") is not None
         )
+        # HIP can be built for either AMD or NVIDIA devices
+        tracccHipEnabled = hasattr(acts.examples.traccc, "HipTracccBackend") and (
+            shutil.which("rocm-smi") is not None
+            or shutil.which("nvidia-smi") is not None
+        )
     except ModuleNotFoundError:
         tracccCudaEnabled = False
+        tracccHipEnabled = False
 
     gnnEnabled = shutil.which("nvidia-smi") is not None
     if gnnEnabled:
