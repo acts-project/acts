@@ -185,6 +185,7 @@ std::vector<GlobalPatternFinder::SeedLine<Topology_t>>
     double y{0.};
     double z{0.};
     double invSigmaSq{0.};
+    bool isStraw{false};
   };
   std::vector<HitData> hits{};
   hits.reserve(bucket.size());
@@ -205,7 +206,7 @@ std::vector<GlobalPatternFinder::SeedLine<Topology_t>>
         ? sp->covariance()[toUnderlying(ResIdx::bending)] + square(sp->driftRadius()) 
         : sp->covariance()[toUnderlying(ResIdx::bending)]};
     hits.emplace_back(std::addressof(*sp), sp->localPosition().y(), 
-                      sp->localPosition().z(), 1. / sigmaSq);
+                      sp->localPosition().z(), 1. / sigmaSq, sp->isStraw());
     maxSigmaSq = std::max(maxSigmaSq, sigmaSq);
   }
   const unsigned nLayers = layerBegin.size();
@@ -218,15 +219,22 @@ std::vector<GlobalPatternFinder::SeedLine<Topology_t>>
     return std::span<const HitData>{layerBegin[l], layerBegin[l + 1]};
   };
   /// Collision mode: the beam spot in the local frame of the bucket and its
-  /// variance along the bending axis (radius in the transverse plane, length along z)
+  /// variance along the three axes
   std::optional<Vector3> bsLocal{};
-  Vector2 bsVar{Vector2::Zero()};
+  Vector3 bsVar{Vector3::Zero()};
   if (bs) {
     bsLocal = localToGlobal.inverse(Eigen::Isometry) * bs->position;
     bsVar.x() = bs->varianceAlong(localToGlobal.linear().col(0));
     bsVar.y() = bs->varianceAlong(localToGlobal.linear().col(1)) + 
                 square(topology.beamSpotDeviation(bucket));
+    bsVar.z() = bs->varianceAlong(localToGlobal.linear().col(2));
   }
+  /// Variance of the beam spot along a coordinate of a line with the given slope: the
+  /// uncertainty on its depth moves the line by slope * dz
+  auto bsVarAlong = [&](const AxisDirection dir, const double slope) {
+    assert(dir == AxisDirection::AxisX || dir == AxisDirection::AxisY);
+    return bsVar[toUnderlying(dir)] + square(slope) * bsVar.z();
+  };
   struct Candidate {
     LinearFit bendLine{};
     std::vector<const HitData*> hits{};
@@ -249,7 +257,7 @@ std::vector<GlobalPatternFinder::SeedLine<Topology_t>>
           LinearFit pairLine{*pair.fitLinear()};
           /// Collision mode: the beam spot as a measurement of the pair line
           if (bsLocal && square(pairLine(bsLocal->z()) - bsLocal->y()) >
-                bsNSigmaSq * (pairLine.variance(bsLocal->z()) + bsVar.y())) {
+                bsNSigmaSq * (pairLine.variance(bsLocal->z()) + bsVarAlong(AxisDirection::AxisY, pairLine.slope))) {
             continue;
           }
           Candidate line{};
@@ -260,7 +268,8 @@ std::vector<GlobalPatternFinder::SeedLine<Topology_t>>
           const double window{m_cfg.seedLineNSigma * maxSigma * std::sqrt(cosInvSq)};
           /// Pull squared of a hit: distance from the line over its sigma
           auto pullSq = [&](const HitData& h) {
-            return square(h.y - line.bendLine(h.z)) * h.invSigmaSq;
+            return square(h.y - line.bendLine(h.z)) * h.invSigmaSq / 
+                      (h.isStraw ? cosInvSq : 1.);
           };
           for (unsigned l = 0; l < nLayers; ++l) {
             const auto inLayer{layerHits(l)};
@@ -268,7 +277,7 @@ std::vector<GlobalPatternFinder::SeedLine<Topology_t>>
             const auto first{std::ranges::lower_bound(inLayer, yPred - window, {}, &HitData::y)};
             const auto last{std::ranges::upper_bound(first, inLayer.end(), yPred + window, {}, &HitData::y)};
             const auto best{std::ranges::min_element(first, last, {}, pullSq)};
-            if (best != last && pullSq(*best) < nSigmaSq * cosInvSq) {
+            if (best != last && pullSq(*best) < nSigmaSq) {
               line.hits.push_back(std::addressof(*best));
             }
           }
@@ -301,18 +310,23 @@ std::vector<GlobalPatternFinder::SeedLine<Topology_t>>
   seeds.reserve(kept.size());
   for (const Candidate& line : kept) {
     Line_t& seed{seeds.emplace_back()};
+    const double cosInvSq{1. + square(line.bendLine.slope)};
     LineMoments bendMoments{line.hits,
         [&](const HitData* h) { return Vector2{h->z, h->y}; },
-        [&](const HitData* h) { return h->invSigmaSq; }};
+        [&](const HitData* h) { return h->isStraw ? h->invSigmaSq / cosInvSq : h->invSigmaSq; }};
     if (bsLocal) {
-      bendMoments.add(Vector2{bsLocal->z(), bsLocal->y()}, 1. / bsVar.y());
+      bendMoments.add(Vector2{bsLocal->z(), bsLocal->y()}, 
+          1. / bsVarAlong(AxisDirection::AxisY, line.bendLine.slope));
     }
     seed.bendLine = bendMoments.fitLinear().value_or(line.bendLine);
     LineMoments nonBendMoments{line.hits | std::views::filter([](const HitData* h) { return h->sp->measuresLoc0(); }),
         [&](const HitData* h) { return Vector2{h->z, h->sp->localPosition().x()}; },
         [&](const HitData* h) { return 1. / h->sp->covariance()[toUnderlying(ResIdx::nonBending)]; }};
     if (bsLocal) {
-      nonBendMoments.add(Vector2{bsLocal->z(), bsLocal->x()}, 1. / bsVar.x());
+      const double tanAlpha{(bucketInfo.centre.x() - bsLocal->x()) /
+                            (bucketInfo.centre.z() - bsLocal->z())};
+      nonBendMoments.add(Vector2{bsLocal->z(), bsLocal->x()}, 
+          1. / bsVarAlong(AxisDirection::AxisX, tanAlpha));
     }
     seed.nonBendLine = nonBendMoments.fitLinear();
     seed.hits.reserve(line.hits.size());
