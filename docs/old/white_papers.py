@@ -310,6 +310,7 @@ def render(config_file: Path = Path(__file__).parent.parent / "white_papers.toml
     config = Config(**toml.load(config_file))
     docs_path = Path(__file__).parent / "white_papers"
     assert docs_path.is_dir(), docs_path
+    image_path = docs_path.parent.parent / "figures" / "white_papers"
     covers = docs_path / "covers"
     covers.mkdir(exist_ok=True)
     index_target_file = docs_path / "index.md"
