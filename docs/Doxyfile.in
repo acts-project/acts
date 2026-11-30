@@ -786,6 +786,7 @@ WARN_LOGFILE           =
 INPUT                  = index.md \
                          groups \
                          @DOXYGEN_NOTEBOOK_DIR@ \
+                         @DOXYGEN_WHITE_PAPERS@ \
                          pages \
                          namespaces.dox \
                          experimental.md \
