@@ -38,3 +38,19 @@ if(ACTS_ENABLE_CUDA)
         PRIVATE traccc::cuda vecmem::cuda
     )
 endif()
+
+# HIP backend, for AMD or NVIDIA devices depending on CMAKE_HIP_PLATFORM
+if(ACTS_TRACCC_BUILD_HIP)
+    acts_add_library(ExamplesTracccHip Hip/src/HipTracccBackend.cpp)
+
+    target_include_directories(
+        ActsExamplesTracccHip
+        PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Hip/include>
+    )
+
+    target_link_libraries(
+        ActsExamplesTracccHip
+        PUBLIC Acts::ExamplesTraccc
+        PRIVATE traccc::hip vecmem::hip
+    )
+endif()

@@ -326,6 +326,16 @@ if(ACTS_BUILD_PLUGIN_TRACCC AND ACTS_ENABLE_CUDA)
         PRIVATE ACTS_EXAMPLES_TRACCC_CUDA
     )
 endif()
+if(ACTS_BUILD_PLUGIN_TRACCC AND ACTS_TRACCC_BUILD_HIP)
+    target_link_libraries(
+        ActsExamplesPythonBindingsTraccc
+        PUBLIC Acts::ExamplesTracccHip
+    )
+    target_compile_definitions(
+        ActsExamplesPythonBindingsTraccc
+        PRIVATE ACTS_EXAMPLES_TRACCC_HIP
+    )
+endif()
 
 # Special case for HepMC3 as it a hard dependency
 pybind11_add_module(ActsExamplesPythonBindingsHepMC3 src/plugins/HepMC3.cpp)

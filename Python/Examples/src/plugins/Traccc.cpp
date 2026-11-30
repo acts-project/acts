@@ -24,6 +24,9 @@
 #ifdef ACTS_EXAMPLES_TRACCC_CUDA
 #include "ActsExamples/Traccc/Cuda/CudaTracccBackend.hpp"
 #endif
+#ifdef ACTS_EXAMPLES_TRACCC_HIP
+#include "ActsExamples/Traccc/Hip/HipTracccBackend.hpp"
+#endif
 
 #include <filesystem>
 #include <memory>
@@ -59,6 +62,18 @@ void addBackends(py::module_& m) {
              cfg.device = device;
              return std::make_shared<CudaTracccBackend>(
                  cfg, Acts::getDefaultLogger("CudaTracccBackend", level));
+           }),
+           "device"_a = 0, "level"_a = Acts::Logging::INFO);
+#endif
+
+#ifdef ACTS_EXAMPLES_TRACCC_HIP
+  py::class_<HipTracccBackend, TracccBackend,
+             std::shared_ptr<HipTracccBackend>>(m, "HipTracccBackend")
+      .def(py::init([](int device, Acts::Logging::Level level) {
+             HipTracccBackend::Config cfg;
+             cfg.device = device;
+             return std::make_shared<HipTracccBackend>(
+                 cfg, Acts::getDefaultLogger("HipTracccBackend", level));
            }),
            "device"_a = 0, "level"_a = Acts::Logging::INFO);
 #endif
