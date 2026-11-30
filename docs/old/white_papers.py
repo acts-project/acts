@@ -197,7 +197,7 @@ def extract_pdf_from_artifact(fh: IO[bytes], target: IO[bytes]):
 @app.command()
 @coro
 async def pull(
-    config_file: Path = Path(__file__).parent / "white_papers.toml",
+    config_file: Path = Path(__file__).parent.parent / "white_papers.toml",
     github_token: str = typer.Option(..., envvar="GITHUB_TOKEN"),
 ):
     console = rich.console.Console()
@@ -218,7 +218,7 @@ async def pull(
                 repo = whp.repo
                 slug = whp.slug
 
-                image_path = Path(__file__).parent / "white_papers" / "figures"
+                image_path = Path(__file__).parent.parent / "figures" / "white_papers"
                 assert image_path.is_dir(), image_path
 
                 title_page_file = image_path / f"{slug}.png"
@@ -306,10 +306,12 @@ async def pull(
 
 
 @app.command()
-def render(config_file: Path = Path(__file__).parent / "white_papers.toml"):
+def render(config_file: Path = Path(__file__).parent.parent / "white_papers.toml"):
     config = Config(**toml.load(config_file))
     docs_path = Path(__file__).parent / "white_papers"
     assert docs_path.is_dir(), docs_path
+    covers = docs_path / "covers"
+    covers.mkdir(exist_ok=True)
     index_target_file = docs_path / "index.md"
 
     template_file = Path(__file__).parent / "white_paper_template.md.j2"
@@ -323,8 +325,10 @@ def render(config_file: Path = Path(__file__).parent / "white_papers.toml"):
 
     for whp in config.white_papers:
         assert whp.metadata is not None, "White paper meta data is missing"
+        cover = f"{whp.slug}.png"
+        shutil.copyfile(image_path / cover, covers / cover)
         target_file = docs_path / f"{whp.slug}.md"
-        target_file.write_text(tpl.render(whp=whp, image_path="figures"))
+        target_file.write_text(tpl.render(whp=whp, image_path=covers.name))
         print("-", whp.metadata.title, "->", target_file)
 
 

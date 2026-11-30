@@ -173,13 +173,13 @@ You also need the `convert` executable from
 then run
 
 ```console
-$ white_papers.py pull --github-token $GITHUB_TOKEN
+$ python docs/old/white_papers.py pull --github-token "$GITHUB_TOKEN"
 ```
 
 which will for each white_paper listed in `white_papers.toml`
 
 1. Download the most recent PDF of the document built by that repository's CI
-2. Make a PNG of the first page of that PDF to be displayed in the documentation
+2. Save a PNG of the first page in `docs/figures/white_papers/`
 3. Download `metadata.tex` and `abstract.tex` from the repository, and parse
    them to extract the title, authors and abstract content.
 
