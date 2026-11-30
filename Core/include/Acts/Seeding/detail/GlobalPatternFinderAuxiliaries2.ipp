@@ -20,12 +20,53 @@
 
 #include <format>
 
-namespace Acts::Experimental::detail {
+namespace Acts::Experimental::detail::v2 {
 
 /// Convert an angle to degrees (for printouts)
 constexpr double inDeg(double angle) {
   return angle / UnitConstants::degree;
 }
 
-
-}  // namespace Acts::Experimental::detail
+inline double LinearFit::operator()(const double u) const {
+  return point.y() + slope * (u - point.x());
+}
+inline double LinearFit::variance(const double u) const {
+  return varIntercept + square(u - point.x()) * varSlope;
+}
+template <std::ranges::input_range Range_t, RangeProjection<Range_t, Vector2> Point_t,
+          RangeProjection<Range_t, double> Weight_t>
+LineMoments::LineMoments(Range_t&& objects, Point_t point, Weight_t weight) {
+  for (auto&& object : objects) {
+    add(std::invoke(point, object), std::invoke(weight, object));
+  }
+}
+inline void LineMoments::add(const Vector2& point, const double weight) {
+  if (m_n == 0u) {
+    m_ref = point;
+  }
+  const Vector2 d{point - m_ref};
+  m_w += weight;
+  m_su += weight * d.x();
+  m_sv += weight * d.y();
+  m_suu += weight * d.x() * d.x();
+  m_suv += weight * d.x() * d.y();
+  ++m_n;
+}
+inline std::optional<LinearFit> LineMoments::fitLinear() const {
+  if (m_n < 2u || m_w <= 0.) {
+    return std::nullopt;
+  }
+  const double cu{m_su / m_w}, cv{m_sv / m_w};
+  const double muu{m_suu - m_w * cu * cu};
+  const double muv{m_suv - m_w * cu * cv};
+  if (muu <= 0.) {
+    return std::nullopt;
+  }
+  LinearFit fit{};
+  fit.point = m_ref + Vector2{cu, cv};
+  fit.slope = muv / muu;
+  fit.varIntercept = 1. / m_w;
+  fit.varSlope = 1. / muu;
+  return fit;
+}
+}  // namespace Acts::Experimental::detail::v2
