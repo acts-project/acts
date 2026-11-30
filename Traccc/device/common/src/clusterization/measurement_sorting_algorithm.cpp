@@ -39,13 +39,11 @@ measurement_sorting_algorithm::operator()(
   }
 
   // Create and resize the output buffer.
-  output_type result{n_measurements, mr().main,
-                     vecmem::data::buffer_type::resizable};
+  output_type result{n_measurements, mr().main};
   copy().setup(vecmem::ignore_event, result);
   if (n_measurements == 0) {
     return result;
   }
-  copy()(vecmem::ignore_event, measurements.size(), result.size());
 
   // Sorting keys and index sequence.
   vecmem::data::vector_buffer<measurement_sort_key_t> keys(n_measurements,
