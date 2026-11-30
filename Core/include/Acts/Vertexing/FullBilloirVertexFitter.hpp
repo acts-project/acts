@@ -43,7 +43,7 @@ namespace Acts {
 ///
 /// Ref. (3):
 /// ACTS White Paper: Cross-Covariance Matrices in the Billoir Vertex Fit
-/// https://acts.readthedocs.io/en/latest/white_papers/billoir-covariances.html
+/// https://acts-project.github.io/white_paper_billoir_covariances.html
 /// Author(s) Russo, F
 class FullBilloirVertexFitter final : public IVertexFitter {
  public:
