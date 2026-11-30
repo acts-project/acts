@@ -58,6 +58,16 @@
 
 using namespace Acts;
 
+namespace {
+
+/// Whether a TGeo tube segment spans a full turn. TGeo keeps phi2 > phi1, so
+/// this is checked on the raw angles, before they are wrapped.
+bool isFullTurn(const TGeoTubeSeg& tubeSeg) {
+  return tubeSeg.GetPhi2() - tubeSeg.GetPhi1() >= 360. - 1e-9;
+}
+
+}  // namespace
+
 std::tuple<std::shared_ptr<const CylinderBounds>, const Transform3, double>
 ActsPlugins::TGeoSurfaceConverter::cylinderComponents(
     const TGeoShape& tgShape, const Double_t* rotation,
@@ -100,9 +110,10 @@ ActsPlugins::TGeoSurfaceConverter::cylinderComponents(
       transform = TGeoPrimitivesHelper::makeTransform(ax, ay, az, t);
       double halfPhi = std::numbers::pi;
       double avgPhi = 0.;
-      // Check if it's a segment
+      // Check if it's a segment; one spanning a full turn (e.g. from 180 to
+      // 540 degrees) is a full tube, its wrapped ends would coincide
       auto tubeSeg = dynamic_cast<const TGeoTubeSeg*>(tube);
-      if (tubeSeg != nullptr) {
+      if (tubeSeg != nullptr && !isFullTurn(*tubeSeg)) {
         double phi1 = toRadian(tubeSeg->GetPhi1());
         double phi2 = toRadian(tubeSeg->GetPhi2());
         if (std::abs(phi2 - phi1) < std::numbers::pi * (1. - s_epsilon)) {
@@ -257,9 +268,10 @@ ActsPlugins::TGeoSurfaceConverter::discComponents(
       double halfZ = tube->GetDz() * scalor;
       double halfPhi = std::numbers::pi;
       double avgPhi = 0.;
-      // Check if it's a segment
+      // Check if it's a segment; one spanning a full turn (e.g. from 180 to
+      // 540 degrees) is a full tube, its wrapped ends would coincide
       auto tubeSeg = dynamic_cast<const TGeoTubeSeg*>(tube);
-      if (tubeSeg != nullptr) {
+      if (tubeSeg != nullptr && !isFullTurn(*tubeSeg)) {
         double phi1 = toRadian(tubeSeg->GetPhi1());
         double phi2 = toRadian(tubeSeg->GetPhi2());
         if (std::abs(phi2 - phi1) < 2 * std::numbers::pi * (1. - s_epsilon)) {
