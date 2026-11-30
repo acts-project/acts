@@ -131,6 +131,21 @@ class GlobalPatternFinder {
                  BucketSpan_t<Topology_t> buckets,
                  const BeamspotOpt_t& beamSpot) const;
  protected:
+  /// A space point of a bucket measuring the bending coordinate:
+  /// its local position and the weight of its residual (straws: discs)
+  template <PatternTopology Topology_t>
+  struct BucketHit {
+    /// The user's space point
+    const LocalHit_t<Topology_t>* sp{nullptr};
+    /// Local bending coordinate
+    double y{0.};
+    /// Local depth
+    double z{0.};
+    /// 1 / sigma^2 (straws: drift radius and its uncertainty, isotropic)
+    double invSigmaSq{0.};
+    /// Whether the hit is a straw (perpendicular residual)
+    bool isStraw{false};
+  };
   /// Per-bucket information, computed once
   template <PatternTopology Topology_t>
   struct BucketInfo {
@@ -148,6 +163,18 @@ class GlobalPatternFinder {
     double phiHalf{0.};
     /// Group of the bucket
     std::uint8_t group{0u};
+    /// The hits measuring the bending coordinate, ordered by layer, then by y
+    std::vector<BucketHit<Topology_t>> hits{};
+    /// Index in hits of the first hit of each layer, and the end of the last layer
+    std::vector<std::size_t> layerBegin{};
+    /// Largest sigma of the hits: the half-width of the search windows in the layers
+    double maxSigma{0.};
+    /// Number of layers with hits measuring the bending coordinate
+    std::size_t nLayers() const { return layerBegin.empty() ? 0u : layerBegin.size() - 1u; }
+    /// The hits of a layer
+    std::span<const BucketHit<Topology_t>> layerHits(const std::size_t layer) const {
+      return std::span{hits}.subspan(layerBegin[layer], layerBegin[layer + 1] - layerBegin[layer]);
+    }
   };
   /// Per-bucket information of an event: group, phi and theta ranges
   ///  @param gctx: Geometry context to retrieve the bucket transforms
