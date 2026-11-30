@@ -24,6 +24,7 @@
 
 class TGeoShape;
 class TGeoMatrix;
+class TGeoVolume;
 
 namespace Acts {
 
@@ -148,6 +149,26 @@ struct TGeoSurfaceConverter {
   ///         disc-like
   static std::optional<Acts::Volume> cylinderVolume(
       const TGeoShape& tgShape, const TGeoMatrix& tgMatrix,
+      double scalor = 10.) noexcept(false);
+
+  /// Convert a TGeoVolume into a cylindrical volume around the z axis
+  ///
+  /// A volume with a shape of its own is converted like its shape, see the
+  /// overload above. An assembly (e.g. a set of support rings) has no shape of
+  /// its own: it becomes the cylindrical volume enclosing all its daughters,
+  /// each converted the same way (nested assemblies included). The daughters
+  /// have to lie on the z axis, because the enclosing volume is a cylinder
+  /// around it.
+  ///
+  /// @param tgVolume The TGeoVolume
+  /// @param tgMatrix The matrix representing the global transform of the volume
+  /// @param scalor The unit scalor between TGeo and Acts
+  /// @return The volume, or std::nullopt if the shape, or the shape of any
+  ///         daughter of an assembly, is neither tube- nor disc-like, if a
+  ///         daughter is not centred on and aligned with the z axis, or if an
+  ///         assembly has no daughters
+  static std::optional<Acts::Volume> cylinderVolume(
+      const TGeoVolume& tgVolume, const TGeoMatrix& tgMatrix,
       double scalor = 10.) noexcept(false);
 
   /// Translate TGeo degree [0, 360) to radian

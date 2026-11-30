@@ -205,15 +205,15 @@ std::shared_ptr<Acts::StaticBlueprintNode> DD4hepBackend::makeBeampipe() const {
 
 Acts::Volume DD4hepBackend::passiveVolume(const Element& element) const {
   auto volume = ActsPlugins::TGeoSurfaceConverter::cylinderVolume(
-      *element.placement().ptr()->GetVolume()->GetShape(),
+      *element.placement().ptr()->GetVolume(),
       element.nominal().worldTransformation(), m_cfg.lengthScale);
   if (!volume.has_value()) {
     ACTS_ERROR("Element '" << element.name()
                            << "' shape could not be converted to either a "
-                              "cylinder or a disc.");
+                              "cylinder, a disc or an assembly of them.");
     throw std::runtime_error(
-        "Passive element shape could not be converted to either a cylinder "
-        "or a disc.");
+        "Passive element shape could not be converted to either a cylinder, "
+        "a disc or an assembly of them.");
   }
   return *volume;
 }

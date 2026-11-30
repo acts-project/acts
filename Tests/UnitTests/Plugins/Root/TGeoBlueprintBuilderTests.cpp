@@ -35,8 +35,9 @@ static_assert(detail::HasPassiveVolume<TGeoBlueprintBuilderBackend>);
 
 namespace {
 
-/// Builds a small TGeo world (in cm) with a support tube, an endplate disc
-/// and a box.
+/// Builds a small TGeo world (in cm) with a support tube, an endplate disc,
+/// a box, an assembly of two support rings and an assembly with a tube off
+/// the z axis.
 void buildPassiveGeometry() {
   new TGeoManager("passive", "passive elements");
   auto* mat = new TGeoMaterial("Al", 26.98, 13, 2.7);
@@ -55,6 +56,22 @@ void buildPassiveGeometry() {
   // Neither tube- nor disc-like.
   TGeoVolume* box = gGeoManager->MakeBox("Box", med, 1., 1., 1.);
   top->AddNode(box, 1);
+
+  // Assembly of two support rings at z = -250 and -150 cm, nested in a
+  // second assembly to check that the placements are combined.
+  TGeoVolume* ring = gGeoManager->MakeTube("Ring", med, 30., 30.5, 1.);
+  auto* rings = new TGeoVolumeAssembly("Rings");
+  rings->AddNode(ring, 1, new TGeoTranslation(0., 0., -50.));
+  rings->AddNode(ring, 2, new TGeoTranslation(0., 0., 50.));
+  auto* ringHolder = new TGeoVolumeAssembly("RingHolder");
+  ringHolder->AddNode(rings, 1);
+  top->AddNode(ringHolder, 1, new TGeoTranslation(0., 0., -200.));
+
+  // Assembly with a tube that does not lie on the z axis.
+  TGeoVolume* pipe = gGeoManager->MakeTube("Pipe", med, 0., 0.5, 50.);
+  auto* offAxis = new TGeoVolumeAssembly("OffAxis");
+  offAxis->AddNode(pipe, 1, new TGeoTranslation(10., 0., 0.));
+  top->AddNode(offAxis, 1, new TGeoTranslation(0., 0., 300.));
 
   gGeoManager->CloseGeometry();
 }
@@ -110,6 +127,28 @@ BOOST_AUTO_TEST_CASE(TGeoBlueprintBuilderPassiveElement) {
   auto boxElement = builder.findDetElementByName("Box");
   BOOST_REQUIRE(boxElement.has_value());
   BOOST_CHECK_THROW(builder.makePassiveElement(*boxElement),
+                    std::runtime_error);
+
+  // An assembly becomes the cylinder enclosing its daughters: r = [300, 305],
+  // z = [-2510, -1490] mm.
+  auto ringsElement = builder.findDetElementByName("RingHolder");
+  BOOST_REQUIRE(ringsElement.has_value());
+  auto ringsNode = builder.makePassiveElement(*ringsElement);
+  const Volume& ringsVolume = ringsNode->build(BlueprintOptions{}, gctx);
+  const auto* ringsBounds =
+      dynamic_cast<const CylinderVolumeBounds*>(&ringsVolume.volumeBounds());
+  BOOST_REQUIRE(ringsBounds != nullptr);
+  CHECK_CLOSE_ABS(ringsBounds->get(CylinderVolumeBounds::eMinR), 300., 1e-9);
+  CHECK_CLOSE_ABS(ringsBounds->get(CylinderVolumeBounds::eMaxR), 305., 1e-9);
+  CHECK_CLOSE_ABS(ringsBounds->get(CylinderVolumeBounds::eHalfLengthZ), 510.,
+                  1e-9);
+  CHECK_CLOSE_ABS(ringsVolume.localToGlobalTransform(gctx).translation().z(),
+                  -2000., 1e-9);
+
+  // An assembly with a daughter off the z axis is rejected.
+  auto offAxisElement = builder.findDetElementByName("OffAxis");
+  BOOST_REQUIRE(offAxisElement.has_value());
+  BOOST_CHECK_THROW(builder.makePassiveElement(*offAxisElement),
                     std::runtime_error);
 }
 

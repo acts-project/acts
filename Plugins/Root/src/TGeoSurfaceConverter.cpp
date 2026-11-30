@@ -10,6 +10,7 @@
 
 #include "Acts/Definitions/Tolerance.hpp"
 #include "Acts/Geometry/CylinderVolumeBounds.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Surfaces/AnnulusBounds.hpp"
 #include "Acts/Surfaces/ConvexPolygonBounds.hpp"
 #include "Acts/Surfaces/CylinderBounds.hpp"
@@ -28,7 +29,9 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -46,10 +49,12 @@
 #include "TGeoBoolNode.h"
 #include "TGeoCompositeShape.h"
 #include "TGeoMatrix.h"
+#include "TGeoNode.h"
 #include "TGeoShape.h"
 #include "TGeoTrd1.h"
 #include "TGeoTrd2.h"
 #include "TGeoTube.h"
+#include "TGeoVolume.h"
 
 using namespace Acts;
 
@@ -575,4 +580,52 @@ std::optional<Acts::Volume> ActsPlugins::TGeoSurfaceConverter::cylinderVolume(
       discTransform,
       std::make_shared<Acts::CylinderVolumeBounds>(
           discBounds->rMin(), discBounds->rMax(), discThickness / 2.0));
+}
+
+std::optional<Acts::Volume> ActsPlugins::TGeoSurfaceConverter::cylinderVolume(
+    const TGeoVolume& tgVolume, const TGeoMatrix& tgMatrix,
+    double scalor) noexcept(false) {
+  if (!tgVolume.IsAssembly()) {
+    return cylinderVolume(*tgVolume.GetShape(), tgMatrix, scalor);
+  }
+  if (tgVolume.GetNdaughters() == 0) {
+    return std::nullopt;
+  }
+
+  // The daughter volumes only carry their nominal placement
+  const auto gctx = Acts::GeometryContext::dangerouslyDefaultConstruct();
+  double rMin = std::numeric_limits<double>::max();
+  double rMax = 0.;
+  double zMin = std::numeric_limits<double>::max();
+  double zMax = std::numeric_limits<double>::lowest();
+  for (int i = 0; i < tgVolume.GetNdaughters(); ++i) {
+    const TGeoNode* daughter = tgVolume.GetNode(i);
+    TGeoHMatrix daughterMatrix(tgMatrix);
+    daughterMatrix.Multiply(daughter->GetMatrix());
+    const auto volume =
+        cylinderVolume(*daughter->GetVolume(), daughterMatrix, scalor);
+    if (!volume.has_value()) {
+      return std::nullopt;
+    }
+    const Acts::Transform3& transform = volume->localToGlobalTransform(gctx);
+    const Acts::Vector3 center = transform.translation();
+    const bool onAxis =
+        std::abs(std::abs(transform.rotation()(2, 2)) - 1.) <=
+            Acts::s_onSurfaceTolerance &&
+        std::hypot(center.x(), center.y()) <= Acts::s_onSurfaceTolerance;
+    const auto* bounds = dynamic_cast<const Acts::CylinderVolumeBounds*>(
+        &volume->volumeBounds());
+    if (!onAxis || bounds == nullptr) {
+      return std::nullopt;
+    }
+    const double halfZ = bounds->get(Acts::CylinderVolumeBounds::eHalfLengthZ);
+    rMin = std::min(rMin, bounds->get(Acts::CylinderVolumeBounds::eMinR));
+    rMax = std::max(rMax, bounds->get(Acts::CylinderVolumeBounds::eMaxR));
+    zMin = std::min(zMin, center.z() - halfZ);
+    zMax = std::max(zMax, center.z() + halfZ);
+  }
+  return Acts::Volume(
+      Acts::Transform3{Acts::Translation3(0., 0., 0.5 * (zMin + zMax))},
+      std::make_shared<Acts::CylinderVolumeBounds>(rMin, rMax,
+                                                   0.5 * (zMax - zMin)));
 }

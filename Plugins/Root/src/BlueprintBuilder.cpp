@@ -122,15 +122,14 @@ TGeoBlueprintBuilderBackend::lookupLayerTransform(
 Acts::Volume TGeoBlueprintBuilderBackend::passiveVolume(
     const Element& element) const {
   auto volume = TGeoSurfaceConverter::cylinderVolume(
-      *nodeOf(element).GetVolume()->GetShape(), transformOf(element),
-      m_cfg.lengthScale);
+      *nodeOf(element).GetVolume(), transformOf(element), m_cfg.lengthScale);
   if (!volume.has_value()) {
     ACTS_ERROR("Element '" << pathOf(element)
                            << "' shape could not be converted to either a "
-                              "cylinder or a disc.");
+                              "cylinder, a disc or an assembly of them.");
     throw std::runtime_error(
-        "Passive element shape could not be converted to either a cylinder "
-        "or a disc.");
+        "Passive element shape could not be converted to either a cylinder, "
+        "a disc or an assembly of them.");
   }
   return *volume;
 }
