@@ -8,19 +8,36 @@
 
 #pragma once
 
-// Project include(s)
+// Project include(s).
+#include "traccc/clusterization/clustering_config.hpp"
 #include "traccc/clusterization/device/ccl_kernel_definitions.hpp"
 #include "traccc/definitions/primitives.hpp"
+#include "traccc/definitions/qualifiers.hpp"
+#include "traccc/device/concepts/thread_id.hpp"
+#include "traccc/edm/measurement_collection.hpp"
+#include "traccc/edm/silicon_cell_collection.hpp"
+#include "traccc/geometry/detector_conditions_description.hpp"
+#include "traccc/geometry/detector_design_description.hpp"
 #include "traccc/utils/detray_conversion.hpp"
 
-namespace traccc::details {
+// Vecmem include(s).
+#include <vecmem/containers/data/vector_view.hpp>
+#include <vecmem/containers/device_vector.hpp>
+
+// System include(s).
+#include <algorithm>
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <optional>
+
+namespace traccc::device {
 
 /// Get the local position of a cell on a module
 ///
 /// @param cell      The cell to get the position of
 /// @param det_descr The (silicon) detector description
-/// @return The local position of the cell (upper bound) and optionality the
-/// lower bound
+/// @return The local position of the centre of the cell
 ///
 template <typename TCell, typename TDesign>
 TRACCC_HOST_DEVICE inline vector2 position_from_cell(
@@ -41,25 +58,41 @@ TRACCC_HOST_DEVICE inline vector2 position_from_cell(
   return cell_middle_position;
 }
 
-}  // namespace traccc::details
-
-namespace traccc::device {
-
+/// Function which follows the linked list of a cluster and aggregates its
+/// cells into a measurement.
+///
+/// @param[in] cfg       clustering configuration
+/// @param[in] cells     collection of cells
+/// @param[in] det_desc  The detector description
+/// @param[in] det_cond  The detector conditions description
+/// @param[in] fll       linked list of all cells, holding the distance to the
+///                      next cell of the same cluster
+/// @param[in] cluster_idx index of the first cell of the cluster
+/// @param[in] cluster_mod index of the module the cluster is on
+/// @param[in] out_idx   index of the measurement that is created
+/// @param[out] out      measurement to fill
+/// @param[out] disjoint_set Array of unsigned integers of
+///                      length $|cells|$ to which an integer is written
+///                      identifying the measurement index to which each cell
+///                      belongs.
+/// @param[out] cluster_size Optional integer which is filled with the size of
+///                      the measurement that is created.
+///
 template <typename index_t>
 TRACCC_HOST_DEVICE inline void aggregate_cluster(
     const clustering_config& cfg,
     const edm::silicon_cell_collection::const_device& cells,
     const detector_design_description::const_device& det_desc,
     const detector_conditions_description::const_device& det_cond,
-    const vecmem::device_vector<index_t>& fll, const unsigned int start,
-    const unsigned int end, const unsigned int cid,
+    const vecmem::device_vector<index_t>& fll, const unsigned int cluster_idx,
+    const unsigned int cluster_mod, const unsigned int out_idx,
     edm::measurement_collection::device::proxy_type out,
-    const unsigned int link, vecmem::device_vector<unsigned int>& disjoint_set,
+    vecmem::device_vector<unsigned int>& disjoint_set,
     std::optional<std::reference_wrapper<unsigned int>> cluster_size) {
   /*
-   * Now, we iterate over all other cells to check if they belong to our
-   * cluster. Note that we can start at the current index because no cell is
-   * ever a child of a cluster owned by a cell with a higher ID.
+   * Now, we walk the linked list of the cluster, starting from its first
+   * cell. Because the list only ever points forward, every cell of the
+   * cluster is visited exactly once.
    *
    * Implemented here is a weighted version of Welford's algorithm. To read
    * more about this algorithm, see the following sources:
@@ -94,20 +127,16 @@ TRACCC_HOST_DEVICE inline void aggregate_cluster(
   unsigned int min_channel1 = std::numeric_limits<unsigned int>::max();
   unsigned int max_channel1 = std::numeric_limits<unsigned int>::lowest();
 
-  const unsigned int module_idx = cells.module_index().at(cid + start);
-  const auto module_cd = det_cond.at(module_idx);
+  const auto module_cd = det_cond.at(cluster_mod);
   const unsigned int design_idx = module_cd.module_to_design_id();
   const auto module_dd = det_desc.at(design_idx);
 
   unsigned int tmp_cluster_size = 0;
 
-  const unsigned int partition_size = end - start;
+  unsigned int j = cluster_idx;
 
-  unsigned int j = cid;
-
-  while (j < partition_size) {
-    const unsigned int pos = j + start;
-    const edm::silicon_cell cell = cells.at(pos);
+  while (true) {
+    const edm::silicon_cell cell = cells.at(j);
     const channel_id c0 = cell.channel0();
     const channel_id c1 = cell.channel1();
     const scalar activation = cell.activation();
@@ -115,14 +144,14 @@ TRACCC_HOST_DEVICE inline void aggregate_cluster(
     totalWeight += activation;
     scalar weight_factor = activation / totalWeight;
 
-    point2 cell_position = traccc::details::position_from_cell(cell, module_dd);
+    point2 cell_position = position_from_cell(cell, module_dd);
 
     min_channel0 = std::min(min_channel0, c0);
     min_channel1 = std::min(min_channel1, c1);
     max_channel0 = std::max(max_channel0, c0);
     max_channel1 = std::max(max_channel1, c1);
 
-    if (j == cid) {
+    if (j == cluster_idx) {
       offset = cell_position;
     }
 
@@ -140,15 +169,15 @@ TRACCC_HOST_DEVICE inline void aggregate_cluster(
     tmp_cluster_size++;
 
     if (disjoint_set.capacity()) {
-      disjoint_set.at(pos) = link;
+      disjoint_set.at(j) = out_idx;
     }
 
-    const auto next_j = fll.at(j);
+    const index_t delta_j = fll.at(j);
 
-    if (j == next_j) {
+    if (delta_j == std::numeric_limits<index_t>::max()) {
       break;
     } else {
-      j = next_j;
+      j += delta_j;
     }
   }
 
@@ -185,13 +214,13 @@ TRACCC_HOST_DEVICE inline void aggregate_cluster(
   out.surface_link() = module_cd.geometry_id();
   // Set a unique identifier for the measurement as the index
   // of the first cell of the cluster.
-  out.identifier() = cid + start;
+  out.identifier() = out_idx;
   // Set the dimensionality of the measurement.
   out.dimensions() = module_dd.dimensions();
   // Set the measurement's subspace.
   out.set_subspace(module_dd.subspace());
   // Set the index of the cluster that would be created for this measurement
-  out.cluster_index() = link;
+  out.cluster_index() = out_idx;
 
   if (cfg.diameter_strategy == clustering_diameter_strategy::CHANNEL0) {
     out.diameter() = static_cast<float>(width[0]);
@@ -203,6 +232,73 @@ TRACCC_HOST_DEVICE inline void aggregate_cluster(
     out.diameter() = static_cast<float>(
         math::sqrt(width[0] * width[0] + width[1] * width[1]));
   }
+}
+
+/// Function which turns the clusters found by @c ccl_kernel into
+/// measurements, one cluster per thread.
+///
+/// Measurement $i$ is created from the cluster described by the $i$-th
+/// element of @c cluster_keys_view, so the output follows the order of the
+/// (sorted) keys.
+///
+/// @param[in] cfg clustering configuration
+/// @param[in] thread_id a thread identifier object
+/// @param[in] n_measurements number of clusters, and therefore measurements
+/// @param[in] cells_view    collection of cells
+/// @param[in] det_descr_view The detector segmentation description
+/// @param[in] det_cond_view The detector conditions description
+/// @param[in] cluster_linked_list_view linked list of all cells, as written
+///     by @c ccl_kernel
+/// @param[in] cluster_keys_view cluster keys, as written by @c ccl_kernel;
+///     only the first @c n_measurements elements are read
+/// @param[out] disjoint_set_view Array of unsigned integers of
+///     length $|cells|$ to which an integer is written identifying the
+///     measurement index to which each cell belongs.
+/// @param[out] cluster_size_view Array of unsigned integers of
+///     size $|cells|$; the first $N$ elements - where $N$ is the number of
+///     output measurements - will have their value set to the size of the
+///     corresponding measurement.
+/// @param[out] measurements_view collection of measurements
+template <device::concepts::thread_id1 thread_id_t>
+TRACCC_HOST_DEVICE inline void aggregate_cluster_kernel(
+    const clustering_config cfg, const thread_id_t& thread_id,
+    const unsigned int n_measurements,
+    const edm::silicon_cell_collection::const_view& cells_view,
+    const detector_design_description::const_view& det_descr_view,
+    const detector_conditions_description::const_view& det_cond_view,
+    const vecmem::data::vector_view<const details::index_t>
+        cluster_linked_list_view,
+    const vecmem::data::vector_view<const std::uint64_t> cluster_keys_view,
+    vecmem::data::vector_view<unsigned int> disjoint_set_view,
+    vecmem::data::vector_view<unsigned int> cluster_size_view,
+    edm::measurement_collection::view measurements_view) {
+  const auto idx = thread_id.getGlobalThreadIdX();
+
+  if (idx >= n_measurements) {
+    return;
+  }
+
+  const edm::silicon_cell_collection::const_device cells_device(cells_view);
+  const detector_design_description::const_device det_desc(det_descr_view);
+  const detector_conditions_description::const_device det_cond(det_cond_view);
+  const vecmem::device_vector<const details::index_t> cluster_linked_list(
+      cluster_linked_list_view);
+  edm::measurement_collection::device measurements_device(measurements_view);
+  vecmem::device_vector<unsigned int> disjoint_set(disjoint_set_view);
+  vecmem::device_vector<unsigned int> cluster_size(cluster_size_view);
+
+  const auto cluster_key = cluster_keys_view.ptr()[idx];
+  const unsigned int cluster_idx =
+      static_cast<unsigned int>(cluster_key & 0xFFFFFFFF);
+  const unsigned int cluster_mod = cells_device.module_index().at(cluster_idx);
+
+  aggregate_cluster(
+      cfg, cells_device, det_desc, det_cond, cluster_linked_list, cluster_idx,
+      cluster_mod, idx, measurements_device.at(idx), disjoint_set,
+      (cluster_size.capacity()
+           ? std::optional<std::reference_wrapper<unsigned int>>{cluster_size
+                                                                     .at(idx)}
+           : std::nullopt));
 }
 
 }  // namespace traccc::device

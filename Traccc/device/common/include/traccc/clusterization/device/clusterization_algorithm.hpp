@@ -41,6 +41,11 @@ namespace traccc::device {
 /// This algorithm implements hit clusterization in a massively-parallel
 /// approach. Each thread handles a pre-determined number of detector cells.
 ///
+/// The measurements are returned in a deterministic order: sorted by the
+/// index of their surface, and within a surface by the index of the first
+/// (sorted) cell of their cluster. This is the order that the track finding
+/// expects, so no further sorting of the measurements is necessary.
+///
 /// This algorithm returns a buffer which is not necessarily filled yet. A
 /// synchronisation statement is required before destroying the buffer.
 ///
@@ -154,12 +159,8 @@ class clusterization_algorithm
     const config_type& config;
     /// All cells in an event
     const edm::silicon_cell_collection::const_view& cells;
-    /// The detector description
-    const detector_design_description::const_view& det_descr;
     /// The detector conditions description
     const detector_conditions_description::const_view& det_cond;
-    /// The measurement collection to fill
-    edm::measurement_collection::view& measurements;
     /// Buffer for backup of the first element links
     vecmem::data::vector_view<details::fallback_index_t>& f_backup;
     /// Buffer for backup of the group first element links
@@ -170,17 +171,62 @@ class clusterization_algorithm
     vecmem::data::vector_view<details::fallback_index_t>& adjv_backup;
     /// Mutex for the backup structures
     unsigned int* backup_mutex;
+    /// Buffer for the linked list connecting the cells of each cluster
+    vecmem::data::vector_view<device::details::index_t>& cluster_linked_list;
+    /// Resizable buffer for the keys of the clusters
+    vecmem::data::vector_view<std::uint64_t>& cluster_keys;
+  };
+
+  /// CCL kernel launcher
+  ///
+  /// @param payload The payload containing all necessary data for the kernel
+  ///
+  virtual void ccl_kernel(const ccl_kernel_payload& payload) const = 0;
+
+  /// Cluster key sorting kernel launcher
+  ///
+  /// Sorting the keys fixes the order of the output measurements, making
+  /// it independent of the order in which @c ccl_kernel found the clusters.
+  ///
+  /// @param num_clusters Number of clusters (keys) to sort
+  /// @param cluster_keys The cluster keys, sorted in place
+  ///
+  virtual void sort_clusters_kernel(
+      const unsigned int num_clusters,
+      vecmem::data::vector_view<std::uint64_t>& cluster_keys) const = 0;
+
+  /// Payload for the @c aggregate_cluster_kernel function
+  struct aggregate_cluster_kernel_payload {
+    /// Number of cells in the event
+    unsigned int n_cells;
+    /// Number of measurements in the event
+    unsigned int n_measurements;
+    /// The clustering configuration
+    const config_type& config;
+    /// All cells in an event
+    const edm::silicon_cell_collection::const_view& cells;
+    /// The detector description
+    const detector_design_description::const_view& det_descr;
+    /// The detector conditions description
+    const detector_conditions_description::const_view& det_cond;
+    /// Buffer for the linked list connecting the cells of each cluster
+    vecmem::data::vector_view<device::details::index_t>& cluster_linked_list;
+    /// Buffer for the (sorted) keys of the clusters
+    vecmem::data::vector_view<std::uint64_t>& cluster_keys;
+    /// The measurement collection to fill
+    edm::measurement_collection::view& measurements;
     /// Buffer for the disjoint set data structure
     vecmem::data::vector_view<unsigned int>& disjoint_set;
     /// Buffer for the sizes of the clusters
     vecmem::data::vector_view<unsigned int>& cluster_sizes;
   };
 
-  /// Main CCL kernel launcher
+  /// Aggregate cluster kernel launcher
   ///
   /// @param payload The payload containing all necessary data for the kernel
   ///
-  virtual void ccl_kernel(const ccl_kernel_payload& payload) const = 0;
+  virtual void aggregate_cluster_kernel(
+      const aggregate_cluster_kernel_payload& payload) const = 0;
 
   /// Cluster data reification kernel launcher
   ///

@@ -19,7 +19,6 @@
 #include "traccc/device/container_d2h_copy_alg.hpp"
 #include "traccc/gbts_seeding/gbts_seeding_config.hpp"
 #include "traccc/sycl/clusterization/clusterization_algorithm.hpp"
-#include "traccc/sycl/clusterization/measurement_sorting_algorithm.hpp"
 #include "traccc/sycl/finding/combinatorial_kalman_filter_algorithm.hpp"
 #include "traccc/sycl/gbts_seeding/gbts_seeding_algorithm.hpp"
 #include "traccc/sycl/seeding/seed_parameter_estimation_algorithm.hpp"
@@ -168,8 +167,6 @@ int seq_run(const traccc::opts::detector& detector_opts,
   traccc::sycl::clusterization_algorithm ca_sycl(
       mr, copy, traccc_queue, clusterization_opts,
       logger().clone("SyclClusteringAlg"));
-  traccc::sycl::measurement_sorting_algorithm ms_sycl(
-      mr, copy, traccc_queue, logger().clone("SyclMeasSortingAlg"));
   traccc::sycl::silicon_pixel_spacepoint_formation_algorithm sf_sycl(
       mr, copy, traccc_queue, logger().clone("SyclSpFormationAlg"));
   traccc::sycl::triplet_seeding_algorithm sa_sycl(
@@ -230,9 +227,8 @@ int seq_run(const traccc::opts::detector& detector_opts,
       {
         traccc::performance::timer t("Clusterization (sycl)", elapsedTimes);
         // Reconstruct it into spacepoints on the device.
-        auto unsorted_measurements =
+        measurements_sycl_buffer =
             ca_sycl(cells_buffer, device_det_descr, device_det_cond);
-        measurements_sycl_buffer = ms_sycl(unsorted_measurements);
         vecmem_queue.synchronize();
       }  // stop measuring clusterization sycl timer
 

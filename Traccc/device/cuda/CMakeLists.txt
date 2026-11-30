@@ -58,6 +58,7 @@ traccc_add_library( traccc_cuda cuda TYPE SHARED
   "src/clusterization/measurement_sorting_algorithm.cu"
   "src/clusterization/kernels/ccl_kernel.cu"
   "src/clusterization/kernels/ccl_kernel.cuh"
+  "src/clusterization/kernels/aggregate_cluster_kernel.cu"
   "src/clusterization/kernels/reify_cluster_data.cu"
   # Track finding algorithm(s).
   "include/traccc/cuda/finding/combinatorial_kalman_filter_algorithm.hpp"
