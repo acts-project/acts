@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <ostream>
 #include <span>
 
 /// Auxiliary data structures and concepts used by the Global Pattern Finder.
@@ -35,7 +36,7 @@ namespace Acts::Experimental::detail::v2 {
 ///  @param yPred: The predicted y of the line at the layer
 ///  @param halfWidth: The half-width of the window around yPred
 template <typename Hit_t>
-std::span<const Hit_t> 
+constexpr std::span<const Hit_t> 
   hitsInWindow(std::span<const Hit_t> layer,
                const double yPred, 
                const double halfWidth) {
@@ -95,6 +96,17 @@ struct LinearFit3D {
   Vector3 direction() const;
   /// Point of the line at depth z
   Vector3 position(const double z) const;
+  /// Covariance of the intercepts and slopes (x0, y0, tanAlpha, tanBeta), each slope
+  /// in the slot of its angle.
+  Cov_t slopesCovariance() const;
+  /// Prints the parameters with their uncertainties (angles in degrees)
+  ///  @param ostr: The output stream
+  void print(std::ostream& ostr) const;
+  /// Output stream operator
+  friend std::ostream& operator<<(std::ostream& ostr, const LinearFit3D& fit) {
+    fit.print(ostr);
+    return ostr;
+  }
 };
 /// Moments of a straight-line fit in 3D: measurements of the line's position along
 /// transverse directions at given depths (each strip or wire across itself, the beam

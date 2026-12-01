@@ -19,6 +19,8 @@
 #include "Acts/Utilities/VectorHelpers.hpp"
 #include "Acts/Utilities/UnitVectors.hpp"
 
+#include <format>
+
 namespace Acts::Experimental::detail::v2 {
 
 /// Convert an angle to degrees (for printouts)
@@ -83,6 +85,27 @@ inline Vector3 LinearFit3D::position(const double z) const {
                  0.} + (z / dir.z()) * dir;
 }
 
+inline LinearFit3D::Cov_t LinearFit3D::slopesCovariance() const {
+  const Cov_t jacobian{Line_t::lineToSlopesJacobian(parameters)};
+  return jacobian * covariance * jacobian.transpose();
+}
+
+inline void LinearFit3D::print(std::ostream& ostr) const {
+  /// Each parameter with its uncertainty, the angles in degrees
+  auto par = [&](const ParIndex idx) {
+    const auto i{toUnderlying(idx)};
+    return std::pair{parameters[i], std::sqrt(covariance(i, i))};
+  };
+  const auto [x0, sigmaX0] = par(ParIndex::x0);
+  const auto [y0, sigmaY0] = par(ParIndex::y0);
+  const auto [theta, sigmaTheta] = par(ParIndex::theta);
+  const auto [phi, sigmaPhi] = par(ParIndex::phi);
+  ostr << std::format("x0: {:.2f} +- {:.2f}, y0: {:.2f} +- {:.2f}, "
+                      "theta: {:.3f} +- {:.3f}, phi: {:.3f} +- {:.3f}",
+                      x0, sigmaX0, y0, sigmaY0, inDeg(theta), 
+                      inDeg(sigmaTheta), inDeg(phi), inDeg(sigmaPhi));
+}
+
 inline void LineMoments3D::add(const Vector3& position, const Vector3& direction,
                                const double variance) {
   using ParIndex = LinearFit3D::ParIndex;
@@ -95,7 +118,7 @@ inline void LineMoments3D::add(const Vector3& position, const Vector3& direction
   row[toUnderlying(ParIndex::y0)] = m.y();
   row[toUnderlying(ParIndex::phi)] = m.x() * position.z();
   row[toUnderlying(ParIndex::theta)] = m.y() * position.z();
-  // Accumulate the weighted normal matrix and right-hand side
+  /// Accumulate the weighted normal matrix and right-hand side
   m_a += row * row.transpose() / variance;
   m_b += row * (m.dot(position.head<2>()) / variance);
 }
