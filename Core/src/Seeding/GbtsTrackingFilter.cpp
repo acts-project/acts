@@ -21,29 +21,27 @@
 
 namespace {
 
-/// Jacobian of a circle step in (edgeFrameY, phi, q/pT), end by start: the
-/// elements that are neither 0 nor 1. Y in the names is edgeFrameY.
+/// Jacobian of a circle step in (edgeFrameY, sin(phi), q/pT), end by start:
+/// the elements that are neither 0 nor 1. Y in the names is edgeFrameY.
 struct CircleJacobian {
-  float dYdPhi{};
+  float dYdSinPhi{};
   float dYdQOverPt{};
-  float dPhiEnddPhi{};
-  float dPhidQOverPt{};
+  float dSinPhidQOverPt{};
 };
 
 /// J C J^T, covariances as upper triangles by rows: 00, 01, 02, 11, 12, 22.
 inline std::array<float, 6> transportCovariance(const std::array<float, 6>& cov,
                                                 const CircleJacobian& jac) {
   // C J^T first, then J (C J^T)
-  const float cjt00 = cov[0] + jac.dYdPhi * cov[1] + jac.dYdQOverPt * cov[2];
-  const float cjt10 = cov[1] + jac.dYdPhi * cov[3] + jac.dYdQOverPt * cov[4];
-  const float cjt20 = cov[2] + jac.dYdPhi * cov[4] + jac.dYdQOverPt * cov[5];
-  const float cjt01 = jac.dPhiEnddPhi * cov[1] + jac.dPhidQOverPt * cov[2];
-  const float cjt11 = jac.dPhiEnddPhi * cov[3] + jac.dPhidQOverPt * cov[4];
-  const float cjt21 = jac.dPhiEnddPhi * cov[4] + jac.dPhidQOverPt * cov[5];
-  return {cjt00 + jac.dYdPhi * cjt10 + jac.dYdQOverPt * cjt20,
-          cjt01 + jac.dYdPhi * cjt11 + jac.dYdQOverPt * cjt21,
+  const float cjt00 = cov[0] + jac.dYdSinPhi * cov[1] + jac.dYdQOverPt * cov[2];
+  const float cjt10 = cov[1] + jac.dYdSinPhi * cov[3] + jac.dYdQOverPt * cov[4];
+  const float cjt20 = cov[2] + jac.dYdSinPhi * cov[4] + jac.dYdQOverPt * cov[5];
+  const float cjt11 = cov[3] + jac.dSinPhidQOverPt * cov[4];
+  const float cjt21 = cov[4] + jac.dSinPhidQOverPt * cov[5];
+  return {cjt00 + jac.dYdSinPhi * cjt10 + jac.dYdQOverPt * cjt20,
+          cjt10 + jac.dSinPhidQOverPt * cjt20,
           cjt20,
-          jac.dPhiEnddPhi * cjt11 + jac.dPhidQOverPt * cjt21,
+          cjt11 + jac.dSinPhidQOverPt * cjt21,
           cjt21,
           cov[5]};
 }
@@ -137,7 +135,10 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   }
   const float scatteringVar =
       m_scattering * invPt * invPt * std::sqrt(pathOverThickness2);
-  state.transverseCov[3] += scatteringVar;
+  // the state holds sin(phi), which moves by cos(phi) dphi
+  const float sinPhiStart = state.transverse[1];
+  const float cosPhiStart2 = 1 - sinPhiStart * sinPhiStart;
+  state.transverseCov[3] += scatteringVar * cosPhiStart2;
   state.longitudinalCov[2] += scatteringVar * invSin2Theta;
 
   const float nodeX = innerNode.x();
@@ -158,30 +159,27 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
 
   // on the circle sin(phi) grows linearly with edgeFrameX; a track turning past
   // 90 degrees to the head edge before the end of the step is rejected
-  const float sinPhiStart = std::sin(state.transverse[1]);
-  const float cosPhiStart = std::cos(state.transverse[1]);
-  const float sinPhiEnd = sinPhiStart + stepCurvature * edgeFrameStep;
-  if (cosPhiStart <= 0 || std::abs(sinPhiEnd) >= 1) {
+  const float dSinPhidQOverPt = stepField * edgeFrameStep;
+  const float sinPhiEnd = sinPhiStart + state.transverse[2] * dSinPhidQOverPt;
+  if (std::abs(sinPhiEnd) >= 1) {
     return false;
   }
-  const float phiEnd = std::asin(sinPhiEnd);
+  const float cosPhiStart = std::sqrt(cosPhiStart2);
   const float cosPhiEnd = std::sqrt(1 - sinPhiEnd * sinPhiEnd);
   // edgeFrameY moves along the mean direction, also for a straight line
   const float tanMeanPhi =
       (sinPhiStart + sinPhiEnd) / (cosPhiStart + cosPhiEnd);
   const std::array<float, 3> predictedTransverse = {
-      state.transverse[0] + edgeFrameStep * tanMeanPhi, phiEnd,
+      state.transverse[0] + edgeFrameStep * tanMeanPhi, sinPhiEnd,
       state.transverse[2]};
-  // Jacobian of the step, for the covariance
-  const float dPhiEnddPhi = cosPhiStart / cosPhiEnd;
-  const float dPhidQOverPt = edgeFrameStep * stepField / cosPhiEnd;
+  // Jacobian of the step, for the covariance: dphi = dsin(phi) / cos(phi)
   const float halfStepSec2 =
       0.5f * edgeFrameStep * (1 + tanMeanPhi * tanMeanPhi);
   const std::array<float, 6> predictedTransverseCov = transportCovariance(
-      state.transverseCov, {.dYdPhi = halfStepSec2 * (1 + dPhiEnddPhi),
-                            .dYdQOverPt = halfStepSec2 * dPhidQOverPt,
-                            .dPhiEnddPhi = dPhiEnddPhi,
-                            .dPhidQOverPt = dPhidQOverPt});
+      state.transverseCov,
+      {.dYdSinPhi = halfStepSec2 * (1 / cosPhiStart + 1 / cosPhiEnd),
+       .dYdQOverPt = halfStepSec2 * dSinPhidQOverPt / cosPhiEnd,
+       .dSinPhidQOverPt = dSinPhidQOverPt});
 
   // z follows the transverse arc, 2 asin(chord k / 2) / k to second order,
   // signed with the step in r
@@ -204,18 +202,17 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   const float residualZ = measuredZ - predictedLongitudinal[0];
 
   // measurement errors in y (edgeFrameY) and along the layer, sigmaZ (z in the
-  // barrel, r in an endcap); the config's X terms are the y ones, its Y terms
-  // the z ones
+  // barrel, r in an endcap)
   const GbtsLayerType layerType = getLayerType(innerNode.layer());
-  float sigmaY = m_cfg.sigmaX;
-  float sigmaZ = m_cfg.sigmaY;
+  float sigmaY = m_cfg.sigmaY;
+  float sigmaZ = m_cfg.sigmaZ;
   if (const auto* strip = nodeView.strip(innerNode.index()); strip != nullptr) {
     // along its outer strip the node is uniform over the strip length
     constexpr float invSqrt3 = std::numbers::inv_sqrt3_v<float>;
     const std::array<float, 3>& halfStrip = strip->outerHalfVector;
     const float halfStripEdgeFrameY =
         state.edgeFrame.transformToEdgeFrame(halfStrip[0], halfStrip[1])[1];
-    sigmaY = fastHypot(m_cfg.sigmaXStrip, halfStripEdgeFrameY * invSqrt3);
+    sigmaY = fastHypot(m_cfg.sigmaYStrip, halfStripEdgeFrameY * invSqrt3);
     sigmaZ = (layerType == GbtsLayerType::Barrel
                   ? std::abs(halfStrip[2])
                   : fastHypot(halfStrip[0], halfStrip[1])) *
@@ -247,13 +244,13 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
 
   const float chi2Y = residualY * residualY * invResidualVarY;
   const float chi2Z = residualZ * residualZ * invResidualVarZ;
-  if (chi2Y > m_cfg.maxDChi2X || chi2Z > m_cfg.maxDChi2Y) {
+  if (chi2Y > m_cfg.maxDChi2Y || chi2Z > m_cfg.maxDChi2Z) {
     return false;
   }
 
   // GraphBasedTrackSeeder::extractBestPathPerEdge assumes a hit adds at most
   // addHit to the score
-  state.score += m_cfg.addHit - chi2Y * m_cfg.weightX - chi2Z * m_cfg.weightY;
+  state.score += m_cfg.addHit - chi2Y * m_cfg.weightY - chi2Z * m_cfg.weightZ;
 
   const std::array<float, 3> gainY = {
       invResidualVarY * predictedTransverseCov[0],
@@ -266,7 +263,8 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   for (std::uint32_t i = 0; i < 3; ++i) {
     state.transverse[i] = predictedTransverse[i] + gainY[i] * residualY;
   }
-  if (std::abs(state.transverse[2]) > maxInvPt) {
+  if (std::abs(state.transverse[1]) >= 1 ||
+      std::abs(state.transverse[2]) > maxInvPt) {
     return false;
   }
   for (std::uint32_t i = 0; i < 2; ++i) {

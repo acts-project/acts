@@ -170,7 +170,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
       const auto [x, y] =
           rs.edgeFrame.transformToGlobal(rs.edgeFrameX, rs.transverse[0]);
       const auto [directionX, directionY] = rs.edgeFrame.transformToGlobal(
-          std::cos(rs.transverse[1]), std::sin(rs.transverse[1]));
+          std::sqrt(1 - rs.transverse[1] * rs.transverse[1]), rs.transverse[1]);
       vSeedCandidates.back().fit =
           GbtsSeedFit{.position = Vector3(x, y, rs.longitudinal[0]),
                       // outwards: against the direction of the state
@@ -339,9 +339,8 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
       // a root completes the chain
       const float quality = -state.score / static_cast<float>(path.size() + 1);
       const bool postFitQOverPtCut =
-          m_cfg.postFitCurvatureFactor > 0 &&
-          std::abs(state.transverse[2]) * m_cfg.postFitCurvatureFactor >
-              maxInvPt;
+          m_cfg.postFitQOverPtFactor > 0 &&
+          std::abs(state.transverse[2]) * m_cfg.postFitQOverPtFactor > maxInvPt;
       if (!postFitQOverPtCut && path.size() >= edgeStorage[e].minSeedLevel &&
           quality < bestQuality) {
         bestQuality = quality;
@@ -388,8 +387,8 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
     }
 
     detail::GbtsEdgeState state;
-    state.initialize(headEdge, nodeView, filter.m_cfg.initialVarianceX,
-                     filter.m_cfg.initialVarianceY);
+    state.initialize(headEdge, nodeView, filter.m_cfg.initialVarianceTransverse,
+                     filter.m_cfg.initialVarianceLongitudinal);
     if (!filter.update(nodeView, headEdge, state, bFieldInZ, maxInvPt)) {
       continue;
     }

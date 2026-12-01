@@ -299,12 +299,12 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("===== GbtsTrackFilter =====");
   const auto &cfg3 = m_cfg.trackingFilterConfig;
   ACTS_DEBUG("radLen: " << cfg3.radLen);
-  ACTS_DEBUG("sigmaX: " << cfg3.sigmaX);
   ACTS_DEBUG("sigmaY: " << cfg3.sigmaY);
-  ACTS_DEBUG("weightX: " << cfg3.weightX);
+  ACTS_DEBUG("sigmaZ: " << cfg3.sigmaZ);
   ACTS_DEBUG("weightY: " << cfg3.weightY);
-  ACTS_DEBUG("maxDChi2X: " << cfg3.maxDChi2X);
+  ACTS_DEBUG("weightZ: " << cfg3.weightZ);
   ACTS_DEBUG("maxDChi2Y: " << cfg3.maxDChi2Y);
+  ACTS_DEBUG("maxDChi2Z: " << cfg3.maxDChi2Z);
   ACTS_DEBUG("addHit: " << cfg3.addHit);
   ACTS_DEBUG("minPtFraction: " << cfg3.minPtFraction);
   ACTS_DEBUG("field grid: " << (m_cfg.magneticField != nullptr));

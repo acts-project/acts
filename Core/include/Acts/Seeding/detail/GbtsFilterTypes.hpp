@@ -47,7 +47,7 @@ struct GbtsEdgeState final {
 
   /// @param edge Head edge of the chain
   /// @param nodeView View of the node positions and layers
-  /// @param initialTransverseVar Variance of (y' (edgeFrameY), phi, q/pT)
+  /// @param initialTransverseVar Variance of (y' (edgeFrameY), sin(phi), q/pT)
   /// @param initialLongitudinalVar Variance of (z, cot(theta))
   void initialize(const GbtsEdge& edge, const GbtsNodeView& nodeView,
                   const std::array<float, 3>& initialTransverseVar,
@@ -56,11 +56,12 @@ struct GbtsEdgeState final {
   /// Score of the chain so far
   float score{};
 
-  /// (edgeFrameY, phi against the head edge, q/pT)
+  /// (edgeFrameY, sin(phi) against the head edge, q/pT)
   std::array<float, 3> transverse{};
   /// (z, cot(theta))
   std::array<float, 2> longitudinal{};
-  /// Covariances as upper triangles by rows
+  /// Covariances as upper triangles by rows: 00, 01, 02, 11, 12, 22 and
+  /// 00, 01, 11
   std::array<float, 6> transverseCov{};
   std::array<float, 3> longitudinalCov{};
   /// Position of the state along the head edge and in r

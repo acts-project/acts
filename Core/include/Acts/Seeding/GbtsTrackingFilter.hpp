@@ -25,9 +25,9 @@ class GraphBasedTrackSeeder;
 
 /// Kalman filter that follows a chain of the GBTS edge graph inwards, node by
 /// node. Transverse: a circle in a frame with its x axis along the chain's head
-/// edge, fitting the offset across that edge (edgeFrameY), the direction
-/// against it and q/pT. Longitudinal: z linear in the transverse arc length,
-/// fitting z and cot(theta).
+/// edge, fitting the offset across that edge (edgeFrameY), the sine of the
+/// direction against it and q/pT. Longitudinal: z linear in the transverse arc
+/// length, fitting z and cot(theta).
 class GbtsTrackingFilter final {
  public:
   /// Configuration for the tracking filter.
@@ -35,40 +35,43 @@ class GbtsTrackingFilter final {
     /// Material of a layer at normal incidence, in radiation lengths.
     float radLen = 0.025;
 
-    /// Measurement uncertainty of a pixel node in the transverse plane.
-    float sigmaX = 0.08 * Acts::UnitConstants::mm;
+    /// Measurement uncertainty of a pixel node in edgeFrameY.
+    float sigmaY = 0.08 * Acts::UnitConstants::mm;
     /// Measurement uncertainty of a pixel node in z (barrel) or r (endcap).
-    float sigmaY = 0.25 * Acts::UnitConstants::mm;
+    float sigmaZ = 0.25 * Acts::UnitConstants::mm;
 
     /// Across the strips; along them it follows from the node's strip.
-    float sigmaXStrip = 0.03 * Acts::UnitConstants::mm;
+    float sigmaYStrip = 0.03 * Acts::UnitConstants::mm;
 
-    /// Measurement weight in x direction.
-    float weightX = 0.5;
-    /// Measurement weight in y direction.
+    /// Weight of the edgeFrameY chi2 in the score.
     float weightY = 0.5;
+    /// Weight of the z chi2 in the score.
+    float weightZ = 0.5;
 
-    /// Maximum delta chi2 in x direction.
-    float maxDChi2X = 5.0;
-    /// Maximum delta chi2 in y direction.
-    float maxDChi2Y = 6.0;
+    /// Maximum delta chi2 in edgeFrameY.
+    float maxDChi2Y = 5.0;
+    /// Maximum delta chi2 in z.
+    float maxDChi2Z = 6.0;
 
     /// Score a hit adds to a path before its weighted chi2 is subtracted.
     float addHit = 14.0;
 
     /// Softest track kept, as a fraction of `GbtsGraphBuilder::Config::minPt`.
     float minPtFraction = 0.5f;
-    /// Initial variance of (y' (edgeFrameY), phi, q/pT):
-    /// - y' (edgeFrameY): 0.25 mm^2
-    /// - phi: 0.001
-    /// - q/pT: 55.6 (e/GeV)^2
-    std::array<float, 3> initialVarianceX = {
-        0.25f, 0.001f,
-        55.6f / (Acts::UnitConstants::GeV * Acts::UnitConstants::GeV)};
+    /// Initial variance of (y' (edgeFrameY), sin(phi), q/pT):
+    /// - y' (edgeFrameY): 0.25 mm^2, from the ATLAS FTF filter
+    /// - sin(phi): 0.001, from the ATLAS FTF filter
+    /// - q/pT: 55.6 (e/GeV)^2, from a scan on ttbar (2e-5 mm^-2 in curvature
+    ///   at 2 T)
+    std::array<float, 3> initialVarianceTransverse = {
+        0.25f * Acts::UnitConstants::mm2, 0.001f,
+        55.6f * Acts::UnitConstants::e * Acts::UnitConstants::e /
+            (Acts::UnitConstants::GeV * Acts::UnitConstants::GeV)};
     /// Initial variance of (z, cot(theta)):
-    /// - z: 1.5 mm^2
-    /// - cot(theta): 0.001
-    std::array<float, 2> initialVarianceY = {1.5f, 0.001f};
+    /// - z: 1.5 mm^2, from the ATLAS FTF filter
+    /// - cot(theta): 0.001, from the ATLAS FTF filter
+    std::array<float, 2> initialVarianceLongitudinal = {
+        1.5f * Acts::UnitConstants::mm2, 0.001f};
 
     /// (Bz, Br) on bins in (r, |z|), at idxBinsR * fieldGridNBinsZ + idxBinsZ.
     /// Empty: `bFieldInZ` everywhere.

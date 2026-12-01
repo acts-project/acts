@@ -1233,10 +1233,11 @@ SpacePointContainer makeHelixSpacePoints(const ToyDetector& detector,
       continue;
     }
     const float r = detector.layers[layer].refCoord;
-    // a circle through the origin: the chord r turns by asin(r curvature / 2)
+    // a circle through the origin: the chord r turns by asin(r curvature / 2),
+    // clockwise for a positive charge in +Bz
     const float halfTurn = std::asin(0.5f * r * curvature);
     const float arc = curvature != 0 ? 2 * halfTurn / curvature : r;
-    const float phi = phi0 + halfTurn;
+    const float phi = phi0 - halfTurn;
 
     auto sp = container.createSpacePoint();
     sp.x() = r * std::cos(phi);
@@ -1289,7 +1290,8 @@ BOOST_AUTO_TEST_CASE(FilterFitsQOverPtOfAHelix) {
   const double negative = fittedQOverPt(
       detector, makeHelixSpacePoints(detector, -qOverPt, 2_T, 0.4f, 0.3f));
 
-  BOOST_CHECK_CLOSE(std::abs(positive), qOverPt, 5.);
+  BOOST_CHECK_CLOSE(positive, qOverPt, 5.);
+  BOOST_CHECK_CLOSE(negative, -qOverPt, 5.);
   BOOST_CHECK_CLOSE(positive, -negative, 1.);
 }
 
@@ -1305,10 +1307,9 @@ BOOST_AUTO_TEST_CASE(FilterBendsWithTheFieldGrid) {
   withGrid.fieldGridNBinsZ = 10;
   withGrid.fieldGrid.assign(100, {static_cast<float>(1_T), 0.f});
 
-  BOOST_CHECK_CLOSE(std::abs(fittedQOverPt(detector, spacePoints, withGrid)),
-                    qOverPt, 5.);
-  BOOST_CHECK_CLOSE(std::abs(fittedQOverPt(detector, spacePoints)),
-                    0.5f * qOverPt, 5.);
+  BOOST_CHECK_CLOSE(fittedQOverPt(detector, spacePoints, withGrid), qOverPt,
+                    5.);
+  BOOST_CHECK_CLOSE(fittedQOverPt(detector, spacePoints), 0.5f * qOverPt, 5.);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

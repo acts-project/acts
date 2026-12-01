@@ -259,11 +259,11 @@ reach a root far enough in are skipped. A path is complete when it has the
 `minSeedLevel` of the connection of its root edge.
 
 The filter is a small Kalman filter over the chain. It carries a state of two
-independent parts — a circle in the bending plane, as a position, the direction
-@f$\phi@f$ and @f$q/p_T@f$, and @f$z@f$ with @f$\cot\theta@f$, linear in the
+independent parts — a circle in the bending plane, as a position, the sine of
+the direction @f$\sin\phi@f$ and @f$q/p_T@f$, and @f$z@f$ with @f$\cot\theta@f$, linear in the
 arc length along the circle — and at each step extrapolates to the next node, forms a
 @f$\chi^2@f$ residual for each part and rejects the branch if either exceeds its
-threshold (`maxDChi2X`, `maxDChi2Y`).
+threshold (`maxDChi2Y`, `maxDChi2Z`).
 
 The third variable of the circle is @f$q/p_T@f$, so a step bends with
 @f$q/p_T@f$ times the field, and the multiple scattering and the minimum
@@ -274,7 +274,7 @@ solenoid; otherwise it is the nominal field everywhere. Without a field the
 steps are straight lines.
 
 Every accepted hit adds a fixed reward `addHit` to the branch score, minus its
-two @f$\chi^2@f$ increments weighted by `weightX` and `weightY`. The score
+two @f$\chi^2@f$ increments weighted by `weightY` and `weightZ`. The score
 therefore counts the hits on the chain, discounted by how badly they fit the
 circle and the @f$z@f$ versus arc length line. Of the complete paths from an
 edge, the one with the best score per space point wins, and a path that fails
@@ -335,7 +335,7 @@ The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackS
 | --- | --- | --- |
 | `nMaxPhiSlice` | @ref gbts-nodes | sets the @f$\phi@f$ slice width, and with it the base sliding-window width the graph uses |
 | `maxChainLength` | @ref gbts-levels | longest chain of edges taken into account |
-| `postFitCurvatureFactor` | @ref gbts-extraction | tighter curvature bound on the fitted chain, as a factor on the fitted @f$q/p_T@f$ against the filter's minimum @f$p_T@f$; values below 1 does nothing |
+| `postFitQOverPtFactor` | @ref gbts-extraction | tighter @f$\lvert q/p_T\rvert@f$ bound on the fitted chain, as a factor on the fitted @f$q/p_T@f$ against the filter's minimum @f$p_T@f$; values below 1 do nothing |
 | `hitShareThreshold` | @ref gbts-extraction | fraction of shared hits above which a candidate is a clone |
 | `useClusterWidthCuts`, `tauLookupTable` | @ref gbts-cluster-width | cluster-width based @f$\tau@f$ windows |
 | `maxEndcapClusterWidth`, `moduleHalfLengthY`, `moduleEdgeTolerance` | @ref gbts-cluster-width | cluster-width acceptance and module-edge handling |
@@ -349,9 +349,9 @@ separately controls the chain-following filter of @ref gbts-extraction "seed ext
 
 | Option | Effect |
 | --- | --- |
-| `sigmaX`, `sigmaY` | measurement resolution in the bending plane and along @f$z@f$ |
-| `maxDChi2X`, `maxDChi2Y` | per-step @f$\chi^2@f$ ceilings; a branch exceeding either is dropped |
-| `addHit`, `weightX`, `weightY` | the reward and the two @f$\chi^2@f$ weights in the branch score |
+| `sigmaY`, `sigmaZ` | measurement resolution across the head edge (edgeFrameY) and along @f$z@f$ (@f$r@f$ in an endcap) |
+| `maxDChi2Y`, `maxDChi2Z` | per-step @f$\chi^2@f$ ceilings; a branch exceeding either is dropped |
+| `addHit`, `weightY`, `weightZ` | the reward and the two @f$\chi^2@f$ weights in the branch score |
 | `radLen` | material per layer behind the multiple-scattering inflation, from the momentum of the state and the field, added before each extrapolation |
 | `minPtFraction` | softest track kept, as a fraction of the graph builder's `minPt`: a state with larger @f$\lvert q/p_T\rvert@f$ is dropped after each update, with @f$z_0@f$ against the geometry's `GbtsZ0Range` |
 | `fieldGrid`, `fieldGridStep`, `fieldGridNBinsZ` | @f$B_z@f$ and @f$B_r@f$ on a grid in @f$(r, \lvert z\rvert)@f$ for steps bent by the local field; empty: the nominal field everywhere |

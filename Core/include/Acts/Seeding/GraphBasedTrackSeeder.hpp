@@ -55,7 +55,7 @@ class GraphBasedTrackSeeder {
     float hitShareThreshold = 0.49;
     /// Tighter |q/pT| cut on the fitted chain, as a factor on the filter's
     /// largest |q/pT|; values below 1 do nothing.
-    float postFitCurvatureFactor = 0.0f;
+    float postFitQOverPtFactor = 0.0f;
     // GbtsNodeStorage options
     /// Maximum endcap cluster width.
     float maxEndcapClusterWidth = 0.35f * Acts::UnitConstants::mm;
