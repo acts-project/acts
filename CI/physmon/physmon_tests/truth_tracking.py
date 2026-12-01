@@ -8,7 +8,7 @@ from physmon_tests.common import Test, compare, sample_name
 
 
 @dataclass(kw_only=True)
-class TruthTracking(Test):
+class PhysmonTruthTracking(Test):
     """
     sample     the short name of the sample (see SAMPLES)
     fitters    each run by trackfitting_<fitter>, "<FITTER>" in the summary,
@@ -46,7 +46,7 @@ class TruthTracking(Test):
 
 
 @dataclass(kw_only=True)
-class FitterComparison(Test):
+class PhysmonFitterComparison(Test):
     """Two fits by one script, compared with each other; it never fails. The
     fitters are given by their names in the summary; each fit writes
     data/truthtracking/<sample>/<first>vs<second>_performance_trackfitting_<fitter>.

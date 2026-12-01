@@ -117,15 +117,19 @@ class Test:
         path: str,
         variant: str | None = None,
         prefix: str | None = None,
+        sample: str | None = None,
     ) -> Job:
         """The job of CI/physmon/workflows/physmon_<script>.py, which writes to
         data/<path>, with a prefix to data/<path>/<prefix>_*. The variant is the
-        `SeedingAlgorithm` it runs, for a script with several; the input's
-        directory is passed with --input."""
+        `SeedingAlgorithm` it runs, for a script with several, the sample the
+        one it runs, for a script of several samples; the input's directory is
+        passed with --input."""
         name = "/".join(filter(None, [path, prefix]))
         if name not in PRODUCERS:
             file = PHYSMON / "workflows" / f"physmon_{script}.py"
             command = ["python3", str(file), f"data/{path}", "--threads", "1"]
+            if sample:
+                command += ["--sample", sample]
             if variant:
                 command += ["--variant", variant]
             if prefix:

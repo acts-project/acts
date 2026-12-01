@@ -6,9 +6,12 @@ comparison fails until its reference is published.
 """
 
 from physmon_tests.common import Input
-from physmon_tests.simulation import Simulation
-from physmon_tests.trackfinding import TrackFinding
-from physmon_tests.truth_tracking import FitterComparison, TruthTracking
+from physmon_tests.simulation import PhysmonSimulation
+from physmon_tests.trackfinding import PhysmonTrackFinding
+from physmon_tests.truth_tracking import (
+    PhysmonFitterComparison,
+    PhysmonTruthTracking,
+)
 
 # Only read by the GSF fits, never compared.
 SIMULATION_GSF = Input(
@@ -17,26 +20,50 @@ SIMULATION_GSF = Input(
 
 # ---- simulation -------------------------------------------------------------
 
-Simulation(
+PhysmonSimulation(
     script="simulation",
     mem_mb=1500,
-    ntuples={
-        "simulation.yml": ["particles_fatras", "particles_geant4"],
-        "pythia8_ttbar.yml": ["particles_ttbar", "vertices_ttbar"],
-    },
+    ntuples=[
+        dict(
+            name="particles_fatras",
+            tree="particles",
+            config="simulation.yml",
+            title="Particles fatras",
+        ),
+        dict(
+            name="particles_geant4",
+            tree="particles",
+            config="simulation.yml",
+            title="Particles geant4",
+        ),
+        dict(
+            name="particles_ttbar",
+            tree="particles",
+            config="pythia8_ttbar.yml",
+            title="Particles ttbar",
+        ),
+        dict(
+            name="vertices_ttbar",
+            tree="vertices",
+            config="pythia8_ttbar.yml",
+            title="Vertices ttbar",
+        ),
+    ],
 )
 
 # ---- truth tracking ---------------------------------------------------------
 
-TruthTracking(sample="1muon", fitters=["kf", "gx2f"], refitters=["kf"], mem_mb=1600)
-FitterComparison(
+PhysmonTruthTracking(
+    sample="1muon", fitters=["kf", "gx2f"], refitters=["kf"], mem_mb=1600
+)
+PhysmonFitterComparison(
     sample="1muon",
     script="trackfitting_gx2f_vs_kf",
     mem_mb=1000,
     title="GX2F vs KF",
     fitters=("GX2F", "KF"),
 )
-TruthTracking(
+PhysmonTruthTracking(
     sample="1electron",
     fitters=["gsf"],
     refitters=["gsf"],
@@ -46,7 +73,7 @@ TruthTracking(
 
 # ---- track finding ----------------------------------------------------------
 
-TrackFinding(
+PhysmonTrackFinding(
     sample="1muon",
     mem_mb=1000,
     seeding=[
@@ -57,7 +84,7 @@ TrackFinding(
         "Gbts",
     ],
 )
-TrackFinding(
+PhysmonTrackFinding(
     sample="4muon_50vertices",
     mem_mb=1100,
     seeding=["GridTriplet"],
@@ -65,7 +92,7 @@ TrackFinding(
     vertexing=["ivf_notime", "amvf_gauss_notime", "amvf_grid_time"],
     vertexing_config="vertexing_4muon_50vertices.yml",
 )
-TrackFinding(
+PhysmonTrackFinding(
     sample="ttbar_pu200",
     mem_mb=1800,
     seeding=["GridTriplet"],

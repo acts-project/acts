@@ -8,23 +8,28 @@ from physmon_tests.common import Test, compare, plot
 
 
 @dataclass(kw_only=True)
-class Simulation(Test):
+class PhysmonSimulation(Test):
     """
-    ntuples  by the generic_plotter config in CI/physmon/config they are
-             histogrammed with; an ntuple <tree>_<what> has the tree <tree>
-             and is "<Tree> <what>" in the summary
+    ntuples  each a dict: data/simulation/<name>.root of the script, histogrammed
+             from its <tree> with the generic_plotter <config> in
+             CI/physmon/config, and its <title> in the summary
     """
 
     script: str
-    ntuples: dict[str, list[str]]
+    ntuples: list[dict]
 
     def add(self) -> None:
-        job = self.producer(self.script, "simulation")
-        for config, ntuples in self.ntuples.items():
-            for ntuple in ntuples:
-                compare(
-                    "Simulation",
-                    ntuple.replace("_", " ").capitalize(),
-                    job,
-                    plot=plot(job, ntuple, ntuple.split("_")[0], config),
-                )
+        job = self.producer(script=self.script, path="simulation")
+        for ntuple in self.ntuples:
+            histograms = plot(
+                job=job,
+                ntuple=ntuple["name"],
+                tree=ntuple["tree"],
+                config=ntuple["config"],
+            )
+            compare(
+                group="Simulation",
+                title=ntuple["title"],
+                producer=job,
+                plot=histograms,
+            )

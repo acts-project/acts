@@ -1,4 +1,4 @@
-"""Track finding: the chain from seeding to the CKF of trackfinding_<sample>."""
+"""Track finding: the chain from seeding to the CKF of physmon_trackfinding.py."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ WITHOUT_SEEDING_STEP = ["TruthSmeared"]
 
 
 @dataclass(kw_only=True)
-class TrackFinding(Test):
+class PhysmonTrackFinding(Test):
     """
     sample             the short name of the sample (see SAMPLES)
     seeding            the `SeedingAlgorithm`s, each a job of its own that
@@ -37,9 +37,10 @@ class TrackFinding(Test):
         sample = sample_name(self.sample)
         for seeding in self.seeding:
             job = self.producer(
-                f"trackfinding_{self.sample}",
+                "trackfinding",
                 f"trackfinding/{self.sample}/{seeding}",
                 seeding,
+                sample=self.sample,
             )
             group = f"{seeding} seeding"
             if seeding not in WITHOUT_SEEDING_STEP:

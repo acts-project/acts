@@ -119,11 +119,14 @@ tracking; each type is a class in `CI/physmon/physmon_tests/`, whose docstring
 lists its settings. Every entry reserves memory for its jobs (`mem_mb`).
 
 - A new sample is one more entry, and its short name and summary name in
-  `SAMPLES` of `CI/physmon/physmon_tests/common.py`. A track finding chain runs
-  the workflow `trackfinding_<sample>`.
+  `SAMPLES` of `CI/physmon/physmon_tests/common.py`. All track finding chains
+  run `CI/physmon/workflows/physmon_trackfinding.py`, which holds every
+  setting of them: a new track finding sample is also an entry in its
+  `SAMPLES`.
 - A new seeding variant of a track finding chain is one more name in
-  `seeding`, the variant in the script's `VARIANTS` list, and the settings
-  only it needs in the script's `seedingSettings()`. It is a job of its own
+  `seeding`, the variant in the `seeding` of the sample in the script's
+  `SAMPLES`, and the settings only it needs in its `seedingSettings()`. It is
+  a job of its own
   that runs next to the others.
 - A test that needs a GPU says `gpu=True`, one that needs a plugin names its
   Python module in `requires`, for example `requires=["acts.examples.onnx"]`.

@@ -6,27 +6,7 @@ from pathlib import Path
 import acts
 from acts.examples.odd import getOpenDataDetector, getOpenDataDetectorDirectory
 
-u = acts.UnitConstants
-
 SRC_DIR = Path(__file__).resolve().parent.parent.parent
-GBTS_LAYER_MAP = SRC_DIR / "Examples/Configs/odd-gbts-layer-map.json"
-GBTS_CONNECTION_TABLE = SRC_DIR / "Examples/Configs/odd-gbts-connection-table.json"
-
-# Starting uncertainties of the estimated seed parameters, the same in every
-# trackfinding chain.
-SEED_PARAMETER_SIGMAS = dict(
-    initialSigmas=[
-        1 * u.mm,
-        1 * u.mm,
-        1 * u.degree,
-        1 * u.degree,
-        0 * u.e / u.GeV,
-        1 * u.ns,
-    ],
-    initialSigmaQoverPt=0.1 * u.e / u.GeV,
-    initialSigmaPtRel=0.1,
-    initialVarInflation=[1.0] * 6,
-)
 
 
 PhysmonSetup = collections.namedtuple(
@@ -44,15 +24,17 @@ PhysmonSetup = collections.namedtuple(
         "prefix",
         "threads",
         "variant",
+        "sample",
     ],
 )
 
 
-def makeSetup(variants=None) -> PhysmonSetup:
+def makeSetup(variants=None, samples=None) -> PhysmonSetup:
     """Parse the command line and set up the detector.
 
     `variants` are the `SeedingAlgorithm` members a trackfinding script
-    supports; they enable `--variant`, see seedingVariants().
+    supports; they enable `--variant`, see seedingVariants(). `samples` are
+    the names of the samples a script can run; they enable `--sample`.
     """
     odd_dir = getOpenDataDetectorDirectory()
 
@@ -72,6 +54,10 @@ def makeSetup(variants=None) -> PhysmonSetup:
             choices=[variant.name for variant in variants],
             default=None,
             help="Run only this seeding variant and write its files directly to outdir.",
+        )
+    if samples is not None:
+        parser.add_argument(
+            "--sample", choices=samples, required=True, help="The sample to run"
         )
 
     args = parser.parse_args()
@@ -99,6 +85,7 @@ def makeSetup(variants=None) -> PhysmonSetup:
         prefix=args.prefix,
         threads=args.threads,
         variant=getattr(args, "variant", None),
+        sample=getattr(args, "sample", None),
     )
 
     setup.outdir.mkdir(parents=True, exist_ok=True)
