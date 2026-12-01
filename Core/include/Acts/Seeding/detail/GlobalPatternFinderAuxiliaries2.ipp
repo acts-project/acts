@@ -17,8 +17,7 @@
 #include "Acts/Utilities/MathHelpers.hpp"
 #include "Acts/Utilities/StringHelpers.hpp"
 #include "Acts/Utilities/VectorHelpers.hpp"
-
-#include <format>
+#include "Acts/Utilities/UnitVectors.hpp"
 
 namespace Acts::Experimental::detail::v2 {
 
@@ -30,18 +29,11 @@ constexpr double inDeg(double angle) {
 inline double LinearFit::operator()(const double u) const {
   return point.y() + slope * (u - point.x());
 }
+
 inline double LinearFit::variance(const double u) const {
   return varIntercept + square(u - point.x()) * varSlope;
 }
-template <std::ranges::input_range Range_t, 
-          RangeProjection<Range_t, Vector2> Point_t,
-          RangeProjection<Range_t, double> Weight_t>
-LineMoments::LineMoments(Range_t&& objects, Point_t point, Weight_t weight) {
-  for (auto&& object : objects) {
-    add(std::invoke(point, object), 
-        std::invoke(weight, object));
-  }
-}
+
 inline void LineMoments::add(const Vector2& point, 
                              const double weight) {
   if (m_n == 0u) {
@@ -55,21 +47,19 @@ inline void LineMoments::add(const Vector2& point,
   m_suv += weight * d.x() * d.y();
   ++m_n;
 }
-inline void LineMoments::addLine(const Vector2& point, const double slope,
-                                 const double varValue, const double varSlope) {
-  const double a{std::sqrt(varValue / varSlope)};
-  const Vector2 step{a, slope * a};
-  const double newPointVar{0.5 / varValue};
-  add(point - step, newPointVar);
-  add(point + step, newPointVar);
-}
+
 inline std::optional<LinearFit> LineMoments::fitLinear() const {
+  // Insufficient measurements or total weight
   if (m_n < 2u || m_w < s_epsilon) {
     return std::nullopt;
   }
-  const double cu{m_su / m_w}, cv{m_sv / m_w};
+  // Weighted centroid, relative to the reference point
+  const double cu{m_su / m_w};
+  const double cv{m_sv / m_w};
+  // Weighted variance in u and covariance between u and v
   const double muu{m_suu - m_w * cu * cu};
   const double muv{m_suv - m_w * cu * cv};
+  // No sufficient spread in u to determine the slope
   if (muu < s_epsilon) {
     return std::nullopt;
   }
@@ -78,6 +68,62 @@ inline std::optional<LinearFit> LineMoments::fitLinear() const {
   fit.slope = muv / muu;
   fit.varIntercept = 1. / m_w;
   fit.varSlope = 1. / muu;
+  return fit;
+}
+
+inline Vector3 LinearFit3D::direction() const {
+  return makeDirectionFromPhiTheta(parameters[toUnderlying(ParIndex::phi)],
+                                   parameters[toUnderlying(ParIndex::theta)]);
+}
+
+inline Vector3 LinearFit3D::position(const double z) const {
+  const Vector3 dir{direction()};
+  return Vector3{parameters[toUnderlying(ParIndex::x0)],
+                 parameters[toUnderlying(ParIndex::y0)], 
+                 0.} + (z / dir.z()) * dir;
+}
+
+inline void LineMoments3D::add(const Vector3& position, const Vector3& direction,
+                               const double variance) {
+  using ParIndex = LinearFit3D::ParIndex;
+  /// Normalised measurement direction in the x-y plane
+  const Vector2 m{direction.head<2>().normalized()};
+  /// The line at depth z, (x0 + tanAlpha z, y0 + tanBeta z), seen along m: 
+  /// each slope in the slot of its angle.
+  Vector4 row{};
+  row[toUnderlying(ParIndex::x0)] = m.x();
+  row[toUnderlying(ParIndex::y0)] = m.y();
+  row[toUnderlying(ParIndex::phi)] = m.x() * position.z();
+  row[toUnderlying(ParIndex::theta)] = m.y() * position.z();
+  // Accumulate the weighted normal matrix and right-hand side
+  m_a += row * row.transpose() / variance;
+  m_b += row * (m.dot(position.head<2>()) / variance);
+}
+
+inline std::optional<LinearFit3D> LineMoments3D::fit() const {
+  using ParIndex = LinearFit3D::ParIndex;
+  LinearFit3D::Cov_t covSlopes{};
+  bool invertible{false};
+  m_a.computeInverseWithCheck(covSlopes, invertible);
+  if (!invertible) {
+    return std::nullopt;
+  }
+  /// The intercepts and slopes, each slope in the slot of its angle
+  const Vector4 slopes{covSlopes * m_b};
+  const double tanAlpha{slopes[toUnderlying(ParIndex::phi)]};
+  const double tanBeta{slopes[toUnderlying(ParIndex::theta)]};
+  /// Along the depth axis phi is not defined
+  if (square(tanAlpha) + square(tanBeta) < s_epsilon) {
+    return std::nullopt;
+  }
+  const Vector3 dir{makeDirectionFromAxisTangents(tanAlpha, tanBeta)};
+  LinearFit3D fit{};
+  fit.parameters[toUnderlying(ParIndex::x0)] = slopes[toUnderlying(ParIndex::x0)];
+  fit.parameters[toUnderlying(ParIndex::y0)] = slopes[toUnderlying(ParIndex::y0)];
+  fit.parameters[toUnderlying(ParIndex::theta)] = VectorHelpers::theta(dir);
+  fit.parameters[toUnderlying(ParIndex::phi)] = VectorHelpers::phi(dir);
+  const LinearFit3D::Cov_t jacobian{LinearFit3D::Line_t::slopesToLineJacobian(fit.parameters)};
+  fit.covariance = jacobian * covSlopes * jacobian.transpose();
   return fit;
 }
 }  // namespace Acts::Experimental::detail::v2
