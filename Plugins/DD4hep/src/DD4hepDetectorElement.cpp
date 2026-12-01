@@ -32,7 +32,7 @@ DD4hepDetectorElement::DD4hepDetectorElement(
 
 DD4hepDetectorElement::DD4hepDetectorElement(
     const dd4hep::DetElement detElement, const Transform3& transform,
-    std::shared_ptr<const LineBounds> bounds, double thickness)
+    const std::shared_ptr<const LineBounds>& bounds, double thickness)
     : TGeoDetectorElement(
           static_cast<TGeoDetectorElement::Identifier>(detElement.volumeID()),
           *(detElement.placement().ptr()), transform, bounds, thickness),

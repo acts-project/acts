@@ -104,7 +104,7 @@ class DD4hepDetectorElement : public TGeoDetectorElement {
   /// @param thickness The thickness of the detector element
   DD4hepDetectorElement(const dd4hep::DetElement detElement,
                         const Acts::Transform3& transform,
-                        std::shared_ptr<const Acts::LineBounds> bounds,
+                        const std::shared_ptr<const Acts::LineBounds>& bounds,
                         double thickness = 0.);
 
   ~DD4hepDetectorElement() override = default;
