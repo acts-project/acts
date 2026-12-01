@@ -717,3 +717,107 @@ def test_measurement_access(tmp_path, generic_detector_config):
 
         with failure_threshold(acts.logging.ERROR):
             seq.run()
+
+
+def test_truth_matching_access(tmp_path, generic_detector_config):
+    from truth_tracking_kalman import runTruthTrackingKalman
+
+    field = acts.ConstantBField(acts.Vector3(0, 0, 2 * u.T))
+
+    seq = Sequencer(events=3, numThreads=1)
+
+    with generic_detector_config.detector:
+        runTruthTrackingKalman(
+            trackingGeometry=generic_detector_config.trackingGeometry,
+            field=field,
+            digiConfigFile=generic_detector_config.digiConfigFile,
+            outputDir=tmp_path,
+            numParticles=10,
+            s=seq,
+        )
+
+        Classification = acts.examples.TrackMatchClassification
+
+        class TruthMatchingAccess(acts.examples.IAlgorithm):
+            def __init__(self):
+                super().__init__("TruthMatchingAccess", acts.logging.INFO)
+
+                self.trackMatching = acts.examples.ReadDataHandle(
+                    self,
+                    acts.examples.TrackParticleMatching,
+                    "InputTrackParticleMatching",
+                )
+                self.trackMatching.initialize("track_particle_matching")
+
+                self.particleMatching = acts.examples.ReadDataHandle(
+                    self,
+                    acts.examples.ParticleTrackMatching,
+                    "InputParticleTrackMatching",
+                )
+                self.particleMatching.initialize("particle_track_matching")
+
+                self.seen_events = 0
+
+            def execute(self, context):
+                tpm = self.trackMatching(context.eventStore)
+                ptm = self.particleMatching(context.eventStore)
+                assert isinstance(tpm, acts.examples.TrackParticleMatching)
+                assert isinstance(ptm, acts.examples.ParticleTrackMatching)
+
+                assert len(tpm) > 0
+                assert len(ptm) > 0
+                assert list(tpm) == list(tpm.keys())
+                assert len(list(tpm.items())) == len(tpm)
+                assert len(list(ptm.values())) == len(ptm)
+
+                with pytest.raises(KeyError):
+                    tpm[max(tpm) + 1]
+
+                for trackIdx, entry in tpm.items():
+                    assert trackIdx in tpm
+                    assert isinstance(entry, acts.examples.TrackMatchEntry)
+                    assert tpm[trackIdx].classification == entry.classification
+
+                    hitCounts = [c.hitCount for c in entry.contributingParticles]
+                    assert len(hitCounts) > 0
+                    assert hitCounts == sorted(hitCounts, reverse=True)
+
+                    if entry.classification == Classification.Fake:
+                        assert entry.particle is None
+                        continue
+
+                    assert entry.particle is not None
+                    assert entry.particle in ptm
+                    particleEntry = ptm[entry.particle]
+                    assert isinstance(particleEntry, acts.examples.ParticleMatchEntry)
+                    if entry.classification == Classification.Matched:
+                        assert particleEntry.track == trackIdx
+                    else:
+                        assert entry.classification == Classification.Duplicate
+                        assert particleEntry.track != trackIdx
+                        assert particleEntry.duplicates > 0
+
+                for particleEntry in ptm.values():
+                    assert particleEntry.track is None or particleEntry.track in tpm
+                    assert particleEntry.duplicates >= 0
+                    assert particleEntry.fakes >= 0
+
+                # The bindings are read-only
+                entry = next(iter(tpm.values()))
+                with pytest.raises(AttributeError):
+                    entry.classification = Classification.Fake
+                with pytest.raises(AttributeError):
+                    entry.particle = None
+                with pytest.raises(TypeError):
+                    tpm[0] = entry
+
+                self.seen_events += 1
+                return acts.examples.ProcessCode.SUCCESS
+
+        inspector = TruthMatchingAccess()
+        seq.addAlgorithm(inspector)
+
+        with failure_threshold(acts.logging.ERROR):
+            seq.run()
+
+        assert inspector.seen_events == 3
