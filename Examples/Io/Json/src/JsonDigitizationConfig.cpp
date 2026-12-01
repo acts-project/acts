@@ -306,7 +306,7 @@ ActsExamples::DigiSensorTypesConfig ActsExamples::digiSensorTypesFromJson(
   constexpr int kFormatVersion = 1;
   const auto& jversion =
       djson.at("acts-digitization-config").at("format-version");
-  if (!jversion.is_number_integer() || jversion.get<int>() != kFormatVersion) {
+  if (!jversion.is_number_integer() || jversion != kFormatVersion) {
     throw std::invalid_argument(
         "Unsupported format version in digitization configuration");
   }
