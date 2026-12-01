@@ -173,7 +173,7 @@ jobs:
       packages: read
     container: registry.cern.ch/ghcr.io/acts-project/ubuntu2604:90
     needs: [linux_ubuntu, changes]
-    if: github.event_name != 'pull_request' || needs.changes.outputs.acts == 'true'
+    if: false  # TEMP: disabled for the physmon CI test, do not merge
     env:
       # Enforce FPE masking on the RelWithDebInfo (github-ci-fpe) build: source
       # locations resolve, so the test_fpe.py masking tests run instead of being
@@ -252,11 +252,6 @@ jobs:
           lfs: true
           persist-credentials: false
 
-      # Before this job's own apt-get; the upstream archive is slow from CERN.
-      - uses: $/.github/actions/apt_mirror
-
-      - run: apt-get update && apt-get install -y time
-
       - name: Install dependencies
         uses: $/.github/actions/dependencies
         with:
@@ -279,7 +274,9 @@ jobs:
           git config --global safe.directory "$GITHUB_WORKSPACE"
           source .env
           source build/this_acts_withdeps.sh
-          CI/physmon/phys_perf_mon.sh all physmon $(nproc)
+          # TEMP for the physmon CI test, do not merge: show the runner's size.
+          nproc; grep -E 'MemTotal|MemAvailable' /proc/meminfo
+          CI/physmon/run_physmon.py
 
       - name: Post step summary
         if: always()
@@ -295,9 +292,10 @@ jobs:
           # comparison reads it
           path: |
             physmon
-            !physmon/data/simulation_gsf
+            !physmon/data/simulation/1electron
 
   linux_ubuntu_extra:
+    if: false  # TEMP: disabled for the physmon CI test, do not merge
     environment:
       name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 's3-sccache' || '' }}
     runs-on: [self-hosted, linux, x64, husk-size-standard]
@@ -514,7 +512,7 @@ jobs:
     environment:
       name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 's3-sccache' || '' }}
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.gnn == 'true'
+    if: false  # TEMP: disabled for the physmon CI test, do not merge
     runs-on: [self-hosted, linux, x64, husk-size-standard]
     permissions:
       contents: read
@@ -711,7 +709,7 @@ jobs:
     environment:
       name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 's3-sccache' || '' }}
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.gnn == 'true'
+    if: false  # TEMP: disabled for the physmon CI test, do not merge
     runs-on: [self-hosted, linux, x64, husk-size-standard]
     permissions:
       contents: read
@@ -783,7 +781,7 @@ jobs:
     environment:
       name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 's3-sccache' || '' }}
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.cuda_muon == 'true'
+    if: false  # TEMP: disabled for the physmon CI test, do not merge
     runs-on: [self-hosted, linux, x64, husk-size-standard]
     permissions:
       contents: read
@@ -919,7 +917,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   lcg:
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.acts == 'true'
+    if: false  # TEMP: disabled for the physmon CI test, do not merge
     environment:
       name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 's3-sccache' || '' }}
     name: lcg_${{ matrix.tag }}
@@ -1285,6 +1283,7 @@ jobs:
             });
 
   macos:
+    if: false  # TEMP: disabled for the physmon CI test, do not merge
     environment:
       name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 's3-sccache' || '' }}
     runs-on: macos-26
@@ -1400,7 +1399,7 @@ jobs:
 
   external_eic-shell:
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.acts == 'true'
+    if: false  # TEMP: disabled for the physmon CI test, do not merge
     environment:
       name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 's3-sccache' || '' }}
     runs-on: ubuntu-latest
@@ -1567,7 +1566,7 @@ jobs:
   # `cvmfs` label binds the repositories in, so nothing has to mount them.
   external_key4hep-nightlies:
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.acts == 'true'
+    if: false  # TEMP: disabled for the physmon CI test, do not merge
     environment:
       name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 's3-sccache' || '' }}
     runs-on: [self-hosted, linux, x64, husk-size-standard, cvmfs]
@@ -1703,7 +1702,7 @@ jobs:
 
   linux_ubuntu_python_wheel:
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.acts == 'true'
+    if: false  # TEMP: disabled for the physmon CI test, do not merge
     environment:
       name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 's3-sccache' || '' }}
     runs-on: ubuntu-latest

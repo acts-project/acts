@@ -17,7 +17,7 @@ setup = makeSetup()
 
 # Create output directory for simulation files
 outputDir = setup.outdir / "simulation"
-outputDir.mkdir(exist_ok=True)
+outputDir.mkdir(parents=True, exist_ok=True)
 
 # Single-threaded sequencer (Geant4 requirement)
 s = acts.examples.Sequencer(
