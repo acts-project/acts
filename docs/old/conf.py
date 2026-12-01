@@ -176,6 +176,7 @@ if tags.has("lazy_autodoc") or on_readthedocs:
 
 
 if on_readthedocs or tags.has("white_papers"):
+    sys.path.insert(0, str(doc_dir.parent))
     import white_papers
 
     white_papers.render()
