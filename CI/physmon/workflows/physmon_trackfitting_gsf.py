@@ -12,7 +12,7 @@ from physmon_common import makeSetup
 setup = makeSetup()
 
 # Paths to pre-simulated data (from physmon_simulation_gsf.py)
-simDir = (setup.outdir / "../simulation_gsf/simulation").resolve()
+simDir = setup.input / "simulation"
 particlesPath = simDir / "particles_simulation.root"
 simhitsPath = simDir / "hits.root"
 
@@ -43,4 +43,6 @@ with tempfile.TemporaryDirectory() as temp:
 
     perf_file = tp / "performance_gsf.root"
     assert perf_file.exists(), "Performance file not found"
-    shutil.copy(perf_file, setup.outdir / "performance_trackfitting.root")
+    shutil.copy(
+        perf_file, setup.outdir / f"{setup.prefix}performance_trackfitting.root"
+    )

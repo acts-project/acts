@@ -33,4 +33,6 @@ with tempfile.TemporaryDirectory() as temp:
 
     perf_file = tp / "performance_kf_refit.root"
     assert perf_file.exists(), "Performance file not found"
-    shutil.copy(perf_file, setup.outdir / "performance_trackrefitting.root")
+    shutil.copy(
+        perf_file, setup.outdir / f"{setup.prefix}performance_trackfitting.root"
+    )

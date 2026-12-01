@@ -56,45 +56,83 @@ On the workflow overview, scroll down to find the attached artifacts, and locate
 After the download, you need to unzip the archive, whose contents will look similar to this:
 
 ```
-acts_analysis_residuals_and_pulls.root
-ckf_seeded.html
-ckf_seeded_plots
-ckf_truth_estimated.html
-ckf_truth_estimated_plots
-ckf_truth_smeared.html
-ckf_truth_smeared_plots
-ivf_seeded.html
-ivf_seeded_plots
-ivf_truth_estimated.html
-ivf_truth_estimated_plots
-ivf_truth_smeared.html
-ivf_truth_smeared_plots
-performance_ckf_seeded.root
-performance_ckf_truth_estimated.root
-performance_ckf_truth_smeared.root
-performance_truth_tracking.root
-performance_vertexing_seeded.root
-performance_vertexing_seeded_hist.root
-performance_vertexing_truth_estimated.root
-performance_vertexing_truth_estimated_hist.root
-performance_vertexing_truth_smeared.root
-performance_vertexing_truth_smeared_hist.root
-run.log
-truth_tracking.html
-truth_tracking_plots
+summary.md / summary.html   the results table, as on the pull request
+data/<type>/<sample>/...    performance output and histogram files
+html/<type>/<sample>/...    one report per comparison, with its plots
+logs/<kind>/...             one log per job: producer, plot or histcmp
+reference-candidate.sha256  the manifest with every failed comparison accepted
+results.json                every comparison: title, report, failed, reference
 ```
 
-The `.root` files are the performance output files and corresponding histogram
-files. The physmon job log file is also available. Finally, the `_plots` folder
-contain plots of all the histogram comparisons, and the `.html` files contain
-single-file reports showing the detailed results. An example of an HTML report
-looks like this:
+A test has a directory per sample, with one directory per parameter if a
+parameter writes several files, for example
+`data/trackfinding/1muon/GridTriplet/`, and otherwise one file per parameter,
+for example
+`data/truthtracking/1electron/gsfrefit_performance_trackfitting.root`. The
+summary groups the comparisons by algorithm and sample. The row of a group shows
+whether all of its comparisons passed and links to its track summary report.
+Below it, there is one row per comparison and one column per step (producer,
+plot, histcmp), each linking to its log, so it shows which step failed first.
+Its *Memory* section lists every job that used more memory than it reserves. The
+`.html` files are the reports with the detailed results, each with its plots in
+the folder next to it. An example of an HTML report looks like this:
 
 ![Physmon report](physmon/physmon_report.png) {width=100%}
 
 If you get a physmon job failure on your pull request, please investigate the
 failing report(s), and try to understand if the change causing the
 discrepancies is expected.
+
+## How do I run physmon locally?
+
+physmon is run by `CI/physmon/run_physmon.py`. From the repository root:
+
+```console
+$ CI/physmon/run_physmon.py
+```
+
+This is the command the CI runs. It runs one job per CPU (hardware thread) it
+may use, and the jobs running at the same time reserve no more memory together
+than the machine has, minus 4 GB for the rest of it; `--cpus` and `--mem-mb`
+change both. The results are written
+to `physmon/`, starting with `physmon/summary.md`.
+
+The jobs that need a GPU run only with `--gpu`, and the jobs that need a plugin
+only when its Python module can be imported. Otherwise the summary shows them as
+not run, which does not fail the run.
+
+To run a part, name it: a target selects the comparisons whose name contains
+it, for example `simulation`, `1electron/gsf` or `Gbts`. `--list` prints the
+names with their jobs and commands.
+
+> [!note]
+> A failed job does not stop the run: the jobs that wait for it are skipped, the
+> other jobs still run, and the summary shows what failed. Every run starts from
+> the beginning; it does not reuse the outputs of an earlier run.
+
+## How do I add a test?
+
+`CI/physmon/config.py` lists what runs: creating a test in it is all it takes.
+An entry is a sample, by its short name, with the parameters it runs with, for
+example the seeding algorithms of a track finding chain or the fitters of truth
+tracking; each type is a class in `CI/physmon/physmon_tests/`, whose docstring
+lists its settings. Every entry reserves memory for its jobs (`mem_mb`).
+
+- A new sample is one more entry, and its short name and summary name in
+  `SAMPLES` of `CI/physmon/physmon_tests/common.py`. A track finding chain runs
+  the workflow `trackfinding_<sample>`.
+- A new seeding variant of a track finding chain is one more name in
+  `seeding`, the variant in the script's `VARIANTS` list, and the settings
+  only it needs in the script's `seedingSettings()`. It is a job of its own
+  that runs next to the others.
+- A test that needs a GPU says `gpu=True`, one that needs a plugin names its
+  Python module in `requires`, for example `requires=["acts.examples.onnx"]`.
+- A new type of test is a new class in `CI/physmon/physmon_tests/`, derived
+  from `Test`, with a method `add()` that creates its jobs from the functions
+  of `CI/physmon/physmon_tests/common.py`, and its entries in the config.
+
+A new comparison has no reference yet: it is reported as failed until its
+reference is published, see [below](#how-do-i-update-the-reference-files).
 
 ## Where the reference files live
 
@@ -114,10 +152,9 @@ each other. A reference update is now a one-line change per file, and reviewers
 can see exactly which references a pull request touches instead of a list of
 changed binaries.
 
-The workflow's `fetch_references` rule populates `CI/physmon/reference/` from the
-manifest, so local runs need no extra step: every reference is a normal output in
-the DAG, and a comparison that needs one waits for the fetch. Downloaded blobs are
-cached under `~/.cache/acts/physmon-references` (override with
+`CI/physmon/run_physmon.py` populates `CI/physmon/reference/` from the manifest
+before it starts the jobs, so local runs need no extra step. Downloaded blobs
+are cached under `~/.cache/acts/physmon-references` (override with
 `ACTS_PHYSMON_CACHE`), so switching between branches with different references
 does not re-download everything.
 
@@ -128,11 +165,10 @@ $ uv run --no-project CI/physmon/reference.py pull     # populate CI/physmon/ref
 $ uv run --no-project CI/physmon/reference.py verify   # check it against the manifest
 ```
 
-Set `ACTS_PHYSMON_NO_FETCH=1` (or `--config fetch_references=0`) to drop the
-`fetch_references` rule from the workflow, if you want to point it at files of
-your own: the references are then plain inputs that must already be on disk. The
-manifest is in `sha256sum` format, so `sha256sum -c ../reference.sha256` works
-from inside the reference directory too.
+Set `ACTS_PHYSMON_NO_FETCH=1` to skip the fetch, if you want to point physmon at
+files of your own: the references then must already be on disk. The manifest is
+in `sha256sum` format, so `sha256sum -c ../reference.sha256` works from inside
+the reference directory too.
 
 ## How do I update the reference files?
 

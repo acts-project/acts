@@ -259,15 +259,6 @@ jobs:
           full_install: true
           env_file: .env
 
-      - name: Install snakemake
-        shell: bash
-        # No interpreter pin needed: the workflow activates the ACTS environment
-        # per rule (CI/physmon/setup.sh), so the ROOT/dd4hep/podio extension
-        # modules never land on the snakemake process' own PYTHONPATH.
-        run: |
-          source .env
-          uv tool install 'snakemake>=9,<10'
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: acts-linux-ubuntu
@@ -282,7 +273,8 @@ jobs:
         run: |
           git config --global safe.directory "$GITHUB_WORKSPACE"
           source .env
-          snakemake -s CI/physmon/Snakefile --cores 4 -p all
+          source build/this_acts_withdeps.sh
+          CI/physmon/run_physmon.py
 
       - name: Post step summary
         if: always()
@@ -298,7 +290,7 @@ jobs:
           # comparison reads it
           path: |
             physmon
-            !physmon/data/simulation_gsf
+            !physmon/data/simulation/1electron
 
   linux_ubuntu_extra:
     environment:
