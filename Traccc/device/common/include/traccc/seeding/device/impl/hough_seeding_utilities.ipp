@@ -72,6 +72,20 @@ inline scalar transform(const scalar qopt_value, const scalar r,
 }
 
 TRACCC_HOST_DEVICE
+inline bool contributes_to_peak(const scalar min_x, const scalar max_x,
+                                const scalar min_y, const scalar max_y,
+                                const scalar r, const scalar phi,
+                                const scalar bfield_z) {
+  scalar lo = transform(min_x, r, phi, bfield_z);
+  scalar hi = transform(max_x, r, phi, bfield_z);
+  if (lo > hi) {
+    std::swap(lo, hi);
+  }
+  // Keep the inclusive bin boundaries and the original unordered comparisons.
+  return !(lo > max_y || hi < min_y);
+}
+
+TRACCC_HOST_DEVICE
 inline bool is_local_maximum(const global_index_t globalIndex,
                              const global_index_t n_cols,
                              const global_index_t n_rows,

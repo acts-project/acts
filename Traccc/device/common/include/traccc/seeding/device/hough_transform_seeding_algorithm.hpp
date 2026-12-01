@@ -190,6 +190,8 @@ class hough_transform_seeding_algorithm
     const vecmem::data::vector_view<const unsigned int>& nn_outcome;
     // The count vector
     vecmem::data::vector_view<unsigned int>& count_vector;
+    // Optional scratch for collecting hit IDs during the count pass.
+    vecmem::data::vector_view<global_index_t> scratch{};
   };
 
   struct find_contributing_hits_payload {
@@ -217,6 +219,7 @@ class hough_transform_seeding_algorithm
     const vecmem::data::vector_view<const unsigned int>& nn_outcome;
     // The hits
     vecmem::data::jagged_vector_view<global_index_t>& hits;
+    vecmem::data::vector_view<global_index_t> scratch{};
   };
 
   struct compute_cottheta_matrix_payload {
@@ -292,6 +295,10 @@ class hough_transform_seeding_algorithm
   virtual void take_picture_kernel(
       const take_picture_payload& payload) const = 0;
   virtual void evaluate_nn_kernel(const evaluate_nn_payload& payload) const = 0;
+  virtual unsigned int contributing_hits_scratch_size(unsigned int,
+                                                      unsigned int) const {
+    return 0u;
+  }
   virtual void count_contributing_hits_kernel(
       const count_contributing_hits_payload& payload) const = 0;
   virtual void find_contributing_hits_kernel(

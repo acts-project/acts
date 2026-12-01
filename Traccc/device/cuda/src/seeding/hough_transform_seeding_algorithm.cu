@@ -14,6 +14,15 @@
 #include "traccc/cuda/seeding/hough_transform_seeding_algorithm.hpp"
 #include "traccc/device/global_index.hpp"
 
+// CUB include(s).
+#include <cub/block/block_scan.cuh>
+
+// System include(s).
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+
 namespace traccc::cuda {
 namespace kernels {
 
@@ -160,6 +169,187 @@ __global__ void find_contributing_hits(
       details::global_index1(), config.n_cols, config.n_rows, n_images, edges_x,
       edges_y, spacepoint_r, spacepoint_phi, spacepoint_bfield_z,
       spacepoint_wedge_association, global_index, nn_outcome, hits);
+}
+
+constexpr unsigned int hits_per_peak_cache = 32u;
+constexpr unsigned int wedge_list_threads = 256u;
+constexpr unsigned int hit_search_threads = 128u;
+constexpr unsigned int hit_search_warp_size = 32u;
+constexpr unsigned int peaks_per_block =
+    hit_search_threads / hit_search_warp_size;
+constexpr unsigned int full_warp_mask = 0xffffffffu;
+
+struct contributing_hit_search {
+  unsigned int n_cols;
+  unsigned int n_rows;
+  unsigned int n_peaks;
+  unsigned int n_spacepoints;
+  vecmem::data::jagged_vector_view<const device::global_index_t> peak_bins;
+  const unsigned int* nn_outcome;
+  const scalar* edges_x;
+  const scalar* edges_y;
+  const scalar* radius;
+  const scalar* phi;
+  const scalar* bfield_z;
+  device::global_index_t* wedge_hit_counts;
+  device::global_index_t* wedge_hit_ids;
+  device::global_index_t* cached_hits;
+};
+
+inline std::uint64_t wedge_hit_id_capacity(unsigned int n_wedges,
+                                          unsigned int n_spacepoints) {
+  return static_cast<std::uint64_t>(n_wedges) * n_spacepoints;
+}
+
+template <typename Payload>
+contributing_hit_search make_contributing_hit_search(const Payload& payload) {
+  const unsigned int n_spacepoints = payload.spacepoint_r.capacity();
+  // Each wedge reserves n_spacepoints slots. Its count tracks the used prefix.
+  auto* const wedge_hit_counts = payload.scratch.ptr();
+  auto* const wedge_hit_ids = wedge_hit_counts + payload.config.n_wedges;
+  auto* const cached_hits =
+      wedge_hit_ids +
+      wedge_hit_id_capacity(payload.config.n_wedges, n_spacepoints);
+  return {payload.config.n_cols,
+          payload.config.n_rows,
+          payload.n_images,
+          n_spacepoints,
+          payload.global_index,
+          payload.nn_outcome.ptr(),
+          payload.edges_x.ptr(),
+          payload.edges_y.ptr(),
+          payload.spacepoint_r.ptr(),
+          payload.spacepoint_phi.ptr(),
+          payload.spacepoint_bfield_z.ptr(),
+          wedge_hit_counts,
+          wedge_hit_ids,
+          cached_hits};
+}
+
+// Each block compacts one wedge into its own slice in increasing hit-ID order.
+__global__ void build_wedge_hit_lists(
+    const unsigned long long* wedge_masks, unsigned int n_spacepoints,
+    device::global_index_t* wedge_hit_counts,
+    device::global_index_t* wedge_hit_ids) {
+  using block_scan = cub::BlockScan<unsigned int, wedge_list_threads>;
+  __shared__ block_scan::TempStorage scan_storage;
+
+  const unsigned int wedge = blockIdx.x;
+  const unsigned long long wedge_bit = 1ULL << wedge;
+  auto* const output =
+      wedge_hit_ids + static_cast<std::size_t>(wedge) * n_spacepoints;
+
+  unsigned int written = 0u;
+  for (std::size_t base = 0u; base < n_spacepoints; base += wedge_list_threads) {
+    const auto hit = base + threadIdx.x;
+    const unsigned int keep =
+        hit < n_spacepoints && (wedge_masks[hit] & wedge_bit) != 0ULL;
+    unsigned int rank = 0u;
+    unsigned int tile_count = 0u;
+    block_scan(scan_storage).ExclusiveSum(keep, rank, tile_count);
+    if (keep != 0u) {
+      output[written + rank] = static_cast<device::global_index_t>(hit);
+    }
+    written += tile_count;
+    __syncthreads();
+  }
+  if (threadIdx.x == 0u) {
+    wedge_hit_counts[wedge] = written;
+  }
+}
+
+// All lanes participate. Tail lanes vote false, and each warp owns its output.
+__device__ unsigned int collect_wedge_hits(
+    const contributing_hit_search& search, device::global_index_t peak,
+    unsigned int lane, device::global_index_t* output,
+    unsigned int output_capacity) {
+  const vecmem::jagged_device_vector<const device::global_index_t> peak_bins(
+      search.peak_bins);
+  const auto [wedge, peak_in_wedge] =
+      device::get_wedge_element<device::global_index_t>(peak, peak_bins);
+  const auto [col, row] = device::get_col_row(
+      peak_bins[wedge][peak_in_wedge], search.n_cols, search.n_rows);
+  const scalar min_x = search.edges_x[col];
+  const scalar max_x = search.edges_x[col + 1u];
+  const scalar min_y = search.edges_y[row];
+  const scalar max_y = search.edges_y[row + 1u];
+  const auto* const wedge_hits =
+      search.wedge_hit_ids +
+      static_cast<std::size_t>(wedge) * search.n_spacepoints;
+  const unsigned int wedge_count = search.wedge_hit_counts[wedge];
+  const unsigned int earlier_lanes = (1u << lane) - 1u;
+
+  unsigned int found = 0u;
+  for (std::size_t base = 0u; base < wedge_count; base += hit_search_warp_size) {
+    const auto index = base + lane;
+    const bool in_range = index < wedge_count;
+    const auto hit = in_range ? wedge_hits[index] : 0u;
+    const bool matches =
+        in_range &&
+        device::contributes_to_peak(min_x, max_x, min_y, max_y,
+                                    search.radius[hit], search.phi[hit],
+                                    search.bfield_z[hit]);
+    const unsigned int votes = __ballot_sync(full_warp_mask, matches);
+    if (matches) {
+      const auto position = found + __popc(votes & earlier_lanes);
+      if (position < output_capacity) {
+        output[position] = hit;
+      }
+    }
+    found += __popc(votes);
+  }
+  return found;
+}
+
+__global__ void count_and_cache_contributing_hits(
+    const contributing_hit_search search,
+    vecmem::data::vector_view<unsigned int> counts) {
+  const unsigned int peak =
+      blockIdx.x * peaks_per_block + threadIdx.x / hit_search_warp_size;
+  if (peak >= search.n_peaks) {
+    return;
+  }
+  const unsigned int lane = threadIdx.x % hit_search_warp_size;
+  unsigned int found = 0u;
+  if (search.nn_outcome[peak] != 0u) {
+    auto* const cached =
+        search.cached_hits + static_cast<std::size_t>(peak) * hits_per_peak_cache;
+    found = collect_wedge_hits(search, peak, lane, cached, hits_per_peak_cache);
+  }
+  if (lane == 0u) {
+    counts.ptr()[peak] = found;
+  }
+}
+
+__global__ void write_contributing_hits(
+    const contributing_hit_search search,
+    vecmem::data::jagged_vector_view<device::global_index_t> hits_view) {
+  const unsigned int peak =
+      blockIdx.x * peaks_per_block + threadIdx.x / hit_search_warp_size;
+  if (peak >= search.n_peaks) {
+    return;
+  }
+  vecmem::jagged_device_vector<device::global_index_t> hits(hits_view);
+  auto output = hits[peak];
+  const unsigned int count = output.capacity();
+  if (count == 0u) {
+    return;
+  }
+  const unsigned int lane = threadIdx.x % hit_search_warp_size;
+  if (count <= hits_per_peak_cache) {
+    if (lane < count) {
+      const auto* const cached =
+          search.cached_hits +
+          static_cast<std::size_t>(peak) * hits_per_peak_cache;
+      output[lane] = cached[lane];
+    }
+    return;
+  }
+
+  // Replay only this peak in its wedge and write the full, ordered row.
+  [[maybe_unused]] const auto found =
+      collect_wedge_hits(search, peak, lane, output.data(), count);
+  assert(found == count);
 }
 
 __global__ void compute_cottheta_matrix(
@@ -323,10 +513,50 @@ void hough_transform_seeding_algorithm::evaluate_nn_kernel(
   TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
 }
 
+unsigned int hough_transform_seeding_algorithm::contributing_hits_scratch_size(
+    unsigned int n_spacepoints, unsigned int n_peaks) const {
+  const unsigned int n_wedges = m_config.n_wedges;
+  if (n_wedges == 0u || n_wedges > 64u || n_spacepoints == 0u || n_peaks == 0u) {
+    return 0u;
+  }
+  const std::uint64_t wedge_ids =
+      kernels::wedge_hit_id_capacity(n_wedges, n_spacepoints);
+  const std::uint64_t cached_ids =
+      static_cast<std::uint64_t>(n_peaks) * kernels::hits_per_peak_cache;
+  const std::uint64_t size = n_wedges + wedge_ids + cached_ids;
+  if (size > std::numeric_limits<unsigned int>::max()) {
+    return 0u;
+  }
+  return static_cast<unsigned int>(size);
+}
+
 void hough_transform_seeding_algorithm::count_contributing_hits_kernel(
     const count_contributing_hits_payload& payload) const {
+  if (payload.n_images == 0u) {
+    return;
+  }
+  if (payload.scratch.capacity() != 0u) {
+    const auto search = kernels::make_contributing_hit_search(payload);
+    const auto cuda_stream = details::get_stream(stream());
+    kernels::build_wedge_hit_lists<<<payload.config.n_wedges,
+                                     kernels::wedge_list_threads, 0,
+                                     cuda_stream>>>(
+        payload.spacepoint_wedge_association.ptr(), search.n_spacepoints,
+        search.wedge_hit_counts, search.wedge_hit_ids);
+    TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
+
+    const unsigned int n_blocks =
+        (payload.n_images - 1u) / kernels::peaks_per_block + 1u;
+    kernels::count_and_cache_contributing_hits<<<n_blocks,
+                                                 kernels::hit_search_threads,
+                                                 0, cuda_stream>>>(
+        search, payload.count_vector);
+    TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
+    return;
+  }
+
   const unsigned int n_threads = 256;
-  const unsigned int n_blocks = (payload.n_images + n_threads - 1) / n_threads;
+  const unsigned int n_blocks = (payload.n_images - 1u) / n_threads + 1u;
   kernels::count_contributing_hits<<<n_blocks, n_threads, 0,
                                      details::get_stream(stream())>>>(
       payload.config, payload.n_images, payload.edges_x, payload.edges_y,
@@ -338,8 +568,21 @@ void hough_transform_seeding_algorithm::count_contributing_hits_kernel(
 
 void hough_transform_seeding_algorithm::find_contributing_hits_kernel(
     const find_contributing_hits_payload& payload) const {
+  if (payload.n_images == 0u) {
+    return;
+  }
+  if (payload.scratch.capacity() != 0u) {
+    const unsigned int n_blocks =
+        (payload.n_images - 1u) / kernels::peaks_per_block + 1u;
+    kernels::write_contributing_hits<<<n_blocks, kernels::hit_search_threads, 0,
+                                      details::get_stream(stream())>>>(
+        kernels::make_contributing_hit_search(payload), payload.hits);
+    TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
+    return;
+  }
+
   const unsigned int n_threads = 128;
-  const unsigned int n_blocks = (payload.n_images + n_threads - 1) / n_threads;
+  const unsigned int n_blocks = (payload.n_images - 1u) / n_threads + 1u;
   kernels::find_contributing_hits<<<n_blocks, n_threads, 0,
                                     details::get_stream(stream())>>>(
       payload.config, payload.n_images, payload.edges_x, payload.edges_y,

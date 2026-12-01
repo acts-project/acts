@@ -9,6 +9,7 @@
 #pragma once
 
 #include "traccc/device/global_index.hpp"
+#include "traccc/seeding/device/impl/hough_seeding_utilities.ipp"
 
 namespace traccc::device {
 
@@ -68,23 +69,10 @@ inline void find_contributing_hits(
     if ((spacepoint_wedge_association[i] & wedge_id) == 0ULL) {
       continue;
     }
-    scalar min_value_y = transform(min_x, spacepoint_r[i], spacepoint_phi[i],
-                                   spacepoint_bfield_z[i]);
-    scalar max_value_y = transform(max_x, spacepoint_r[i], spacepoint_phi[i],
-                                   spacepoint_bfield_z[i]);
-    if (min_value_y > max_value_y) {
-      std::swap(min_value_y, max_value_y);
+    if (contributes_to_peak(min_x, max_x, min_y, max_y, spacepoint_r[i],
+                            spacepoint_phi[i], spacepoint_bfield_z[i])) {
+      hits[globalIndex].push_back(i);
     }
-
-    if (min_value_y > max_y) {
-      continue;
-    }
-    if (max_value_y < min_y) {
-      continue;
-    }
-
-    // add contribution
-    hits[globalIndex].push_back(i);
   }
 }
 
