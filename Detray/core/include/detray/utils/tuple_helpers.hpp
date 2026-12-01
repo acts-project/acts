@@ -219,6 +219,7 @@ using tuple_cat_t = typename tuple_cat_type<tuple_ts...>::type;
 template <typename tuple_t>
 struct tuple_to_type_list {};
 
+/// Build a type list from the tuple's element types in declaration order.
 template <template <typename...> class tuple_t, typename... Args>
 struct tuple_to_type_list<tuple_t<Args...>> {
   /// Type list preserving the input tuple order.
@@ -229,6 +230,7 @@ struct tuple_to_type_list<tuple_t<Args...>> {
 template <template <typename...> class tuple_t, typename type_list_t>
 struct type_list_to_tuple {};
 
+/// Instantiate the tuple template with the list's element types in order.
 template <template <typename...> class tuple_t, typename... Args>
 struct type_list_to_tuple<tuple_t, detray::types::list<Args...>> {
   /// Tuple type preserving the input list order.
