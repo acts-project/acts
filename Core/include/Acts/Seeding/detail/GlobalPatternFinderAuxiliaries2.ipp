@@ -33,14 +33,17 @@ inline double LinearFit::operator()(const double u) const {
 inline double LinearFit::variance(const double u) const {
   return varIntercept + square(u - point.x()) * varSlope;
 }
-template <std::ranges::input_range Range_t, RangeProjection<Range_t, Vector2> Point_t,
+template <std::ranges::input_range Range_t, 
+          RangeProjection<Range_t, Vector2> Point_t,
           RangeProjection<Range_t, double> Weight_t>
 LineMoments::LineMoments(Range_t&& objects, Point_t point, Weight_t weight) {
   for (auto&& object : objects) {
-    add(std::invoke(point, object), std::invoke(weight, object));
+    add(std::invoke(point, object), 
+        std::invoke(weight, object));
   }
 }
-inline void LineMoments::add(const Vector2& point, const double weight) {
+inline void LineMoments::add(const Vector2& point, 
+                             const double weight) {
   if (m_n == 0u) {
     m_ref = point;
   }
@@ -52,14 +55,22 @@ inline void LineMoments::add(const Vector2& point, const double weight) {
   m_suv += weight * d.x() * d.y();
   ++m_n;
 }
+inline void LineMoments::addLine(const Vector2& point, const double slope,
+                                 const double varValue, const double varSlope) {
+  const double a{std::sqrt(varValue / varSlope)};
+  const Vector2 step{a, slope * a};
+  const double newPointVar{0.5 / varValue};
+  add(point - step, newPointVar);
+  add(point + step, newPointVar);
+}
 inline std::optional<LinearFit> LineMoments::fitLinear() const {
-  if (m_n < 2u || m_w <= 0.) {
+  if (m_n < 2u || m_w < s_epsilon) {
     return std::nullopt;
   }
   const double cu{m_su / m_w}, cv{m_sv / m_w};
   const double muu{m_suu - m_w * cu * cu};
   const double muv{m_suv - m_w * cu * cv};
-  if (muu <= 0.) {
+  if (muu < s_epsilon) {
     return std::nullopt;
   }
   LinearFit fit{};
