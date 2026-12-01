@@ -298,8 +298,10 @@ ActsPlugins::TGeoSurfaceConverter::lineComponents(
     const TGeoShape& tgShape, const Double_t* rotation,
     const Double_t* translation, double scalor) noexcept(false) {
   auto tube = dynamic_cast<const TGeoTube*>(&tgShape);
-  // A straw is a full tube, segments are not converted
-  if (tube == nullptr || dynamic_cast<const TGeoTubeSeg*>(tube) != nullptr) {
+  // A straw is a full tube; segments are not converted, unless they span a
+  // full turn
+  const auto* tubeSeg = dynamic_cast<const TGeoTubeSeg*>(tube);
+  if (tube == nullptr || (tubeSeg != nullptr && !isFullTurn(*tubeSeg))) {
     return {nullptr, Transform3::Identity(), 0.};
   }
 

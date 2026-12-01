@@ -321,7 +321,7 @@ BOOST_AUTO_TEST_CASE(TGeoTube_to_StrawSurface) {
 
 /// A tube segment spanning a full turn with a shifted phi range (here from
 /// 180 to 540 degrees) is converted like a full tube, for the cylinder and
-/// the disc case.
+/// the disc case, and a full-turn segment is a straw like a full tube.
 BOOST_AUTO_TEST_CASE(TGeoTubeSeg_FullTurn) {
   new TGeoManager("fullTurn", "full turn tube segments");
   TGeoMaterial *mat = new TGeoMaterial("Al", 26.98, 13, 2.7);
@@ -332,6 +332,8 @@ BOOST_AUTO_TEST_CASE(TGeoTubeSeg_FullTurn) {
       gGeoManager->MakeTubs("Cylinder", med, 20., 21., 50., 180., 540.);
   TGeoVolume *disc =
       gGeoManager->MakeTubs("Disc", med, 5., 25., 1., 180., 540.);
+  TGeoVolume *straw =
+      gGeoManager->MakeTubs("Straw", med, 0., 0.1, 50., 0., 360.);
   gGeoManager->CloseGeometry();
 
   auto [cylinderSurface, cylinderThickness] = TGeoSurfaceConverter::toSurface(
@@ -353,6 +355,14 @@ BOOST_AUTO_TEST_CASE(TGeoTubeSeg_FullTurn) {
   BOOST_REQUIRE_NE(discBounds, nullptr);
   CHECK_CLOSE_ABS(discBounds->get(RadialBounds::eHalfPhiSector),
                   std::numbers::pi, s_epsilon);
+
+  auto [lineBounds, lineTransform, lineThickness] =
+      TGeoSurfaceConverter::lineComponents(*straw->GetShape(),
+                                           gGeoIdentity->GetRotationMatrix(),
+                                           gGeoIdentity->GetTranslation(), 1.);
+  BOOST_REQUIRE_NE(lineBounds, nullptr);
+  CHECK_CLOSE_ABS(lineBounds->get(LineBounds::eR), 0.1, s_epsilon);
+  CHECK_CLOSE_ABS(lineBounds->get(LineBounds::eHalfLengthZ), 50., s_epsilon);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
