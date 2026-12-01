@@ -40,6 +40,8 @@ PYBIND11_MAKE_OPAQUE(ActsExamples::ProtoTrackContainer)
 PYBIND11_MAKE_OPAQUE(ActsExamples::MeasurementSimHitsMap)
 PYBIND11_MAKE_OPAQUE(ActsExamples::MeasurementParticlesMap)
 PYBIND11_MAKE_OPAQUE(ActsExamples::ParticleMeasurementsMap)
+PYBIND11_MAKE_OPAQUE(ActsExamples::TrackParticleMatching)
+PYBIND11_MAKE_OPAQUE(ActsExamples::ParticleTrackMatching)
 
 namespace py = pybind11;
 
@@ -98,6 +100,82 @@ void bindIndexMultimapPair(py::module& m, const char* forwardName,
   fwd.def("invert", [](const ActsExamples::IndexMultimap<T>& self) {
     return ActsExamples::invertIndexMultimap(self);
   });
+}
+
+/// Bind a std::map as a read-only, dict-like Python class that can be read
+/// from the whiteboard. Values are returned by reference into the map.
+template <typename Map>
+void bindReadOnlyMap(py::module& m, const char* name) {
+  using Key = typename Map::key_type;
+  auto cls =
+      py::classh<Map>(m, name)
+          .def("__len__", &Map::size)
+          .def("__contains__",
+               [](const Map& self, const Key& key) {
+                 return self.contains(key);
+               })
+          .def(
+              "__getitem__",
+              [](const Map& self,
+                 const Key& key) -> const typename Map::mapped_type& {
+                auto it = self.find(key);
+                if (it == self.end()) {
+                  throw py::key_error("key not found");
+                }
+                return it->second;
+              },
+              py::return_value_policy::reference_internal, py::arg("key"))
+          .def(
+              "__iter__",
+              [](const Map& self) {
+                return py::make_key_iterator(self.begin(), self.end());
+              },
+              py::keep_alive<0, 1>())
+          .def(
+              "keys",
+              [](const Map& self) {
+                return py::make_key_iterator(self.begin(), self.end());
+              },
+              py::keep_alive<0, 1>())
+          .def(
+              "values",
+              [](const Map& self) {
+                return py::make_value_iterator(self.begin(), self.end());
+              },
+              py::keep_alive<0, 1>())
+          .def(
+              "items",
+              [](const Map& self) {
+                return py::make_iterator(self.begin(), self.end());
+              },
+              py::keep_alive<0, 1>());
+  ActsPython::WhiteBoardRegistry::registerClass(cls);
+}
+
+void addTruthMatching(py::module& mex) {
+  py::enum_<TrackMatchClassification>(mex, "TrackMatchClassification")
+      .value("Unknown", TrackMatchClassification::Unknown)
+      .value("Matched", TrackMatchClassification::Matched)
+      .value("Duplicate", TrackMatchClassification::Duplicate)
+      .value("Fake", TrackMatchClassification::Fake);
+
+  py::class_<ParticleHitCount>(mex, "ParticleHitCount")
+      .def_readonly("particleId", &ParticleHitCount::particleId)
+      .def_readonly("hitCount", &ParticleHitCount::hitCount);
+
+  py::class_<TrackMatchEntry>(mex, "TrackMatchEntry")
+      .def_readonly("classification", &TrackMatchEntry::classification)
+      .def_readonly("particle", &TrackMatchEntry::particle)
+      .def_readonly("contributingParticles",
+                    &TrackMatchEntry::contributingParticles);
+
+  py::class_<ParticleMatchEntry>(mex, "ParticleMatchEntry")
+      .def_readonly("track", &ParticleMatchEntry::track)
+      .def_readonly("duplicates", &ParticleMatchEntry::duplicates)
+      .def_readonly("fakes", &ParticleMatchEntry::fakes);
+
+  bindReadOnlyMap<TrackParticleMatching>(mex, "TrackParticleMatching");
+  bindReadOnlyMap<ParticleTrackMatching>(mex, "ParticleTrackMatching");
 }
 
 /// Setters only exist when `!Map::IsReadOnly`. isMeasurement is computed and
@@ -939,6 +1017,8 @@ void addEventData(py::module& mex) {
 
   bindIndexMultimapPair<SimBarcode>(mex, "MeasurementParticlesMap",
                                     "ParticleMeasurementsMap");
+
+  addTruthMatching(mex);
 
   py::enum_<SeedSpacePointSelection>(mex, "SeedSpacePointSelection")
       .value("FirstThree", SeedSpacePointSelection::FirstThree)
