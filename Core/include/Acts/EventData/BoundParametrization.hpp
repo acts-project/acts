@@ -11,10 +11,10 @@
 #include "Acts/Definitions/TrackParametrization.hpp"
 #include "Acts/EventData/BoundParametrizationError.hpp"
 #include "Acts/Utilities/AngleHelpers.hpp"
+#include "Acts/Utilities/CompilerAttributes.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Utilities/UnitVectors.hpp"
 #include "Acts/Utilities/VectorHelpers.hpp"
-#include "Acts/Utilities/detail/AllFinite.hpp"
 #include "Acts/Utilities/detail/periodic.hpp"
 
 #include <cassert>
@@ -31,8 +31,11 @@ namespace Acts {
 
 /// Interpretation of the coordinates of a bound state.
 ///
-/// This value owns its interpretation and borrows neither a surface nor a
-/// GeometryContext. Construction and copying do not allocate. Vectors and
+/// @ingroup eventdata_tracks
+/// @see @ref track-parametrization "Track parametrization"
+///
+/// This value owns its interpretation independently of any @ref Acts::Surface
+/// or @ref Acts::GeometryContext. Construction and copying do not allocate. Vectors and
 /// covariance matrices retain their existing Eigen storage. The private storage
 /// representation has no stable binary layout contract.
 ///
@@ -47,7 +50,7 @@ namespace Acts {
 ///
 /// Computational methods require finite inputs and representable arithmetic
 /// results. These caller preconditions are checked with assertions. Use
-/// isValid() or isInDomain() for explicit validation of untrusted coordinates.
+/// @ref isValid or @ref isInDomain for explicit validation of untrusted coordinates.
 /// Runtime chart singularities remain errors in release builds.
 class BoundParametrization {
  private:
@@ -259,10 +262,10 @@ class BoundParametrization {
     // live assertions push it just above the inlining threshold, and an
     // out-of-line call costs as much as the residual itself.
     template <typename Measured, typename Predicted, typename Indices>
-    [[gnu::always_inline]] Vector<Measured::RowsAtCompileTime>
-    subspaceDifference(const Eigen::MatrixBase<Measured>& measured,
-                       const Eigen::MatrixBase<Predicted>& predicted,
-                       const Indices& indices) const {
+    ACTS_ALWAYS_INLINE Vector<Measured::RowsAtCompileTime> subspaceDifference(
+        const Eigen::MatrixBase<Measured>& measured,
+        const Eigen::MatrixBase<Predicted>& predicted,
+        const Indices& indices) const {
       constexpr int kSize = Measured::RowsAtCompileTime;
       Vector<kSize> result;
       // Sum of r - r, which is zero iff every residual r is finite. Checked on
@@ -332,8 +335,7 @@ class BoundParametrization {
     template <typename Derived>
     static void assertFinite(
         [[maybe_unused]] const Eigen::MatrixBase<Derived>& values) {
-      assert(detail::allFinite(values) &&
-             "Nonfinite bound coordinates or covariance");
+      assert(values.allFinite() && "Nonfinite bound coordinates or covariance");
     }
     static void assertValidThreshold([[maybe_unused]] double threshold) {
       assert(std::isfinite(threshold) && threshold >= 0. && threshold < 1. &&
@@ -359,7 +361,7 @@ class BoundParametrization {
   Variant m_chart;
 
   template <typename Visitor>
-  [[gnu::always_inline]] decltype(auto) visit(Visitor&& visitor) const {
+  ACTS_ALWAYS_INLINE decltype(auto) visit(Visitor&& visitor) const {
     if constexpr (std::variant_size_v<Variant> == 1) {
       // A single alternative needs no dispatch. Calling it directly keeps the
       // std::visit invocation layers out of the per-candidate hot paths.
@@ -478,7 +480,7 @@ class BoundParametrization {
   /// Includes the tangent projection, without computing a normalization factor.
   /// @param direction Global unit direction
   /// @param minTransverse Minimum transverse fraction for acceptable conditioning
-  /// @return A 2x3 Jacobian or SingularDirection below the conditioning threshold
+  /// @return A 2x3 Jacobian or @ref BoundParametrizationError::SingularDirection at or below the conditioning threshold
   /// @pre Direction is finite and normalized (asserted).
   /// @pre minTransverse is finite and in [0, 1) (asserted).
   Result<Matrix<2, 3>> directionCoordinatesJacobianFromUnitDirection(
@@ -494,7 +496,7 @@ class BoundParametrization {
   /// @param minTransverse Minimum transverse fraction for acceptable conditioning
   /// @return A 2x3 Jacobian including the derivative of normalization
   /// @pre Direction is finite and nonzero, with a representable norm (asserted).
-  /// @note Returns SingularDirection at a pole or below the conditioning threshold.
+  /// @note Returns @ref BoundParametrizationError::SingularDirection at a pole or below the conditioning threshold.
   /// @pre minTransverse is finite and in [0, 1) (asserted).
   Result<Matrix<2, 3>> directionCoordinatesJacobian(
       const Vector3& direction, double minTransverse = 1e-12) const {
@@ -549,13 +551,19 @@ class BoundParametrization {
   }
 
   /// Local covariance-basis transformation associated with canonicalization.
-  /// The theta row changes sign when folding across a pole. The phi wrapping
-  /// seam is treated using local periodic coordinates, with derivative +1.
+  /// Let @f$t = \theta \bmod 2\pi@f$ lie in @f$[0,2\pi)@f$. For
+  /// @f$t > \pi@f$ the same unit direction has coordinates
+  /// @f$(\phi + \pi, 2\pi - t)@f$, with the azimuth wrapped to
+  /// @f$[-\pi,\pi)@f$. Thus the local Jacobian in bound-coordinate order is
+  /// @f$J = \mathrm{diag}(1,1,1,-1,1,1)@f$ on the folded branch and the
+  /// identity on the unfolded branch. Azimuth wrapping has local derivative
+  /// @f$+1@f$ in periodic coordinates. At either pole the fold has no unique
+  /// derivative.
   /// @tparam Derived Eigen vector, map or expression type
   /// @param parameters Original bound coordinates
   /// @return Jacobian from the original to canonical coordinate basis
   /// @pre Input coordinates are finite (asserted).
-  /// @note Returns UndefinedCanonicalization exactly at a pole.
+  /// @note Returns @ref BoundParametrizationError::UndefinedCanonicalization exactly at a pole.
   template <typename Derived>
   Result<BoundMatrix> canonicalizationJacobian(
       const Eigen::MatrixBase<Derived>& parameters) const {
@@ -565,13 +573,16 @@ class BoundParametrization {
   }
 
   /// Canonicalize a state and transform its covariance into the same basis.
+  /// With @f$J@f$ from @ref canonicalizationJacobian, the covariance becomes
+  /// @f$C^{\prime}=J C J^{T}@f$. Folding reverses the sign of the theta
+  /// cross terms and preserves the theta variance.
   /// @tparam Derived Eigen vector, map or expression type
   /// @tparam Covariance Eigen covariance matrix or map type
   /// @param parameters Original bound coordinates
   /// @param covariance Covariance in the original coordinate basis
   /// @return Canonical coordinates and transformed covariance
   /// @pre Input coordinates and covariance are finite (asserted).
-  /// @note Propagates UndefinedCanonicalization for an undefined derivative.
+  /// @note Propagates @ref BoundParametrizationError::UndefinedCanonicalization for an undefined derivative.
   template <typename Derived, typename Covariance>
   Result<std::pair<BoundVector, BoundMatrix>> canonicalize(
       const Eigen::MatrixBase<Derived>& parameters,
@@ -590,7 +601,7 @@ class BoundParametrization {
   /// @param parameters Bound coordinates, canonicalized on success
   /// @param covariance Covariance in the original coordinate basis,
   ///        transformed into the canonical basis on success
-  /// @return Success or UndefinedCanonicalization exactly at a pole
+  /// @return Success or @ref BoundParametrizationError::UndefinedCanonicalization exactly at a pole
   /// @pre Input coordinates and covariance are finite (asserted).
   template <typename Derived, typename Covariance>
   Result<void> canonicalizeInPlace(
@@ -630,7 +641,7 @@ class BoundParametrization {
   /// @pre The residual is finite (asserted), which implies finite measured and
   /// predicted coordinates in the subspace.
   template <typename Measured, typename Predicted, typename Indices>
-  [[gnu::always_inline]] Vector<Measured::RowsAtCompileTime> subspaceDifference(
+  ACTS_ALWAYS_INLINE Vector<Measured::RowsAtCompileTime> subspaceDifference(
       const Eigen::MatrixBase<Measured>& measured,
       const Eigen::MatrixBase<Predicted>& predicted,
       const Indices& indices) const {

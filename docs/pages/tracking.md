@@ -98,6 +98,15 @@ uncertainties associated with the local position, as well as the momentum
 direction are indicated in Figure @ref parameters (a) as an ellipse and a cone
 around the momentum vector @f$\vec p@f$, respectively.
 
+The canonical direction coordinates give the global unit vector
+@f$\vec d=(\cos\phi\sin\theta,\,\sin\phi\sin\theta,\,\cos\theta)@f$.
+At a pole (@f$\sin\theta=0@f$), every azimuth gives the same direction,
+so the inverse direction Jacobian is singular there.
+@ref Acts::BoundParametrization implements these conversions.
+When folding angles back into their canonical ranges, use the
+@ref Acts::BoundParametrization::canonicalizationJacobian "canonicalization Jacobian"
+to express the covariance in the new basis.
+
 # Particle propagation {#particle-propagation}
 
 > [!tip]
