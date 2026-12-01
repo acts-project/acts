@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Utilities/ThrowAssert.hpp"
 #include "ActsPlugins/Root/TGeoAxes.hpp"
@@ -24,6 +25,7 @@ namespace Acts {
 
 /// Forward declaration of Digitization module is enough
 class ISurfaceMaterial;
+class LineBounds;
 
 }  // namespace Acts
 
@@ -86,6 +88,24 @@ class DD4hepDetectorElement : public TGeoDetectorElement {
       const dd4hep::DetElement detElement, TGeoAxes axes = "XYZ",
       double scalor = 1.,
       std::shared_ptr<const Acts::ISurfaceMaterial> material = nullptr);
+
+  /// Constructor for a straw (line) surface with a pre-computed placement,
+  /// e.g. for the sense wire of a drift chamber cell.
+  ///
+  /// The DD4hep element (e.g. the drift cell) gives the identifier and is kept
+  /// as the source element, while the surface is placed by @p transform and
+  /// shaped by @p bounds instead of being converted from the element's shape:
+  /// the wire is usually only a node inside the element, not a DetElement of
+  /// its own.
+  ///
+  /// @param detElement The DD4hep DetElement associated to the surface
+  /// @param transform The transform of the line surface, in ACTS units
+  /// @param bounds The bounds of the line surface
+  /// @param thickness The thickness of the detector element
+  DD4hepDetectorElement(const dd4hep::DetElement detElement,
+                        const Acts::Transform3& transform,
+                        std::shared_ptr<const Acts::LineBounds> bounds,
+                        double thickness = 0.);
 
   ~DD4hepDetectorElement() override = default;
 
