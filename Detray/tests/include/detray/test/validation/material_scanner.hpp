@@ -251,15 +251,21 @@ inline auto run(
         const auto &current_intr = record.intersection();
         const auto &next_intr = intersection_record[i + 1].intersection();
 
-        const bool is_same_intrs{next_intr == current_intr};
-        const bool current_is_pt{current_intr.surface().is_portal()};
-        const bool next_is_pt{next_intr.surface().is_portal()};
+        // Exit portal, followed by the coincident entry portal of the next
+        // volume (the trace is ordered by @c order_portal_crossings)
+        const bool is_exit_portal{
+            current_intr.surface().is_portal() &&
+            next_intr.surface().is_portal() &&
+            static_cast<dindex>(current_intr.volume_link()) ==
+                next_intr.surface().volume() &&
+            math::fabs(next_intr.path() - current_intr.path()) <
+                cfg.overlaps_tol()};
 
         const bool is_dummy_record{i == 0};
 
         // Prevent double counting of material on adjacent portals
-        // (the navigator automatically skips the exit portal)
-        if ((is_same_intrs && next_is_pt && current_is_pt) || is_dummy_record) {
+        // (the navigator skips the exit portal and counts the entry portal)
+        if (is_exit_portal || is_dummy_record) {
           continue;
         }
       }
@@ -280,6 +286,11 @@ inline auto run(
       material_record mat_record =
           sf.template visit_material<get_material_record>(
               point2_t{p[0], p[1]}, cos_angle(gctx, sf, ray.dir(), p));
+
+      // Empty material (e.g. in material maps) is not recorded in navigation
+      if (mat_record.thickness <= 0.) {
+        continue;
+      }
 
       mat_record.geo_id = sf.identifier();
 

@@ -104,12 +104,13 @@ struct material_recorder {
     mat_traces.material_steps.reserve(tracks.size());
 
     // Get the results back to the host and pass them on to be checked
+    mat_traces.tracks.assign(tracks.begin(), tracks.end());
     cuda_cpy(track_mat_buffer, mat_traces.track_materials)->wait();
 
     vecmem::jagged_vector<material_record_t> mat_steps(host_mr);
     cuda_cpy(mat_steps_buffer, mat_steps)->wait();
     for (auto &steps_vec : mat_steps) {
-      std::cout << steps_vec.size() << std::endl;
+      mat_traces.material_steps.push_back(std::move(steps_vec));
     }
 
     return mat_traces;

@@ -53,7 +53,7 @@ inline auto compare_material_traces(
     std::size_t trk_i = detail::invalid_value<std::size_t>(),
     const double rel_tol = 0.01, const bool verbose = true) {
   // Material traces contain records of different surfaces/material
-  bool is_bad_steps{reference.empty() && reference.size() != mat_trace.size()};
+  bool is_bad_steps{!reference.empty() && reference.size() != mat_trace.size()};
   // Overall recorded material is different (in case small errors accumulate)
   bool is_diff_mat{false};
 
@@ -72,7 +72,7 @@ inline auto compare_material_traces(
             const double rec, const std::string_view what,
             const double unit = 1., const std::string_view what_unit = "") {
           // TODO: Use approx_equal from algebra-plugins
-          if ((truth - rec) / truth > rel_tol) {
+          if (math::fabs(truth - rec) / truth > rel_tol) {
             debug_msg << "-> On surface: " << geo_id << ":" << std::endl;
             debug_msg << "-> " << what << ": " << rec / unit << what_unit
                       << ", " << what << " ref.: " << truth / unit << what_unit
