@@ -19,7 +19,7 @@
 
 namespace traccc::device {
 
-template <bool use_dphi_cut>
+template <bool use_dphi_cut, bool use_strip_doublet_cut>
 TRACCC_HOST_DEVICE inline void find_doublets(
     const global_index_t globalIndex, const seedfinder_config& config,
     const edm::spacepoint_collection::const_view& spacepoints_view,
@@ -110,14 +110,13 @@ TRACCC_HOST_DEVICE inline void find_doublets(
             other_sp = spacepoints.at(spacepoint_indices.at(other_sp_idx));
 
         // Reject the pair outright if its chord misses either strip pair.
-        // The && short circuits, so no calibration is read when the cut is
-        // off, and the branch is uniform across the grid.
-        if (config.doubletStripCalibrationCut &&
-            !doublet_finding_helper::isCompatibleStripDoublet(
-                middle_sp, other_sp, strip_calibrations.at(middle_global_idx),
-                strip_calibrations.at(spacepoint_indices.at(other_sp_idx)),
-                config.doubletStripCalibrationTolerance)) {
-          continue;
+        if constexpr (use_strip_doublet_cut) {
+          if (!doublet_finding_helper::isCompatibleStripDoublet(
+                  middle_sp, other_sp, strip_calibrations.at(middle_global_idx),
+                  strip_calibrations.at(spacepoint_indices.at(other_sp_idx)),
+                  config.doubletStripCalibrationTolerance)) {
+            continue;
+          }
         }
 
         // Check if this spacepoint is a compatible "bottom" spacepoint

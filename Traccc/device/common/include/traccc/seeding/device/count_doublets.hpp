@@ -28,10 +28,13 @@ namespace traccc::device {
 /// for storing the information of the candidates in a next step.
 ///
 /// @tparam use_dphi_cut Whether to apply the doublet azimuthal separation cut
+/// @tparam use_strip_doublet_cut Whether to reject strip doublets whose chord
+///                               misses either strip pair
 ///
 /// @param[in] globalIndex   The index of the current thread
 /// @param[in] config        Seedfinder configuration
 /// @param[in] spacepoints   All the spacepoints of the event
+/// @param[in] strip_calibrations The per spacepoint strip calibrations
 /// @param[in] sp_view       The spacepoint grid to count doublets on
 /// @param[in] sp_ps_view    Prefix sum for iterating over the spacepoint grid
 /// @param[out] doublet_view Collection storing the number of doublets for each
@@ -39,7 +42,7 @@ namespace traccc::device {
 /// @param[out] nMidBot      Total number of middle-bottom doublets
 /// @param[out] nMidTop      Total number of middle-top doublets
 ///
-template <bool use_dphi_cut>
+template <bool use_dphi_cut, bool use_strip_doublet_cut>
 TRACCC_HOST_DEVICE inline void count_doublets(
     global_index_t globalIndex, const seedfinder_config& config,
     const edm::spacepoint_collection::const_view& spacepoints,
