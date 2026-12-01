@@ -91,7 +91,7 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
       */
       /// 5. Compatible buckets: the seed line through their boxes
       const std::vector<const BucketInfo*> targetBkts{
-          compatibleBuckets(seedLine, bucketInfos, beamSpot)};
+          compatibleBuckets(seedLine, bucketInfos, beamSpot.has_value())};
       if (targetBkts.empty()) {
         continue;
       }
@@ -302,34 +302,46 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
       kept.push_back(std::move(line));
     }
   }
-  /// For the surviving lines, the eta part refitted on the attached hits, 
-  /// along with the fit of the phi line with phi hits (if available). 
+  /// The surviving lines: the 3D line of their hits, each measurement across its strip or
+  /// wire, the bucket for the 1D sensors, and the beam spot in collision mode
   using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
   std::vector<SeedLine> seeds{};
   seeds.reserve(kept.size());
   for (Candidate& line : kept) {
-    SeedLine& seed{seeds.emplace_back()};
-    seed.bucketInfo = std::addressof(bucketInfo);
-    LineMoments bendMoments{line.hits,
-        [&](const BucketHit* h) { return Vector2{h->z, h->y}; },
-        [&](const BucketHit* h) { return 1. / h->varianceY(line.bendLine.slope); }};
-    if (bsLocal) {
-      bendMoments.add(Vector2{bsLocal->z(), bsLocal->y()}, 
-          1. / bsVarAlong(AxisDirection::AxisY, line.bendLine.slope));
+    /// The straws' variance along y depends on the slope: the one of the pair line
+    const double tanBeta{line.bendLine.slope};
+    LineMoments3D moments{};
+    for (const BucketHit* hit : line.hits) {
+      const SpacePoint_t& sp{*hit->sp};
+      /// The bending measurement, across sensorDirection (straws: discs)
+      moments.add(sp.localPosition(), Vector3::UnitZ().cross(sp.sensorDirection()),
+                  hit->varianceY(tanBeta));
+      /// The second measurement of a combined hit (phi), across toNextSensor
+      if (sp.measuresLoc0()) {
+        moments.add(sp.localPosition(), Vector3::UnitZ().cross(sp.toNextSensor()),
+                    sp.covariance()[toUnderlying(ResIdx::nonBending)]);
+      }
     }
-    seed.bendLine = bendMoments.fitLinear().value_or(line.bendLine);
-    LineMoments nonBendMoments{line.hits | 
-            std::views::filter([](const BucketHit* h) { return h->sp->measuresLoc0(); }),
-        [&](const BucketHit* h) { return Vector2{h->z, h->sp->localPosition().x()}; },
-        [&](const BucketHit* h) { return 1. / h->sp->covariance()[toUnderlying(ResIdx::nonBending)]; }};
+    /// The 1D sensors only say that the muon crossed the bucket:
+    /// its x extent, uniform, at its centre
+    moments.add(bucketInfo.centre, Vector3::UnitX(), square(bucketInfo.halfSize.x()) / 3.);
     if (bsLocal) {
+      /// The x slope of a line from the beam spot to the bucket centre
       const double tanAlpha{(bucketInfo.centre.x() - bsLocal->x()) /
                             (bucketInfo.centre.z() - bsLocal->z())};
-      nonBendMoments.add(Vector2{bsLocal->z(), bsLocal->x()}, 
-          1. / bsVarAlong(AxisDirection::AxisX, tanAlpha));
+      moments.add(*bsLocal, Vector3::UnitX(), bsVarAlong(AxisDirection::AxisX, tanAlpha));
+      moments.add(*bsLocal, Vector3::UnitY(), bsVarAlong(AxisDirection::AxisY, tanBeta));
     }
-    seed.nonBendMoments = std::move(nonBendMoments);
+    std::optional<LinearFit3D> fit{moments.fit()};
+    if (!fit) {
+      continue;
+    }
+    SeedLine& seed{seeds.emplace_back()};
+    seed.line = std::move(*fit);
+    seed.bucketInfo = std::addressof(bucketInfo);
     seed.hits = std::move(line.hits);
+    ACTS_VERBOSE(__func__ << "() seed line with " << seed.hits.size() 
+                          << " hits: "<< seed.line);
   }
   ACTS_VERBOSE(__func__ << "() " << nLayers << " layers, " << lines.size()
                         << " lines, " << seeds.size() << " seed lines");
@@ -340,98 +352,69 @@ template <CompositeSpacePointContainer Bucket_t>
 auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
     const SeedLine& seedLine,
     std::span<const BucketInfo> targets,
-    const BeamspotOpt_t& bs) const -> std::vector<const BucketInfo*> 
+    const bool collisionMode) const -> std::vector<const BucketInfo*> 
 {
   const BucketInfo& seedBkt{*seedLine.bucketInfo};
   const Transform3& seedToGlobal{seedBkt.localToGlobal};
-  using Line_t = std::pair<Vector3, Vector3>;
-  std::array<Line_t, 2> lineStore{};
-  const double tanBeta{seedLine.bendLine.slope};
-  /// The non-bending line, if the seed line has hits measuring phi
-  const std::optional<LinearFit> nonBendLine{seedLine.nonBendMoments.fitLinear()};
-  const bool hasPhi{nonBendLine.has_value()};
-  if (hasPhi) {
-    /// The seed line at local z = 0, from its two fits
-    lineStore[0] = {
-        seedToGlobal * Vector3{(*nonBendLine)(0.), seedLine.bendLine(0.), 0.},
-        seedToGlobal.linear() * makeDirectionFromAxisTangents(nonBendLine->slope, tanBeta)};
-  } else {
-    /// The lines through the x edges of the sensors; in collision mode their x slope
-    /// points to the beam spot
-    const Vector3 bsLocal{bs ? seedToGlobal.inverse(Eigen::Isometry) * bs->position : Vector3::Zero()};
-    for (const auto [iLine, x] :
-            Acts::enumerate(std::array{seedBkt.centre.x() - seedBkt.halfSize.x(), 
-                                       seedBkt.centre.x() + seedBkt.halfSize.x()})) {
-      const Vector3 edgeLocal{x, seedLine.bendLine(0.), 0.};
-      double tanAlpha{0.};
-      if (bs) {
-        const Vector3 bsToEdge{edgeLocal - bsLocal};
-        tanAlpha = bsToEdge.x() / bsToEdge.z();
-      }
-      lineStore[iLine] = {seedToGlobal * edgeLocal, 
-        seedToGlobal.linear() * makeDirectionFromAxisTangents(tanAlpha, tanBeta)};
-    }
-  }
-  std::span<Line_t> lines{lineStore.data(), hasPhi ? 1u : 2u};
-  /// Displaced mode, no phi: the x of the muon is unknown
-  const bool testNonBend{hasPhi || bs.has_value()};
-  
+  /// The seed line in the global frame, and the covariance of its intercepts 
+  /// and slopes for its uncertainty at the targets
+  const Vector3 linePoint{seedToGlobal * seedLine.line.position(0.)};
+  const Vector3 lineDir{seedToGlobal.linear() * seedLine.line.direction()};
+  using ParIndex = LinearFit3D::ParIndex;
+  const LinearFit3D::Cov_t covSlopes{seedLine.line.slopesCovariance()};
+  /// Variance of the line's coordinate value + slope * z at depth z of the seed frame
+  auto lineVariance = [&covSlopes](const ParIndex value, const ParIndex slope,
+                                   const double z) -> double {
+    const auto v{toUnderlying(value)};
+    const auto s{toUnderlying(slope)};
+    return covSlopes(v, v) + 2. * z * covSlopes(v, s) + 
+           square(z) * covSlopes(s, s);
+  };
   std::vector<const BucketInfo*> compatible{};
   for (const BucketInfo& target : targets) {
     /// Not a bucket of the seed's chamber
     if (m_cfg.sameChamber(*target.bucket, *seedBkt.bucket)) {
       continue;
     }
-    double deltaPhi{std::abs(target.phi - seedBkt.phi)};
-    if (deltaPhi > 180._degree) {
-      deltaPhi = 360._degree - deltaPhi;
+    /// Collision mode: a muon from the beam spot keeps its phi: the target must
+    /// overlap the phi range of the seed bucket
+    if (collisionMode) {
+      double deltaPhi{std::abs(target.phi - seedBkt.phi)};
+      if (deltaPhi > 180._degree) {
+        deltaPhi = 360._degree - deltaPhi;
+      }
+      if (deltaPhi > target.phiHalf + seedBkt.phiHalf) {
+        continue;
+      }
     }
-    if (testNonBend && deltaPhi > target.phiHalf + seedBkt.phiHalf) {
-      continue;
-    }
-    const SquareMatrix3 targetRotT{target.localToGlobal.linear().transpose()};
     /// The box of the target: centre and half-sizes with the margins, in its local frame
     const Vector3 boxHalfSize{target.halfSize + m_cfg.bucketMargin};
-    /// Where the seed lines cross the middle plane of the box (local z = 0 around the centre),
-    /// widened by their drift over half its depth: the range of the lines through the box
-    /// in x and y, and the longest path
-    Vector2 minCrossing{Vector2::Constant(std::numeric_limits<double>::infinity())};
-    Vector2 maxCrossing{-minCrossing};
-    double maxPath{0.};
-    /// Maximum variance of the line at the crossings, in x and y (local frame of the target)
-    Vector2 maxLineVar{Vector2::Zero()};
-    bool reachesBox{true};
-    for (const auto& [linePoint, lineDir] : lines) {
-      /// The line in the target frame, relative to the box centre
-      const Vector3 pos{targetRotT * (linePoint - target.localToGlobal.translation()) - target.centre};
-      const Vector3 dir{targetRotT * lineDir};
-      const Intersection3D crossing{PlanarHelper::intersectPlane(pos, dir, Vector3::UnitZ(), 0.)};
-      if (!crossing.isValid()) {
-        reachesBox = false;
-        break;
-      }
-      /// Sideways drift of the line over half the depth of the box
-      const Vector2 drift{(dir.head<2>() / dir.z()).cwiseAbs() * boxHalfSize.z()};
-      minCrossing = minCrossing.cwiseMin(crossing.position().head<2>() - drift);
-      maxCrossing = maxCrossing.cwiseMax(crossing.position().head<2>() + drift);
-      maxPath = std::max(maxPath, std::abs(crossing.pathLength()));
-      /// The crossing in the global frame (the same path along the global line), and its
-      /// depth in the frame of the seed, where the fits are defined
-      const Vector3 crossingGlobal{linePoint + crossing.pathLength() * lineDir};
-      const double zSeed{(crossingGlobal - seedToGlobal.translation()).dot(seedToGlobal.linear().col(2))};
-      maxLineVar = maxLineVar.cwiseMax(Vector2{hasPhi ? nonBendLine->variance(zSeed) : 0.,
-                                               seedLine.bendLine.variance(zSeed)});
+    /// The line in the target frame, relative to the box centre
+    const SquareMatrix3 rotT{target.localToGlobal.linear().transpose()};
+    const Vector3 pos{rotT * (linePoint - target.localToGlobal.translation()) - target.centre};
+    const Vector3 dir{rotT * lineDir};
+    /// Where the line crosses the middle plane of the box (local z = 0 around the centre)
+    const Intersection3D isec{PlanarHelper::intersectPlane(pos, dir, 
+                                                           Vector3::UnitZ(), 0.)};
+    if (!isec.isValid()) {
+      continue;
     }
-    /// The crossings must overlap the box, enlarged by tolerances growing with the path
-    const Vector2 deviation{maxPath * m_cfg.pathTolerance};
-    Vector2 halfWidth{boxHalfSize.head<2>() +
-                      m_cfg.nSigma * (maxLineVar + deviation.cwiseAbs2()).cwiseSqrt()};
-    if (!testNonBend) {
-      halfWidth.x() = std::numeric_limits<double>::infinity();
-    }
-    const bool overlapsX{maxCrossing.x() >= -halfWidth.x() && minCrossing.x() <= halfWidth.x()};
-    const bool overlapsY{maxCrossing.y() >= -halfWidth.y() && minCrossing.y() <= halfWidth.y()};
-    if (reachesBox && overlapsX && overlapsY) {
+    /// Sideways drift of the line over half the depth of the box
+    const Vector2 drift{(dir.head<2>() / dir.z()).cwiseAbs() * boxHalfSize.z()};
+    /// The variance of the line at the crossing, in x and y: at the crossing depth in the
+    /// frame of the seed, where the line is defined
+    const Vector3 globIsec{linePoint + isec.pathLength() * lineDir};
+    const double zSeed{(globIsec - seedToGlobal.translation()).dot(seedToGlobal.linear().col(2))};
+    const Vector2 lineVar{lineVariance(ParIndex::x0, ParIndex::phi, zSeed),
+                          lineVariance(ParIndex::y0, ParIndex::theta, zSeed)};
+    /// The crossing must be inside the box, enlarged by the drift, the line uncertainty
+    /// and tolerances growing with the path
+    const Vector2 deviation{std::abs(isec.pathLength()) * m_cfg.pathTolerance};
+    const Vector2 halfWidth{boxHalfSize.head<2>() + drift +
+                            m_cfg.nSigma * (lineVar + deviation.cwiseAbs2()).cwiseSqrt()};
+    const bool insideX{std::abs(isec.position().x()) <= halfWidth.x()};
+    const bool insideY{std::abs(isec.position().y()) <= halfWidth.y()};
+    if (insideX && insideY) {
       compatible.push_back(std::addressof(target));
     }
   }

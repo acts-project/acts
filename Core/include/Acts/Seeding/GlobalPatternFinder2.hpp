@@ -80,15 +80,16 @@ class GlobalPatternFinder {
   /// Beamspot of the event: position and physical size (transverse radius, 
   /// half-length along the beam). The deviation of a straight line from 
   /// the beam spot because of a bending field is added per bucket by the
-  /// pattern topology (beamSpotDeviation).
+  /// pattern topology (beamSpotDeviation). The beamspot radius, accounts
+  /// also for the solenoid bending ans scattering in the inner detector.
   struct BeamspotInfo {
-    /// @brief Beamspot position
+    /// Beamspot position
     Vector3 position{Vector3::Zero()};
-    /// @brief Beamspot radius
-    double radius{15 * UnitConstants::um};
-    /// @brief Beamspot (half-)length
+    /// Beamspot radius
+    double radius{30 * UnitConstants::mm};
+    /// Beamspot (half-)length
     double length{50 * UnitConstants::mm};
-    /// @brief Variance along a given direction, in the global frame
+    /// Variance along a given direction, in the global frame
     double varianceAlong(const Vector3& dir) const {
       assert(dir.isApprox(dir.normalized(), 1e-6));
       return square(radius) * hypotSquare(dir.x(), dir.y()) +
@@ -239,10 +240,9 @@ class GlobalPatternFinder {
   std::vector<BucketInfo> 
     prepareEvent(const GeometryContext& gctx,
                  std::span<const Bucket_t* const> buckets) const;
-  /// Seed line: a straight-line fit in the bending plane and non-bending 
-  /// plane of the bucket, expressed in the local frame of the seed bucket
+  /// Seed line: 3D line + its hits, in the local frame of the seed bucket
   struct SeedLine {
-    /// The 3D line fitted to the hits and the beam spot (fitSeedLine)
+    /// The 3D line fitted to the hits and the beam spot
     LinearFit3D line{};
     /// The seed bucket
     const BucketInfo* bucketInfo{nullptr};
@@ -259,12 +259,12 @@ class GlobalPatternFinder {
   /// Find the compatible buckets of a seed line
   ///  @param seedLine: The seed line in the local frame
   ///  @param targets: The buckets of the event, ordered by phi
-  ///  @param bs: Beam spot information, for collision mode
+  ///  @param collisionMode: Whether the muons come from the beam spot
   ///  @return: The compatible buckets in targets
   std::vector<const BucketInfo*>
     compatibleBuckets(const SeedLine& seedLine,
                       std::span<const BucketInfo> targets,
-                      const BeamspotOpt_t& bs) const;
+                      const bool collisionMode) const;
   /// Maximum number of groups in a pattern (for the bitset)
   static constexpr unsigned int s_maxGroups = std::numeric_limits<std::uint8_t>::max() + 1u;
   /// Temporary pattern state during the search                    
