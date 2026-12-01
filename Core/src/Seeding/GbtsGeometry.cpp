@@ -8,7 +8,6 @@
 
 #include "Acts/Seeding/GbtsGeometry.hpp"
 
-#include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 
 #include <algorithm>
@@ -289,11 +288,10 @@ GbtsGeometry::GbtsGeometry(
       throw std::invalid_argument(
           "GbtsGeometry: layer connection with a negative tau ratio cut");
     }
-    if (connection.minSeedLevel <
-        GraphBasedTrackSeeder::kSmallestMinSeedLevel) {
+    if (connection.minSeedLevel < GbtsLayerConnection::kSmallestMinSeedLevel) {
       throw std::invalid_argument(
           "GbtsGeometry: layer connection with a minimum seed level below " +
-          std::to_string(GraphBasedTrackSeeder::kSmallestMinSeedLevel));
+          std::to_string(GbtsLayerConnection::kSmallestMinSeedLevel));
     }
 
     const detail::GbtsLayer* pL1 = layerById(connection.dst);  // n1

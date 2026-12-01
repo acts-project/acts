@@ -37,10 +37,6 @@ class GbtsGraphBuilder;
 /// Seed finder implementing the GBTS seeding workflow.
 class GraphBasedTrackSeeder {
  public:
-  /// Smallest `GbtsLayerConnection::minSeedLevel`: a seed has at least three
-  /// space points
-  static constexpr std::uint8_t kSmallestMinSeedLevel = 2;
-
   /// Configuration struct for the GBTS seeding algorithm.
   struct Config {
     /// Accepted tau range per cluster width bin, needed by the cluster width
@@ -196,6 +192,10 @@ class GraphBasedTrackSeeder {
   DerivedConfig m_cfg;
 
   std::shared_ptr<const GbtsGeometry> m_geometry;
+
+  /// Smallest minimum seed level over the geometry's bin links
+  std::uint8_t m_smallestMinSeedLevel =
+      GbtsLayerConnection::kSmallestMinSeedLevel;
 
   std::unique_ptr<const Acts::Logger> m_logger =
       Acts::getDefaultLogger("Finder", Acts::Logging::Level::INFO);

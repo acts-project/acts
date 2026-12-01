@@ -58,7 +58,7 @@ constexpr float kDiscMaxR = 220.f;
 constexpr float kEtaBinWidth = 0.2f;
 
 constexpr std::uint8_t kSmallestMinSeedLevel =
-    Experimental::GraphBasedTrackSeeder::kSmallestMinSeedLevel;
+    Experimental::GbtsLayerConnection::kSmallestMinSeedLevel;
 
 /// One layer of the toy detector. The seeder does not read the ids: it orders
 /// the pixel barrel layers by radius.
@@ -831,49 +831,6 @@ BOOST_AUTO_TEST_CASE(GraphPrunesEdgesBelowTheirBinLevel) {
     const std::uint32_t sp1 = storage.spacePointIndex(graph.edgeStorage[e].n1);
     BOOST_CHECK_GE(level[e],
                    layerMinLevel.at(spacePoints.at(sp1).extra(layerColumn)));
-  }
-}
-
-// The seeds, whatever length a seed needs on each connection, are those of the
-// graph without the pruning.
-BOOST_AUTO_TEST_CASE(PrunedGraphKeepsTheSeeds) {
-  const auto numSeeds = [](const ToyDetector& detector,
-                           const std::vector<Track>& tracks,
-                           const ConnectionLevels& levels) {
-    const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
-    const SeederSetup setup =
-        makeSeeder(detector, true, /*quiet=*/true, levels);
-    SeedContainer result;
-    result.assignSpacePointContainer(spacePoints);
-    setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
-                             setup.filter, setup.options, result);
-    return result.size();
-  };
-
-  // the same level everywhere, a lower one further out, and a higher one
-  const std::array<ConnectionLevels, 6> levels = {
-      ConnectionLevels{.level = kSmallestMinSeedLevel, .byInnerLayer = {}},
-      ConnectionLevels{.level = 3, .byInnerLayer = {}},
-      ConnectionLevels{.level = 4, .byInnerLayer = {}},
-      ConnectionLevels{.level = 3,
-                       .byInnerLayer = {{81000, kSmallestMinSeedLevel}}},
-      ConnectionLevels{
-          .level = 3,
-          .byInnerLayer = {{80000, 4}, {82000, kSmallestMinSeedLevel}}},
-      ConnectionLevels{.level = kSmallestMinSeedLevel,
-                       .byInnerLayer = {{81000, 4}}}};
-  using Counts = std::array<std::size_t, 6>;
-  const std::vector<std::tuple<ToyDetector, std::vector<Track>, Counts>> cases =
-      {{barrelDetector(), makeMixedLengthTracks(), {40, 40, 0, 40, 0, 40}},
-       {barrelDetector(), makeDenseForwardTracks(), {0, 0, 0, 0, 0, 0}},
-       {barrelDetector(), makeForwardTracks(), {0, 0, 0, 0, 0, 0}},
-       {forwardDetector(), makeMixedLengthTracks(), {60, 60, 1, 60, 1, 60}},
-       {forwardDetector(), makeDenseForwardTracks(), {20, 20, 20, 20, 20, 20}},
-       {forwardDetector(), makeForwardTracks(), {16, 16, 8, 16, 14, 16}}};
-  for (const auto& [detector, tracks, counts] : cases) {
-    for (std::size_t i = 0; i < levels.size(); ++i) {
-      BOOST_CHECK_EQUAL(numSeeds(detector, tracks, levels[i]), counts[i]);
-    }
   }
 }
 

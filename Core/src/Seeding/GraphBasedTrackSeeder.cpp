@@ -22,6 +22,7 @@
 #include <ranges>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -42,6 +43,23 @@ GraphBasedTrackSeeder::GraphBasedTrackSeeder(
     throw std::invalid_argument(
         "GraphBasedTrackSeeder: the cluster width cuts need a tau lookup "
         "table");
+  }
+
+  if (m_geometry->binGroups().empty()) {
+    return;
+  }
+  m_smallestMinSeedLevel = std::numeric_limits<std::uint8_t>::max();
+  for (const GbtsBinGroup& group : m_geometry->binGroups()) {
+    for (const GbtsBinLink& link : group.links) {
+      if (link.minSeedLevel > m_cfg.maxChainLength) {
+        throw std::invalid_argument(
+            "GraphBasedTrackSeeder: layer connection with a minimum seed level "
+            "above maxChainLength " +
+            std::to_string(m_cfg.maxChainLength));
+      }
+      m_smallestMinSeedLevel =
+          std::min(m_smallestMinSeedLevel, link.minSeedLevel);
+    }
   }
 }
 
@@ -138,11 +156,6 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     vN.push_back(graph.edgeStorage[edges.back()].n1);
     for (const std::uint32_t e : edges | std::views::reverse) {
       vN.push_back(graph.edgeStorage[e].n2);
-    }
-
-    // a triplet is accepted if it makes it up to this point
-    if (vN.size() < 3) {
-      continue;
     }
 
     const auto origSeedSize = static_cast<std::uint32_t>(vN.size());
@@ -392,7 +405,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
   // of the edge.
   std::vector<FittedPath> candidates;
   // the shortest chain any root completes, which bounds the search
-  const std::uint32_t minLength = kSmallestMinSeedLevel;
+  const std::uint32_t minLength = m_smallestMinSeedLevel;
   std::vector<std::uint32_t> path;
   std::vector<std::uint32_t> bestPath;
   float bestQuality = 0;
@@ -451,7 +464,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
   for (const std::uint32_t head : linkedEdges) {
     const detail::GbtsEdge& headEdge = edgeStorage[head];
 
-    if (edgesToRoot[head] == 0 || edgesToRoot[head] < minLength) {
+    if (edgesToRoot[head] < minLength) {
       continue;
     }
 

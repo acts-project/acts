@@ -22,6 +22,9 @@ namespace Acts::Experimental {
 /// A triplet is cut at the larger of the tolerances its inner and outer pair
 /// carry for that role.
 struct GbtsLayerConnection {
+  /// Smallest `minSeedLevel`: a seed has at least three space points
+  static constexpr std::uint8_t kSmallestMinSeedLevel = 2;
+
   /// Outer layer id.
   GbtsExperimentLayerId src{};
   /// Inner layer id.
