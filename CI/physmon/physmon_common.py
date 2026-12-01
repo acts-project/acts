@@ -23,17 +23,17 @@ PhysmonSetup = collections.namedtuple(
         "input",
         "prefix",
         "threads",
-        "variant",
+        "seeding",
         "sample",
     ],
 )
 
 
-def makeSetup(variants=None, samples=None) -> PhysmonSetup:
+def makeSetup(seedings=None, samples=None) -> PhysmonSetup:
     """Parse the command line and set up the detector.
 
-    `variants` are the `SeedingAlgorithm` members a trackfinding script
-    supports; they enable `--variant`, see seedingVariants(). `samples` are
+    `seedings` are the `SeedingAlgorithm` members a trackfinding script
+    supports; they enable `--seeding`, see selectedSeedings(). `samples` are
     the names of the samples a script can run; they enable `--sample`.
     """
     odd_dir = getOpenDataDetectorDirectory()
@@ -48,12 +48,12 @@ def makeSetup(variants=None, samples=None) -> PhysmonSetup:
         default=-1,
         help="Number of threads the job can use, -1 for all",
     )
-    if variants is not None:
+    if seedings is not None:
         parser.add_argument(
-            "--variant",
-            choices=[variant.name for variant in variants],
+            "--seeding",
+            choices=[seeding.name for seeding in seedings],
             default=None,
-            help="Run only this seeding variant and write its files directly to outdir.",
+            help="Run only this seeding algorithm and write its files directly to outdir.",
         )
     if samples is not None:
         parser.add_argument(
@@ -84,7 +84,7 @@ def makeSetup(variants=None, samples=None) -> PhysmonSetup:
         input=args.input,
         prefix=args.prefix,
         threads=args.threads,
-        variant=getattr(args, "variant", None),
+        seeding=getattr(args, "seeding", None),
         sample=getattr(args, "sample", None),
     )
 
@@ -93,17 +93,17 @@ def makeSetup(variants=None, samples=None) -> PhysmonSetup:
     return setup
 
 
-def seedingVariants(setup: PhysmonSetup, variants):
+def selectedSeedings(setup: PhysmonSetup, seedings):
     """The (SeedingAlgorithm, output directory) pairs a trackfinding script runs.
 
-    With `--variant` only that one runs, with its files directly in outdir:
-    physmon runs one job per variant, each with its own outdir. Without it
-    every variant runs, one after the other, into outdir/<variant>/, which is
-    what a manual invocation wants.
+    With `--seeding` only that one runs, with its files directly in outdir:
+    physmon runs one job per seeding algorithm, each with its own outdir.
+    Without it every seeding algorithm runs, one after the other, into
+    outdir/<seeding>/, which is what a manual invocation wants.
     """
-    if setup.variant is not None:
-        return [(v, setup.outdir) for v in variants if v.name == setup.variant]
-    return [(v, setup.outdir / v.name) for v in variants]
+    if setup.seeding is not None:
+        return [(seeding, setup.outdir) for seeding in seedings if seeding.name == setup.seeding]
+    return [(seeding, setup.outdir / seeding.name) for seeding in seedings]
 
 
 def copyOutputs(outputs, source: Path, outdir: Path):

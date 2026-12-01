@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""Runs the tests of CI/physmon/config.py side by side, and writes the summary.
+"""Runs the physmon tests side by side, and writes the summary.
 
-    CI/physmon/run_physmon.py [target ...]
+    CI/physmon/run_physmon.py [--part <part> ...] [target ...]
 
-A target runs only the comparisons whose name contains it, e.g. `Gbts`; --list
-prints them with their jobs. A failed job does not stop the run, but makes the
+The tests come in parts: CI/physmon/parts/<part>.py, and a plugin's
+Plugins/<Plugin>/physmon/part.py as the part <plugin>; --list-parts prints
+them. --part runs only those parts, by default every part runs. A target runs
+only the comparisons whose name contains it, e.g. `Gbts`; --list prints them
+with their jobs. A failed job does not stop the run, but makes the
 exit code non-zero. A job that needs a GPU without --gpu, or a Python module
 that cannot be imported, does not run, which is no failure.
+
+    CI/physmon/run_physmon.py --combine <outdir> ...
+
+writes one summary of runs that each ran some parts, e.g. one CI job per part.
 """
 
 from __future__ import annotations
@@ -32,7 +39,7 @@ from physmon_tests.common import (
     Comparison,
 )
 from runner import Job, Runner, with_dependencies
-from summary import write_summary
+from summary import combine_summaries, write_summary
 
 OUTDIR = Path("physmon")
 
@@ -62,19 +69,52 @@ def parse_arguments() -> argparse.Namespace:
     )
     parser.add_argument("--list", action="store_true", help="print the jobs and exit")
     parser.add_argument(
-        "--config",
+        "--part",
+        action="append",
+        dest="parts",
+        help="run only this part, can be given more than once (default: every part)",
+    )
+    parser.add_argument(
+        "--list-parts", action="store_true", help="print the parts and exit"
+    )
+    parser.add_argument(
+        "--artifact",
+        default="physmon",
+        help="the name of the CI artifact the run is uploaded as, which the "
+        "summary links to on GitHub (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--combine",
+        nargs="+",
         type=Path,
-        default=PHYSMON / "config.py",
-        help="what runs (default: %(default)s)",
+        metavar="DIR",
+        help="write one summary of the earlier runs in these output directories "
+        "instead of running, e.g. of the CI jobs of several parts",
     )
     return parser.parse_args()
 
 
-def load_tests(config: Path) -> None:
-    spec = importlib.util.spec_from_file_location("config", config)
-    spec.loader.exec_module(importlib.util.module_from_spec(spec))
-    for test in TESTS:
-        test.add()
+def find_parts() -> dict[str, Path]:
+    """Every part by its name, the parts of physmon first."""
+    parts = {path.stem: path for path in sorted((PHYSMON / "parts").glob("*.py"))}
+    for path in sorted((REPOSITORY / "Plugins").glob("*/physmon/part.py")):
+        name = path.parent.parent.name.lower()
+        if name in parts:
+            sys.exit(f"physmon: two parts are called {name}: {parts[name]}, {path}")
+        parts[name] = path
+    return parts
+
+
+def load_parts(parts: dict[str, Path]) -> None:
+    """Creates the tests of each part, and their jobs."""
+    for name, path in parts.items():
+        first_test, first_comparison = len(TESTS), len(COMPARISONS)
+        spec = importlib.util.spec_from_file_location(f"physmon_part_{name}", path)
+        spec.loader.exec_module(importlib.util.module_from_spec(spec))
+        for test in TESTS[first_test:]:
+            test.add()
+        for comp in COMPARISONS[first_comparison:]:
+            comp.part = name
 
 
 def importable(module: str) -> bool:
@@ -138,7 +178,18 @@ def write_reference_candidate(comparisons: list[Comparison]) -> None:
 
 def main() -> int:
     args = parse_arguments()
-    load_tests(args.config)
+    if args.combine:
+        return 1 if combine_summaries(args.combine, OUTDIR) else 0
+    parts = find_parts()
+    if args.list_parts:
+        for name, path in parts.items():
+            print(f"{name}: {path.relative_to(REPOSITORY)}")
+        return 0
+    unknown = [part for part in args.parts or [] if part not in parts]
+    if unknown:
+        sys.exit(f"physmon: no part {', '.join(unknown)}, see --list-parts")
+    selected = {name: parts[name] for name in args.parts or parts}
+    load_parts(selected)
     comparisons = [
         comp
         for comp in COMPARISONS
@@ -149,7 +200,7 @@ def main() -> int:
 
     if args.list:
         for comp in comparisons:
-            print(comp.path)
+            print(f"{comp.path} (part {comp.part})")
             for job in filter(None, comp.steps.values()):
                 print(f"  {job.name}{' (GPU)' * job.gpu}: {shlex.join(job.command)}")
         return 0
@@ -165,7 +216,8 @@ def main() -> int:
     runner.run(jobs)
 
     write_reference_candidate(comparisons)
-    return 1 if write_summary(comparisons, jobs, OUTDIR) else 0
+    failed = write_summary(comparisons, jobs, list(selected), args.artifact, OUTDIR)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

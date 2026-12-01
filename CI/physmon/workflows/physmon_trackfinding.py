@@ -4,7 +4,7 @@ digitization, seeding and CKF, then the ambiguity resolution and vertexing a
 sample has. All settings are in this file: first what every sample uses, then
 the samples, then what a seeding algorithm adds.
 
-    physmon_trackfinding.py <outdir> --sample <sample> [--variant <seeding>]
+    physmon_trackfinding.py <outdir> --sample <sample> [--seeding <seeding>]
 """
 
 import tempfile
@@ -45,7 +45,7 @@ from acts.examples.reconstruction import (
 )
 from acts.examples.odd import getOpenDataDetectorDirectory
 
-from physmon_common import SRC_DIR, copyOutputs, makeSetup, seedingVariants
+from physmon_common import SRC_DIR, copyOutputs, makeSetup, selectedSeedings
 
 u = acts.UnitConstants
 
@@ -172,7 +172,7 @@ def ttbarWithPileup200(s, rnd, outdir):
 class Sample:
     """
     generate          adds the event generation to the sequencer
-    seeding           the seeding algorithms, each run on its own with --variant
+    seeding           the seeding algorithms, each run on its own with --seeding
     singleThread      runs with one thread whatever --threads says
     ambiguityResolutionML, ambiguityResolution
                       run in this order on the CKF tracks, if given
@@ -415,10 +415,10 @@ def run_ckf_tracking(setup, sample, seeding, outdir):
 
 
 # every seeding algorithm of a sample, each once
-variants = dict.fromkeys(
+seedings = dict.fromkeys(
     seeding for entry in SAMPLES.values() for seeding in entry.seeding
 )
-setup = makeSetup(variants=list(variants), samples=list(SAMPLES))
+setup = makeSetup(seedings=list(seedings), samples=list(SAMPLES))
 sample = SAMPLES[setup.sample]
-for seeding, outdir in seedingVariants(setup, sample.seeding):
+for seeding, outdir in selectedSeedings(setup, sample.seeding):
     run_ckf_tracking(setup, sample, seeding, outdir)

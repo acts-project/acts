@@ -32,14 +32,14 @@ class PhysmonTruthTracking(Test):
             for fitter in fitters:
                 prefix = f"{fitter}{suffix}"
                 compare(
-                    "Truth tracking",
-                    f"{fitter.upper()} {suffix}".strip(),
-                    self.producer(
-                        f"{script}_{fitter}",
-                        f"truthtracking/{self.sample}",
+                    group="Truth tracking",
+                    title=f"{fitter.upper()} {suffix}".strip(),
+                    producer=self.producer(
+                        script=f"{script}_{fitter}",
+                        path=f"truthtracking/{self.sample}",
                         prefix=prefix,
                     ),
-                    f"{prefix}_performance_trackfitting",
+                    file=f"{prefix}_performance_trackfitting",
                     sample=sample_name(self.sample),
                     config=f"trackfitting_{fitter}.toml",
                 )
@@ -64,10 +64,12 @@ class PhysmonFitterComparison(Test):
             for fitter in self.fitters
         )
         compare(
-            "Truth tracking",
-            self.title,
-            self.producer(self.script, f"truthtracking/{self.sample}", prefix=prefix),
-            first,
+            group="Truth tracking",
+            title=self.title,
+            producer=self.producer(
+                script=self.script, path=f"truthtracking/{self.sample}", prefix=prefix
+            ),
+            file=first,
             sample=sample_name(self.sample),
             config="info_only.toml",
             reference_file=second,

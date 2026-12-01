@@ -98,12 +98,22 @@ change both. The results are written
 to `physmon/`, starting with `physmon/summary.md`.
 
 The jobs that need a GPU run only with `--gpu`, and the jobs that need a plugin
-only when its Python module can be imported. Otherwise the summary shows them as
-not run, which does not fail the run.
+only when its Python module can be imported. Otherwise their comparisons are
+left out of the summary, which only notes how many, and the run does not fail.
 
-To run a part, name it: a target selects the comparisons whose name contains
-it, for example `simulation`, `1electron/gsf` or `Gbts`. `--list` prints the
-names with their jobs and commands.
+The tests come in parts, one file each in `CI/physmon/parts/`, for example
+`truthtracking`. `--part truthtracking` runs only that part (it can be given
+more than once), so that a CI job can run only the parts a change touches;
+`--list-parts` prints the parts. Within the parts that run, a target selects
+the comparisons whose name contains it, for example `1electron/gsf` or `Gbts`.
+`--list` prints the names with their part, jobs and commands. The summary
+names the parts that ran.
+
+When several CI jobs each run some parts, each job keeps its own output,
+artifact and reference candidate, and gives its artifact name with
+`--artifact`. `run_physmon.py --combine <outdir> ...` then writes one summary
+of all of them from their `summary.json`, whose links on GitHub point into the
+artifact of each job.
 
 > [!note]
 > A failed job does not stop the run: the jobs that wait for it are skipped, the
@@ -112,7 +122,8 @@ names with their jobs and commands.
 
 ## How do I add a test?
 
-`CI/physmon/config.py` lists what runs: creating a test in it is all it takes.
+The files in `CI/physmon/parts/` list what runs: creating a test in one of
+them is all it takes, and a new file is a new part.
 An entry is a sample, by its short name, with the parameters it runs with, for
 example the seeding algorithms of a track finding chain or the fitters of truth
 tracking; each type is a class in `CI/physmon/physmon_tests/`, whose docstring
@@ -123,8 +134,8 @@ lists its settings. Every entry reserves memory for its jobs (`mem_mb`).
   run `CI/physmon/workflows/physmon_trackfinding.py`, which holds every
   setting of them: a new track finding sample is also an entry in its
   `SAMPLES`.
-- A new seeding variant of a track finding chain is one more name in
-  `seeding`, the variant in the `seeding` of the sample in the script's
+- A new seeding algorithm of a track finding chain is one more name in
+  `seeding`, the algorithm in the `seeding` of the sample in the script's
   `SAMPLES`, and the settings only it needs in its `seedingSettings()`. It is
   a job of its own
   that runs next to the others.
@@ -136,6 +147,25 @@ lists its settings. Every entry reserves memory for its jobs (`mem_mb`).
 
 A new comparison has no reference yet: it is reported as failed until its
 reference is published, see [below](#how-do-i-update-the-reference-files).
+
+## How do I add physmon tests to a plugin?
+
+A plugin brings its own part: `Plugins/<Plugin>/physmon/part.py` is found
+without being listed anywhere and runs as the part `<plugin>` (lower case),
+for example `run_physmon.py --part onnx`. It creates tests like the files in
+`CI/physmon/parts/`, with the test types of `CI/physmon/physmon_tests/` or a
+type of its own defined in the part file.
+
+- Its tests name the plugin's Python module in `requires`, so that a build
+  without the plugin leaves them out instead of failing them.
+- Workflow scripts of its own go to `Plugins/<Plugin>/physmon/workflows/`, and
+  its tests point there with
+  `workflows=Path(__file__).parent / "workflows"`. They import
+  `physmon_common` like the other scripts.
+- histcmp and plotter configs of its own are given as absolute paths, for
+  example `str(Path(__file__).parent / "my_checks.toml")`.
+- Its outputs need paths no other test uses, and its references are published
+  to the same manifest as all others.
 
 ## Where the reference files live
 

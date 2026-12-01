@@ -37,58 +37,61 @@ class PhysmonTrackFinding(Test):
         sample = sample_name(self.sample)
         for seeding in self.seeding:
             job = self.producer(
-                "trackfinding",
-                f"trackfinding/{self.sample}/{seeding}",
-                seeding,
+                script="trackfinding",
+                path=f"trackfinding/{self.sample}/{seeding}",
+                seeding=seeding,
                 sample=self.sample,
             )
             group = f"{seeding} seeding"
             if seeding not in WITHOUT_SEEDING_STEP:
                 compare(
-                    group,
-                    "Seeding performance",
-                    job,
-                    "performance_seeding",
+                    group=group,
+                    title="Seeding performance",
+                    producer=job,
+                    file="performance_seeding",
                     sample=sample,
                     config="default.toml",
                 )
             for step in ["finding", "fitting"]:
                 compare(
-                    group,
-                    f"CKF {step} performance",
-                    job,
-                    f"performance_{step}_ckf",
+                    group=group,
+                    title=f"CKF {step} performance",
+                    producer=job,
+                    file=f"performance_{step}_ckf",
                     sample=sample,
                     config="default.toml",
                 )
             compare(
-                group,
-                "CKF track summary",
-                job,
+                group=group,
+                title="CKF track summary",
+                producer=job,
                 plot=plot(
-                    job, "tracksummary_ckf", "tracksummary", "tracksummary_ckf.yml"
+                    job=job,
+                    ntuple="tracksummary_ckf",
+                    tree="tracksummary",
+                    config="tracksummary_ckf.yml",
                 ),
                 sample=sample,
                 group_report=True,
             )
             for solver in self.ambiguity_solvers:
                 compare(
-                    group,
-                    f"{AMBIGUITY_SOLVER_TITLES[solver]} finding performance",
-                    job,
-                    f"performance_finding_{solver}",
+                    group=group,
+                    title=f"{AMBIGUITY_SOLVER_TITLES[solver]} finding performance",
+                    producer=job,
+                    file=f"performance_finding_{solver}",
                     sample=sample,
                 )
             for vertexer in self.vertexing:
                 compare(
-                    group,
-                    VERTEXING_TITLES[vertexer],
-                    job,
+                    group=group,
+                    title=VERTEXING_TITLES[vertexer],
+                    producer=job,
                     plot=plot(
-                        job,
-                        f"{vertexer}/performance_vertexing",
-                        "vertexing",
-                        self.vertexing_config,
+                        job=job,
+                        ntuple=f"{vertexer}/performance_vertexing",
+                        tree="vertexing",
+                        config=self.vertexing_config,
                     ),
                     sample=sample,
                 )

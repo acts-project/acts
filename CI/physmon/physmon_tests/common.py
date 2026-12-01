@@ -25,6 +25,7 @@ PHYSMON = Path(__file__).resolve().parent.parent
 REPOSITORY = PHYSMON.parent.parent
 REFDIR = PHYSMON / "reference"
 REFMANIFEST = PHYSMON / "reference.sha256"
+WORKFLOWS = PHYSMON / "workflows"
 REFERENCE_TOOL = ["uv", "run", "--no-project", str(PHYSMON / "reference.py")]
 
 # measured peaks: 0.2 and 1.4 GB
@@ -68,6 +69,7 @@ class Comparison:
     has_reference: bool
     info_only: bool  # never fails the run
     group_report: bool  # the row of its group links to its report
+    part: str = ""  # the part it belongs to, set when the part is loaded
 
     @property
     def path(self) -> str:
@@ -98,12 +100,15 @@ class Test:
     requires  Python modules, e.g. acts.examples.onnx of a plugin; without
               them the test does not run
     input     the Input whose output the scripts read
+    workflows the directory of its workflow scripts, e.g. a plugin's
+              Plugins/<Plugin>/physmon/workflows
     """
 
     mem_mb: int
     gpu: bool = False
     requires: list[str] = field(default_factory=list)
     input: Input | None = None
+    workflows: Path = WORKFLOWS
 
     def __post_init__(self) -> None:
         TESTS.append(self)
@@ -115,30 +120,30 @@ class Test:
         self,
         script: str,
         path: str,
-        variant: str | None = None,
+        seeding: str | None = None,
         prefix: str | None = None,
         sample: str | None = None,
     ) -> Job:
-        """The job of CI/physmon/workflows/physmon_<script>.py, which writes to
-        data/<path>, with a prefix to data/<path>/<prefix>_*. The variant is the
+        """The job of <workflows>/physmon_<script>.py, which writes to
+        data/<path>, with a prefix to data/<path>/<prefix>_*. The seeding is the
         `SeedingAlgorithm` it runs, for a script with several, the sample the
         one it runs, for a script of several samples; the input's directory is
         passed with --input."""
         name = "/".join(filter(None, [path, prefix]))
         if name not in PRODUCERS:
-            file = PHYSMON / "workflows" / f"physmon_{script}.py"
+            file = self.workflows / f"physmon_{script}.py"
             command = ["python3", str(file), f"data/{path}", "--threads", "1"]
             if sample:
                 command += ["--sample", sample]
-            if variant:
-                command += ["--variant", variant]
+            if seeding:
+                command += ["--seeding", seeding]
             if prefix:
                 command += ["--prefix", f"{prefix}_"]
             if self.input:
                 command += ["--input", self.input.job().output]
             PRODUCERS[name] = Job(
-                f"producer/{name}",
-                command,
+                name=f"producer/{name}",
+                command=command,
                 mem_mb=self.mem_mb,
                 after=[self.input.job()] if self.input else [],
                 output=f"data/{path}",
@@ -156,7 +161,7 @@ class Input(Test):
     path: str
 
     def job(self) -> Job:
-        return self.producer(self.script, self.path)
+        return self.producer(script=self.script, path=self.path)
 
 
 def plot(job: Job, ntuple: str, tree: str, config: str) -> Job:
@@ -165,8 +170,8 @@ def plot(job: Job, ntuple: str, tree: str, config: str) -> Job:
     source = f"{job.output}/{ntuple}.root"
     histograms = f"{job.output}/{ntuple}_hist.root"
     return Job(
-        "plot/" + histograms[len("data/") : -len(".root")],
-        [
+        name="plot/" + histograms[len("data/") : -len(".root")],
+        command=[
             "python3",
             str(REPOSITORY / "Examples/Scripts/generic_plotter.py"),
             source,
@@ -206,8 +211,8 @@ def compare(
         reference = f"{producer.output}/{reference_file}.root"
     report = f"html/{path}.html"
     histcmp = Job(
-        f"histcmp/{path}",
-        [
+        name=f"histcmp/{path}",
+        command=[
             "histcmp",
             monitored,
             reference,
@@ -230,12 +235,12 @@ def compare(
     )
     COMPARISONS.append(
         Comparison(
-            group,
-            sample,
-            title,
-            histcmp,
-            producer,
-            plot,
+            group=group,
+            sample=sample,
+            title=title,
+            job=histcmp,
+            producer=producer,
+            plot=plot,
             has_reference=not reference_file,
             info_only=info_only,
             group_report=group_report,
