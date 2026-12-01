@@ -242,11 +242,8 @@ class GlobalPatternFinder {
   /// Seed line: a straight-line fit in the bending plane and non-bending 
   /// plane of the bucket, expressed in the local frame of the seed bucket
   struct SeedLine {
-    /// The line in the bending plane
-    LinearFit bendLine{};
-    /// Moments of the non-bending line (hits measuring phi and beam spot): the
-    /// bending plane, continued by the pattern; fitted when needed (none without phi hits)
-    LineMoments nonBendMoments{};
+    /// The 3D line fitted to the hits and the beam spot (fitSeedLine)
+    LinearFit3D line{};
     /// The seed bucket
     const BucketInfo* bucketInfo{nullptr};
     /// The hits of the line (one per layer)
@@ -272,16 +269,14 @@ class GlobalPatternFinder {
   static constexpr unsigned int s_maxGroups = std::numeric_limits<std::uint8_t>::max() + 1u;
   /// Temporary pattern state during the search                    
   struct Pattern {
-    /// The line carried to the next bucket (global frame), and the
-    /// variances of its bending coordinate and of its slope
+    /// The line carried to the next bucket (global frame)
     Vector3 point{Vector3::Zero()};
     Vector3 direction{Vector3::UnitZ()};
+    /// Variances of its bending coordinate and of its slope
     double varBend{0.};
     double varSlope{0.};
     /// Bending plane: x(z) moments in the frame of the seed bucket
     LineMoments planeMoments{};
-    /// The seed bucket: the bending plane is expressed in its frame
-    const BucketInfo* seedBkt{nullptr};
     /// The hits of the pattern
     std::vector<const BucketHit*> hits{};
     /// Sum of the squared pulls of the attached hits
@@ -295,7 +290,7 @@ class GlobalPatternFinder {
   ///  @param bs: Beam spot information, for collision mode
   ///  @return: The surviving patterns
   std::vector<Pattern> 
-    buildPatterns(const SeedLine& seedLine,
+    buildPatterns(SeedLine&& seedLine,
                   std::span<const BucketInfo* const> targets,
                   const BeamspotOpt_t& bs) const;
   /// Extend a pattern in a bucket

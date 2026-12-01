@@ -82,7 +82,7 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
       continue;
     }
     /// 3. Seed lines in the local frame of the bucket
-    for (const auto& seedLine : findSeedLines(seedBkt, beamSpot)) {
+    for (auto& seedLine : findSeedLines(seedBkt, beamSpot)) {
       /*
       /// 4. A seed line whose hits are already in a pattern is not tried again
       if (usedHits.isUsed(seedLine)) {
@@ -107,7 +107,7 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
         continue;
       }
       /// 7. Pattern building through the seed and compatible buckets
-      std::ranges::move(buildPatterns(seedLine, targetBkts, beamSpot),
+      std::ranges::move(buildPatterns(std::move(seedLine), targetBkts, beamSpot),
                         std::back_inserter(candidates));
 
       /// ... Phi-only hits... somewhere it should happen
@@ -354,7 +354,7 @@ auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
     /// The seed line at local z = 0, from its two fits
     lineStore[0] = {
         seedToGlobal * Vector3{(*nonBendLine)(0.), seedLine.bendLine(0.), 0.},
-        seedToGlobal.linear() * Acts::makeDirectionFromAxisTangents(nonBendLine->slope, tanBeta)};
+        seedToGlobal.linear() * makeDirectionFromAxisTangents(nonBendLine->slope, tanBeta)};
   } else {
     /// The lines through the x edges of the sensors; in collision mode their x slope
     /// points to the beam spot
@@ -369,7 +369,7 @@ auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
         tanAlpha = bsToEdge.x() / bsToEdge.z();
       }
       lineStore[iLine] = {seedToGlobal * edgeLocal, 
-        seedToGlobal.linear() * Acts::makeDirectionFromAxisTangents(tanAlpha, tanBeta)};
+        seedToGlobal.linear() * makeDirectionFromAxisTangents(tanAlpha, tanBeta)};
     }
   }
   std::span<Line_t> lines{lineStore.data(), hasPhi ? 1u : 2u};
@@ -441,39 +441,55 @@ auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
 
 template <CompositeSpacePointContainer Bucket_t>
 auto GlobalPatternFinder<Bucket_t>::buildPatterns(
-    const SeedLine& seedLine,
+    SeedLine&& seedLine,
     std::span<const BucketInfo* const> targets, 
     const BeamspotOpt_t& bs) const -> std::vector<Pattern>
 {
   const BucketInfo& seedBkt{*seedLine.bucketInfo};
   const Transform3& seedToGlobal{seedBkt.localToGlobal};
-  /// The start: the seed line at the centre depth of the seed bucket. Without phi: the
-  /// centre in x, pointing to the beam spot in collision mode
-  const std::optional<LinearFit> nonBendLine{seedLine.nonBendMoments.fitLinear()};
-  const double zc{seedBkt.centre.z()};
-  double x0{seedBkt.centre.x()};
+  const LinearFit bendLine{std::move(seedLine.bendLine)};
+  /// The start: the seed line at the centre depth of the seed bucket. Without phi: 
+  /// the centre in x, pointing to the beam spot in collision mode
+  const std::optional<LinearFit> nonBendLine{
+      seedLine.nonBendMoments.fitLinear()};
+  /// The start: the seed line at the centroid of its bending fit, where the intercept
+  /// and the slope are uncorrelated (exact propagation of varBend and varSlope)
+  const double zStart{bendLine.point.x()};
+  double x0{0.};
   double tanAlpha{0.};
   if (nonBendLine) {
-    x0 = (*nonBendLine)(zc);
+    x0 = (*nonBendLine)(zStart);
     tanAlpha = nonBendLine->slope;
   } else if (bs) {
-    const Vector3 bsLocal{seedToGlobal.inverse(Eigen::Isometry) * bs->position};
-    tanAlpha = (seedBkt.centre.x() - bsLocal.x()) / (zc - bsLocal.z());
+    x0 = seedBkt.centre.x();
+    const Vector3 bsLocal{
+        seedToGlobal.inverse(Eigen::Isometry) * bs->position};
+    tanAlpha = (seedBkt.centre.x() - bsLocal.x()) / (zStart - bsLocal.z());
   }
   Pattern start{};
-  start.point = seedToGlobal * Vector3{x0, seedLine.bendLine(zc), zc};
+  start.point = seedToGlobal * Vector3{x0, bendLine(zStart), zStart};
   start.direction = seedToGlobal.linear() *
-                    makeDirectionFromAxisTangents(tanAlpha, seedLine.bendLine.slope);
+                    makeDirectionFromAxisTangents(tanAlpha, bendLine.slope);
   /// Collision mode: outwards is away from the beam spot
   if (bs && start.direction.dot(start.point - bs->position) < 0.) {
     start.direction = -start.direction;
   }
-  start.varBend = seedLine.bendLine.variance(zc);
-  start.varSlope = seedLine.bendLine.varSlope;
-  start.seedBkt = seedLine.bucketInfo;
-  start.planeMoments = seedLine.nonBendMoments;
-  start.hits = seedLine.hits;
+  start.varBend = bendLine.variance(zStart);
+  start.varSlope = bendLine.varSlope;
+  start.hits = std::move(seedLine.hits);
   start.groups.set(seedBkt.group);
+  /// Recompute the non bending moments of the seed hits in the global frame
+  for (const BucketHit* hit : start.hits) {
+    const Vector3 posGlobal{seedToGlobal * hit->sp->localPosition()};
+    start.planeMoments.add(Vector2{posGlobal.x(), posGlobal.y()}, 1. / hit->sp->covariance()[toUnderlying(CompSpacePointAuxiliaries::ResidualIdx::nonBending)]);
+  }
+
+
+
+
+
+  start.planeMoments = std::move(seedLine.nonBendMoments);
+  
   /// The compatible buckets on each side of the seed, with their path along the line
   std::array<std::vector<std::pair<double, const BucketInfo*>>, 2> sides{};
   for (const BucketInfo* target : targets) {

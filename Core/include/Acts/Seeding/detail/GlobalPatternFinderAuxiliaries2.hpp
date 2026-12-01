@@ -15,9 +15,11 @@
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/Utilities/AxisDefinitions.hpp"
+#include "Acts/Utilities/detail/Line3DWithPartialDerivatives.hpp"
 
 #include <cstdint>
-#include <concepts>
+#include <optional>
 #include <span>
 
 /// Auxiliary data structures and concepts used by the Global Pattern Finder.
@@ -60,36 +62,15 @@ struct LinearFit {
   /// Variance of the value of the line at u
   double variance(const double u) const;
 };
-/// A callable mapping the elements of a range onto a Result_t
-template <typename Fn_t, typename Range_t, typename Result_t>
-concept RangeProjection = std::convertible_to<
-    std::invoke_result_t<Fn_t&, std::ranges::range_reference_t<Range_t>>, Result_t>;
+
 /// Weighted moments of points (u, v), accumulated relative to the first point
 /// (no cancellation far from the origin), for straight-line regressions
 class LineMoments {
  public:
-  /// Empty moments
-  LineMoments() = default;
-  /// Moments of a range of objects
-  ///  @param objects: The objects
-  ///  @param point: Projection of an object onto its point (u, v)
-  ///  @param weight: Weight of an object (1 / sigma_v^2)
-  template <std::ranges::input_range Range_t, 
-            RangeProjection<Range_t, Vector2> Point_t,
-            RangeProjection<Range_t, double> Weight_t>
-  LineMoments(Range_t&& objects, Point_t point, Weight_t weight);
   /// Adds a point with its weight
   ///  @param point: The point (u, v)
   ///  @param weight: The weight of the point (1 / sigma_v^2)
   void add(const Vector2& point, const double weight);
-  /// Adds a straight line as a measurement: two points around point.x() 
-  /// with the equivalent weights
-  ///  @param point: The point (u, v)
-  ///  @param slope: The slope of the line
-  ///  @param varValue: The variance of the line's value at point.x()
-  ///  @param varSlope: The variance of the line's slope
-  void addLine(const Vector2& point, const double slope, 
-               const double varValue, const double varSlope);
   /// Least-squares fit of v as a function of u (u exact, v measured)
   ///  @return: None if fewer than two points or all at the same u
   std::optional<LinearFit> fitLinear() const;
@@ -99,6 +80,42 @@ class LineMoments {
   double m_w{0.}, m_su{0.}, m_sv{0.}, m_suu{0.}, m_suv{0.};
   std::uint32_t m_n{0u};
 };
+
+/// Result of a weighted least-squares straight-line fit in 3D, in the local 
+/// frame of a bucket: the line parameters at z = 0 and their covariance.
+struct LinearFit3D {
+  using Line_t = Acts::detail::Line3DWithPartialDerivatives<double>;
+  using Cov_t = SquareMatrix<Line_t::s_nPars>;
+  using ParIndex = Line_t::ParIndex;
+  /// Parameters of the line at z = 0
+  Line_t::ParamVector parameters{};
+  /// Covariance of the parameters
+  Cov_t covariance{Cov_t::Zero()};
+  /// Unit direction of the line
+  Vector3 direction() const;
+  /// Point of the line at depth z
+  Vector3 position(const double z) const;
+};
+/// Moments of a straight-line fit in 3D: measurements of the line's position along
+/// transverse directions at given depths (each strip or wire across itself, the beam
+/// spot), in the local frame of a bucket. The fit is linear in (x0, y0, tanAlpha,
+/// tanBeta) at z = 0
+class LineMoments3D {
+ public:
+  /// Adds a measurement of the line's position along a transverse direction
+  ///  @param position: A point of the measurement (a hit, the beam spot), local frame
+  ///  @param direction: The measured direction, transverse (its z component is ignored)
+  ///  @param variance: The variance of the measurement along direction
+  void add(const Vector3& position, const Vector3& direction, const double variance);
+  /// Solves the normal equations
+  ///  @return: None if they are singular or the line is along the depth axis
+  std::optional<LinearFit3D> fit() const;
+ private:
+  /// Normal matrix and vector in (x0, y0, tanAlpha, tanBeta)
+  SquareMatrix<4> m_a{SquareMatrix<4>::Zero()};
+  Vector4 m_b{Vector4::Zero()};
+};
+
 
 }  // namespace Acts::Experimental::detail::v2
 #include "Acts/Seeding/detail/GlobalPatternFinderAuxiliaries2.ipp"
