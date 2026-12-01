@@ -48,7 +48,8 @@ __global__ void propagator_test_kernel(
   // Create actor states
   step_tracer_device_t::state tracer_state(steps.at(gid));
   pathlimit_aborter_t::state aborter_state{cfg.stepping.path_limit};
-  actor::parameter_updater_state<test_algebra> updater_state{cfg};
+  actor::parameter_updater_state<test_algebra> updater_state{cfg,
+                                                             tracks.at(gid)};
   actor::pointwise_material_interactor<test_algebra>::state interactor_state{};
 
   // Create the actor states
@@ -74,7 +75,7 @@ void propagator_test(
     covfie::field_view<bfield_bknd_t> field_data,
     vecmem::data::vector_view<test_track>& tracks_data,
     vecmem::data::jagged_vector_view<step_record<test_algebra>>& step_data) {
-  constexpr int thread_dim = 2 * WARP_SIZE;
+  constexpr int thread_dim = 64;
   int block_dim = tracks_data.size() / thread_dim + 1;
 
   // run the test kernel

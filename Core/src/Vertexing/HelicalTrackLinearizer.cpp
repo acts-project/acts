@@ -8,40 +8,26 @@
 
 #include "Acts/Vertexing/HelicalTrackLinearizer.hpp"
 
+#include "Acts/MagneticField/MagneticFieldQuery.hpp"
 #include "Acts/Propagator/PropagatorOptions.hpp"
-#include "Acts/Utilities/Intersection.hpp"
+#include "Acts/Propagator/detail/DirectionToSurface.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 #include "Acts/Vertexing/LinearizerTrackParameters.hpp"
 
 Acts::Result<Acts::LinearizedTrack>
 Acts::HelicalTrackLinearizer::linearizeTrack(
     const BoundTrackParameters& params, double linPointTime,
-    const Surface& perigeeSurface, const Acts::GeometryContext& gctx,
-    const Acts::MagneticFieldContext& mctx,
-    MagneticFieldProvider::Cache& fieldCache) const {
+    const Surface& perigeeSurface, const GeometryContext& gctx,
+    MagneticFieldQuery& fieldQuery) const {
   // Create propagator options
-  PropagatorPlainOptions pOptions(gctx, mctx);
+  PropagatorPlainOptions pOptions(gctx, fieldQuery.context());
 
   // Length scale at which we consider to be sufficiently close to the Perigee
   // surface to skip the propagation.
   pOptions.surfaceTolerance = m_cfg.targetTolerance;
 
-  // Get intersection of the track with the Perigee if the particle would
-  // move on a straight line.
-  // This allows us to determine whether we need to propagate the track
-  // forward or backward to arrive at the PCA.
-  Intersection3D intersection =
-      perigeeSurface
-          .intersect(gctx, params.position(gctx), params.direction(),
-                     BoundaryTolerance::Infinite())
-          .closest();
-
-  // Setting the propagation direction using the intersection length from
-  // above
-  // We handle zero path length as forward propagation, but we could actually
-  // skip the whole propagation in this case
-  pOptions.direction =
-      Direction::fromScalarZeroAsPositive(intersection.pathLength());
+  pOptions.direction = detail::directionToSurface(
+      gctx, perigeeSurface, params.position(gctx), params.direction());
 
   // Propagate to the PCA of the reference point
   const auto res =
@@ -70,11 +56,11 @@ Acts::HelicalTrackLinearizer::linearizeTrack(
   // usage
   double d0 = paramsAtPCA(BoundIndices::eBoundLoc0);
 
-  double phi = paramsAtPCA(BoundIndices::eBoundPhi);
+  double phi = paramsAtPCA(BoundIndices::eBoundDir0);
   double sinPhi = std::sin(phi);
   double cosPhi = std::cos(phi);
 
-  double theta = paramsAtPCA(BoundIndices::eBoundTheta);
+  double theta = paramsAtPCA(BoundIndices::eBoundDir1);
   double sinTheta = std::sin(theta);
   double tanTheta = std::tan(theta);
 
@@ -97,7 +83,7 @@ Acts::HelicalTrackLinearizer::linearizeTrack(
   double absoluteCharge = params.particleHypothesis().absoluteCharge();
 
   // get the z-component of the B-field at the PCA
-  auto field = m_cfg.bField->getField(VectorHelpers::position(pca), fieldCache);
+  auto field = fieldQuery.getField(VectorHelpers::position(pca));
   if (!field.ok()) {
     return field.error();
   }
@@ -127,10 +113,10 @@ Acts::HelicalTrackLinearizer::linearizeTrack(
     completeJacobian(eBoundLoc1, eLinPhi) = -d0 / tanTheta;
 
     // Derivatives of phi
-    completeJacobian(eBoundPhi, eLinPhi) = 1.;
+    completeJacobian(eBoundDir0, eLinPhi) = 1.;
 
     // Derivatives of theta
-    completeJacobian(eBoundTheta, eLinTheta) = 1.;
+    completeJacobian(eBoundDir1, eLinTheta) = 1.;
 
     // Derivatives of q/p
     completeJacobian(eBoundQOverP, eLinQOverP) = 1.;
@@ -178,12 +164,12 @@ Acts::HelicalTrackLinearizer::linearizeTrack(
     completeJacobian(eBoundLoc1, eLinPhi) = rhoCotTheta * (1. - absRhoOverS);
 
     // Derivatives of phi
-    completeJacobian(eBoundPhi, eLinPos0) = -YoverS2;
-    completeJacobian(eBoundPhi, eLinPos1) = XoverS2;
-    completeJacobian(eBoundPhi, eLinPhi) = absRhoOverS;
+    completeJacobian(eBoundDir0, eLinPos0) = -YoverS2;
+    completeJacobian(eBoundDir0, eLinPos1) = XoverS2;
+    completeJacobian(eBoundDir0, eLinPhi) = absRhoOverS;
 
     // Derivatives of theta
-    completeJacobian(eBoundTheta, eLinTheta) = 1.;
+    completeJacobian(eBoundDir1, eLinTheta) = 1.;
 
     // Derivatives of q/p
     completeJacobian(eBoundQOverP, eLinQOverP) = 1.;

@@ -229,17 +229,17 @@ Parameters convertTrackParametersToEdm4hep(const GeometryContext& gctx,
 
   // Only run covariance conversion if we have a covariance input
   if (targetCov) {
-    SquareMatrix<6> J = jacobianToEdm4hep(targetPars[eBoundTheta],
-                                          targetPars[eBoundQOverP], Bz);
+    SquareMatrix<6> J =
+        jacobianToEdm4hep(targetPars[eBoundDir1], targetPars[eBoundQOverP], Bz);
     result.covariance = J * targetCov.value() * J.transpose();
   }
 
   result.values[0] = targetPars[eBoundLoc0];
   result.values[1] = targetPars[eBoundLoc1];
-  result.values[2] = targetPars[eBoundPhi];
-  result.values[3] = std::tan(std::numbers::pi / 2. - targetPars[eBoundTheta]);
+  result.values[2] = targetPars[eBoundDir0];
+  result.values[3] = std::tan(std::numbers::pi / 2. - targetPars[eBoundDir1]);
   result.values[4] =
-      targetPars[eBoundQOverP] / std::sin(targetPars[eBoundTheta]) * Bz;
+      targetPars[eBoundQOverP] / std::sin(targetPars[eBoundDir1]) * Bz;
   result.values[5] = targetPars[eBoundTime];
 
   result.particleHypothesis = params.particleHypothesis();
@@ -261,10 +261,10 @@ BoundTrackParameters convertTrackParametersFromEdm4hep(
 
   targetPars[eBoundLoc0] = params.values[0];
   targetPars[eBoundLoc1] = params.values[1];
-  targetPars[eBoundPhi] = params.values[2];
-  targetPars[eBoundTheta] = std::numbers::pi / 2. - std::atan(params.values[3]);
+  targetPars[eBoundDir0] = params.values[2];
+  targetPars[eBoundDir1] = std::numbers::pi / 2. - std::atan(params.values[3]);
   targetPars[eBoundQOverP] =
-      params.values[4] * std::sin(targetPars[eBoundTheta]) / Bz;
+      params.values[4] * std::sin(targetPars[eBoundDir1]) / Bz;
   targetPars[eBoundTime] = params.values[5];
 
   return {params.surface, targetPars, cov, params.particleHypothesis};
@@ -331,6 +331,39 @@ edm4hep::TrackState writeTrackState(const GeometryContext& gctx,
   auto fieldCache = magneticField.makeCache(mctx);
   return writeTrackState(gctx, location, params, magneticField, fieldCache,
                          logger);
+}
+
+BoundTrackParameters readTrackState(const GeometryContext& gctx,
+                                    const edm4hep::TrackState& trackState,
+                                    const MagneticFieldProvider& magneticField,
+                                    MagneticFieldProvider::Cache& fieldCache,
+                                    const Logger& logger) {
+  const detail::Parameters params = detail::unpackTrackState(trackState);
+
+  // Evaluate the local field where the particle actually is, matching what
+  // writeTrackState does
+  const double Bz =
+      detail::localBz(magneticField, fieldCache,
+                      detail::pointOfClosestApproach(gctx, params), logger);
+
+  BoundTrackParameters converted =
+      detail::convertTrackParametersFromEdm4hep(Bz, params);
+
+  ACTS_VERBOSE("- parameters: " << params.values.transpose() << " -> "
+                                << converted.parameters().transpose());
+  ACTS_VERBOSE(
+      "- ref surface ctr: " << params.surface->center(gctx).transpose());
+
+  return converted;
+}
+
+BoundTrackParameters readTrackState(const GeometryContext& gctx,
+                                    const MagneticFieldContext& mctx,
+                                    const edm4hep::TrackState& trackState,
+                                    const MagneticFieldProvider& magneticField,
+                                    const Logger& logger) {
+  auto fieldCache = magneticField.makeCache(mctx);
+  return readTrackState(gctx, trackState, magneticField, fieldCache, logger);
 }
 
 edm4hep::MCParticle getParticle(const edm4hep::SimTrackerHit& hit) {

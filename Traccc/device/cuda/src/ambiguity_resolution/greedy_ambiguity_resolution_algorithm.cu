@@ -30,6 +30,14 @@
 #include "traccc/utils/stream_synchronizing_allocator.hpp"
 
 // Thrust include(s).
+#include <thrust/version.h>
+
+// Thrust 3.1 adds a new constant iterator, replacing the Thrust one.
+#if THRUST_VERSION >= 300100
+#include <cuda/iterator>
+#else
+#include <thrust/iterator/constant_iterator.h>
+#endif
 #include <thrust/execution_policy.h>
 // Suppress warning (error at -Werror) from CUB/Thrust.
 #pragma GCC diagnostic push
@@ -38,7 +46,6 @@
 #pragma GCC diagnostic pop
 #include <thrust/fill.h>
 #include <thrust/functional.h>
-#include <thrust/iterator/constant_iterator.h>
 #include <thrust/reduce.h>
 #include <thrust/sort.h>
 #include <thrust/transform.h>
@@ -86,8 +93,7 @@ greedy_ambiguity_resolution_algorithm::greedy_ambiguity_resolution_algorithm(
       m_config(cfg),
       m_mr(mr),
       m_copy(copy),
-      m_stream(str),
-      m_warp_size(details::get_warp_size(str.device())) {}
+      m_stream(str) {}
 
 greedy_ambiguity_resolution_algorithm::output_type
 greedy_ambiguity_resolution_algorithm::operator()(
@@ -151,7 +157,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
   vecmem::data::jagged_vector_buffer<measurement_id_type> meas_ids_buffer{
       candidate_sizes, m_mr.main, m_mr.host,
       vecmem::data::buffer_type::resizable};
-  m_copy.get().setup(meas_ids_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, meas_ids_buffer);
 
   // The sum of the number of candidates (measurements) of all tracks
   const unsigned int n_cands_total =
@@ -162,14 +168,14 @@ greedy_ambiguity_resolution_algorithm::operator()(
   // measurements
   vecmem::data::vector_buffer<measurement_id_type> flat_meas_ids_buffer{
       n_cands_total, m_mr.main, vecmem::data::buffer_type::resizable};
-  m_copy.get().setup(flat_meas_ids_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, flat_meas_ids_buffer);
   vecmem::data::vector_buffer<traccc::scalar> pvals_buffer{n_tracks, m_mr.main};
   vecmem::data::vector_buffer<unsigned int> n_meas_buffer{n_tracks, m_mr.main};
   thrust::fill(thrust_policy, n_meas_buffer.ptr(),
                n_meas_buffer.ptr() + n_tracks, 0);
 
   {
-    const unsigned int nThreads = m_warp_size * 2;
+    const unsigned int nThreads = 64;
     const unsigned int nBlocks = (n_tracks + nThreads - 1) / nThreads;
 
     // Fill the vectors
@@ -206,7 +212,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
   vecmem::data::vector_buffer<unsigned int> pre_accepted_ids_buffer{n_accepted,
                                                                     m_mr.main};
 
-  m_copy.get().setup(pre_accepted_ids_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, pre_accepted_ids_buffer);
 
   // Find the indices of pre-accepted tracks by checking if status is 1
   auto cit_begin = thrust::counting_iterator<int>(0);
@@ -234,12 +240,16 @@ greedy_ambiguity_resolution_algorithm::operator()(
   // measurement ID.
   vecmem::data::vector_buffer<std::size_t> unique_meas_counts_buffer{meas_count,
                                                                      m_mr.main};
-  m_copy.get().setup(unique_meas_counts_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, unique_meas_counts_buffer);
 
   // Counting can be done using reduce_by_key and constant iterator
   thrust::reduce_by_key(thrust_policy, flat_meas_ids_buffer.ptr(),
                         flat_meas_ids_buffer.ptr() + n_cands_total,
+#if THRUST_VERSION >= 300100
+                        ::cuda::make_constant_iterator(1),
+#else
                         thrust::make_constant_iterator(1),
+#endif
                         unique_meas_buffer.ptr(),
                         unique_meas_counts_buffer.ptr());
 
@@ -254,7 +264,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
 
   // Make meas_id to unique_meas_id vector
   {
-    const unsigned int nThreads = m_warp_size * 2;
+    const unsigned int nThreads = 64;
     const unsigned int nBlocks = (meas_count + nThreads - 1) / nThreads;
 
     kernels::fill_unique_meas_id_map<<<nBlocks, nThreads, 0, stream>>>(
@@ -279,7 +289,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
   vecmem::data::jagged_vector_buffer<unsigned int>
       tracks_per_measurement_buffer(unique_meas_counts, m_mr.main, m_mr.host,
                                     vecmem::data::buffer_type::resizable);
-  m_copy.get().setup(tracks_per_measurement_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, tracks_per_measurement_buffer);
 
   // Make the track_status_per_measurement vector
   // Each sub vector contains whether the track ids is still associated with
@@ -289,7 +299,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
       unique_meas_counts, m_mr.main, m_mr.host,
       vecmem::data::buffer_type::resizable);
 
-  m_copy.get().setup(track_status_per_measurement_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, track_status_per_measurement_buffer);
 
   // Make the number of accetped_tracks_per_measurement vector
   // Each element represents the number of associated tracks with the unique
@@ -302,7 +312,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
   // Fill tracks_per_measurement, track_status_per_measurement and
   // n_accepted_tracks_per_measurement vectors
   {
-    const unsigned int nThreads = m_warp_size * 2;
+    const unsigned int nThreads = 64;
     const unsigned int nBlocks = (n_accepted + nThreads - 1) / nThreads;
 
     kernels::fill_tracks_per_measurement<<<nBlocks, nThreads, 0, stream>>>(
@@ -341,11 +351,11 @@ greedy_ambiguity_resolution_algorithm::operator()(
                                                             m_mr.main};
   thrust::fill(thrust_policy, n_shared_buffer.ptr(),
                n_shared_buffer.ptr() + n_tracks, 0);
-  m_copy.get().setup(n_shared_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, n_shared_buffer);
 
   // Count the number of shared measurements
   {
-    const unsigned int nThreads = m_warp_size * 2;
+    const unsigned int nThreads = 64;
     const unsigned int nBlocks = (n_accepted + nThreads - 1) / nThreads;
 
     kernels::count_shared_measurements<<<nBlocks, nThreads, 0, stream>>>(
@@ -376,32 +386,32 @@ greedy_ambiguity_resolution_algorithm::operator()(
   // measurements and pvalues
   vecmem::data::vector_buffer<unsigned int> sorted_ids_buffer{n_accepted,
                                                               m_mr.main};
-  m_copy.get().setup(sorted_ids_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, sorted_ids_buffer);
 
   // Make a temporary buffer for sorted track ids
   vecmem::data::vector_buffer<unsigned int> temp_sorted_ids_buffer{n_accepted,
                                                                    m_mr.main};
-  m_copy.get().setup(temp_sorted_ids_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, temp_sorted_ids_buffer);
 
   // track id to the index of sorted ids
   vecmem::data::vector_buffer<unsigned int> inverted_ids_buffer{n_tracks,
                                                                 m_mr.main};
-  m_copy.get().setup(inverted_ids_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, inverted_ids_buffer);
 
   // Make a buffer of boolean elements (Whether a corresponding track id is
   // updated after an iteration)
   vecmem::data::vector_buffer<int> is_updated_buffer{n_tracks, m_mr.main};
-  m_copy.get().setup(is_updated_buffer)->ignore();
-  m_copy.get().memset(is_updated_buffer, 0)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, is_updated_buffer);
+  m_copy.get().memset(vecmem::ignore_event, is_updated_buffer, 0);
 
   // Count track id appearance during removal process
   vecmem::data::vector_buffer<int> track_count_buffer{n_tracks, m_mr.main};
-  m_copy.get().setup(track_count_buffer)->ignore();
-  m_copy.get().memset(track_count_buffer, 0)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, track_count_buffer);
+  m_copy.get().memset(vecmem::ignore_event, track_count_buffer, 0);
 
   // Prefix sum buffer used for the insertion sort during an iteration
   vecmem::data::vector_buffer<int> prefix_sums_buffer{n_tracks, m_mr.main};
-  m_copy.get().setup(prefix_sums_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, prefix_sums_buffer);
 
   // Fill the sorted ids vector
   thrust::copy(thrust_policy, pre_accepted_ids_buffer.ptr(),
@@ -420,7 +430,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
   // updated during an iteration
   vecmem::data::vector_buffer<unsigned int> updated_tracks_buffer{n_accepted,
                                                                   m_mr.main};
-  m_copy.get().setup(updated_tracks_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, updated_tracks_buffer);
 
   // Device objects
   vecmem::unique_alloc_ptr<unsigned int> n_removable_tracks_device =
@@ -450,7 +460,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
       vecmem::make_unique_alloc<unsigned int>(m_mr.main);
 
   // Thread block size
-  unsigned int nThreads_adaptive = m_warp_size;
+  unsigned int nThreads_adaptive = 32;
   unsigned int nBlocks_adaptive =
       (n_accepted + nThreads_adaptive - 1) / nThreads_adaptive;
 
@@ -461,7 +471,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
 
   // Compute the threadblock dimension for scanning kernels
   auto compute_scan_config = [&](unsigned int n_accepted) {
-    unsigned int nThreads_scan = m_warp_size * 4;
+    unsigned int nThreads_scan = 128;
     unsigned int nBlocks_scan =
         (n_accepted + nThreads_scan - 1) / nThreads_scan;
 
@@ -488,10 +498,10 @@ greedy_ambiguity_resolution_algorithm::operator()(
   // Make buffers used in prefix sum calculation
   vecmem::data::vector_buffer<int> block_offsets_buffer{nBlocks_scan,
                                                         m_mr.main};
-  m_copy.get().setup(block_offsets_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, block_offsets_buffer);
   vecmem::data::vector_buffer<int> scanned_block_offsets_buffer{nBlocks_scan,
                                                                 m_mr.main};
-  m_copy.get().setup(scanned_block_offsets_buffer)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, scanned_block_offsets_buffer);
 
   // Start the iteration
   while (!terminate && n_accepted > 0) {
@@ -685,7 +695,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
        m_mr.host, vecmem::data::buffer_type::resizable},
       {},
       tracks_view.measurements};
-  m_copy.get().setup(res_track_candidates_buffer.tracks)->ignore();
+  m_copy.get().setup(vecmem::ignore_event, res_track_candidates_buffer.tracks);
 
   // Fill the output track candidates
   {

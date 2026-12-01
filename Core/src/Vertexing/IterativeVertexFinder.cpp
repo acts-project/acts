@@ -11,9 +11,36 @@
 #include "Acts/Surfaces/PerigeeSurface.hpp"
 #include "Acts/Vertexing/VertexingError.hpp"
 
+namespace {
+
+Acts::Result<Acts::Vertex> fitVertex(
+    const Acts::IVertexFitter& fitter,
+    const std::vector<Acts::InputTrack>& tracks,
+    const Acts::VertexingOptions& options, Acts::MagneticFieldQuery& field) {
+  Acts::VertexFitInput input{
+      tracks, options.constraint.fullPosition(),
+      options.useConstraintInFit
+          ? std::optional<Acts::Vertex>(options.constraint)
+          : std::nullopt};
+  return fitter.fit(input, options.geoContext, field);
+}
+
+}  // namespace
+
+Acts::IterativeVertexFinder::Config::Config(
+    FullBilloirVertexFitter fitter, std::shared_ptr<IVertexFinder> sfinder,
+    ImpactPointEstimator est)
+    : Config(std::make_shared<FullBilloirVertexFitter>(std::move(fitter)),
+             std::move(sfinder), std::move(est)) {}
+
 Acts::IterativeVertexFinder::IterativeVertexFinder(
     Config cfg, std::unique_ptr<const Logger> logger)
     : m_cfg(std::move(cfg)), m_logger(std::move(logger)) {
+  if (!m_cfg.vertexFitter) {
+    throw std::invalid_argument(
+        "IterativeVertexFinder: No vertex fitter provided.");
+  }
+
   if (!m_cfg.extractParameters.connected()) {
     throw std::invalid_argument(
         "IterativeVertexFinder: "
@@ -91,16 +118,16 @@ auto Acts::IterativeVertexFinder::find(
     Vertex currentSplitVertex;
 
     if (vertexingOptions.useConstraintInFit && !tracksToFit.empty()) {
-      auto fitResult = m_cfg.vertexFitter.fit(tracksToFit, vertexingOptions,
-                                              state.fieldCache);
+      auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFit,
+                                 vertexingOptions, state.fieldQuery);
       if (fitResult.ok()) {
         currentVertex = std::move(*fitResult);
       } else {
         return fitResult.error();
       }
     } else if (!vertexingOptions.useConstraintInFit && tracksToFit.size() > 1) {
-      auto fitResult = m_cfg.vertexFitter.fit(tracksToFit, vertexingOptions,
-                                              state.fieldCache);
+      auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFit,
+                                 vertexingOptions, state.fieldQuery);
       if (fitResult.ok()) {
         currentVertex = std::move(*fitResult);
       } else {
@@ -108,8 +135,8 @@ auto Acts::IterativeVertexFinder::find(
       }
     }
     if (m_cfg.createSplitVertices && tracksToFitSplitVertex.size() > 1) {
-      auto fitResult = m_cfg.vertexFitter.fit(
-          tracksToFitSplitVertex, vertexingOptions, state.fieldCache);
+      auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFitSplitVertex,
+                                 vertexingOptions, state.fieldQuery);
       if (fitResult.ok()) {
         currentSplitVertex = std::move(*fitResult);
       } else {
@@ -248,8 +275,7 @@ Acts::Result<double> Acts::IterativeVertexFinder::getCompatibility(
   // Linearize track
   auto result =
       m_cfg.trackLinearizer(params, vertex.fullPosition()[3], perigeeSurface,
-                            vertexingOptions.geoContext,
-                            vertexingOptions.magFieldContext, state.fieldCache);
+                            vertexingOptions.geoContext, state.fieldQuery);
   if (!result.ok()) {
     return result.error();
   }
@@ -526,16 +552,16 @@ Acts::Result<bool> Acts::IterativeVertexFinder::reassignTracksToNewVertex(
   // later
   currentVertex = Vertex();
   if (vertexingOptions.useConstraintInFit && !tracksToFit.empty()) {
-    auto fitResult =
-        m_cfg.vertexFitter.fit(tracksToFit, vertexingOptions, state.fieldCache);
+    auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFit,
+                               vertexingOptions, state.fieldQuery);
     if (fitResult.ok()) {
       currentVertex = std::move(*fitResult);
     } else {
       return Result<bool>::success(false);
     }
   } else if (!vertexingOptions.useConstraintInFit && tracksToFit.size() > 1) {
-    auto fitResult =
-        m_cfg.vertexFitter.fit(tracksToFit, vertexingOptions, state.fieldCache);
+    auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFit,
+                               vertexingOptions, state.fieldQuery);
     if (fitResult.ok()) {
       currentVertex = std::move(*fitResult);
     } else {

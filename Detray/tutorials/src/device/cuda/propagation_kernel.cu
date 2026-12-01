@@ -38,7 +38,8 @@ __global__ void propagation_kernel(
 
   // Create actor states
   detray::actor::pathlimit_aborter<scalar>::state aborter_state{path_limit};
-  detray::actor::parameter_updater_state<algebra_t> updater_state{cfg};
+  detray::actor::parameter_updater_state<algebra_t> updater_state{cfg,
+                                                                  tracks[gid]};
   detray::actor::pointwise_material_interactor<algebra_t>::state
       interactor_state{};
 
@@ -55,7 +56,7 @@ __global__ void propagation_kernel(
 void propagation(typename detray::tutorial::host_detector_t::view_type det_data,
                  typename detray::tutorial::device_field_t::view_t field_data,
                  const vecmem::data::vector_view<track_t> tracks_data) {
-  int thread_dim = 2 * WARP_SIZE;
+  int thread_dim = 64;
   int block_dim = tracks_data.size() / thread_dim + 1;
 
   // run the tutorial kernel
