@@ -85,20 +85,21 @@ BoundTrackParameters makeParameters(
     const double x = 0.0_m, const double y = 0.0_m, const double z = 0.0_m,
     const double w = 42_ns, const double phi = 0_degree,
     const double theta = 90_degree, const double p = 2_GeV,
-    const double q = 1_e) {
+    const double q = 1_e,
+    const ParticleHypothesis& particleHypothesis = ParticleHypothesis::pion()) {
   // create covariance matrix from reasonable standard deviations
   BoundVector stddev;
   stddev[eBoundLoc0] = 100_um;
   stddev[eBoundLoc1] = 100_um;
   stddev[eBoundTime] = 25_ns;
-  stddev[eBoundPhi] = 2_degree;
-  stddev[eBoundTheta] = 2_degree;
+  stddev[eBoundDir0] = 2_degree;
+  stddev[eBoundDir1] = 2_degree;
   stddev[eBoundQOverP] = 1 / 100_GeV;
   const BoundMatrix cov = stddev.cwiseProduct(stddev).asDiagonal();
   // define a track in the transverse plane along x
   const Vector4 mPos4(x, y, z, w);
   return BoundTrackParameters::createCurvilinear(mPos4, phi, theta, q / p, cov,
-                                                 ParticleHypothesis::pion());
+                                                 particleHypothesis);
 }
 
 static std::vector<SourceLink> prepareSourceLinks(
@@ -326,8 +327,10 @@ BOOST_AUTO_TEST_CASE(Fit5Iterations) {
 
   ACTS_DEBUG("Set the start parameters for measurement creation and fit");
   const auto parametersMeasurements = makeParameters();
-  const auto startParametersFit = makeParameters(
-      7_mm, 11_mm, 15_mm, 42_ns, 10_degree, 80_degree, 1_GeV, 1_e);
+  // Non-default hypothesis to check that it is propagated to the output track
+  const auto startParametersFit =
+      makeParameters(7_mm, 11_mm, 15_mm, 42_ns, 10_degree, 80_degree, 1_GeV,
+                     1_e, ParticleHypothesis::muon());
 
   ACTS_DEBUG("Create the measurements");
   using SimPropagator = Propagator<StraightLineStepper, Navigator>;
@@ -385,15 +388,16 @@ BOOST_AUTO_TEST_CASE(Fit5Iterations) {
   BOOST_CHECK_EQUAL(track.nMeasurements(), nSurfaces);
   BOOST_CHECK_EQUAL(track.nSharedHits(), 0u);
   BOOST_CHECK_EQUAL(track.nOutliers(), 0u);
+  BOOST_CHECK_EQUAL(track.particleHypothesis(),
+                    startParametersFit.particleHypothesis());
 
   // Parameters
   // We need quite coarse checks here, since on different builds
   // the created measurements differ in the randomness
   BOOST_CHECK_CLOSE(track.parameters()[eBoundLoc0], -11., 7e0);
   BOOST_CHECK_CLOSE(track.parameters()[eBoundLoc1], -15., 6e0);
-  BOOST_CHECK_CLOSE(track.parameters()[eBoundPhi], 1e-5, 1e3);
-  BOOST_CHECK_CLOSE(track.parameters()[eBoundTheta], std::numbers::pi / 2,
-                    1e-3);
+  BOOST_CHECK_CLOSE(track.parameters()[eBoundDir0], 1e-5, 1e3);
+  BOOST_CHECK_CLOSE(track.parameters()[eBoundDir1], std::numbers::pi / 2, 1e-3);
   BOOST_CHECK_EQUAL(track.parameters()[eBoundQOverP], 1);
   BOOST_CHECK_CLOSE(track.parameters()[eBoundTime],
                     startParametersFit.parameters()[eBoundTime], 1e-6);
@@ -597,9 +601,8 @@ BOOST_AUTO_TEST_CASE(MixedDetector) {
   // the created measurements differ in the randomness
   BOOST_CHECK_CLOSE(track.parameters()[eBoundLoc0], -11., 7e0);
   BOOST_CHECK_CLOSE(track.parameters()[eBoundLoc1], -15., 6e0);
-  BOOST_CHECK_CLOSE(track.parameters()[eBoundPhi], 1e-5, 1e3);
-  BOOST_CHECK_CLOSE(track.parameters()[eBoundTheta], std::numbers::pi / 2,
-                    1e-3);
+  BOOST_CHECK_CLOSE(track.parameters()[eBoundDir0], 1e-5, 1e3);
+  BOOST_CHECK_CLOSE(track.parameters()[eBoundDir1], std::numbers::pi / 2, 1e-3);
   BOOST_CHECK_EQUAL(track.parameters()[eBoundQOverP], 1);
   BOOST_CHECK_CLOSE(track.parameters()[eBoundTime],
                     startParametersFit.parameters()[eBoundTime], 1e-6);
@@ -689,12 +692,11 @@ BOOST_AUTO_TEST_CASE(FitWithBfield) {
   // Parameters
   // We need quite coarse checks here, since on different builds
   // the created measurements differ in the randomness
-  // TODO investigate further the reference values for eBoundPhi and det(cov)
+  // TODO investigate further the reference values for eBoundDir0 and det(cov)
   BOOST_CHECK_CLOSE(track.parameters()[eBoundLoc0], -11., 8e0);
   BOOST_CHECK_CLOSE(track.parameters()[eBoundLoc1], -15., 6e0);
-  BOOST_CHECK_CLOSE(track.parameters()[eBoundPhi], 1e-4, 1e3);
-  BOOST_CHECK_CLOSE(track.parameters()[eBoundTheta], std::numbers::pi / 2,
-                    1e-3);
+  BOOST_CHECK_CLOSE(track.parameters()[eBoundDir0], 1e-4, 1e3);
+  BOOST_CHECK_CLOSE(track.parameters()[eBoundDir1], std::numbers::pi / 2, 1e-3);
   BOOST_CHECK_CLOSE(track.parameters()[eBoundQOverP], 0.5, 2e-1);
   BOOST_CHECK_CLOSE(track.parameters()[eBoundTime],
                     startParametersFit.parameters()[eBoundTime], 1e-6);
@@ -786,9 +788,8 @@ BOOST_AUTO_TEST_CASE(relChi2changeCutOff) {
   // the created measurements differ in the randomness
   BOOST_CHECK_CLOSE(track.parameters()[eBoundLoc0], -11., 7e0);
   BOOST_CHECK_CLOSE(track.parameters()[eBoundLoc1], -15., 6e0);
-  BOOST_CHECK_CLOSE(track.parameters()[eBoundPhi], 1e-5, 1e3);
-  BOOST_CHECK_CLOSE(track.parameters()[eBoundTheta], std::numbers::pi / 2,
-                    1e-3);
+  BOOST_CHECK_CLOSE(track.parameters()[eBoundDir0], 1e-5, 1e3);
+  BOOST_CHECK_CLOSE(track.parameters()[eBoundDir1], std::numbers::pi / 2, 1e-3);
   BOOST_CHECK_EQUAL(track.parameters()[eBoundQOverP], 1);
   BOOST_CHECK_CLOSE(track.parameters()[eBoundTime],
                     startParametersFit.parameters()[eBoundTime], 1e-6);
@@ -1036,9 +1037,8 @@ BOOST_AUTO_TEST_CASE(FindHoles) {
   // the created measurements differ in the randomness
   BOOST_CHECK_CLOSE(track.parameters()[eBoundLoc0], -11., 7e0);
   BOOST_CHECK_CLOSE(track.parameters()[eBoundLoc1], -15., 6e0);
-  BOOST_CHECK_CLOSE(track.parameters()[eBoundPhi], 1e-5, 1e3);
-  BOOST_CHECK_CLOSE(track.parameters()[eBoundTheta], std::numbers::pi / 2,
-                    1e-3);
+  BOOST_CHECK_CLOSE(track.parameters()[eBoundDir0], 1e-5, 1e3);
+  BOOST_CHECK_CLOSE(track.parameters()[eBoundDir1], std::numbers::pi / 2, 1e-3);
   BOOST_CHECK_EQUAL(track.parameters()[eBoundQOverP], 1);
   BOOST_CHECK_CLOSE(track.parameters()[eBoundTime],
                     startParametersFit.parameters()[eBoundTime], 1e-6);
@@ -1184,9 +1184,8 @@ BOOST_AUTO_TEST_CASE(Material) {
   // the created measurements differ in the randomness
   BOOST_CHECK_CLOSE(track.parameters()[eBoundLoc0], -11., 26e0);
   BOOST_CHECK_CLOSE(track.parameters()[eBoundLoc1], -15., 15e0);
-  BOOST_CHECK_CLOSE(track.parameters()[eBoundPhi], 1e-5, 1.1e3);
-  BOOST_CHECK_CLOSE(track.parameters()[eBoundTheta], std::numbers::pi / 2,
-                    2e-2);
+  BOOST_CHECK_CLOSE(track.parameters()[eBoundDir0], 1e-5, 1.1e3);
+  BOOST_CHECK_CLOSE(track.parameters()[eBoundDir1], std::numbers::pi / 2, 2e-2);
   BOOST_CHECK_EQUAL(track.parameters()[eBoundQOverP], 1);
   BOOST_CHECK_CLOSE(track.parameters()[eBoundTime],
                     startParametersFit.parameters()[eBoundTime], 1e-6);

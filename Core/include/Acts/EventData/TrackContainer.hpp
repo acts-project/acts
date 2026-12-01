@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "Acts/EventData/DynamicColumnInfo.hpp"
 #include "Acts/EventData/MultiTrajectory.hpp"
 #include "Acts/EventData/MultiTrajectoryBackendConcept.hpp"
 #include "Acts/EventData/TrackContainerBackendConcept.hpp"
@@ -275,6 +276,17 @@ class TrackContainer {
     return m_container->hasColumn_impl(key);
   }
 
+  /// Iterate over dynamic track columns in unspecified order.
+  /// @return An input range of DynamicColumnInfo. Keep the backend alive and
+  /// its column schema unchanged while using the range or its borrowed names.
+  detail::DynamicColumnInfoRange auto dynamicColumns() const
+    requires requires(const track_container_t& backend) {
+      { backend.dynamicColumns_impl() } -> detail::DynamicColumnInfoRange;
+    }
+  {
+    return container().dynamicColumns_impl();
+  }
+
   /// Helper function to make this track container match the dynamic columns of
   /// another one. This will only work if the track container supports this
   /// source, and depends on the implementation details of the dynamic columns
@@ -287,6 +299,8 @@ class TrackContainer {
     requires(!ReadOnly)
   {
     container().ensureDynamicColumns_impl(other.container());
+    trackStateContainer().ensureDynamicColumns_impl(
+        other.trackStateContainer());
   }
 
   /// @}

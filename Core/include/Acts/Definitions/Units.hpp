@@ -138,7 +138,7 @@ constexpr double mrad = 1e-3;
 /// Radian - native unit for angle
 constexpr double rad = 1.0;
 /// Degree - pi/180 radians
-constexpr double degree = std::numbers::pi / 180. / rad;
+constexpr double degree = std::numbers::pi / 180. * rad;
 /// Gigaelectronvolt - native unit for energy/mass/momentum
 constexpr double GeV = 1.0;
 /// Electronvolt - 1e-9 GeV
@@ -178,12 +178,12 @@ constexpr double mol = 1.0;
 ///        UnitConstants for details.
 namespace UnitLiterals {
 // define user literal functions for the given unit constant
-#define ACTS_DEFINE_UNIT_LITERAL(name)                       \
-  constexpr double operator""_##name(long double x) {        \
-    return ::Acts::UnitConstants::name * x;                  \
-  }                                                          \
-  constexpr double operator""_##name(unsigned long long x) { \
-    return ::Acts::UnitConstants::name * x;                  \
+#define ACTS_DEFINE_UNIT_LITERAL(name)                           \
+  constexpr double operator""_##name(long double x) {            \
+    return static_cast<double>(::Acts::UnitConstants::name * x); \
+  }                                                              \
+  constexpr double operator""_##name(unsigned long long x) {     \
+    return ::Acts::UnitConstants::name * static_cast<double>(x); \
   }
 ACTS_DEFINE_UNIT_LITERAL(fm)
 ACTS_DEFINE_UNIT_LITERAL(pm)

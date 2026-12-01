@@ -11,17 +11,19 @@
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/MagneticField/MagneticFieldProvider.hpp"
+#include "Acts/MagneticField/MagneticFieldQuery.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/FullBilloirVertexFitter.hpp"
-#include "Acts/Vertexing/HelicalTrackLinearizer.hpp"
 #include "Acts/Vertexing/IVertexFinder.hpp"
+#include "Acts/Vertexing/IVertexFitter.hpp"
 #include "Acts/Vertexing/ImpactPointEstimator.hpp"
 #include "Acts/Vertexing/TrackLinearizer.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
 
 #include <functional>
+#include <memory>
 
 namespace Acts {
 
@@ -54,8 +56,6 @@ namespace Acts {
 /// 5. Add vertex to vertexCollection
 /// 6. Repeat until no seedTracks are left or max. number of vertices found
 class IterativeVertexFinder final : public IVertexFinder {
-  using VertexFitter = FullBilloirVertexFitter;
-
  public:
   /// Configuration struct
   struct Config {
@@ -64,16 +64,25 @@ class IterativeVertexFinder final : public IVertexFinder {
     /// @param fitter Vertex fitter
     /// @param sfinder The seed finder
     /// @param est ImpactPointEstimator
-    Config(VertexFitter fitter, std::shared_ptr<IVertexFinder> sfinder,
-           ImpactPointEstimator est)
+    Config(std::shared_ptr<const IVertexFitter> fitter,
+           std::shared_ptr<IVertexFinder> sfinder, ImpactPointEstimator est)
         : vertexFitter(std::move(fitter)),
           seedFinder(std::move(sfinder)),
           ipEst(std::move(est)) {}
 
-    /// Vertex fitter
-    VertexFitter vertexFitter;
+    /// Construct with a Billoir fitter by value.
+    /// @param fitter Vertex fitter, moved into shared ownership
+    /// @param sfinder The seed finder
+    /// @param est ImpactPointEstimator
+    /// @deprecated Pass a shared_ptr<const IVertexFitter> instead.
+    [[deprecated("Pass a shared_ptr<const IVertexFitter> instead")]]
+    Config(FullBilloirVertexFitter fitter,
+           std::shared_ptr<IVertexFinder> sfinder, ImpactPointEstimator est);
 
-    /// Track linearizer
+    /// Shared ownership of the single-vertex fitter; must not be null.
+    std::shared_ptr<const IVertexFitter> vertexFitter;
+
+    /// Track linearizer using a reusable magnetic field query
     TrackLinearizer trackLinearizer;
 
     /// Vertex seed finder
@@ -129,7 +138,7 @@ class IterativeVertexFinder final : public IVertexFinder {
           const Acts::MagneticFieldContext& _magContext)
         : magContext(_magContext),
           ipState{field.makeCache(magContext)},
-          fieldCache(field.makeCache(magContext)) {}
+          fieldQuery(field, magContext) {}
 
     /// Reference to magnetic field context for vertex finding
     std::reference_wrapper<const Acts::MagneticFieldContext> magContext;
@@ -137,8 +146,8 @@ class IterativeVertexFinder final : public IVertexFinder {
     /// The IP estimator state
     ImpactPointEstimator::State ipState;
 
-    /// Cached magnetic field information for efficient access
-    MagneticFieldProvider::Cache fieldCache;
+    /// Field query; its provider and context must outlive this state
+    MagneticFieldQuery fieldQuery;
   };
 
   /// @brief Constructor for user-defined InputTrack type
