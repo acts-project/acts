@@ -19,7 +19,7 @@ namespace Acts::Experimental::detail {
 struct GbtsEdgeFrame final {
   /// Cosine and sine of the direction of the head edge in x-y
   float cosAngle{1};
-  float sinAngle{};
+  float sinAngle{0};
 
   /// @param x Global x
   /// @param y Global y
