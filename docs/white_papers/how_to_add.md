@@ -1,4 +1,4 @@
-# How to add a white paper
+@page white_paper_how_to_add How to add a white paper
 
 The white paper collection is managed through a configuration file that
 contains information on registered white papers. This configuration can be
@@ -13,51 +13,40 @@ should be a button toward the top right that says *Use this template*,
 which will allow you to create a copy of the template
 repository into a repository of your own.
 
-:::{tip}
-You can get started by creating a whitepaper repository using the template
+@note You can get started by creating a whitepaper repository using the template
 under your own account. However, when the document finalizes, consider
 moving it into the ACTS organization (`acts-project`), which helps
 management of documents.
-:::
 
 The project will immediately start building the basic default note with
 dummy content using GitHub Actions. You can now clone and start making
 changes to the document and compile locally.
 
-:::{tip}
-:name: latexmk-tip
-The easiest way to compile the document locally is `latexmk`. Simply running `latexmk`
+@anchor white_paper_latexmk_tip
+
+@note The easiest way to compile the document locally is `latexmk`. Simply running `latexmk`
 in the root directory will automatically compile the source code the right
 number of times. It will also run `biber` that generates the references from the
 example `references.bib` file. You don't have to use `latexmk`, but it's very
 convenient! The output file when using `latexmk` will be in a subfolder `build`
 of the root directory.
-:::
 
-:::{tip}
-The note template requires LuaLatex, which should be found in any default
+@note The note template requires LuaLatex, which should be found in any default
 LaTeX installations. `latexmk` is configured to use LuaLatex by default.
-:::
 
 ## Integrate with Overleaf
 
 [Overleaf](https://www.overleaf.com) is a convenient web-based LaTeX authoring tool. It has GitHub integration 🎉!
 
-:::{image} ../../figures/white_papers/overleaf_import_github.png
-:align: center
-:::
+@image html white_papers/overleaf_import_github.png
 
 You can then go to the *Menu* on the top right, and click on *GitHub* in the drawer menu to pull changes from GitHub, and to push changes that you made on Overleaf!
 
-:::{danger}
-Overleaf is not particularly good at handling merge conflicts, so try not to make changes on both GitHub and Overleaf.
-:::
+@warning Overleaf is not particularly good at handling merge conflicts, so try not to make changes on both GitHub and Overleaf.
 
 For the document to compile without errors on Overleaf, you will have to change the compiler to LuaLatex, by going to *Menu* in the top right, and changing the *Compiler* setting:
 
-:::{image} ../../figures/white_papers/overleaf_compiler.png
-:align: center
-:::
+@image html white_papers/overleaf_compiler.png
 
 ## Template repository structure
 
@@ -80,7 +69,7 @@ changed the content of the document.
 
 - `metadata.tex` and `abstract.tex` contain the document title, authors and
    abstract. Their content is consumed by the workflow described in
-   [](#whitepaper_index_update).
+   @ref whitepaper_index_update "Update the white paper overview".
 
    `metadata.tex` contains the two standard LaTeX commands:
 
@@ -101,24 +90,21 @@ changed the content of the document.
    \end{abstract}
    ```
 
-   :::{warning}
-   While LaTeX supports arbitrary content in the abstract, the index that lives in
+   @warning While LaTeX supports arbitrary content in the abstract, the index that lives in
    the documentation only supports basic math markup.
-   :::
 
 - `references.bib` contains an example reference in standard *bibtex* format, and
   is a good place to add any additional references that you want to cite in
   your document.
 
-- `latexmkrc` configures `latexmk` (see [here](#latexmk-tip))
+- `latexmkrc` configures `latexmk` (see @ref white_paper_latexmk_tip "local build instructions")
 
 - `theme` contains the overall theme of the document. You do not typically need
   to change anything in this folder.
 
-(whitepaper_index_update)=
-## Update the white paper overview
+## Update the white paper overview {#whitepaper_index_update}
 
-The white paper overview in this documentation [here](#white-paper-index) is
+The @ref white_papers "white paper overview" is
 automatically generated using a registry file and a script, both of which are
 located in the main ACTS repository under `docs`.
 
@@ -137,9 +123,7 @@ description = "This is a whitepaper example. It contains a number of example\npa
 
 `[[white_papers]]` indicates a white paper entry, while `[white_papers.metadata]` is a dictionary containing the metadata for that white paper.
 
-:::{note}
-`[white_papers.metadata]` is auto-generated!
-:::
+@note `[white_papers.metadata]` is auto-generated!
 
 To add a new white paper, simply add a new section at the bottom of the file:
 
@@ -152,44 +136,29 @@ slug = "another-whitepaper"
 Note that `slug` should be lower case, not contain spaces, and be unique.
 
 The script `docs/white_papers.py` is used to complete the metadata information
-for the white papers. To run it, you need to install the dependencies in
-`docs/requirements.txt` using `pip`.
-
-:::{tip}
-It is **strongly recommended** to use a [virtual
-environment](https://realpython.com/python-virtual-environments-a-primer/) for
-this purpose! For example, run
-
-```console
-$ python -m venv venv
-$ source venv/bin/activate
-```
-
-to create a local virtual environment, and then run the `pip` command above.
-:::
+for the white papers. Run it with `uv`, which installs the dependencies
+declared in the script.
 
 You also need the `convert` executable from
 [ImageMagick](https://imagemagick.org/) available on your `$PATH`.  You can
 then run
 
-```console
-$ python docs/old/white_papers.py pull --github-token "$GITHUB_TOKEN"
+```bash
+uv run docs/white_papers.py pull --github-token "$GITHUB_TOKEN"
 ```
 
-which will for each white_paper listed in `white_papers.toml`
+For each paper listed in `white_papers.toml`, the command will
 
 1. Download the most recent PDF of the document built by that repository's CI
 2. Save a PNG of the first page in `docs/figures/white_papers/`
 3. Download `metadata.tex` and `abstract.tex` from the repository, and parse
    them to extract the title, authors and abstract content.
 
-:::{important}
-Make sure to create a tag on GitHub before running this command! This is good
+@important Make sure to create a tag on GitHub before running this command! This is good
 for organizational purposes, but also allows directly linking to the PDF that
 is generated by the CI for that tag.
-:::
 
 Afterwards, the `white_papers.toml` should now contain updated information from
 all listed white papers. The `white_papers.toml` file is used to automatically
 generate a white paper index, that is then used by the regular documentation
-build, which you can read more about [here](#build_docs).
+build. See @ref building_acts "Building ACTS" for instructions.

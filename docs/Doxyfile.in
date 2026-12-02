@@ -787,6 +787,7 @@ INPUT                  = index.md \
                          groups \
                          @DOXYGEN_NOTEBOOK_DIR@ \
                          @DOXYGEN_WHITE_PAPERS@ \
+                         white_papers/how_to_add.md \
                          pages \
                          namespaces.dox \
                          experimental.md \
