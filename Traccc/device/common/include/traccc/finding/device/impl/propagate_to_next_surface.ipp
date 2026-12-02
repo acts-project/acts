@@ -75,6 +75,7 @@ TRACCC_HOST_DEVICE inline void propagate_to_next_surface(
 
   // Create propagator state
   typename propagator_t::state propagation(in_par, field_data, *det_data_ptr);
+  propagation.navigation().set_direction(payload.direction);
   propagation.set_particle(
       traccc::detail::correct_particle_hypothesis(cfg.ptc_hypothesis, in_par));
   propagation.stepping()
@@ -92,6 +93,8 @@ TRACCC_HOST_DEVICE inline void propagate_to_next_surface(
   // Momentum aborter
   typename detray::actor::momentum_aborter<scalar_t>::state
       momentum_aborter_state{};
+  // Perigee stopper (only acts during backward navigation)
+  typename detray::actor::perigee_stopper<algebra_t>::state stopper_state{};
   // CKF aborter
   typename ckf_aborter::state ckf_aborter_state{};
 
@@ -111,7 +114,7 @@ TRACCC_HOST_DEVICE inline void propagate_to_next_surface(
   // Notify the KF and material interaction only at the first propagation
   // initialization. For all subsequent initializations, they will have run
   // already on the previous step
-  updater_state.notify_on_initial(link.step == 0);
+  updater_state.notify_on_initial(payload.notify_on_initial && link.step == 0);
   momentum_aborter_state.min_pT(static_cast<scalar_t>(cfg.min_pT));
   momentum_aborter_state.min_p(static_cast<scalar_t>(cfg.min_p));
   ckf_aborter_state.min_step_length = cfg.min_step_length_for_next_surface;
@@ -119,8 +122,9 @@ TRACCC_HOST_DEVICE inline void propagate_to_next_surface(
 
   // Propagate to the next surface
   propagator.propagate(
-      propagation, detray::tie(aborter_state, updater_state, interactor_state,
-                               momentum_aborter_state, ckf_aborter_state));
+      propagation,
+      detray::tie(aborter_state, updater_state, interactor_state, stopper_state,
+                  momentum_aborter_state, ckf_aborter_state));
 
   // If a surface found, add the parameter for the next step
   if (ckf_aborter_state.success) {
