@@ -32,10 +32,18 @@ namespace Acts {
 ///
 /// Works in place; copy a track whose states are shared with other tracks.
 /// The track must come from one filter pass (Kalman fitter, CKF), not from
-/// joined tracklets or the GSF. Only the smoothed states and the summary
-/// change; the later filtered states keep the measurement, so a second
-/// rejection on the same track is not exact. The chi2 drops by the unbiased
-/// chi2 of the measurement.
+/// joined tracklets or the GSF. Tracks smoothed by a reverse filter have no
+/// smoothed middle states and fail.
+///
+/// Only the smoothed states and the summary change. The predicted and
+/// filtered states, their gains and per-state chi2 still include the
+/// measurement. This has two consequences:
+/// - A second rejection on the same track is not exact: it reads the
+///   correlations between the states from this stale filter history.
+/// - The chi2 drops by the unbiased chi2 of the measurement, but
+///   @ref calculateTrackQuantities sums the per-state chi2 again and only
+///   drops the measurement's own increment, not its effect on the later
+///   ones.
 ///
 /// The track parameters at the reference surface are not updated: they were
 /// extrapolated from a smoothed state and the transport is not stored.
