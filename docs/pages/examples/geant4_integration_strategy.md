@@ -8,25 +8,42 @@ generator decay trees. The first physics milestone is a particle that traverses
 detector material and leaves hits before undergoing its generator-prescribed
 decay, with its daughters subsequently transported by Geant4.
 
+## Integration status and review order
+
+As of 2 December 2026, persistent serial runs have landed on main. The next
+implementation review is the serial session and event-ownership refactor.
+The aggregate draft remains the end-to-end reference while the pieces land.
+
+| PR | State | Review scope and checks |
+| --- | --- | --- |
+| [#6375](https://github.com/acts-project/acts/pull/6375) | Merged 26 November | Reuses one Geant4 run across ACTS events. Run callbacks bracket the full run. |
+| [#6611](https://github.com/acts-project/acts/pull/6611) | Draft against `main`, `f38341cbf1` | Serial session and event ownership. 32 checks passed, four skipped, and the policy bot is pending. |
+| [#6597](https://github.com/acts-project/acts/pull/6597) | Aggregate draft against `main`; checks at `74b637323b` | End-to-end reference for native workers, HepMC3 decays, and ODD reconstruction. 32 checks passed, two skipped, macOS failed, and the policy bot is pending. |
+| [#6589](https://github.com/acts-project/acts/pull/6589) | Strategy draft | Design rationale and intended sequence. 33 checks passed, two skipped, and the policy bot is pending. |
+
+| Slice | Dependency | Acceptance checkpoint |
+| --- | --- | --- |
+| Serial session and event ownership | Ready for review in #6611 | Review the scoped action context and exception paths against the seeded equivalence result. |
+| HepMC3 decay graph and conversion | Can open directly against main | Test selected single-parent decay trees, units, proper time, four-momentum conservation, and default flat conversion for live and file input. |
+| ROOT direct-parent barcode I/O | Can open directly against main | Round-trip parent identities and read files written before the optional branches existed. |
+| Native Geant4 workers | Builds on #6611 | Exercise bounded handover, cancellation, startup, and shutdown with flat events. Resolve the macOS failure and compare outputs against serial transport. |
+| Prescribed decay transport | Needs the session and HepMC3 graph | Validate parent transport and daughter identities in serial mode, including suspended tracks. Repeat with workers once both pieces land. |
+| ODD integration and K-short validation | Needs transport and ancestry persistence | Reproduce the two-body, displaced-vertex, and reconstructed-mass plots from the split implementation. |
+
+
+The three macOS failures at `74b637323b` were in
+`Geant4NativeSimulationSession`, `Geant4NativeSimulationEmpty`, and
+`Geant4NativeSimulationStartupFailure`. Each aborted with
+`mutex lock failed: Invalid argument`. The cause remains under investigation.
+[macOS job log](https://github.com/acts-project/acts/actions/runs/46034750803/job/140627478117)
+
 ## Foundation and scope
 
-This development branch starts from
-[PR #6375](https://github.com/acts-project/acts/pull/6375), at commit
-`de8258c8597e166876e6f3cd97f9d238f8cf68c0`. Its persistent-run lifecycle is the
-foundation for subsequent changes. As checked on 24 November 2026, both #6375
-and [PR #6407](https://github.com/acts-project/acts/pull/6407) remain open.
-
-#6375 removes repeated run initialization between ACTS events and establishes
-explicit begin-run, process-event, and end-run operations. #6407 complements it
-with independent spawned processes and output merging. The former addresses
-per-event overhead and lifecycle; the latter increases event throughput while
-requiring a geometry copy in each worker. Incorporate #6407 after it lands,
-without making the decay work depend on multiprocessing.
-
-Keep this strategy and subsequent implementation commits above #6375. If its
-head changes, rebase the follow-up work onto the updated head. Once it merges,
-rebase only the follow-up commits onto upstream main so the PR's commits are not
-duplicated, particularly if it is squash-merged.
+The persistent-run lifecycle from #6375 provides begin-run, process-event,
+and end-run operations. It removes repeated initialization between ACTS events.
+A separate proposal uses spawned processes and merges their output, with one
+geometry copy per process. The decay work can proceed independently.
+[Multiprocessing PR #6407](https://github.com/acts-project/acts/pull/6407)
 
 The Examples adapter supports a persistent serial run and an opt-in Geant4
 master with native transport workers. Both accept generator-prescribed decay
@@ -171,8 +188,7 @@ machinery.
 
 ### Establish the persistent-run baseline
 
-Complete #6375 and benchmark the resulting integration before attributing
-remaining overhead to Geant4 transport. Compare a small detector and a complex
+Use the merged persistent-run implementation as the performance baseline. Compare a small detector and a complex
 geometry, low and realistic particle multiplicities, and constant and mapped
 magnetic fields. Record versions, physics settings, cuts, input, seeds, event
 counts, and hardware. Separate startup, run initialization, event conversion,
@@ -237,15 +253,9 @@ The throughput table uses the uninstrumented runs.
 
 ### Separate session and event ownership
 
-Extract lifecycle and event-result ownership, then introduce configurable action
-factories. Retain the serial execution contract and existing public defaults.
-Keep the change behavior-preserving and cover both simulation and material
-recording. A custom diagnostic action should be installable without editing the
-central algorithm, and must not bypass truth or hit bookkeeping.
-
-Acceptance requires unchanged particle and hit output for fixed inputs and
-seeds, explicit thread-affinity failures, safe event-result extraction, and
-cleanup tests. This is the first implementation step after the baseline.
+Custom Examples actions that used the shared event store now obtain the active
+event through a scoped context. The Core API is unchanged. The serial slice
+covers simulation and material recording. [PR #6611](https://github.com/acts-project/acts/pull/6611)
 
 The serial implementation reads the particle collection in the ACTS algorithm.
 Its [simulation session](../../../Examples/Algorithms/Geant4/src/SimulationSession.hpp)
@@ -272,6 +282,8 @@ over 160 events. Rerunning telescope events 12–14 separately reproduced all
 test reproduced all 60 material tracks both across builds and across event
 partitions. The lifecycle, event-context, session-reuse, ordered-action and
 sensitive-surface-mapping C++ tests passed on Linux.
+
+All five focused CTests passed on Linux with Geant4 11.4.3, including exception cleanup, step-limit restoration, shared-handle reuse, action ordering, and event-output isolation. A comparison against `main` at `73c635289e` used the same seed and four-plane telescope for 12 events, with eight incident muons per event and a separate geantino material run. All 82 ROOT branches matched bit for bit across the particle records, 391 simulated hits, and 96 material tracks. [Validation details](https://github.com/acts-project/acts/pull/6611)
 
 ### Validate the complete quasi-stable workflow
 
@@ -323,7 +335,7 @@ median dipion mass of 497.81 MeV/c², with the central 68% between 495.07 and
 500.52 MeV/c². The median 3D distance to the simulated decay vertex was
 0.14 mm. All matched pairs enter the plot without a mass or radius cut.
 
-![Dipion mass from the two fitted tracks and reconstructed decay radius](figures/ks-reconstruction.png)
+![Dipion mass from the two fitted tracks and reconstructed decay radius](../../figures/ks-reconstruction.png)
 
 An independent gun sample contained 4,000 kaons at each of 0.5, 2 and
 5 GeV/c. Pythia8 sampled the lifetime and generated the decay in each
@@ -334,7 +346,7 @@ Two-body kinematics gives 205.9716 MeV/c using the PDG masses. Pythia used
 497.610 MeV/c² for the kaon and 139.570 MeV/c² for the pion. The small forward
 excess (6,102 of 12,000 positive pions) is already present in the HepMC sample.
 
-![Pion momenta, invariant-mass difference and decay angle at creation](figures/ks-kinematics.png)
+![Pion momenta, invariant-mass difference and decay angle at creation](../../figures/ks-kinematics.png)
 
 The gun's mean proper flight length, measured from the Geant4 vertices and
 kaon boost, was 26.83 ± 0.24 mm (statistical). The PDG value is 26.844 mm.
@@ -345,7 +357,7 @@ a cooling pipe. The dipion invariant mass was preserved for all five.
 [PDG neutral kaon properties](https://pdg.lbl.gov/2025/tables/rpp2025-tab-mesons-strange.pdf)
 and [charged pion properties](https://pdg.lbl.gov/2025/tables/rpp2025-tab-mesons-light.pdf).
 
-![Proper-flight-length distribution and vertex shifts in detector material](figures/ks-flight.png)
+![Proper-flight-length distribution and vertex shifts in detector material](../../figures/ks-flight.png)
 
 To reproduce the three figures, use an ACTS Examples build with ODD, ROOT,
 Pythia8, HepMC3 and multithreaded Geant4 with its physics datasets.
