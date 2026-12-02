@@ -151,9 +151,9 @@ class GbtsGraphBuilder {
     /// Incoming edge count below which a node is accepted without a tau match.
     std::uint32_t matchBeforeCreateMaxEdges = 2;
 
-    /// Deepest `GbtsLayerDescription::barrelDepth` whose nodes are cut against the z0
-    /// histogram of their outer neighbourhood and whose isolated nodes are
-    /// skipped. A negative value disables the cut.
+    /// Deepest `GbtsLayerDescription::barrelDepth` whose nodes are cut against
+    /// the z0 histogram of their outer neighbourhood and whose isolated nodes
+    /// are skipped. A negative value disables the cut.
     std::int32_t z0HistogramMaxDepth = 0;
 
     /// Deepest `GbtsLayerDescription::barrelDepth` to which `matchBeforeCreate`

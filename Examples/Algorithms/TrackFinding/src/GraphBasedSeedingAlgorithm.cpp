@@ -37,8 +37,8 @@ namespace ActsExamples {
 namespace {
 
 /// Fill the tau ratio tolerances of the layer pairs. A pair is widened by
-/// `tauRatioCorr` if it skips a layer with a barrel depth, or, as an outer pair,
-/// if it leaves those layers. A pair with a strip layer is widened by
+/// `tauRatioCorr` if it skips a layer with a barrel depth, or, as an outer
+/// pair, if it leaves those layers. A pair with a strip layer is widened by
 /// `tauRatioCorrStrip` on top.
 void assignTauRatioCuts(
     std::vector<Acts::Experimental::GbtsLayerConnection> &connections,
