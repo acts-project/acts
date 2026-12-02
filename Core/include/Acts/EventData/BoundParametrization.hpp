@@ -452,6 +452,7 @@ class BoundParametrization {
   }
 
   /// Derivative of global unit direction with respect to direction coordinates.
+  /// @see @ref canonical-direction-jacobians
   /// @tparam Derived Eigen vector, map or expression type
   /// @param parameters Bound coordinates
   /// @return A 3x2 Jacobian (rank deficient at the poles)
@@ -466,6 +467,7 @@ class BoundParametrization {
   /// Derivative of global direction at coordinates encoded from a unit vector.
   /// Avoids re-encoding angles and evaluating trigonometric functions in
   /// surface and propagation Jacobians.
+  /// @see @ref canonical-direction-jacobians
   /// @param direction Global unit direction
   /// @return A 3x2 Jacobian; at an exact pole uses the encoding convention phi = 0
   /// @pre Direction is finite and normalized (asserted).
@@ -478,6 +480,7 @@ class BoundParametrization {
 
   /// Derivative of encoding evaluated at a global unit direction.
   /// Includes the tangent projection, without computing a normalization factor.
+  /// @see @ref canonical-direction-jacobians
   /// @param direction Global unit direction
   /// @param minTransverse Minimum transverse fraction for acceptable conditioning
   /// @return A 2x3 Jacobian or @ref BoundParametrizationError::SingularDirection at or below the conditioning threshold
@@ -492,6 +495,7 @@ class BoundParametrization {
   }
 
   /// Derivative of encoding with respect to a global Cartesian direction.
+  /// @see @ref canonical-direction-jacobians
   /// @param direction Nonzero global direction; need not be normalized
   /// @param minTransverse Minimum transverse fraction for acceptable conditioning
   /// @return A 2x3 Jacobian including the derivative of normalization
