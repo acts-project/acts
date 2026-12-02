@@ -48,6 +48,7 @@ class GbtsBinConnectionTool {
     /// Symmeterize bin connection table
     bool doSymmetrization = false;
     /// Minimum probability cut applied to bin transitions, -1 keeps them all
+    /// Minimum probability cut applied to bin transitions
     float probThreshold = 1e-4f;
   };
 

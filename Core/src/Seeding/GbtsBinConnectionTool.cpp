@@ -72,9 +72,7 @@ std::vector<GbtsBinConnection> GbtsBinConnectionTool::createConnectionTable()
     const float probability = static_cast<float>(nTransitions) /
                               static_cast<float>(binTotals.at(binPair.first));
 
-    const bool passCut = (m_cfg.probThreshold == -1)
-                             ? (probability != 0)
-                             : (probability >= m_cfg.probThreshold);
+    const bool passCut = probability >= m_cfg.probThreshold;
 
     if (passCut) {
       tempPairs.emplace(binPair);
@@ -125,18 +123,12 @@ std::optional<GbtsExperimentLayerId> GbtsBinConnectionTool::mirroredLayer(
 
   const auto& layer = m_cfg.detectorGeometry[layerIndex];
 
-  bool switchedMinZ{};
-  bool switchedMaxZ{};
-
-  bool sameMaxR{};
-  bool sameMinR{};
-
   for (const auto& switchedLayer : m_cfg.detectorGeometry) {
-    switchedMinZ = (switchedLayer.minZ == -layer.maxZ);
-    switchedMaxZ = (switchedLayer.maxZ == -layer.minZ);
+    const bool switchedMinZ = (switchedLayer.minZ == -layer.maxZ);
+    const bool switchedMaxZ = (switchedLayer.maxZ == -layer.minZ);
 
-    sameMaxR = (switchedLayer.maxR == layer.maxR);
-    sameMinR = (switchedLayer.minR == layer.minR);
+    const bool sameMaxR = (switchedLayer.maxR == layer.maxR);
+    const bool sameMinR = (switchedLayer.minR == layer.minR);
 
     if (switchedMinZ && switchedMaxZ && sameMaxR && sameMinR) {
       return switchedLayer.gbtsId;

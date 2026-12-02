@@ -67,10 +67,10 @@ class GbtsGeometry final {
   /// @return The layer's index, or nullopt if this geometry has no such layer
   std::optional<GbtsLayerIndex> layerIndex(GbtsExperimentLayerId id) const;
 
-  /// Get the eta bin a hit on a layer falls into
-  /// @param idx Index of the layer the hit is on
-  /// @param z Global z of the hit
-  /// @param r Transverse radius of the hit
+  /// Get the eta bin a point on a layer falls into
+  /// @param idx Index of the layer the point is on
+  /// @param z Global z
+  /// @param r Transverse radius
   /// @return The index of the bin inside that layer
   std::uint32_t etaBin(GbtsLayerIndex idx, float z, float r) const;
 
