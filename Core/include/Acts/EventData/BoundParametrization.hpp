@@ -294,7 +294,7 @@ class BoundParametrization {
     }
 
    private:
-    /// Transverse norm sqrt(x^2 + y^2) without spurious over- or underflow.
+    /// Transverse norm @f$\sqrt{x^2+y^2}@f$ without spurious over- or underflow.
     /// Uses the direct formula whenever the sum of squares is a normal number,
     /// which matches VectorHelpers::perp, and std::hypot otherwise. Both keep
     /// the relative accuracy of the transverse components near the poles.
@@ -422,7 +422,7 @@ class BoundParametrization {
   /// Global azimuthal direction angle.
   /// @tparam Derived Eigen vector, map or expression type
   /// @param parameters Bound coordinates
-  /// @return Global phi in radians, preserving the stored canonical convention
+  /// @return Global azimuth @f$\phi@f$ in radians, preserving the stored canonical convention
   /// @pre Direction coordinates are finite (asserted).
   template <typename Derived>
   double phi(const Eigen::MatrixBase<Derived>& parameters) const {
@@ -432,7 +432,7 @@ class BoundParametrization {
   /// Global polar direction angle.
   /// @tparam Derived Eigen vector, map or expression type
   /// @param parameters Bound coordinates
-  /// @return Global theta in radians
+  /// @return Global polar angle @f$\theta@f$ in radians
   /// @pre Direction coordinates are finite (asserted).
   template <typename Derived>
   double theta(const Eigen::MatrixBase<Derived>& parameters) const {
@@ -441,9 +441,9 @@ class BoundParametrization {
 
   /// Encode a global direction into the two direction coordinates.
   /// @param direction Nonzero global direction; normalization is ignored
-  /// @return Direction coordinates with phi in [-pi, pi], zero at an exact pole
+  /// @return Direction coordinates with @f$\phi \in [-\pi,\pi]@f$ and @f$\phi=0@f$ at an exact pole
   /// @note Preserves atan2's signed endpoint convention. Use canonicalize()
-  /// when the half-open canonical interval [-pi, pi) is required.
+  /// when the half-open canonical interval @f$[-\pi,\pi)@f$ is required.
   /// @pre Direction is finite and nonzero, with a representable norm (asserted).
   Vector2 directionCoordinates(const Vector3& direction) const {
     return visit([&](const auto& chart) {
@@ -455,7 +455,7 @@ class BoundParametrization {
   /// @see @ref canonical-direction-jacobians
   /// @tparam Derived Eigen vector, map or expression type
   /// @param parameters Bound coordinates
-  /// @return A 3x2 Jacobian (rank deficient at the poles)
+  /// @return A @f$3 \times 2@f$ Jacobian (rank deficient at the poles)
   /// @pre Direction coordinates are finite (asserted).
   template <typename Derived>
   Matrix<3, 2> directionJacobian(
@@ -469,7 +469,7 @@ class BoundParametrization {
   /// surface and propagation Jacobians.
   /// @see @ref canonical-direction-jacobians
   /// @param direction Global unit direction
-  /// @return A 3x2 Jacobian; at an exact pole uses the encoding convention phi = 0
+  /// @return A @f$3 \times 2@f$ Jacobian; at an exact pole uses the encoding convention @f$\phi=0@f$
   /// @pre Direction is finite and normalized (asserted).
   Matrix<3, 2> directionJacobianFromUnitDirection(
       const Vector3& direction) const {
@@ -483,9 +483,9 @@ class BoundParametrization {
   /// @see @ref canonical-direction-jacobians
   /// @param direction Global unit direction
   /// @param minTransverse Minimum transverse fraction for acceptable conditioning
-  /// @return A 2x3 Jacobian or @ref BoundParametrizationError::SingularDirection at or below the conditioning threshold
+  /// @return A @f$2 \times 3@f$ Jacobian or @ref BoundParametrizationError::SingularDirection at or below the conditioning threshold
   /// @pre Direction is finite and normalized (asserted).
-  /// @pre minTransverse is finite and in [0, 1) (asserted).
+  /// @pre @p minTransverse lies in @f$[0,1)@f$ (asserted).
   Result<Matrix<2, 3>> directionCoordinatesJacobianFromUnitDirection(
       const Vector3& direction, double minTransverse = 1e-12) const {
     return visit([&](const auto& chart) {
@@ -498,10 +498,10 @@ class BoundParametrization {
   /// @see @ref canonical-direction-jacobians
   /// @param direction Nonzero global direction; need not be normalized
   /// @param minTransverse Minimum transverse fraction for acceptable conditioning
-  /// @return A 2x3 Jacobian including the derivative of normalization
+  /// @return A @f$2 \times 3@f$ Jacobian including the derivative of normalization
   /// @pre Direction is finite and nonzero, with a representable norm (asserted).
   /// @note Returns @ref BoundParametrizationError::SingularDirection at a pole or below the conditioning threshold.
-  /// @pre minTransverse is finite and in [0, 1) (asserted).
+  /// @pre @p minTransverse lies in @f$[0,1)@f$ (asserted).
   Result<Matrix<2, 3>> directionCoordinatesJacobian(
       const Vector3& direction, double minTransverse = 1e-12) const {
     return visit([&](const auto& chart) {
@@ -515,7 +515,7 @@ class BoundParametrization {
   /// @param parameters Bound coordinates, required to be canonical and finite
   /// @param minTransverse Minimum transverse fraction
   /// @return True inside the differentiable chart domain
-  /// @pre minTransverse is finite and in [0, 1) (asserted).
+  /// @pre @p minTransverse lies in @f$[0,1)@f$ (asserted).
   template <typename Derived>
   bool isInDomain(const Eigen::MatrixBase<Derived>& parameters,
                   double minTransverse = 1e-12) const {
@@ -524,13 +524,14 @@ class BoundParametrization {
     });
   }
 
-  /// Validate storage values and optional canonical ranges and eta acceptance.
-  /// This is separate from derivative conditioning: valid values include poles.
+  /// Validate storage values and optional canonical ranges and pseudorapidity
+  /// acceptance. This is separate from derivative conditioning: valid values
+  /// include poles.
   /// @tparam Derived Eigen vector, map or expression type
   /// @param parameters Bound coordinates
   /// @param validateCoordinateRange Whether to check canonical coordinate ranges
-  /// @param epsilon Numerical tolerance for ranges and eta acceptance
-  /// @param maxAbsEta Maximum absolute global pseudorapidity
+  /// @param epsilon Numerical tolerance for ranges and pseudorapidity acceptance
+  /// @param maxAbsEta Maximum absolute global pseudorapidity @f$|\eta|@f$
   /// @return Whether all values satisfy the requested checks
   template <typename Derived>
   bool isValid(
@@ -578,8 +579,8 @@ class BoundParametrization {
 
   /// Canonicalize a state and transform its covariance into the same basis.
   /// With @f$J@f$ from @ref canonicalizationJacobian, the covariance becomes
-  /// @f$C^{\prime}=J C J^{T}@f$. Folding reverses the sign of the theta
-  /// cross terms and preserves the theta variance.
+  /// @f$C^{\prime}=J C J^{T}@f$. Folding reverses the sign of the @f$\theta@f$
+  /// cross terms and preserves the @f$\theta@f$ variance.
   /// @tparam Derived Eigen vector, map or expression type
   /// @tparam Covariance Eigen covariance matrix or map type
   /// @param parameters Original bound coordinates
@@ -616,11 +617,11 @@ class BoundParametrization {
     });
   }
 
-  /// Coordinate residual lhs - rhs, respecting this parametrization's topology.
+  /// Coordinate residual @f$\vec{x}_L-\vec{x}_R@f$, respecting this parametrization's topology.
   /// @tparam Left Left Eigen vector or map type
   /// @tparam Right Right Eigen vector or map type
-  /// @param lhs Left bound coordinates
-  /// @param rhs Right bound coordinates
+  /// @param lhs Left bound coordinates @f$\vec{x}_L@f$
+  /// @param rhs Right bound coordinates @f$\vec{x}_R@f$
   /// @return Residual suitable for a small filtering/smoothing update
   /// @pre Inputs and arithmetic results are finite (asserted).
   template <typename Left, typename Right>
@@ -641,7 +642,7 @@ class BoundParametrization {
   /// @param measured Measured coordinates in the subspace
   /// @param predicted Bound coordinates
   /// @param indices Bound index of each measured coordinate, without duplicates
-  /// @return Subspace residual measured - predicted
+  /// @return Measured minus predicted coordinates in the selected subspace, with angular residuals wrapped
   /// @pre The residual is finite (asserted), which implies finite measured and
   /// predicted coordinates in the subspace.
   template <typename Measured, typename Predicted, typename Indices>

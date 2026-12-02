@@ -32,13 +32,13 @@ Vector3 directionFromBoundParameters(
 
 /// Check if a bound vector is valid. This checks the following:
 /// - All values are finite
-/// - (optionally) The phi value is in the range [-pi, pi)
-/// - (optionally) The theta value is in the range [0, pi]
+/// - (optionally) @f$\phi \in [-\pi,\pi)@f$
+/// - (optionally) @f$\theta \in [0,\pi]@f$
 ///
 /// @param v The bound vector to check
-/// @param validateAngleRange If true, the phi and theta values are range checked
+/// @param validateAngleRange If true, the ranges of @f$\phi@f$ and @f$\theta@f$ are checked
 /// @param epsilon The epsilon to use for the checks
-/// @param maxAbsEta The maximum allowed eta value
+/// @param maxAbsEta Maximum allowed @f$|\eta|@f$
 ///
 /// @return True if the bound vector is valid
 /// @deprecated Use BoundParametrization::isValid instead.
