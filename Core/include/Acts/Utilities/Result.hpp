@@ -9,28 +9,141 @@
 #pragma once
 
 #include <concepts>
-#include <optional>
-#include <sstream>
+#include <exception>
+#include <expected>
+#include <format>
+#include <functional>
+#include <memory>
+#include <stdexcept>
 #include <system_error>
 #include <type_traits>
 #include <utility>
-#include <variant>
 
 namespace Acts {
+
+template <typename T, typename E = std::error_code>
+class Result;
+
+namespace detail {
+
+template <typename T, typename E>
+void checkResultValue(const std::expected<T, E>& result) {
+  if (result.has_value()) {
+    return;
+  }
+  if constexpr (std::same_as<E, std::error_code>) {
+    const auto& error = result.error();
+    throw std::runtime_error(
+        std::format("Value called on error value: {}: {} [{}]",
+                    error.category().name(), error.message(), error.value()));
+  } else {
+    throw std::runtime_error("Value called on error value");
+  }
+}
+
+decltype(auto) checkedResultError(auto& result) noexcept {
+  if (result.has_value()) {
+    std::terminate();
+  }
+  return result.error();
+}
+
+// Share the four expected operations across value and void results. Only the
+// adapters cross the boundary between std::expected and Acts::Result.
+class ResultOperations {
+  template <typename T, typename E>
+  static Result<T, E> wrap(std::expected<T, E>&& result) {
+    return Result<T, E>(std::move(result));
+  }
+
+  static auto unwrapCallback(auto&& callable) {
+    return [&callable](auto&&... args) {
+      return std::invoke(std::forward<decltype(callable)>(callable),
+                         std::forward<decltype(args)>(args)...)
+          .m_expected;
+    };
+  }
+
+  template <typename Self, typename F>
+  static constexpr bool valueInvocable = [] {
+    using T = typename std::remove_cvref_t<Self>::ValueType;
+    if constexpr (std::is_void_v<T>) {
+      return std::invocable<F>;
+    } else {
+      return std::invocable<F, decltype(*std::declval<Self>().m_expected)>;
+    }
+  }();
+
+ public:
+  /// Map a successful value. A reference returned by the callable is copied
+  /// into the result. For a void result, the callable takes no arguments.
+  template <typename Self, typename F>
+    requires(valueInvocable<Self, F>)
+  auto transform(this Self&& self, F&& callable) {
+    return wrap(
+        std::forward<Self>(self).m_expected.transform([&](auto&&... args) {
+          return std::invoke(std::forward<F>(callable),
+                             std::forward<decltype(args)>(args)...);
+        }));
+  }
+
+  /// Chain a callable returning an Acts::Result with the same error type.
+  template <typename Self, typename F>
+    requires(valueInvocable<Self, F>)
+  auto and_then(this Self&& self, F&& callable) {
+    return wrap(std::forward<Self>(self).m_expected.and_then(
+        unwrapCallback(std::forward<F>(callable))));
+  }
+
+  /// Recover from an error with an Acts::Result of the same value type.
+  template <typename Self, typename F>
+    requires std::invocable<F,
+                            decltype(std::declval<Self>().m_expected.error())>
+  auto or_else(this Self&& self, F&& callable) {
+    return wrap(std::forward<Self>(self).m_expected.or_else(
+        unwrapCallback(std::forward<F>(callable))));
+  }
+
+  /// Map the error while propagating a successful value.
+  template <typename Self, typename F>
+    requires std::invocable<F,
+                            decltype(std::declval<Self>().m_expected.error())>
+  auto transform_error(this Self&& self, F&& callable) {
+    return wrap(std::forward<Self>(self).m_expected.transform_error(
+        std::forward<F>(callable)));
+  }
+};
+
+}  // namespace detail
 
 /// Class which encapsulates either a valid result, or an error
 /// @tparam T The valid result value
 /// @tparam E The error, defaults to `std::error_code`
 ///
-template <typename T, typename E = std::error_code>
-class [[nodiscard]] Result {
-  /// Private constructor which accepts an external variant.
-  /// This is used by the factory static methods to set up
-  /// the variant unambiguously in all cases.
-  explicit Result(std::variant<T, E>&& var) : m_var(std::move(var)) {}
+template <typename T, typename E>
+class [[nodiscard]] Result : public detail::ResultOperations {
+  friend class detail::ResultOperations;
+
+  explicit Result(std::expected<T, E>&& result)
+      : m_expected(std::move(result)) {}
+
+  template <typename Tag, typename U>
+  Result(Tag tag, U&& value) noexcept(
+      std::is_nothrow_constructible_v<std::expected<T, E>, Tag, U&&>)
+      : m_expected(tag, std::forward<U>(value)) {}
 
   template <typename U>
   using Alternative = std::conditional_t<std::is_convertible_v<U, T>, T, E>;
+
+  template <typename U>
+  using ExpectedInput =
+      std::conditional_t<std::is_convertible_v<U, T>, T, std::unexpected<E>>;
+
+  template <typename U>
+  static ExpectedInput<U> toExpectedInput(U&& value) noexcept(
+      noexcept(ExpectedInput<U>(Alternative<U>{std::forward<U>(value)}))) {
+    return ExpectedInput<U>(Alternative<U>{std::forward<U>(value)});
+  }
 
   template <typename U>
   static constexpr bool canConvert =
@@ -58,7 +171,8 @@ class [[nodiscard]] Result {
   /// @param other The other result instance to move from
   Result(Result<T, E>&& other) = default;
 
-  /// Move assignment is allowed
+  /// Move assignment requires at least one nothrow move-constructible
+  /// alternative.
   /// @param other The other result instance, rvalue reference
   /// @return The assigned instance
   Result<T, E>& operator=(Result<T, E>&& other) = default;
@@ -71,19 +185,20 @@ class [[nodiscard]] Result {
   template <typename U>
     requires(canConvert<U>)
   // NOLINTNEXTLINE(google-explicit-constructor)
-  Result(U value) noexcept(noexcept(std::variant<T, E>{
-      Alternative<U>{std::move(value)}}))
-      : m_var(Alternative<U>{std::move(value)}) {}
+  Result(U value) noexcept(
+      noexcept(std::expected<T, E>(toExpectedInput(std::move(value)))))
+      : m_expected(toExpectedInput(std::move(value))) {}
 
   /// Assign a value or error using the same conversion rules as construction.
   /// @tparam U The input type
   /// @param value The value or error
   /// @return The assigned result
   template <typename U>
-    requires(canConvert<U>)
-  Result& operator=(U value) noexcept(noexcept(m_var = Alternative<U>{
-                                                   std::move(value)})) {
-    m_var = Alternative<U>{std::move(value)};
+    requires(canConvert<U> &&
+             std::is_assignable_v<std::expected<T, E>&, ExpectedInput<U>>)
+  Result& operator=(U value) noexcept(
+      noexcept(m_expected = toExpectedInput(std::move(value)))) {
+    m_expected = toExpectedInput(std::move(value));
     return *this;
   }
 
@@ -91,83 +206,85 @@ class [[nodiscard]] Result {
   /// @param value The valid value to assign. Will not be converted to E.
   /// @return Initialized result object
   static Result<T, E> success(T value) {
-    return Result<T, E>(
-        std::variant<T, E>{std::in_place_index<0>, std::move(value)});
+    return Result(std::in_place, std::move(value));
   }
 
   /// Static helper factory which forces assignment as an error.
   /// @param error The error to assign. Will not be converted to T.
   /// @return Initialized result object
   static Result<T, E> failure(E error) {
-    return Result<T, E>(
-        std::variant<T, E>{std::in_place_index<1>, std::move(error)});
+    return Result(std::unexpect, std::move(error));
   }
 
   /// Checks whether this result contains a valid value, and no error.
   /// @return bool Whether result contains an error or not.
-  bool ok() const noexcept { return m_var.index() == 0; }
+  bool ok() const noexcept { return m_expected.has_value(); }
 
-  /// Returns a reference into the variant to the valid value.
+  /// Returns a reference to the valid value.
   /// @note If `!res.ok()`, this method will abort (noexcept)
-  /// @return Reference to value stored in the variant.
-  T& operator*() noexcept { return std::get<T>(m_var); }
+  /// @return Reference to value stored in the result.
+  T& operator*() noexcept { return value(); }
 
-  /// Returns a reference into the variant to the valid value.
+  /// Returns a reference to the valid value.
   /// @note If `!res.ok()`, this method will abort (noexcept)
-  /// @return Reference to value stored in the variant.
-  const T& operator*() const noexcept { return std::get<T>(m_var); }
+  /// @return Reference to value stored in the result.
+  const T& operator*() const noexcept { return value(); }
 
   /// Allows to access members of the stored object with `res->foo`
   /// similar to `std::optional`.
   /// @note If `!res.ok()`, this method will abort (noexcept)
-  /// @return Pointer to value stored in the variant.
-  T* operator->() noexcept { return &std::get<T>(m_var); }
+  /// @return Pointer to value stored in the result.
+  T* operator->() noexcept { return std::addressof(value()); }
 
   /// Allows to access members of the stored object with `res->foo`
   /// similar to `std::optional`.
   /// @note If `!res.ok()`, this method will abort (noexcept)
-  /// @return Pointer to value stored in the variant.
-  const T* operator->() const noexcept { return &std::get<T>(m_var); }
+  /// @return Pointer to value stored in the result.
+  const T* operator->() const noexcept { return std::addressof(value()); }
 
   /// Returns a reference to the error stored in the result.
   /// @note If `res.ok()` this method will abort (noexcept)
   /// @return Reference to the error
-  E& error() & noexcept { return std::get<E>(m_var); }
+  E& error() & noexcept { return detail::checkedResultError(m_expected); }
 
   /// Returns a reference to the error stored in the result.
   /// @note If `res.ok()` this method will abort (noexcept)
   /// @return Reference to the error
-  const E& error() const& noexcept { return std::get<E>(m_var); }
+  const E& error() const& noexcept {
+    return detail::checkedResultError(m_expected);
+  }
 
   /// Returns the error by-value.
   /// @note If `res.ok()` this method will abort (noexcept)
   /// @return The error
-  E error() && noexcept { return std::move(std::get<E>(m_var)); }
+  E error() && noexcept {
+    return std::move(detail::checkedResultError(m_expected));
+  }
 
   /// Retrieves the valid value from the result object.
   /// @note This is the lvalue version, returns a reference to the value
   /// @return The valid value as a reference
   T& value() & {
-    checkValueAccess();
-    return std::get<T>(m_var);
+    detail::checkResultValue(m_expected);
+    return *m_expected;
   }
 
   /// Retrieves the valid value from the result object.
   /// @note This is the lvalue version, returns a reference to the value
   /// @return The valid value as a reference
   const T& value() const& {
-    checkValueAccess();
-    return std::get<T>(m_var);
+    detail::checkResultValue(m_expected);
+    return *m_expected;
   }
 
   /// @cond
   /// Retrieves the valid value from the result object.
   /// @note This is the rvalue version, returns the value
-  /// by-value and moves out of the variant.
+  /// by-value and moves out of the result.
   /// @return The valid value by value (moved)
   T value() && {
-    checkValueAccess();
-    return std::move(std::get<T>(m_var));
+    detail::checkResultValue(m_expected);
+    return std::move(*m_expected);
   }
   /// @endcond
 
@@ -209,124 +326,8 @@ class [[nodiscard]] Result {
   }
   /// @endcond
 
-  /// Transforms the value contained in this result.
-  ///
-  /// Applying a function `f` to a valid value `x` returns `f(x)`, while
-  /// applying `f` to an invalid value returns another invalid value.
-  ///
-  /// @param[in] callable The transformation function to apply.
-  /// @note This is the lvalue version.
-  /// @note This functions is `fmap` on the functor in `A` of `Result<A, E>`.
-  /// @return The modified valid value if exists, or an error otherwise.
-  template <typename C>
-  auto transform(C&& callable) const&
-    requires std::invocable<C, const T&>
-  {
-    using CallableReturnType = decltype(std::declval<C>()(std::declval<T>()));
-    using R = Result<std::decay_t<CallableReturnType>, E>;
-    if (ok()) {
-      return R::success(callable(value()));
-    } else {
-      return R::failure(error());
-    }
-  }
-
-  /// Transforms the value contained in this result.
-  ///
-  /// Applying a function `f` to a valid value `x` returns `f(x)`, while
-  /// applying `f` to an invalid value returns another invalid value.
-  ///
-  /// @param[in] callable The transformation function to apply.
-  /// @note This is the rvalue version.
-  /// @note This functions is `fmap` on the functor in `A` of `Result<A, E>`.
-  /// @return The modified valid value if exists, or an error otherwise.
-  template <typename C>
-  auto transform(C&& callable) &&
-    requires std::invocable<C, T&&>
-  {
-    using CallableReturnType = decltype(std::declval<C>()(std::declval<T>()));
-    using R = Result<std::decay_t<CallableReturnType>, E>;
-    if (ok()) {
-      return R::success(callable(std::move(*this).value()));
-    } else {
-      return R::failure(std::move(*this).error());
-    }
-  }
-
-  /// Bind a function to this result monadically.
-  ///
-  /// This function takes a function `f` and, if this result contains a valid
-  /// value `x`, returns `f(x)`. If the type of `x` is `T`, then `f` is
-  /// expected to accept type `T` and return `Result<U>`. In this case,
-  /// `transform` would return the unhelpful type `Result<Result<U>>`, so
-  /// `and_then` strips away the outer layer to return `Result<U>`. If the
-  /// value is invalid, this returns an invalid value in `Result<U>`.
-  ///
-  /// @param[in] callable The transformation function to apply.
-  /// @note This is the lvalue version.
-  /// @note This functions is `>>=` on the functor in `A` of `Result<A, E>`.
-  /// @return The modified valid value if exists, or an error otherwise.
-  template <typename C>
-  auto and_then(C&& callable) const&
-    requires std::invocable<C, const T&>
-  {
-    using R = decltype(std::declval<C>()(std::declval<T>()));
-
-    static_assert(std::same_as<typename R::ErrorType, ErrorType>,
-                  "bind must take a callable with the same error type");
-
-    if (ok()) {
-      return callable(value());
-    } else {
-      return R::failure(error());
-    }
-  }
-
-  /// Bind a function to this result monadically.
-  ///
-  /// This function takes a function `f` and, if this result contains a valid
-  /// value `x`, returns `f(x)`. If the type of `x` is `T`, then `f` is
-  /// expected to accept type `T` and return `Result<U>`. In this case,
-  /// `transform` would return the unhelpful type `Result<Result<U>>`, so
-  /// `and_then` strips away the outer layer to return `Result<U>`. If the
-  /// value is invalid, this returns an invalid value in `Result<U>`.
-  ///
-  /// @param[in] callable The transformation function to apply.
-  /// @note This is the rvalue version.
-  /// @note This functions is `>>=` on the functor in `A` of `Result<A, E>`.
-  /// @return The modified valid value if exists, or an error otherwise.
-  template <typename C>
-  auto and_then(C&& callable) &&
-    requires std::invocable<C, T&&>
-  {
-    using R = decltype(std::declval<C>()(std::declval<T>()));
-
-    static_assert(std::same_as<typename R::ErrorType, ErrorType>,
-                  "bind must take a callable with the same error type");
-
-    if (ok()) {
-      return callable(std::move(*this).value());
-    } else {
-      return R::failure(std::move(*this).error());
-    }
-  }
-
  private:
-  std::variant<T, E> m_var;
-
-  void checkValueAccess() const {
-    if (m_var.index() != 0) {
-      if constexpr (std::is_same_v<E, std::error_code>) {
-        std::stringstream ss;
-        const auto& e = std::get<E>(m_var);
-        ss << "Value called on error value: " << e.category().name() << ": "
-           << e.message() << " [" << e.value() << "]";
-        throw std::runtime_error(ss.str());
-      } else {
-        throw std::runtime_error("Value called on error value");
-      }
-    }
-  }
+  std::expected<T, E> m_expected;
 };
 
 /// Template specialization for the void case.
@@ -334,7 +335,7 @@ class [[nodiscard]] Result {
 /// but
 /// an error might be returned. Returning the error directly would make handling
 /// different from other functions using the `Result<T, E>` mechanism.
-/// `Result<void, E>` does not have the dereference operator, and value methods.
+/// `Result<void, E>::value()` checks for success without returning a value.
 /// The static `success` factory does not accept a value.
 /// @note To ease usage, this `Result<void, E>` is default constructible in the
 /// *ok*
@@ -342,7 +343,12 @@ class [[nodiscard]] Result {
 /// @tparam E The type of the error
 /// @{
 template <typename E>
-class [[nodiscard]] Result<void, E> {
+class [[nodiscard]] Result<void, E> : public detail::ResultOperations {
+  friend class detail::ResultOperations;
+
+  explicit Result(std::expected<void, E>&& result)
+      : m_expected(std::move(result)) {}
+
  public:
   /// Type alias for the value type (void) in successful result
   using ValueType = void;
@@ -377,7 +383,7 @@ class [[nodiscard]] Result<void, E> {
   template <typename E2>
   Result(E2 error) noexcept  // NOLINT(google-explicit-constructor)
                              // ^ Conversion here is crucial for ergonomics
-      : m_opt(std::move(error)) {}
+      : m_expected(std::unexpect, std::move(error)) {}
 
   /// Assignment operator from an error.
   /// @tparam E2 The type of the actual error
@@ -385,7 +391,7 @@ class [[nodiscard]] Result<void, E> {
   /// @return The assigned instance
   template <typename E2>
   Result<void, E>& operator=(E2 error) {
-    m_opt = std::move(error);
+    m_expected = std::unexpected<E>(std::in_place, std::move(error));
     return *this;
   }
 
@@ -402,22 +408,26 @@ class [[nodiscard]] Result<void, E> {
 
   /// Checks whether this result is in the ok state, and no error.
   /// @return bool Whether result contains an error or not.
-  bool ok() const noexcept { return !m_opt; }
+  bool ok() const noexcept { return m_expected.has_value(); }
 
   /// Returns a reference to the error stored in the result.
   /// @note If `res.ok()` this method will abort (noexcept)
   /// @return Reference to the error
-  E& error() & noexcept { return m_opt.value(); }
+  E& error() & noexcept { return detail::checkedResultError(m_expected); }
 
   /// Returns a reference to the error stored in the result.
   /// @note If `res.ok()` this method will abort (noexcept)
   /// @return Reference to the error
-  const E& error() const& noexcept { return m_opt.value(); }
+  const E& error() const& noexcept {
+    return detail::checkedResultError(m_expected);
+  }
 
   /// Returns the error by-value.
   /// @note If `res.ok()` this method will abort (noexcept)
   /// @return The error by value
-  E error() && noexcept { return std::move(m_opt.value()); }
+  E error() && noexcept {
+    return std::move(detail::checkedResultError(m_expected));
+  }
 
   /// Validates this void result and throws if an error is present
   ///
@@ -426,24 +436,10 @@ class [[nodiscard]] Result<void, E> {
   /// method only performs validation.
   ///
   /// @throws std::runtime_error if the result contains an error
-  void value() const { checkValueAccess(); }
+  void value() const { detail::checkResultValue(m_expected); }
 
  private:
-  std::optional<E> m_opt;
-
-  void checkValueAccess() const {
-    if (m_opt.has_value()) {
-      if constexpr (std::is_same_v<E, std::error_code>) {
-        std::stringstream ss;
-        const auto& e = m_opt.value();
-        ss << "Value called on error value: " << e.category().name() << ": "
-           << e.message() << " [" << e.value() << "]";
-        throw std::runtime_error(ss.str());
-      } else {
-        throw std::runtime_error("Value called on error value");
-      }
-    }
-  }
+  std::expected<void, E> m_expected;
 };
 /// @}
 

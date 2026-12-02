@@ -10,6 +10,7 @@
 
 #include "Acts/Utilities/Result.hpp"
 
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -363,6 +364,39 @@ BOOST_AUTO_TEST_CASE(ImplicitResultConversions) {
   BOOST_CHECK(forwarded.value());
 }
 
+BOOST_AUTO_TEST_CASE(IdenticalValueAndErrorTypes) {
+  using R = Acts::Result<int, int>;
+  R result = R::success(42);
+  BOOST_REQUIRE(result.ok());
+  BOOST_CHECK_EQUAL(*result, 42);
+  BOOST_CHECK_EQUAL(result.value(), 42);
+  result = R::failure(42);
+  BOOST_REQUIRE(!result.ok());
+  BOOST_CHECK_EQUAL(result.error(), 42);
+  BOOST_CHECK_THROW(result.value(), std::runtime_error);
+}
+
+BOOST_AUTO_TEST_CASE(ValueSurvivesThrowingErrorMove) {
+  struct Error {
+    bool fail = false;
+    Error() = default;
+    Error(Error&& other) {
+      if (other.fail) {
+        throw std::runtime_error("move failed");
+      }
+    }
+    Error& operator=(Error&&) = default;
+  };
+  using R = Acts::Result<int, Error>;
+  static_assert(!std::is_move_assignable_v<Acts::Result<Error, Error>>);
+  auto result = R::success(42);
+  auto failure = R::failure(Error{});
+  failure.error().fail = true;
+  BOOST_CHECK_THROW(result = std::move(failure), std::runtime_error);
+  BOOST_REQUIRE(result.ok());
+  BOOST_CHECK_EQUAL(result.value(), 42);
+}
+
 BOOST_AUTO_TEST_CASE(ValueOrResult) {
   using Result = Result<int>;
 
@@ -451,6 +485,64 @@ BOOST_AUTO_TEST_CASE(AndThenResult) {
 
   BOOST_CHECK(!Result1::failure(MyError::Failure).and_then(f2).ok());
 }
+BOOST_AUTO_TEST_CASE(MonadicVoidResult) {
+  using R = Acts::Result<void, int>;
+  int calls = 0;
+  auto next = [&] {
+    ++calls;
+    return Acts::Result<int, int>::success(42);
+  };
+  auto success = R::success().and_then(next).transform([&](int n) {
+    BOOST_CHECK_EQUAL(n, 42);
+    ++calls;
+  });
+  static_assert(std::same_as<decltype(success), R>);
+  BOOST_CHECK(success.ok());
+  auto failure = R::failure(3).and_then(next).transform([](int) {});
+  BOOST_REQUIRE(!failure.ok());
+  BOOST_CHECK_EQUAL(failure.error(), 3);
+  BOOST_CHECK_EQUAL(calls, 2);
+  BOOST_CHECK_EQUAL(success.transform([] { return 7; }).value(), 7);
+}
+
+BOOST_AUTO_TEST_CASE(MonadicErrorHandling) {
+  using R = Acts::Result<std::unique_ptr<int>, int>;
+  using S = Acts::Result<std::unique_ptr<int>, std::string>;
+  int calls = 0;
+  auto recover = [&](int error) {
+    ++calls;
+    return S::success(std::make_unique<int>(error));
+  };
+  auto recovered = R::failure(7).or_else(recover);
+  BOOST_REQUIRE(recovered.ok());
+  BOOST_CHECK_EQUAL(**recovered, 7);
+  auto forwarded = R::success(std::make_unique<int>(5)).or_else(recover);
+  BOOST_REQUIRE(forwarded.ok());
+  BOOST_CHECK_EQUAL(**forwarded, 5);
+  BOOST_CHECK_EQUAL(calls, 1);
+
+  auto mapped =
+      R::failure(9).transform_error([](int e) { return std::to_string(e); });
+  static_assert(std::same_as<decltype(mapped), S>);
+  BOOST_REQUIRE(!mapped.ok());
+  BOOST_CHECK_EQUAL(mapped.error(), "9");
+  auto done = Acts::Result<void, int>::failure(1)
+                  .transform_error([](int) { return std::make_unique<int>(2); })
+                  .or_else([](std::unique_ptr<int> e) {
+                    BOOST_CHECK_EQUAL(*e, 2);
+                    return Acts::Result<void>::success();
+                  });
+  BOOST_CHECK(done.ok());
+}
+
+BOOST_AUTO_TEST_CASE(TransformOwnsReturnedReference) {
+  auto result = Acts::Result<int>::success(42);
+  auto copy =
+      result.transform([](const int& value) -> const int& { return value; });
+  result.value() = 0;
+  BOOST_CHECK_EQUAL(copy.value(), 42);
+}
+
 BOOST_AUTO_TEST_CASE(ThrowingPayloadMoves) {
   struct Payload {
     bool fail = false;
