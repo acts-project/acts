@@ -268,22 +268,15 @@ class BoundParametrization {
         const Indices& indices) const {
       constexpr int kSize = Measured::RowsAtCompileTime;
       Vector<kSize> result;
-      // Sum of r - r, which is zero iff every residual r is finite. Checked on
-      // the values in registers, as reloading the freshly stored scalars as a
-      // vector would stall store forwarding.
-      [[maybe_unused]] double finiteCheck = 0.;
       for (int i = 0; i < kSize; ++i) {
         const auto index = static_cast<std::size_t>(indices[i]);
         double residual = measured[i] - predicted[index];
-        finiteCheck += residual - residual;
+        assert(std::isfinite(residual) && "Nonfinite measurement residual");
         if (index == eBoundDir0 || index == eBoundDir1) {
           residual = detail::radian_sym(residual);
         }
         result[i] = residual;
       }
-      // A finite residual implies finite measured and predicted coordinates in
-      // the subspace. Unmeasured predicted coordinates are not used.
-      assert(finiteCheck == 0. && "Nonfinite bound coordinates or covariance");
       return result;
     }
 
