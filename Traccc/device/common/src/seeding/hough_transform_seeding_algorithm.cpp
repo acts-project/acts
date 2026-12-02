@@ -155,19 +155,19 @@ auto hough_transform_seeding_algorithm::operator()(
   if (scratch_size == 0u) {
     return {};
   }
-  vecmem::data::vector_buffer<global_index_t> hit_scratch(
-      scratch_size, mr().main);
+  vecmem::data::vector_buffer<global_index_t> hit_scratch(scratch_size,
+                                                          mr().main);
+  vecmem::data::vector_view<global_index_t>& hit_scratch_view = hit_scratch;
 
   // Scratch stores wedge counts, then fixed-stride hit lists, then peak caches.
   const auto wedge_ids_size = wedge_hit_id_capacity(n_slices, n_spacepoints);
   const auto cached_hits_size =
       static_cast<std::size_t>(total_maxima) * hits_per_peak_cache;
-  auto wedge_hit_counts =
-      hit_buffer_slice<global_index_t>(hit_scratch, 0u, n_slices);
+  auto wedge_hit_counts = hit_buffer_slice(hit_scratch_view, 0u, n_slices);
   auto wedge_hit_ids =
-      hit_buffer_slice<global_index_t>(hit_scratch, n_slices, wedge_ids_size);
-  auto cached_hits = hit_buffer_slice<global_index_t>(
-      hit_scratch, n_slices + wedge_ids_size, cached_hits_size);
+      hit_buffer_slice(hit_scratch_view, n_slices, wedge_ids_size);
+  auto cached_hits = hit_buffer_slice(
+      hit_scratch_view, n_slices + wedge_ids_size, cached_hits_size);
 
   vecmem::data::jagged_vector_buffer<global_index_t> maxima_global_index(
       maxima_sizes_host, mr().main, mr().host,
@@ -222,10 +222,10 @@ auto hough_transform_seeding_algorithm::operator()(
       vecmem::data::buffer_type::fixed_size);
   copy().setup(vecmem::ignore_event, hits);
 
-  find_contributing_hits_kernel(
-      {m_config, total_maxima, edges_x, edges_y, spacepoint_r, spacepoint_phi,
-       spacepoint_bfield_z, maxima_global_index, hits, wedge_hit_counts,
-       wedge_hit_ids, cached_hits});
+  find_contributing_hits_kernel({m_config, total_maxima, edges_x, edges_y,
+                                 spacepoint_r, spacepoint_phi,
+                                 spacepoint_bfield_z, maxima_global_index, hits,
+                                 wedge_hit_counts, wedge_hit_ids, cached_hits});
 
   // Compute cot-theta
   std::vector<unsigned int> matrices_sizes(hits_sizes_host.size());

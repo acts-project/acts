@@ -17,16 +17,18 @@ template <typename subgroup_t>
 TRACCC_HOST_DEVICE inline void find_contributing_hits(
     global_index_t peak, const subgroup_t& subgroup, unsigned int n_cols,
     unsigned int n_rows, unsigned int n_peaks,
-    const vecmem::data::jagged_vector_view<const global_index_t>& peak_bins_view,
+    const vecmem::data::jagged_vector_view<const global_index_t>&
+        peak_bins_view,
     const vecmem::data::vector_view<const scalar>& edges_x_view,
     const vecmem::data::vector_view<const scalar>& edges_y_view,
     const vecmem::data::vector_view<const scalar>& radius_view,
     const vecmem::data::vector_view<const scalar>& phi_view,
     const vecmem::data::vector_view<const scalar>& bfield_z_view,
-    const vecmem::data::vector_view<const global_index_t>& wedge_hit_counts_view,
+    const vecmem::data::vector_view<const global_index_t>&
+        wedge_hit_counts_view,
     const vecmem::data::vector_view<const global_index_t>& wedge_hit_ids_view,
     const vecmem::data::vector_view<const global_index_t>& cached_hits_view,
-    vecmem::data::jagged_vector_view<global_index_t> hits_view) {
+    vecmem::data::jagged_vector_view<global_index_t>& hits_view) {
   if (peak >= n_peaks) {
     return;
   }
@@ -47,8 +49,8 @@ TRACCC_HOST_DEVICE inline void find_contributing_hits(
 
   // Replay only this peak in its wedge and write the full, ordered row.
   [[maybe_unused]] const auto found = collect_wedge_hits(
-      peak, subgroup, n_cols, n_rows, peak_bins_view, edges_x_view, edges_y_view,
-      radius_view, phi_view, bfield_z_view, wedge_hit_counts_view,
+      peak, subgroup, n_cols, n_rows, peak_bins_view, edges_x_view,
+      edges_y_view, radius_view, phi_view, bfield_z_view, wedge_hit_counts_view,
       wedge_hit_ids_view, output_view);
   assert(found == count);
 }

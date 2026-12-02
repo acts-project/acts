@@ -8,54 +8,57 @@
 
 #pragma once
 
-#include "traccc/seeding/device/impl/hough_seeding_utilities.ipp"
-#include "traccc/seeding/device/impl/wedge_hit_lists.ipp"
-
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
+
+#include "traccc/seeding/device/impl/hough_seeding_utilities.ipp"
+#include "traccc/seeding/device/impl/wedge_hit_lists.ipp"
 
 namespace traccc::device {
 
 inline constexpr unsigned int hits_per_peak_cache = 32u;
 
 inline std::uint64_t wedge_hit_id_capacity(unsigned int n_wedges,
-                                          unsigned int n_spacepoints) {
+                                           unsigned int n_spacepoints) {
   return static_cast<std::uint64_t>(n_wedges) * n_spacepoints;
 }
 
-template <typename index_t>
-TRACCC_HOST_DEVICE inline vecmem::data::vector_view<index_t>
-hit_buffer_slice(vecmem::data::vector_view<index_t> buffer,
-                 std::size_t offset, std::size_t size) {
-  using size_type = typename vecmem::data::vector_view<index_t>::size_type;
+template <typename view_t>
+TRACCC_HOST_DEVICE inline auto hit_buffer_slice(view_t& buffer,
+                                                std::size_t offset,
+                                                std::size_t size) {
+  using size_type = typename view_t::size_type;
   assert(offset <= buffer.capacity() && size <= buffer.capacity() - offset);
-  return vecmem::data::vector_view<index_t>{
-      static_cast<size_type>(size), buffer.ptr() + offset};
+  return std::remove_const_t<view_t>{static_cast<size_type>(size),
+                                     buffer.ptr() + offset};
 }
 
-template <typename index_t>
-TRACCC_HOST_DEVICE inline vecmem::data::vector_view<index_t>
-cached_hits_for_peak(vecmem::data::vector_view<index_t> cached_hits,
-                     global_index_t peak) {
+template <typename view_t>
+TRACCC_HOST_DEVICE inline auto cached_hits_for_peak(view_t& cached_hits,
+                                                    global_index_t peak) {
   const auto offset = static_cast<std::size_t>(peak) * hits_per_peak_cache;
   return hit_buffer_slice(cached_hits, offset, hits_per_peak_cache);
 }
 
-// Each subgroup owns one peak. All lanes participate, and tail lanes vote false.
+// Each subgroup owns one peak. All lanes participate, and tail lanes vote
+// false.
 template <typename subgroup_t>
 TRACCC_HOST_DEVICE inline unsigned int collect_wedge_hits(
     global_index_t peak, const subgroup_t& subgroup, unsigned int n_cols,
     unsigned int n_rows,
-    const vecmem::data::jagged_vector_view<const global_index_t>& peak_bins_view,
+    const vecmem::data::jagged_vector_view<const global_index_t>&
+        peak_bins_view,
     const vecmem::data::vector_view<const scalar>& edges_x_view,
     const vecmem::data::vector_view<const scalar>& edges_y_view,
     const vecmem::data::vector_view<const scalar>& radius_view,
     const vecmem::data::vector_view<const scalar>& phi_view,
     const vecmem::data::vector_view<const scalar>& bfield_z_view,
-    const vecmem::data::vector_view<const global_index_t>& wedge_hit_counts_view,
+    const vecmem::data::vector_view<const global_index_t>&
+        wedge_hit_counts_view,
     const vecmem::data::vector_view<const global_index_t>& wedge_hit_ids_view,
-    vecmem::data::vector_view<global_index_t> output_view) {
+    vecmem::data::vector_view<global_index_t>& output_view) {
   const vecmem::jagged_device_vector<const global_index_t> peak_bins(
       peak_bins_view);
   const auto [wedge, peak_in_wedge] =
@@ -87,9 +90,8 @@ TRACCC_HOST_DEVICE inline unsigned int collect_wedge_hits(
     const bool in_range = index < wedge_count;
     const auto hit = in_range ? wedge_hits[index] : 0u;
     const bool matches =
-        in_range &&
-        contributes_to_peak(min_x, max_x, min_y, max_y, radius[hit], phi[hit],
-                             bfield_z[hit]);
+        in_range && contributes_to_peak(min_x, max_x, min_y, max_y, radius[hit],
+                                        phi[hit], bfield_z[hit]);
     const auto [rank, count] = subgroup.rank_and_count(matches);
     if (matches) {
       const auto position = found + rank;
