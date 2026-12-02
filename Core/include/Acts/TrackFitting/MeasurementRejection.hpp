@@ -37,12 +37,15 @@ namespace Acts {
 /// rejection on the same track is not exact. The chi2 drops by the unbiased
 /// chi2 of the measurement.
 ///
+/// The track parameters at the reference surface are not updated: they were
+/// extrapolated from a smoothed state and the transport is not stored.
+/// Extrapolate the track to its reference surface again if they are needed.
+///
 /// @tparam track_proxy_t The track proxy type
 /// @param track The track, smoothed
 /// @param state The measurement state to reject
 /// @param logger The logger
-/// @return Success or the first error; on error the smoothed states may
-///         have changed
+/// @return Success or the first error; on error the track is unchanged
 template <TrackProxyConcept track_proxy_t>
 Result<void> rejectMeasurement(track_proxy_t& track,
                                typename track_proxy_t::TrackStateProxy state,

@@ -77,7 +77,7 @@ Result<SharedStateCondition> makeSharedStateCondition(
 /// through that state: @ref conditionStatesAfterNode with `u = Z (x_s' - x_s)`
 /// and `W = Z (P_s' - P_s) Z^T`, `Z = Pp_s Ps_s^-1`, and
 /// @ref conditionStatesBeforeNode. States after the last smoothed state stay
-/// as they are.
+/// as they are. On error no state is changed.
 ///
 /// @tparam traj_t The MultiTrajectory type
 /// @param trajectory The trajectory that holds the segment
@@ -119,10 +119,12 @@ Result<void> conditionSmoothedStatesOnSharedState(traj_t& trajectory,
   if (!condition.ok()) {
     return condition.error();
   }
+  std::vector<SmoothedUpdate> updates;
+  updates.reserve(states.size());
   auto res = conditionStatesAfterNode<eBoundSize>(
       std::span(states).subspan(pos + 1),
       filteredSensitivity<eBoundSize>(shared, BoundMatrix::Identity()),
-      condition->u, condition->w, logger);
+      condition->u, condition->w, updates, logger);
   if (!res.ok()) {
     return res.error();
   }
@@ -138,12 +140,13 @@ Result<void> conditionSmoothedStatesOnSharedState(traj_t& trajectory,
     res = conditionStatesBeforeNode<eBoundSize>(
         std::span(states).first(pos + 1), ldlt.solve(BoundMatrix::Identity()),
         subtractBoundParameters(newMean, shared.smoothed()),
-        newCov - shared.smoothedCovariance(), logger);
+        newCov - shared.smoothedCovariance(), updates, logger);
     if (!res.ok()) {
       return res.error();
     }
   }
 
+  commitSmoothedUpdates(updates);
   setSmoothedWithoutSharing(shared, newMean, newCov);
   return Result<void>::success();
 }

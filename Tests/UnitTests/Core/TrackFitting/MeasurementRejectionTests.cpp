@@ -180,6 +180,45 @@ void checkRejection(std::size_t k) {
   }
 }
 
+/// The smoothed states, flags and summary of a track
+struct TrackSnapshot {
+  struct State {
+    BoundVector smoothed;
+    BoundMatrix smoothedCovariance;
+    bool isMeasurement = false;
+  };
+  std::vector<State> states;
+  float chi2 = 0;
+  unsigned int nDoF = 0;
+  unsigned int nMeasurements = 0;
+  unsigned int nOutliers = 0;
+
+  explicit TrackSnapshot(const Container::TrackProxy& track)
+      : chi2(track.chi2()),
+        nDoF(track.nDoF()),
+        nMeasurements(track.nMeasurements()),
+        nOutliers(track.nOutliers()) {
+    for (const auto& ts : track.trackStatesReversed()) {
+      states.push_back({ts.smoothed(), ts.smoothedCovariance(),
+                        ts.typeFlags().isMeasurement()});
+    }
+  }
+
+  void checkUnchanged(const Container::TrackProxy& track) const {
+    BOOST_CHECK_EQUAL(track.chi2(), chi2);
+    BOOST_CHECK_EQUAL(track.nDoF(), nDoF);
+    BOOST_CHECK_EQUAL(track.nMeasurements(), nMeasurements);
+    BOOST_CHECK_EQUAL(track.nOutliers(), nOutliers);
+    auto s = states.begin();
+    for (const auto& ts : track.trackStatesReversed()) {
+      BOOST_CHECK(ts.smoothed() == s->smoothed);
+      BOOST_CHECK(ts.smoothedCovariance() == s->smoothedCovariance);
+      BOOST_CHECK_EQUAL(ts.typeFlags().isMeasurement(), s->isMeasurement);
+      ++s;
+    }
+  }
+};
+
 }  // namespace
 
 namespace ActsTests {
@@ -217,18 +256,39 @@ BOOST_AUTO_TEST_CASE(RejectionRejectsNonFiniteInputs) {
                              std::numeric_limits<double>::infinity()}) {
     for (const bool covariance : {false, true}) {
       Container tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
-      auto nodes = makeChain();
-      nodes.resize(1);
-      auto track = buildTrack(tc, nodes);
-      auto state = track.outermostTrackState();
+      auto track = buildTrack(tc, makeChain());
+      auto state = *std::next(track.trackStatesReversed().begin(), 4);
       if (covariance) {
         state.calibratedCovariance<2>()(0, 0) = value;
       } else {
         state.calibrated<2>()[0] = value;
       }
+      const TrackSnapshot before(track);
       BOOST_CHECK(!rejectMeasurement(track, state).ok());
-      BOOST_CHECK(state.smoothed().allFinite());
-      BOOST_CHECK(state.typeFlags().isMeasurement());
+      before.checkUnchanged(track);
+    }
+  }
+}
+
+BOOST_AUTO_TEST_CASE(FailedRejectionLeavesTrackUnchanged) {
+  // the sweep after the rejected state succeeds; the one before it fails on
+  // a missing jacobian or a non-finite one
+  for (const bool missing : {true, false}) {
+    BOOST_TEST_CONTEXT("missing jacobian " << missing) {
+      Container tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+      auto track = buildTrack(tc, makeChain());
+      auto states = track.trackStatesReversed();
+      auto state = *std::next(states.begin(), 2);
+      auto broken = *std::next(states.begin(), 6);
+      if (missing) {
+        broken.unset(TrackStatePropMask::Jacobian);
+      } else {
+        broken.jacobian()(eBoundLoc0, eBoundLoc0) =
+            std::numeric_limits<double>::infinity();
+      }
+      const TrackSnapshot before(track);
+      BOOST_CHECK(!rejectMeasurement(track, state).ok());
+      before.checkUnchanged(track);
     }
   }
 }
