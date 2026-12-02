@@ -10,6 +10,7 @@
 
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 
+#include <cstdint>
 #include <span>
 
 namespace Acts::Experimental {
@@ -21,6 +22,9 @@ namespace Acts::Experimental {
 /// A triplet is cut at the larger of the tolerances its inner and outer pair
 /// carry for that role.
 struct GbtsLayerConnection {
+  /// Smallest `minSeedLevel`: a seed has at least three space points
+  static constexpr std::uint8_t kSmallestMinSeedLevel = 2;
+
   /// Outer layer id.
   GbtsExperimentLayerId src{};
   /// Inner layer id.
@@ -29,6 +33,9 @@ struct GbtsLayerConnection {
   float tauRatioCutInner = 0.007f;
   /// Largest |tau ratio| if this is the outer pair of a triplet.
   float tauRatioCutOuter = 0.007f;
+  /// Chain length, in edges, a seed candidate whose innermost edge joins this
+  /// pair must reach: a triplet plus one confirmation by default.
+  std::uint8_t minSeedLevel = 3;
 };
 
 /// Tau ratio tolerances for `assignAdaptiveTauRatioCuts`.
