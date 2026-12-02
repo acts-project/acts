@@ -9,16 +9,12 @@
 #pragma once
 
 #include "Acts/Definitions/Algebra.hpp"
-#include "Acts/Definitions/Units.hpp"
 #include "Acts/EventData/CompositeSpacePoint.hpp"
 #include "Acts/Seeding/detail/CompSpacePointAuxiliaries.hpp"
-#include "Acts/Utilities/Helpers.hpp"
-#include "Acts/Utilities/Logger.hpp"
-#include "Acts/Utilities/MathHelpers.hpp"
-#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Utilities/AxisDefinitions.hpp"
 #include "Acts/Utilities/detail/Line3DWithPartialDerivatives.hpp"
 
+#include <concepts>
 #include <cstdint>
 #include <optional>
 #include <ostream>
@@ -83,7 +79,7 @@ double measuredVariance(const SpacePoint_t& spacePoint,
 /// Result of a weighted least-squares line fit v = v0 + slope * (u - u0), 
 /// expressed at the weighted centroid of the points, where v0 and the slope
 /// are uncorrelated.
-struct LinearFit {
+struct LinearFit2D {
   /// Weighted centroid of the points
   Vector2 point{Vector2::Zero()};
   /// dv / du
@@ -107,7 +103,7 @@ class LineMoments {
   void add(const Vector2& point, const double weight);
   /// Least-squares fit of v as a function of u (u exact, v measured)
   ///  @return: None if fewer than two points or all at the same u
-  std::optional<LinearFit> fitLinear() const;
+  std::optional<LinearFit2D> fit() const;
 
  private:
   Vector2 m_ref{Vector2::Zero()};
@@ -118,28 +114,51 @@ class LineMoments {
 /// Result of a weighted least-squares straight-line fit in 3D, in the local frame
 /// of a bucket: the intercepts and slopes of the line at z = 0, (x0, y0, tanAlpha,
 /// tanBeta), and their covariance, with each slope in the slot of its angle.
-struct LinearFit3D {
+class LinearFit3D {
+ public:
   using Line_t = Acts::detail::Line3DWithPartialDerivatives<double>;
   using Cov_t = SquareMatrix<Line_t::s_nPars>;
   using ParIndex = Line_t::ParIndex;
-  /// Parameters of the line at z = 0
-  Vector4 parameters{Vector4::Zero()};
-  /// Covariance of the parameters
-  Cov_t covariance{Cov_t::Zero()};
   /// Unit direction of the line
   Vector3 direction() const;
   /// Point of the line at depth z
+  ///  @param z: The depth of the point
   Vector3 position(const double z) const;
-  /// Variances of the line's position in x and in y at depth z
-  Vector2 positionVariance(const double z) const;
-  /// The same line in another frame: its parameters at z = 0 of that frame and their
-  /// covariance (straight-line propagation between the two reference planes)
+  /// Line's parameters
+  const Vector4& parameters() const { return m_parameters; }
+  /// Full covariance of the parameters
+  const Cov_t& covariance() const { return m_covariance; }
+  /// Covariance of the line's position at depth z along a local axis
+  ///  @param axis: AxisX (x0, tanAlpha) or AxisY (y0, tanBeta)
+  ///  @param z: The depth of the position
+  double covariance(const AxisDirection axis, 
+                    const double z) const;
+  /// Covariance of the line's position at depth z along a transverse direction
+  ///  @param direction: The direction, transverse and normalised
+  ///  @param z: The depth of the position
+  double covariance(const Vector2& direction, 
+                    const double z) const;
+  /// Covariance of the line's position at depth z along two transverse directions
+  ///  @param dirA: The first direction, transverse and normalised
+  ///  @param dirB: The second direction, transverse and normalised
+  ///  @param z: The depth of the position
+  SquareMatrix2 covariance(const Vector2& dirA, 
+                           const Vector2& dirB,
+                           const double z) const;
+  /// Adds a measurement of the line's position along a transverse direction
+  ///  @param point: A point of the measurement
+  ///  @param direction: The measured direction (its z component is ignored)
+  ///  @param variance: The variance of the measurement along direction
+  void add(const Vector3& point, 
+           const Vector3& direction, 
+           const double variance);
+  /// The same line in another frame: its parameters at z = 0 of that frame
+  /// and their covariance
   ///  @param toFrame: The transform from this line's frame to the other one
-  ///  @return: None if the line is parallel to the plane z = 0 of the other frame
+  ///  @return: None if the line is parallel to the plane z = 0 of @p toFrame
   std::optional<LinearFit3D> transformed(const Transform3& toFrame) const;
-  /// Adds the uncertainty of an unknown deviation of the line in the plane of a local axis
-  /// and the depth: its position at depth zRef and its slope deviate together (fully
-  /// correlated, as a curvature over a path does)
+  /// Adds the uncertainty of an unknown deviation of the line in the plane 
+  /// of a local axis and depth.
   ///  @param axis: AxisX (x0, tanAlpha) or AxisY (y0, tanBeta)
   ///  @param position: Deviation of the position at zRef
   ///  @param slope: Deviation of the slope
@@ -155,6 +174,18 @@ struct LinearFit3D {
     fit.print(ostr);
     return ostr;
   }
+ private:
+  friend class LineMoments3D;
+  /// The derivatives of the line's position at depth z along a transverse
+  /// direction, (x0 + tanAlpha z, y0 + tanBeta z) * direction, in the parameters
+  ///  @param direction: The measured direction, transverse and normalised
+  ///  @param z: The depth of the measurement
+  static Vector4 positionGradient(const Vector2& direction, 
+                                  const double z);
+  /// Parameters of the line at z = 0
+  Vector4 m_parameters{Vector4::Zero()};
+  /// Covariance of the parameters
+  Cov_t m_covariance{Cov_t::Zero()};
 };
 /// Moments of a straight-line fit in 3D: measurements of the line's position along
 /// transverse directions at given depths (each strip or wire across itself, the beam
@@ -163,13 +194,12 @@ struct LinearFit3D {
 class LineMoments3D {
  public:
   /// Adds a measurement of the line's position along a transverse direction
-  ///  @param position: A point of the measurement (a hit, the beam spot), local frame
-  ///  @param direction: The measured direction, transverse (its z component is ignored)
+  ///  @param point: A point of the measurement
+  ///  @param direction: The measured direction (its z component is ignored)
   ///  @param variance: The variance of the measurement along direction
-  void add(const Vector3& position, const Vector3& direction, const double variance);
-  /// Adds a line with its covariance as a measurement (the prior of a bucket)
-  ///  @param line: The line with its covariance (positive definite), in the frame of the fit
-  void addLine(const LinearFit3D& line);
+  void add(const Vector3& point, 
+           const Vector3& direction, 
+           const double variance);
   /// Solves the normal equations
   ///  @return: None if they are singular
   std::optional<LinearFit3D> fit() const;
@@ -179,16 +209,17 @@ class LineMoments3D {
   Vector4 m_b{Vector4::Zero()};
 };
 
-/// Adds a hit to the moments of a line fit: a row per measurement, the same measurements as
-/// residual() (across the strip or wire, a straw as a disc; across the second strip of a
-/// combined hit or the strip of a phi-only one)
-///  @param moments: The moments of the fit
+/// Adds a hit to a line fit, the moments of a fit (LineMoments3D) or a fitted line
+/// (LinearFit3D): a measurement per measured component.
+///  @param fit: The fit
 ///  @param spacePoint: The hit, in the local frame of the fit
-///  @param slopes: The line's slopes (tanAlpha, tanBeta), for the straws
-template <CompositeSpacePoint SpacePoint_t>
-void addHitToLineMoments(LineMoments3D& moments, 
-                         const SpacePoint_t& spacePoint, 
-                         const Vector2& slopes);
+///  @param slopes: The line's slopes before the hit (tanAlpha, tanBeta), for the straws
+template <typename Fit_t, CompositeSpacePoint SpacePoint_t>
+  requires std::same_as<Fit_t, LineMoments3D> || 
+           std::same_as<Fit_t, LinearFit3D>
+void addHitToFit(Fit_t& fit,
+                 const SpacePoint_t& spacePoint,
+                 const Vector2& slopes);
 
 /// Whether a line crosses a 1D hit's sensor within its length: the line's position along the
 /// unmeasured direction (along the strip or wire) at the hit's depth, relative to the sensor's

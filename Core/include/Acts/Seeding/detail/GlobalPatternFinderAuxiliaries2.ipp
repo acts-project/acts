@@ -12,11 +12,7 @@
 
 #include "Acts/Definitions/Tolerance.hpp"
 #include "Acts/Seeding/detail/CompSpacePointAuxiliaries.hpp"
-#include "Acts/Surfaces/detail/LineHelper.hpp"
-#include "Acts/Surfaces/detail/PlanarHelper.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
-#include "Acts/Utilities/StringHelpers.hpp"
-#include "Acts/Utilities/VectorHelpers.hpp"
 #include "Acts/Utilities/UnitVectors.hpp"
 
 #include <format>
@@ -53,16 +49,19 @@ double measuredVariance(const SpacePoint_t& spacePoint,
   return (variance + square(spacePoint.driftRadius())) * (1. + square(slope));
 }
 
-inline double LinearFit::operator()(const double u) const {
+inline double 
+LinearFit2D::operator()(const double u) const {
   return point.y() + slope * (u - point.x());
 }
 
-inline double LinearFit::variance(const double u) const {
+inline double 
+LinearFit2D::variance(const double u) const {
   return varIntercept + square(u - point.x()) * varSlope;
 }
 
-inline void LineMoments::add(const Vector2& point, 
-                             const double weight) {
+inline void 
+LineMoments::add(const Vector2& point, 
+                 const double weight) {
   if (m_n == 0u) {
     m_ref = point;
   }
@@ -75,7 +74,8 @@ inline void LineMoments::add(const Vector2& point,
   ++m_n;
 }
 
-inline std::optional<LinearFit> LineMoments::fitLinear() const {
+inline std::optional<LinearFit2D> 
+LineMoments::fit() const {
   // Insufficient measurements or total weight
   if (m_n < 2u || m_w < s_epsilon) {
     return std::nullopt;
@@ -90,7 +90,7 @@ inline std::optional<LinearFit> LineMoments::fitLinear() const {
   if (muu < s_epsilon) {
     return std::nullopt;
   }
-  LinearFit fit{};
+  LinearFit2D fit{};
   fit.point = m_ref + Vector2{cu, cv};
   fit.slope = muv / muu;
   fit.varIntercept = 1. / m_w;
@@ -98,32 +98,74 @@ inline std::optional<LinearFit> LineMoments::fitLinear() const {
   return fit;
 }
 
-inline Vector3 LinearFit3D::direction() const {
-  return makeDirectionFromAxisTangents(parameters[toUnderlying(ParIndex::phi)],
-                                       parameters[toUnderlying(ParIndex::theta)]);
+inline Vector3 
+LinearFit3D::direction() const {
+  return makeDirectionFromAxisTangents(
+    m_parameters[toUnderlying(ParIndex::phi)],
+    m_parameters[toUnderlying(ParIndex::theta)]);
 }
 
-inline Vector3 LinearFit3D::position(const double z) const {
-  return Vector3{parameters[toUnderlying(ParIndex::x0)] +
-                    z * parameters[toUnderlying(ParIndex::phi)],
-                 parameters[toUnderlying(ParIndex::y0)] + 
-                    z * parameters[toUnderlying(ParIndex::theta)],
-                 z};
+inline Vector3 
+LinearFit3D::position(const double z) const {
+  return Vector3{
+    m_parameters[toUnderlying(ParIndex::x0)] +
+          z * m_parameters[toUnderlying(ParIndex::phi)],
+    m_parameters[toUnderlying(ParIndex::y0)] + 
+          z * m_parameters[toUnderlying(ParIndex::theta)],
+    z};
 }
 
-inline Vector2 LinearFit3D::positionVariance(const double z) const {
-  /// The position at depth z, value + slope z, is linear in the intercept and the slope
-  auto variance = [&](const ParIndex value, const ParIndex slope) {
-    const auto v{toUnderlying(value)};
-    const auto t{toUnderlying(slope)};
-    return covariance(v, v) + 2. * z * covariance(v, t) + 
-           square(z) * covariance(t, t);
-  };
-  return Vector2{variance(ParIndex::x0, ParIndex::phi), 
-                 variance(ParIndex::y0, ParIndex::theta)};
+inline double 
+LinearFit3D::covariance(const AxisDirection axis, 
+                        const double z) const {
+  assert(axis == AxisDirection::AxisX || 
+         axis == AxisDirection::AxisY);
+  const bool isX{axis == AxisDirection::AxisX};
+  /// The position at depth z, value + slope z, is linear in the parameters
+  const auto v{toUnderlying(isX ? ParIndex::x0 : ParIndex::y0)};
+  const auto t{toUnderlying(isX ? ParIndex::phi : ParIndex::theta)};
+  return m_covariance(v, v) + 2. * z * m_covariance(v, t) + 
+         square(z) * m_covariance(t, t);
 }
 
-inline std::optional<LinearFit3D> LinearFit3D::transformed(const Transform3& toFrame) const {
+inline double 
+LinearFit3D::covariance(const Vector2& direction, 
+                        const double z) const {
+  const Vector4 row{positionGradient(direction, z)};
+  return row.dot(m_covariance * row);
+}
+
+inline SquareMatrix2 
+LinearFit3D::covariance(const Vector2& dirA, 
+                        const Vector2& dirB,
+                        const double z) const {
+  const Vector4 gradA{positionGradient(dirA, z)};
+  const Vector4 gradB{positionGradient(dirB, z)};
+  const Vector4 covRowB{m_covariance * gradB};
+  const double covAB{gradA.dot(covRowB)};
+  const double covAA{gradA.dot(m_covariance * gradA)};
+  const double covBB{gradB.dot(covRowB)};
+  return SquareMatrix2{{covAA, covAB},
+                       {covAB, covBB}};
+}
+
+inline void 
+LinearFit3D::add(const Vector3& point, 
+                 const Vector3& direction,
+                 const double variance) {
+  const Vector3 offset{point - position(point.z())};
+  const Vector2 measDir{direction.head<2>().normalized()};
+  const Vector4 grad{positionGradient(measDir, point.z())};
+  const double residual{measDir.dot(offset.head<2>())};
+  /// The covariance along the gradient, over the variance of the residual: the gain
+  const Vector4 covRow{m_covariance * grad};
+  const double residualVar{grad.dot(covRow) + variance};
+  m_parameters += covRow * (residual / residualVar);
+  m_covariance -= covRow * covRow.transpose() / residualVar;
+}
+
+inline std::optional<LinearFit3D> 
+LinearFit3D::transformed(const Transform3& toFrame) const {
   constexpr auto ix0{toUnderlying(ParIndex::x0)};
   constexpr auto iy0{toUnderlying(ParIndex::y0)};
   constexpr auto iAlpha{toUnderlying(ParIndex::phi)};
@@ -131,9 +173,10 @@ inline std::optional<LinearFit3D> LinearFit3D::transformed(const Transform3& toF
   const SquareMatrix3 rotation{toFrame.linear()};
   /// The line in the other frame: a point (the old one at z = 0) and the direction with
   /// unit depth in the old frame, (tanAlpha, tanBeta, 1)
-  const Vector3 point{rotation * Vector3{parameters[ix0], parameters[iy0], 0.} +
-                      toFrame.translation()};
-  const Vector3 newDir{rotation * Vector3{parameters[iAlpha], parameters[iBeta], 1.}};
+  const Vector3 point{toFrame.translation() +
+      rotation * Vector3{m_parameters[ix0], m_parameters[iy0], 0.}};
+  const Vector3 newDir{
+      rotation * Vector3{m_parameters[iAlpha], m_parameters[iBeta], 1.}};
   if (std::abs(newDir.z()) < s_epsilon) {
     return std::nullopt;
   }
@@ -141,10 +184,10 @@ inline std::optional<LinearFit3D> LinearFit3D::transformed(const Transform3& toF
   const Vector3 newTangents{newDir / newDir.z()};
   const Vector3 newPoint{point - point.z() * newTangents};
   LinearFit3D result{};
-  result.parameters[ix0] = newPoint.x();
-  result.parameters[iy0] = newPoint.y();
-  result.parameters[iAlpha] = newTangents.x();
-  result.parameters[iBeta] = newTangents.y();
+  result.m_parameters[ix0] = newPoint.x();
+  result.m_parameters[iy0] = newPoint.y();
+  result.m_parameters[iAlpha] = newTangents.x();
+  result.m_parameters[iBeta] = newTangents.y();
   /// Jacobian of the new intercepts and slopes in the old ones: a change dP of the point and
   /// dD of the direction moves the tangents by (dD - T dD_z) / D_z and the point at z = 0
   /// by dP - dP_z T - P_z dT
@@ -161,12 +204,15 @@ inline std::optional<LinearFit3D> LinearFit3D::transformed(const Transform3& toF
   column(iy0, rotation.col(1), Vector3::Zero());
   column(iAlpha, Vector3::Zero(), rotation.col(0));
   column(iBeta, Vector3::Zero(), rotation.col(1));
-  result.covariance = jacobian * covariance * jacobian.transpose();
+  result.m_covariance = jacobian * m_covariance * jacobian.transpose();
   return result;
 }
 
-inline void LinearFit3D::addDeviation(const AxisDirection axis, const double position,
-                                      const double slope, const double zRef) {
+inline void 
+LinearFit3D::addDeviation(const AxisDirection axis, 
+                          const double position,
+                          const double slope, 
+                          const double zRef) {
   assert(axis == AxisDirection::AxisX || axis == AxisDirection::AxisY);
   const bool isX{axis == AxisDirection::AxisX};
   const auto iv{toUnderlying(isX ? ParIndex::x0 : ParIndex::y0)};
@@ -175,17 +221,30 @@ inline void LinearFit3D::addDeviation(const AxisDirection axis, const double pos
   /// (value at z = 0 = value at zRef - zRef slope)
   const Vector2 deviation{position - zRef * slope, slope};
   const SquareMatrix2 added{deviation * deviation.transpose()};
-  covariance(iv, iv) += added(0, 0);
-  covariance(iv, is) += added(0, 1);
-  covariance(is, iv) += added(1, 0);
-  covariance(is, is) += added(1, 1);
+  m_covariance(iv, iv) += added(0, 0);
+  m_covariance(iv, is) += added(0, 1);
+  m_covariance(is, iv) += added(1, 0);
+  m_covariance(is, is) += added(1, 1);
 }
 
-inline void LinearFit3D::print(std::ostream& ostr) const {
+inline Vector4 
+LinearFit3D::positionGradient(const Vector2& direction, 
+                            const double z) {
+  /// Each slope in the slot of its angle
+  Vector4 row{};
+  row[toUnderlying(ParIndex::x0)] = direction.x();
+  row[toUnderlying(ParIndex::y0)] = direction.y();
+  row[toUnderlying(ParIndex::phi)] = direction.x() * z;
+  row[toUnderlying(ParIndex::theta)] = direction.y() * z;
+  return row;
+}
+
+inline void 
+LinearFit3D::print(std::ostream& ostr) const {
   /// Each parameter with its uncertainty, the angles in degrees
   auto par = [&](const ParIndex idx) {
     const auto i{toUnderlying(idx)};
-    return std::pair{parameters[i], std::sqrt(covariance(i, i))};
+    return std::pair{m_parameters[i], std::sqrt(m_covariance(i, i))};
   };
   const auto [x0, sigmaX0] = par(ParIndex::x0);
   const auto [y0, sigmaY0] = par(ParIndex::y0);
@@ -197,44 +256,36 @@ inline void LinearFit3D::print(std::ostream& ostr) const {
                       tanBeta, sigmaTanBeta);
 }
 
-inline void LineMoments3D::add(const Vector3& position, const Vector3& direction,
-                               const double variance) {
-  using ParIndex = LinearFit3D::ParIndex;
-  /// Normalised measurement direction in the x-y plane
-  const Vector2 m{direction.head<2>().normalized()};
-  /// The line at depth z, (x0 + tanAlpha z, y0 + tanBeta z), seen along m: 
-  /// each slope in the slot of its angle.
-  Vector4 row{};
-  row[toUnderlying(ParIndex::x0)] = m.x();
-  row[toUnderlying(ParIndex::y0)] = m.y();
-  row[toUnderlying(ParIndex::phi)] = m.x() * position.z();
-  row[toUnderlying(ParIndex::theta)] = m.y() * position.z();
+inline void 
+LineMoments3D::add(const Vector3& point, 
+                   const Vector3& direction,
+                   const double variance) {
+  const Vector2 measDir{direction.head<2>().normalized()};
+  const Vector4 grad{LinearFit3D::positionGradient(measDir, point.z())};
   /// Accumulate the weighted normal matrix and right-hand side
-  m_a += row * row.transpose() / variance;
-  m_b += row * (m.dot(position.head<2>()) / variance);
+  m_a += grad * grad.transpose() / variance;
+  m_b += grad * (measDir.dot(point.head<2>()) / variance);
 }
 
-inline void LineMoments3D::addLine(const LinearFit3D& line) {
-  const LinearFit3D::Cov_t information{line.covariance.inverse()};
-  m_a += information;
-  m_b += information * line.parameters;
-}
-
-inline std::optional<LinearFit3D> LineMoments3D::fit() const {
+inline std::optional<LinearFit3D> 
+LineMoments3D::fit() const {
   LinearFit3D fit{};
   bool invertible{false};
-  m_a.computeInverseWithCheck(fit.covariance, invertible);
+  m_a.computeInverseWithCheck(fit.m_covariance, 
+                              invertible);
   if (!invertible) {
     return std::nullopt;
   }
-  fit.parameters = fit.covariance * m_b;
+  fit.m_parameters = fit.m_covariance * m_b;
   return fit;
 }
 
-template <CompositeSpacePoint SpacePoint_t>
-void addHitToLineMoments(LineMoments3D& moments, 
-                         const SpacePoint_t& spacePoint, 
-                         const Vector2& slopes) {
+template <typename Fit_t, CompositeSpacePoint SpacePoint_t>
+  requires std::same_as<Fit_t, LineMoments3D> || 
+           std::same_as<Fit_t, LinearFit3D>
+void addHitToFit(Fit_t& fit,
+                 const SpacePoint_t& spacePoint,
+                 const Vector2& slopes) {
   using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
   const Vector3& position{spacePoint.localPosition()};
   for (const ResIdx idx : {ResIdx::bending, ResIdx::nonBending}) {
@@ -242,10 +293,8 @@ void addHitToLineMoments(LineMoments3D& moments,
       continue;
     }
     const Vector2 direction{measuredDirection(spacePoint, idx)};
-    moments.add(position, 
-                Vector3{direction.x(), direction.y(), 0.},
-                measuredVariance(spacePoint, idx, slopes));
-
+    fit.add(position, Vector3{direction.x(), direction.y(), 0.},
+            measuredVariance(spacePoint, idx, slopes));
   }
 }
 
@@ -262,15 +311,7 @@ bool crossesSensor(const LinearFit3D& line,
                        .normalized()};
   const double offset{sensor.dot(
                       (line.position(z) - position).template head<2>())};
-  /// The line's variance: we compute first the derivative of the line 
-  /// position along the sensor: (x0 + tanAlpha z) * Sx + (y0 + tanBeta z) * Sy
-  using ParIndex = LinearFit3D::ParIndex;
-  Vector4 gradient{Vector4::Zero()};
-  gradient[toUnderlying(ParIndex::x0)] = sensor.x();
-  gradient[toUnderlying(ParIndex::y0)] = sensor.y();
-  gradient[toUnderlying(ParIndex::phi)] = sensor.x() * z;
-  gradient[toUnderlying(ParIndex::theta)] = sensor.y() * z;
-  const double lineVar{gradient.dot(line.covariance * gradient)};
+  const double lineVar{line.covariance(sensor, z)};
   /// The half-length: the hit's covariance along the sensor, (half length)^2
   using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
   const ResIdx nonMeasured{spacePoint.measuresLoc1() ? ResIdx::nonBending 
@@ -292,30 +333,32 @@ HitResidual residual(const LinearFit3D& line,
   const double z{position.z()};
   /// The line at the depth of the hit, and its slopes
   const Vector2 offset{(position - line.position(z)).head<2>()};
-  const Vector2 slopes{line.parameters[toUnderlying(ParIndex::phi)],
-                       line.parameters[toUnderlying(ParIndex::theta)]};
+  const Vector2 slopes{line.parameters()[toUnderlying(ParIndex::phi)],
+                       line.parameters()[toUnderlying(ParIndex::theta)]};
   HitResidual result{};
-  /// Jacobian of the residuals in the line's intercepts and slopes: the line's position at
-  /// depth z, (x0 + tanAlpha z, y0 + tanBeta z), seen along the measured direction.
-  /// A component the hit does not measure keeps a zero row.
-  using Jacobian_t = Eigen::Matrix<double, 2, LinearFit3D::Line_t::s_nPars>;
-  Jacobian_t jacobian{Jacobian_t::Zero()};
+  /// The measured directions, indexed by component
+  std::array<Vector2, 2> measDirs{};
+  std::size_t measIdx{0u};
   for (const ResIdx idx : {ResIdx::bending, ResIdx::nonBending}) {
     if (!measures(spacePoint, idx)) {
       continue;
     }
-    const Vector2 measDir{measuredDirection(spacePoint, idx)};
-    const auto i{toUnderlying(idx)};
-    result.residual[i] = measDir.dot(offset);
-    jacobian(i, toUnderlying(ParIndex::x0)) = measDir.x();
-    jacobian(i, toUnderlying(ParIndex::y0)) = measDir.y();
-    jacobian(i, toUnderlying(ParIndex::phi)) = measDir.x() * z;
-    jacobian(i, toUnderlying(ParIndex::theta)) = measDir.y() * z;
+    measIdx = toUnderlying(idx);
+    measDirs[measIdx] = measuredDirection(spacePoint, idx);
+    result.residual[measIdx] = measDirs[measIdx].dot(offset);
+    /// Add the hit's covariance
+    result.covariance(measIdx, measIdx) = 
+        measuredVariance(spacePoint, idx, slopes);
     ++result.nDof;
-    result.covariance(i, i) = measuredVariance(spacePoint, idx, slopes);
   }
-  /// The line's uncertainty on the measured components (and their correlation)
-  result.covariance += jacobian * line.covariance * jacobian.transpose();
+  /// Add the line's covariance
+  if (result.nDof == 2u) {
+    result.covariance += 
+        line.covariance(measDirs[0], measDirs[1], z);
+  } else {
+    result.covariance(measIdx, measIdx) += 
+        line.covariance(measDirs[measIdx], z);
+  }
   return result;
 }
 
