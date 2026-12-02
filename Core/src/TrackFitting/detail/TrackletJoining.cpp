@@ -8,8 +8,8 @@
 
 #include "Acts/TrackFitting/detail/TrackletJoining.hpp"
 
+#include "Acts/EventData/BoundParametrization.hpp"
 #include "Acts/EventData/MeasurementHelpers.hpp"
-#include "Acts/EventData/TrackParameterHelpers.hpp"
 #include "Acts/TrackFitting/KalmanFitterError.hpp"
 
 #include <Eigen/Cholesky>
@@ -70,9 +70,10 @@ Result<std::pair<BoundVector, BoundMatrix>> smoothPriorNode(
   const BoundMatrix jacobian = first.jacobian();
   const BoundMatrix g = ldlt.solve(jacobian * priorCov).transpose();
 
-  const BoundVector mean = normalizeBoundParameters(
+  constexpr auto parametrization = BoundParametrization::globalSpherical();
+  const BoundVector mean = parametrization.canonicalize(
       priorMean +
-      g * subtractBoundParameters(first.smoothed(), first.predicted()));
+      g * parametrization.difference(first.smoothed(), first.predicted()));
   const BoundMatrix cov =
       priorCov + g * (BoundMatrix(first.smoothedCovariance()) - predictedCov) *
                      g.transpose();
@@ -100,7 +101,8 @@ Result<SharedStateCondition> makeSharedStateCondition(
   const BoundMatrix predictedCov = shared.predictedCovariance();
   const BoundMatrix z = ldlt.solve(predictedCov).transpose();
   const BoundVector deltaMean =
-      subtractBoundParameters(newMean, shared.smoothed());
+      BoundParametrization::globalSpherical().difference(newMean,
+                                                         shared.smoothed());
   const BoundMatrix deltaCov = newCov - smoothedCov;
 
   SharedStateCondition condition;
@@ -138,8 +140,8 @@ Result<void> conditionTrackState(AnyMutableTrackStateProxy ts,
   // T = Df - Pf Psi^
   const BoundMatrix t = df - filteredCov * psiHat;
 
-  const BoundVector mean =
-      normalizeBoundParameters(ts.smoothed() + t * condition.u);
+  const BoundVector mean = BoundParametrization::globalSpherical().canonicalize(
+      ts.smoothed() + t * condition.u);
   const BoundMatrix cov =
       ts.smoothedCovariance() + t * condition.w * t.transpose();
   if (!mean.allFinite() || !cov.allFinite()) {
