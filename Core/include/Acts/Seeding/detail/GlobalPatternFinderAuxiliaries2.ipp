@@ -28,6 +28,14 @@ constexpr double inDeg(double angle) {
   return angle / UnitConstants::degree;
 }
 
+template <CompositeSpacePoint SpacePoint_t>
+double bendingVariance(const SpacePoint_t& spacePoint) {
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  const double var{spacePoint.covariance()[toUnderlying(ResIdx::bending)]};
+  return spacePoint.isStraw() ? var + square(spacePoint.driftRadius()) 
+                              : var;
+}
+
 inline double LinearFit::operator()(const double u) const {
   return point.y() + slope * (u - point.x());
 }
@@ -74,20 +82,58 @@ inline std::optional<LinearFit> LineMoments::fitLinear() const {
 }
 
 inline Vector3 LinearFit3D::direction() const {
-  return makeDirectionFromPhiTheta(parameters[toUnderlying(ParIndex::phi)],
-                                   parameters[toUnderlying(ParIndex::theta)]);
+  return makeDirectionFromAxisTangents(parameters[toUnderlying(ParIndex::phi)],
+                                       parameters[toUnderlying(ParIndex::theta)]);
 }
 
 inline Vector3 LinearFit3D::position(const double z) const {
-  const Vector3 dir{direction()};
-  return Vector3{parameters[toUnderlying(ParIndex::x0)],
-                 parameters[toUnderlying(ParIndex::y0)], 
-                 0.} + (z / dir.z()) * dir;
+  return Vector3{parameters[toUnderlying(ParIndex::x0)] +
+                    z * parameters[toUnderlying(ParIndex::phi)],
+                 parameters[toUnderlying(ParIndex::y0)] + 
+                    z * parameters[toUnderlying(ParIndex::theta)],
+                 z};
 }
 
-inline LinearFit3D::Cov_t LinearFit3D::slopesCovariance() const {
-  const Cov_t jacobian{Line_t::lineToSlopesJacobian(parameters)};
-  return jacobian * covariance * jacobian.transpose();
+inline std::optional<LinearFit3D> LinearFit3D::transformed(const Transform3& toFrame) const {
+  constexpr auto ix0{toUnderlying(ParIndex::x0)};
+  constexpr auto iy0{toUnderlying(ParIndex::y0)};
+  constexpr auto iAlpha{toUnderlying(ParIndex::phi)};
+  constexpr auto iBeta{toUnderlying(ParIndex::theta)};
+  const SquareMatrix3 rotation{toFrame.linear()};
+  /// The line in the other frame: a point (the old one at z = 0) and the direction with
+  /// unit depth in the old frame, (tanAlpha, tanBeta, 1)
+  const Vector3 point{rotation * Vector3{parameters[ix0], parameters[iy0], 0.} +
+                      toFrame.translation()};
+  const Vector3 newDir{rotation * Vector3{parameters[iAlpha], parameters[iBeta], 1.}};
+  if (std::abs(newDir.z()) < s_epsilon) {
+    return std::nullopt;
+  }
+  /// Its slopes in the other frame, and its point at z = 0 there
+  const Vector3 newTangents{newDir / newDir.z()};
+  const Vector3 newPoint{point - point.z() * newTangents};
+  LinearFit3D result{};
+  result.parameters[ix0] = newPoint.x();
+  result.parameters[iy0] = newPoint.y();
+  result.parameters[iAlpha] = newTangents.x();
+  result.parameters[iBeta] = newTangents.y();
+  /// Jacobian of the new intercepts and slopes in the old ones: a change dP of the point and
+  /// dD of the direction moves the tangents by (dD - T dD_z) / D_z and the point at z = 0
+  /// by dP - dP_z T - P_z dT
+  Cov_t jacobian{Cov_t::Zero()};
+  auto column = [&](const std::size_t k, const Vector3& dPoint, const Vector3& dDir) {
+    const Vector3 dTangents{(dDir - newTangents * dDir.z()) / newDir.z()};
+    const Vector3 dNewPoint{dPoint - dPoint.z() * newTangents - point.z() * dTangents};
+    jacobian(ix0, k) = dNewPoint.x();
+    jacobian(iy0, k) = dNewPoint.y();
+    jacobian(iAlpha, k) = dTangents.x();
+    jacobian(iBeta, k) = dTangents.y();
+  };
+  column(ix0, rotation.col(0), Vector3::Zero());
+  column(iy0, rotation.col(1), Vector3::Zero());
+  column(iAlpha, Vector3::Zero(), rotation.col(0));
+  column(iBeta, Vector3::Zero(), rotation.col(1));
+  result.covariance = jacobian * covariance * jacobian.transpose();
+  return result;
 }
 
 inline void LinearFit3D::print(std::ostream& ostr) const {
@@ -98,12 +144,12 @@ inline void LinearFit3D::print(std::ostream& ostr) const {
   };
   const auto [x0, sigmaX0] = par(ParIndex::x0);
   const auto [y0, sigmaY0] = par(ParIndex::y0);
-  const auto [theta, sigmaTheta] = par(ParIndex::theta);
-  const auto [phi, sigmaPhi] = par(ParIndex::phi);
+  const auto [tanAlpha, sigmaTanAlpha] = par(ParIndex::phi);
+  const auto [tanBeta, sigmaTanBeta] = par(ParIndex::theta);
   ostr << std::format("x0: {:.2f} +- {:.2f}, y0: {:.2f} +- {:.2f}, "
-                      "theta: {:.3f} +- {:.3f}, phi: {:.3f} +- {:.3f}",
-                      x0, sigmaX0, y0, sigmaY0, inDeg(theta), 
-                      inDeg(sigmaTheta), inDeg(phi), inDeg(sigmaPhi));
+                      "tanAlpha: {:.4f} +- {:.4f}, tanBeta: {:.4f} +- {:.4f}",
+                      x0, sigmaX0, y0, sigmaY0, tanAlpha, sigmaTanAlpha,
+                      tanBeta, sigmaTanBeta);
 }
 
 inline void LineMoments3D::add(const Vector3& position, const Vector3& direction,
@@ -123,30 +169,25 @@ inline void LineMoments3D::add(const Vector3& position, const Vector3& direction
   m_b += row * (m.dot(position.head<2>()) / variance);
 }
 
+inline void LineMoments3D::addLine(const LinearFit3D& line) {
+  const LinearFit3D::Cov_t information{line.covariance.inverse()};
+  m_a += information;
+  m_b += information * line.parameters;
+}
+
 inline std::optional<LinearFit3D> LineMoments3D::fit() const {
-  using ParIndex = LinearFit3D::ParIndex;
-  LinearFit3D::Cov_t covSlopes{};
+  LinearFit3D fit{};
   bool invertible{false};
-  m_a.computeInverseWithCheck(covSlopes, invertible);
+  m_a.computeInverseWithCheck(fit.covariance, invertible);
   if (!invertible) {
     return std::nullopt;
   }
-  /// The intercepts and slopes, each slope in the slot of its angle
-  const Vector4 slopes{covSlopes * m_b};
-  const double tanAlpha{slopes[toUnderlying(ParIndex::phi)]};
-  const double tanBeta{slopes[toUnderlying(ParIndex::theta)]};
-  /// Along the depth axis phi is not defined
-  if (square(tanAlpha) + square(tanBeta) < s_epsilon) {
-    return std::nullopt;
-  }
-  const Vector3 dir{makeDirectionFromAxisTangents(tanAlpha, tanBeta)};
-  LinearFit3D fit{};
-  fit.parameters[toUnderlying(ParIndex::x0)] = slopes[toUnderlying(ParIndex::x0)];
-  fit.parameters[toUnderlying(ParIndex::y0)] = slopes[toUnderlying(ParIndex::y0)];
-  fit.parameters[toUnderlying(ParIndex::theta)] = VectorHelpers::theta(dir);
-  fit.parameters[toUnderlying(ParIndex::phi)] = VectorHelpers::phi(dir);
-  const LinearFit3D::Cov_t jacobian{LinearFit3D::Line_t::slopesToLineJacobian(fit.parameters)};
-  fit.covariance = jacobian * covSlopes * jacobian.transpose();
+  fit.parameters = fit.covariance * m_b;
   return fit;
 }
+
+inline double HitResidual::chi2() const {
+  return residual.dot(covariance.inverse() * residual);
+}
+
 }  // namespace Acts::Experimental::detail::v2

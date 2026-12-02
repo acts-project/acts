@@ -52,9 +52,6 @@ GlobalPatternFinder<Bucket_t>::GlobalPatternFinder(
   if (m_cfg.minPatternBucketLayers == 0u || m_cfg.maxLayerHits == 0u || m_cfg.maxBucketBranches == 0u) {
     throw std::invalid_argument("minPatternBucketLayers, maxLayerHits and maxBucketBranches must be positive");
   }
-  if (m_cfg.patternBeamWidth == 0u) {
-    throw std::invalid_argument("patternBeamWidth must be positive");
-  }
   if (!m_cfg.localToGlobal.connected() || !m_cfg.group.connected() ||
       !m_cfg.isSeedBucket.connected() || !m_cfg.sameChamber.connected() ||
       !m_cfg.layer.connected() || !m_cfg.beamSpotDeviation.connected()) {
@@ -106,23 +103,19 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
               m_cfg.minGroups) {
         continue;
       }
-      /// 7. Pattern building through the seed and compatible buckets
-      std::ranges::move(buildPatterns(std::move(seedLine), targetBkts, beamSpot),
+      /// 7. Pattern building through the seed and compatible buckets. Only candidates
+      /// passing the quality cuts are returned.
+      std::ranges::move(buildPatterns(std::move(seedLine), targetBkts),
                         std::back_inserter(candidates));
 
-      /// ... Phi-only hits... somewhere it should happen
+      /// ... (to do) Phi-only hits... somewhere it should happen
     }
   }
-  /// 8. (to do) Global resolution of the overlapping candidates; for now
-  /// the candidates with hits in at least two groups
+  /// 8. (to do) Global resolution of the overlapping candidates.
   std::vector<OutputPattern> patterns{};
   patterns.reserve(candidates.size());
-  for (const Pattern& candidate : candidates) {
-    if (!passesQuality(candidate)) {
-      continue;
-    }
-    patterns.push_back(toOutputPattern(candidate));
-  }
+  std::ranges::transform(candidates, std::back_inserter(patterns),
+                         [&](const Pattern& candidate) { return toOutputPattern(candidate); });
   ACTS_DEBUG(__func__ << "() " << bucketInfos.size() << " buckets, " << patterns.size()
                       << " patterns");
   return patterns;
@@ -162,9 +155,7 @@ auto GlobalPatternFinder<Bucket_t>::prepareEvent(
       if (!sp->measuresLoc1()) {
         continue;
       }
-      const double sigmaYSq{sp->isStraw() 
-        ? sp->covariance()[toUnderlying(ResIdx::bending)] + square(sp->driftRadius())
-        : sp->covariance()[toUnderlying(ResIdx::bending)]};
+      const double sigmaYSq{bendingVariance(*sp)};
       const double sigmaY{std::sqrt(sigmaYSq)};
       lo.y() = std::min(lo.y(), pos.y() - sigmaY);
       hi.y() = std::max(hi.y(), pos.y() + sigmaY);
@@ -356,12 +347,13 @@ auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
 {
   const BucketInfo& seedBkt{*seedLine.bucketInfo};
   const Transform3& seedToGlobal{seedBkt.localToGlobal};
+  const LinearFit3D& seedFit{seedLine.line};
   /// The seed line in the global frame, and the covariance of its intercepts 
   /// and slopes for its uncertainty at the targets
-  const Vector3 linePoint{seedToGlobal * seedLine.line.position(0.)};
-  const Vector3 lineDir{seedToGlobal.linear() * seedLine.line.direction()};
+  const Vector3 linePoint{seedToGlobal * seedFit.position(0.)};
+  const Vector3 lineDir{seedToGlobal.linear() * seedFit.direction()};
   using ParIndex = LinearFit3D::ParIndex;
-  const LinearFit3D::Cov_t covSlopes{seedLine.line.slopesCovariance()};
+  const LinearFit3D::Cov_t& covSlopes{seedFit.covariance};
   /// Variance of the line's coordinate value + slope * z at depth z of the seed frame
   auto lineVariance = [&covSlopes](const ParIndex value, const ParIndex slope,
                                    const double z) -> double {
@@ -404,7 +396,8 @@ auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
     /// The variance of the line at the crossing, in x and y: at the crossing depth in the
     /// frame of the seed, where the line is defined
     const Vector3 globIsec{linePoint + isec.pathLength() * lineDir};
-    const double zSeed{(globIsec - seedToGlobal.translation()).dot(seedToGlobal.linear().col(2))};
+    const double zSeed{(globIsec - seedToGlobal.translation())
+                       .dot(seedToGlobal.linear().col(2))};
     const Vector2 lineVar{lineVariance(ParIndex::x0, ParIndex::phi, zSeed),
                           lineVariance(ParIndex::y0, ParIndex::theta, zSeed)};
     /// The crossing must be inside the box, enlarged by the drift, the line uncertainty
@@ -425,101 +418,69 @@ auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
 template <CompositeSpacePointContainer Bucket_t>
 auto GlobalPatternFinder<Bucket_t>::buildPatterns(
     SeedLine&& seedLine,
-    std::span<const BucketInfo* const> targets, 
-    const BeamspotOpt_t& bs) const -> std::vector<Pattern>
+    std::span<const BucketInfo* const> targets) const -> std::vector<Pattern>
 {
   const BucketInfo& seedBkt{*seedLine.bucketInfo};
   const Transform3& seedToGlobal{seedBkt.localToGlobal};
-  const LinearFit bendLine{std::move(seedLine.bendLine)};
-  /// The start: the seed line at the centre depth of the seed bucket. Without phi: 
-  /// the centre in x, pointing to the beam spot in collision mode
-  const std::optional<LinearFit> nonBendLine{
-      seedLine.nonBendMoments.fitLinear()};
-  /// The start: the seed line at the centroid of its bending fit, where the intercept
-  /// and the slope are uncorrelated (exact propagation of varBend and varSlope)
-  const double zStart{bendLine.point.x()};
-  double x0{0.};
-  double tanAlpha{0.};
-  if (nonBendLine) {
-    x0 = (*nonBendLine)(zStart);
-    tanAlpha = nonBendLine->slope;
-  } else if (bs) {
-    x0 = seedBkt.centre.x();
-    const Vector3 bsLocal{
-        seedToGlobal.inverse(Eigen::Isometry) * bs->position};
-    tanAlpha = (seedBkt.centre.x() - bsLocal.x()) / (zStart - bsLocal.z());
-  }
+  /// Make a direction point outwards
+  auto outwards = [](const Vector3& dir, const Vector3& point) -> Vector3 {
+    return dir.dot(point) < 0. ? -dir : dir;
+  };
+  /// The start line in 3D: the seed line at the centre depth of the seed bucket
+  const Vector3 seedPoint = seedToGlobal * seedLine.line.position(seedBkt.centre.z());
+  const Vector3 seedDir = outwards(seedToGlobal.linear() * seedLine.line.direction(), seedPoint);
+  const std::size_t nSeedHits{seedLine.hits.size()};
+
+  /// The start: the seed line in the frame of its bucket, and the seed hits
   Pattern start{};
-  start.point = seedToGlobal * Vector3{x0, bendLine(zStart), zStart};
-  start.direction = seedToGlobal.linear() *
-                    makeDirectionFromAxisTangents(tanAlpha, bendLine.slope);
-  /// Collision mode: outwards is away from the beam spot
-  if (bs && start.direction.dot(start.point - bs->position) < 0.) {
-    start.direction = -start.direction;
-  }
-  start.varBend = bendLine.variance(zStart);
-  start.varSlope = bendLine.varSlope;
+  start.line = std::move(seedLine.line);
+  start.frame = std::addressof(seedBkt);
   start.hits = std::move(seedLine.hits);
   start.groups.set(seedBkt.group);
-  /// Recompute the non bending moments of the seed hits in the global frame
-  for (const BucketHit* hit : start.hits) {
-    const Vector3 posGlobal{seedToGlobal * hit->sp->localPosition()};
-    start.planeMoments.add(Vector2{posGlobal.x(), posGlobal.y()}, 1. / hit->sp->covariance()[toUnderlying(CompSpacePointAuxiliaries::ResidualIdx::nonBending)]);
-  }
 
-
-
-
-
-  start.planeMoments = std::move(seedLine.nonBendMoments);
-  
   /// The compatible buckets on each side of the seed, with their path along the line
-  std::array<std::vector<std::pair<double, const BucketInfo*>>, 2> sides{};
+  using BucketPath = std::pair<double, const BucketInfo*>;
+  std::array<std::vector<BucketPath>, 2> sides{};
   for (const BucketInfo* target : targets) {
-    const double path{(target->localToGlobal * target->centre - start.point).dot(start.direction)};
-    sides[path < 0. ? 1 : 0].emplace_back(std::abs(path), target);
+    const double path{(target->localToGlobal * target->centre - seedPoint)
+                      .dot(seedDir)};
+    sides[path < 0. ? 1u : 0u].emplace_back(std::abs(path), target);
   }
-  /// More hits first, then the smaller chi2
-  auto isBetter = [](const Pattern& a, const Pattern& b) {
-    return a.hits.size() != b.hits.size() ? a.hits.size() > b.hits.size() : a.chi2 < b.chi2;
-  };
-  /// Walk through the buckets of one side in order of their path, keeping the best
-  /// patternBeamWidth distinct patterns at each bucket
-  auto walk = [&](Pattern pattern, auto& side) {
+  /// Walk through the buckets of one side in order of their path: every pattern is extended
+  /// in the bucket and also kept as the candidate skipping it, so that a pattern with fewer
+  /// hits in one bucket can still collect more in the next ones
+  auto walk = [&](Pattern pattern, std::span<BucketPath> side) {
     std::ranges::sort(side, {}, [](const auto& entry) { return entry.first; });
-    std::vector<Pattern> beam{std::move(pattern)};
+    std::vector<Pattern> patterns{std::move(pattern)};
     std::vector<Pattern> extended{};
-    for (const auto& [path, target] : side) {
+    for (const auto& [_, target] : side) {
       extended.clear();
-      for (Pattern& p : beam) {
+      for (const Pattern& p : patterns) {
         extendInBucket(p, *target, extended);
-        /// The pattern itself: the candidate skipping the bucket
-        extended.push_back(std::move(p));
       }
-      std::ranges::stable_sort(extended, isBetter);
-      beam.clear();
-      for (Pattern& p : extended) {
-        if (beam.size() == m_cfg.patternBeamWidth) {
-          break;
-        }
-        /// Patterns skipping the same buckets are identical: kept once
-        if (std::ranges::none_of(beam, [&](const Pattern& b) { return b.hits == p.hits; })) {
-          beam.push_back(std::move(p));
-        }
+      std::ranges::move(extended, std::back_inserter(patterns));
+    }
+    return patterns;
+  };
+  const std::vector<Pattern> outward{walk(start, sides[0])};
+  const std::vector<Pattern> inward{walk(std::move(start), sides[1])};
+  /// Every outward pattern with every inward one (the seed hits once): 
+  /// every combination of the compatible buckets
+  std::vector<Pattern> patterns{};
+  patterns.reserve(outward.size() * inward.size());
+  for (const Pattern& out : outward) {
+    for (const Pattern& in : inward) {
+      Pattern& pattern{patterns.emplace_back(out)};
+      pattern.hits.insert(pattern.hits.end(),
+                          std::next(in.hits.begin(), static_cast<long>(nSeedHits)),
+                          in.hits.end());
+      pattern.chi2 += in.chi2;
+      pattern.groups |= in.groups;
+      /// The quality cuts of a single pattern, as early as possible
+      if (!passesQuality(pattern)) {
+        patterns.pop_back();
       }
     }
-    return beam;
-  };
-  std::vector<Pattern> patterns{walk(start, sides[0])};
-  start.direction = -start.direction;
-  const Pattern inwards{std::move(walk(std::move(start), sides[1]).front())};
-  /// Each outward pattern completed with the best inward one (the seed hits once)
-  for (Pattern& pattern : patterns) {
-    pattern.hits.insert(pattern.hits.end(),
-                        std::next(inwards.hits.begin(), static_cast<long>(seedLine.hits.size())),
-                        inwards.hits.end());
-    pattern.chi2 += inwards.chi2;
-    pattern.groups |= inwards.groups;
   }
   ACTS_VERBOSE(__func__ << "() " << patterns.size() << " patterns");
   return patterns;

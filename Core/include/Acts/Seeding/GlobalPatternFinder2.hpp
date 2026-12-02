@@ -134,8 +134,6 @@ class GlobalPatternFinder {
     std::uint8_t maxLayerHits{1u};
     /// Maximum number of branches inside a bucket (with maxLayerHits > 1)
     std::uint8_t maxBucketBranches{16u};
-    /// Number of patterns kept at the exit of each bucket
-    std::uint8_t patternBeamWidth{3u};
     ////////////// PU & Fake rate suppression
     /// Minimum number of layer groups required to accept a pattern
     std::uint8_t minGroups{2u};
@@ -269,30 +267,29 @@ class GlobalPatternFinder {
   static constexpr unsigned int s_maxGroups = std::numeric_limits<std::uint8_t>::max() + 1u;
   /// Temporary pattern state during the search                    
   struct Pattern {
-    /// The line carried to the next bucket (global frame)
-    Vector3 point{Vector3::Zero()};
-    Vector3 direction{Vector3::UnitZ()};
-    /// Variances of its bending coordinate and of its slope
-    double varBend{0.};
-    double varSlope{0.};
-    /// Bending plane: x(z) moments in the frame of the seed bucket
-    LineMoments planeMoments{};
+    /// The line carried to the next bucket: the last fit, 
+    /// in the local frame of its bucket
+    LinearFit3D line{};
+    /// The bucket in whose frame the line is expressed
+    const BucketInfo* frame{nullptr};
     /// The hits of the pattern
     std::vector<const BucketHit*> hits{};
-    /// Sum of the squared pulls of the attached hits
+    /// Sum of the squared residuals of the attached hits 
+    /// over their covariance
     double chi2{0.};
+    /// Degrees of freedom (1 per tube or 1D strip, 2 per combined strip)
+    std::uint32_t nDof{0u};
     /// Groups with hits
     std::bitset<s_maxGroups> groups{};
   };
   /// Build a pattern from a seed line and its compatible buckets
   ///  @param seedLine: The seed line in the local frame
   ///  @param targets: The compatible buckets of the seed line
-  ///  @param bs: Beam spot information, for collision mode
-  ///  @return: The surviving patterns
+  ///  @return: The patterns passing the quality cuts: every combination
+  ///           of the buckets in which the pattern was extended
   std::vector<Pattern> 
     buildPatterns(SeedLine&& seedLine,
-                  std::span<const BucketInfo* const> targets,
-                  const BeamspotOpt_t& bs) const;
+                  std::span<const BucketInfo* const> targets) const;
   /// Extend a pattern in a bucket
   ///  @param pattern: The pattern to extend
   ///  @param target: The bucket to extend the pattern in
