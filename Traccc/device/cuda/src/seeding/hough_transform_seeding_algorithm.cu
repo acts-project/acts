@@ -14,9 +14,6 @@
 #include "traccc/cuda/seeding/hough_transform_seeding_algorithm.hpp"
 #include "traccc/device/global_index.hpp"
 
-// CUB include(s).
-#include <cub/block/block_scan.cuh>
-
 // System include(s).
 #include <cassert>
 #include <cstddef>
@@ -231,26 +228,46 @@ __global__ void build_wedge_hit_lists(
     const unsigned long long* wedge_masks, unsigned int n_spacepoints,
     device::global_index_t* wedge_hit_counts,
     device::global_index_t* wedge_hit_ids) {
-  using block_scan = cub::BlockScan<unsigned int, wedge_list_threads>;
-  __shared__ block_scan::TempStorage scan_storage;
+  constexpr unsigned int warp_size = 32u;
+  static_assert(wedge_list_threads % warp_size == 0u);
+  constexpr unsigned int warps_per_block = wedge_list_threads / warp_size;
+  __shared__ unsigned int warp_counts[warps_per_block];
 
   const unsigned int wedge = blockIdx.x;
   const unsigned long long wedge_bit = 1ULL << wedge;
   auto* const output =
       wedge_hit_ids + static_cast<std::size_t>(wedge) * n_spacepoints;
+  const unsigned int warp = threadIdx.x / warp_size;
+  const unsigned int lane = threadIdx.x % warp_size;
+  const unsigned int earlier_lanes = (1u << lane) - 1u;
 
   unsigned int written = 0u;
   for (std::size_t base = 0u; base < n_spacepoints; base += wedge_list_threads) {
     const auto hit = base + threadIdx.x;
-    const unsigned int keep =
+    const bool keep =
         hit < n_spacepoints && (wedge_masks[hit] & wedge_bit) != 0ULL;
-    unsigned int rank = 0u;
+    const unsigned int votes = __ballot_sync(full_warp_mask, keep);
+    if (lane == 0u) {
+      warp_counts[warp] = __popc(votes);
+    }
+    __syncthreads();
+
+    unsigned int warp_offset = 0u;
     unsigned int tile_count = 0u;
-    block_scan(scan_storage).ExclusiveSum(keep, rank, tile_count);
-    if (keep != 0u) {
+#pragma unroll
+    for (unsigned int w = 0u; w < warps_per_block; ++w) {
+      if (w == warp) {
+        warp_offset = tile_count;
+      }
+      tile_count += warp_counts[w];
+    }
+
+    if (keep) {
+      const unsigned int rank = warp_offset + __popc(votes & earlier_lanes);
       output[written + rank] = static_cast<device::global_index_t>(hit);
     }
     written += tile_count;
+    // Finish reading the counts before the next tile overwrites them.
     __syncthreads();
   }
   if (threadIdx.x == 0u) {
