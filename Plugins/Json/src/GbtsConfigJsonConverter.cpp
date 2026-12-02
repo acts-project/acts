@@ -24,12 +24,15 @@ void Acts::Experimental::to_json(nlohmann::json& j,
                                  const GbtsBinConnection& connection) {
   j["outer"] = connection.src;
   j["inner"] = connection.dst;
+  j["minSeedLevel"] = connection.minSeedLevel;
 }
 
 void Acts::Experimental::from_json(const nlohmann::json& j,
                                    GbtsBinConnection& connection) {
   connection.src = j.at("outer").get<GbtsLayerBin>();
   connection.dst = j.at("inner").get<GbtsLayerBin>();
+  connection.minSeedLevel =
+      j.value("minSeedLevel", GbtsBinConnection{}.minSeedLevel);
 }
 
 void Acts::Experimental::to_json(nlohmann::json& j,

@@ -28,10 +28,10 @@ The workflow has four stages, each documented below:
 1. @ref gbts-nodes — sort the space points into eta/phi-ordered graph nodes.
 2. @ref gbts-graph — create edges between compatible node pairs and link
    compatible edges to each other.
-3. @ref gbts-cca — propagate a "level" through the edge graph to find the
-   longest chains.
-4. @ref gbts-extraction — follow the best chains through a Kalman-like filter
-   and emit seeds.
+3. @ref gbts-levels — give every edge a "level", the length of the longest
+   chain of linked edges going outwards from it.
+4. @ref gbts-extraction — follow the best fitted path from every edge through a
+   Kalman-like filter and emit seeds.
 
 ## Geometry and bin connections {#gbts-geometry}
 
@@ -59,9 +59,9 @@ barrel layer. If the caller leaves the field unset,
 them, because the constructor rejects a partial ordering.
 
 The cuts that were tuned on the pixel barrel read `barrelOrder` and nothing
-else. The adaptive @f$\tau@f$ correction of @ref gbts-graph asks whether three
-layers are radially consecutive, and the two innermost-layer cuts of the same
-section ask how deep a layer sits. GBTS therefore runs on any layer numbering.
+else: the two innermost-layer cuts of @ref gbts-graph ask how deep a layer sits.
+The @f$\tau@f$ ratio tolerance comes from the bin pairs instead, see below.
+GBTS therefore runs on any layer numbering.
 
 Which *eta bin* pairs may be joined by an edge is a list of
 @ref Acts::Experimental::GbtsBinConnection, each naming a source (outer) and a
@@ -70,11 +70,10 @@ with the index of the bin inside that layer, counted from the layer's first bin
 rather than in the global numbering. @ref Acts::Experimental::GbtsGeometry
 cuts the layers into their eta bins, keeps the connected bin pairs that are
 geometrically compatible with the allowed @f$z_0@f$ range and drops the ones a
-layer does not have. The result is a flat **bin pair** list, the graph
+layer does not have. The result is a **bin group** list — one inner bin
+together with all outer bins it may connect to — which serves as the graph
 builder's iteration schedule, ordered so that outer bins are processed before
-the inner bins that depend on them and with the pairs of one inner bin next to
-each other. The @f$z_0@f$ range is widened on both ends by
-`GbtsZ0Range::z0Tolerance`.
+the inner bins that depend on them.
 
 The bins only mean something together with the layers, the eta bin width and
 the layer tilt they were cut with, so a connection table has to be used with the
@@ -85,7 +84,7 @@ The binning it worked out is readable back off the geometry, so a consumer that
 runs the same algorithm elsewhere does not have to recompute or pre-generate it:
 @ref Acts::Experimental::GbtsGeometry::layerBinning gives a layer's
 @ref Acts::Experimental::GbtsLayerBinning, the eta bins it owns in the global
-numbering, and @ref Acts::Experimental::GbtsGeometry::binPairs the schedule
+numbering, and @ref Acts::Experimental::GbtsGeometry::binGroups the schedule
 itself. Eta bins are numbered globally and a layer's are contiguous, so the
 layers tile the numbering in order. This is what the GPU implementation is
 configured from.
@@ -108,6 +107,11 @@ configured from.
 > `runGbtsTrainingOdd` before its GBTS seeding. The fixed random seed of the
 > training gives the same table on every run and differs from the one of the
 > physmon samples, so the table is not trained on the events it is tested on.
+>
+> Each connection also carries `minSeedLevel`, the chain length a seed
+> candidate whose innermost edge is on it must reach; an entry of the table
+> without it gets 3, a triplet plus one confirmation. The graph builder copies
+> the level onto every edge of the connection.
 
 ## Graph nodes {#gbts-nodes}
 
@@ -135,26 +139,27 @@ Two different layer numbers meet here, and they are separate types:
 geometry's own numbering and is not derivable from the id.
 
 `insert` assigns the node to an eta bin via `GbtsLayer::getEtaBin` and buffers
-it. `finalize` then sorts each bin by @f$\phi@f$ and materialises the nodes into
-a space point container ordered by eta bin and then by @f$\phi@f$, so that every
-eta bin is **one contiguous range of node indices**. A node index is therefore
-all that the rest of the algorithm needs to pass around.
+it with the other nodes of its bin. `finalize` then sorts each bin by
+@f$\phi@f$ and lays the nodes out in plain per-node arrays ordered by eta bin and
+then by @f$\phi@f$, so that every eta bin is **one contiguous range of node
+indices**. A node index is therefore all that the rest of the algorithm needs to
+pass around.
 
-The per-node data the graph builder reads lives in dynamic columns on that same
-container. It is packed rather than split into one array per field, because the
-innermost loop reads all of it together:
+The per-node data the graph builder reads is one record per node rather than one
+array per field, because the innermost loop reads all of it together:
 
 @snippet{trimleft} include/Acts/Seeding/detail/GbtsGraphTypes.hpp gbts node params
 
 @f$\tau = \cot\theta@f$. The infinite defaults disable the @f$\tau@f$ cut
-entirely; only the optional machine-learning lookup table narrows them (see
-@ref gbts-ml). Alongside it sits the bookkeeping the graph builder writes:
+entirely; only the optional cluster-width lookup table narrows them (see
+@ref gbts-cluster-width). Alongside it sits the bookkeeping the graph builder writes:
 
 @snippet{trimleft} include/Acts/Seeding/detail/GbtsGraphTypes.hpp gbts node edge info
 
-Each eta bin carries its node range plus the @f$\phi@f$ index used by the sliding
-window. The @f$\phi@f$ index duplicates entries shifted by @f$\pm 2\pi@f$ near the
-wrap-around, so the window never has to handle wrapping:
+Each eta bin carries its node range, its radial and @f$z@f$ extent, and the
+@f$\phi@f$ index used by the sliding window. The @f$\phi@f$ index duplicates
+entries shifted by @f$\pm 2\pi@f$ near the wrap-around, so the window never has
+to handle wrapping:
 
 @snippet{trimleft} include/Acts/Seeding/detail/GbtsGraphTypes.hpp gbts eta bin info
 
@@ -173,8 +178,8 @@ A candidate pair @f$(n_1, n_2)@f$ becomes an edge if it survives, in order:
 | --- | --- |
 | @f$\Delta r > @f$ `minDeltaRadius` | the two hits are radially separated enough for @f$\tau@f$ to be meaningful |
 | @f$\lvert\tau\rvert < @f$ `maxAbsTau` | within the detector's angular acceptance |
-| @f$\tau@f$ inside both nodes' windows | per-node acceptance from the ML lookup table |
-| @f$z_0@f$ inside `[minZ0, maxZ0]`, and @f$z@f$ at the outer radius inside the ROI | the pair points back to the luminous region |
+| @f$\tau@f$ inside both nodes' windows | per-node acceptance from the cluster-width lookup table |
+| @f$z_0@f$ inside the geometry's `GbtsZ0Range`, and @f$z@f$ at the outer radius inside the ROI | the pair points back to the luminous region |
 | @f$\lvert\kappa\rvert@f$ below an @f$\eta@f$-dependent bound | consistent with the @f$p_T@f$ threshold |
 
 with @f$\tau = \Delta z/\Delta r@f$, @f$z_0 = z_1 - r_1\tau@f$ and the curvature
@@ -192,11 +197,19 @@ a node form a contiguous range, recorded in that node's `GbtsNodeEdgeInfo`.
 Immediately after creating an edge @f$(n_1, n_2)@f$, the builder scans the edges
 incoming to @f$n_2@f$ — that is, edges @f$(n_2, n_3)@f$ — and links the two
 whenever the implied triplet is consistent: the @f$\tau@f$ ratio, the @f$\phi@f$
-continuation and the curvature difference must all agree within tolerance. For
+continuation and the curvature difference must all agree within tolerance. The
+@f$\tau@f$ ratio tolerance comes from the bin pairs: a triplet is held to
+the looser of `tauRatioCutInner` of its inner pair and `tauRatioCutOuter` of
+its outer pair, see @ref Acts::Experimental::GbtsBinConnection.
+@ref Acts::Experimental::assignAdaptiveTauRatioCuts fills them from the
+layers: wider for a pair that skips a pixel barrel layer or, as the outer
+pair, leaves the pixel barrel, and wider again for a pair with a strip layer.
+With `useSumRatioCut` the three differences, each divided by its own cut, may
+not add up to more than `sumRatioCutMax`, which rejects a pair that is marginal
+in all three at once. For
 pixel-barrel triplets an optional
 @ref Acts::Experimental::GraphBasedTrackSeeder "validateTriplets" step also fits
-a circle through the three points and cuts on @f$d_0@f$ and @f$p_T@f$. Each
-edge stores up to `kGbtsMaxEdgeNeighbours` (6) such neighbours.
+a circle through the three points and cuts on @f$d_0@f$ and @f$p_T@f$.
 
 Two further cuts apply on the innermost pixel barrel layers, where the
 combinatorics are worst. Each cut has its own depth limit on the `barrelOrder`
@@ -213,23 +226,36 @@ of the inner layer, and a negative limit switches the cut off:
   rejects candidates whose @f$z_0@f$ falls in an empty bin, and nodes with no
   connections at all are skipped outright.
 
-## Connected component analysis {#gbts-cca}
+The graph builder leaves out the edges that cannot be on a chain long enough
+for a seed. A chain needs the `minSeedLevel` of the connection its innermost
+edge is on. An edge of a bin needs the lowest of the connections leaving the
+bin outwards, and of every bin a chain can still reach @f$k@f$ connection steps
+further in, @f$k@f$ less, and at most one more than the connections of the bins
+it links to. An edge below its bin's minimum is dropped when it is created, and
+outer nodes whose highest edge level cannot reach it are not tried.
 
-With the edge graph built, a cellular automaton assigns each edge a **level**:
-the length of the longest chain of linked edges ending at it. All edges start at
-level 1; in each iteration an edge whose level equals that of one of its
-neighbours proposes an increment, and the proposals are committed at the end of
-the iteration. The sweep repeats until nothing changes, or for at most 15
-iterations.
+## Chain levels {#gbts-levels}
 
-The level is the chain-length signal that drives extraction: an edge at level
-@f$L@f$ is the head of a chain spanning @f$L+1@f$ space points.
+With the edge graph built, every edge gets a **level**: the length of the
+longest chain of linked edges going outwards from it, so an edge that nothing
+further out links to is at level 1. An edge only links to edges further in,
+which are always created after it, so a single pass over the edges in creation
+order settles every level. Chains longer than `maxChainLength` edges are left
+unsettled and take no part in the extraction.
+
+An edge with no settled edge further in exactly one level up is a **root**, the
+innermost edge of a chain. An edge further in that is more than one level up
+belongs to a longer chain outwards elsewhere and does not continue the chain.
 
 ## Seed extraction {#gbts-extraction}
 
-Edges whose level clears the minimum chain length become **chain heads**, sorted
-by level so the longest chains are collected first. Each head is then followed
-back through the graph by @ref Acts::Experimental::GbtsTrackingFilter.
+Every edge yields at most one seed candidate: the best fitted path from it
+inwards to a root, each step going to an edge one level up, i.e. along the
+longest chain outwards of that root. The paths are found by a depth first
+search from every edge, fitted on the way by
+@ref Acts::Experimental::GbtsTrackingFilter, and edges and branches that cannot
+reach a root far enough in are skipped. A path is complete when it has the
+`minSeedLevel` of the connection of its root edge.
 
 The filter is a small Kalman filter over the chain. It carries a state of two
 independent parts — a quadratic in the bending plane and a linear @f$z@f$ versus
@@ -240,9 +266,9 @@ threshold (`maxDChi2X`, `maxDChi2Y`).
 Every accepted hit adds a fixed reward `addHit` to the branch score, minus its
 two @f$\chi^2@f$ increments weighted by `weightX` and `weightY`. The score
 therefore counts the hits on the chain, discounted by how badly they fit the
-circle and the @f$z@f$ versus @f$r@f$ line. Where an edge has several
-neighbours the filter *branches*, recursing into each; the branch with the best
-accumulated score wins.
+circle and the @f$z@f$ versus @f$r@f$ line. Of the complete paths from an
+edge, the one with the best score per space point wins, and a path that fails
+the filter is dropped.
 
 The result is a set of seed candidates. These are reduced in two passes:
 
@@ -257,10 +283,10 @@ The result is a set of seed candidates. These are reduced in two passes:
 The surviving candidates are written to the output @ref Acts::SeedContainer, with
 node indices translated back to the caller's own space point indices.
 
-## Machine-learning assisted acceptance {#gbts-ml}
+## Cluster-width acceptance {#gbts-cluster-width}
 
 When `useClusterWidthCuts` is enabled, GBTS narrows the per-node @f$\tau@f$
-window using a pre-trained lookup table indexed by **pixel cluster width**. The
+window using a lookup table of calibrated bounds indexed by **pixel cluster width**. The
 cluster a track leaves in a pixel module grows with the incidence angle, so the
 width alone constrains @f$\cot\theta@f$ before any pairing is attempted.
 
@@ -290,9 +316,10 @@ The cuts that build and link the doublets live on
 | `useStripConnections` | @ref gbts-geometry | take the strip bin connections from the connector file instead of the pixel ones |
 | `minPt` | @ref gbts-graph | drives the curvature and @f$\phi@f$-window bounds |
 | `minDeltaRadius`, `maxAbsTau` | @ref gbts-graph | doublet acceptance |
-| `minZ0`, `maxZ0`, `doubletFilterRZ` | @ref gbts-graph | luminous-region cuts on the doublet |
-| `tauRatioCut`, `cutDPhiMax`, `cutDCurvMax` | @ref gbts-graph | edge-to-edge linking tolerances |
-| `useAdaptiveCuts`, `tauRatioCorr` | @ref gbts-graph | widen the @f$\tau@f$ tolerance when a layer is skipped |
+| `doubletFilterRZ` | @ref gbts-graph | luminous-region cuts on the doublet, against the geometry's `GbtsZ0Range` |
+| `cutDPhiMax`, `cutDCurvMax` | @ref gbts-graph | edge-to-edge linking tolerances |
+| `useSumRatioCut`, `sumRatioCutMax` | @ref gbts-graph | bound on the summed linking tolerances, against pairs marginal in all three |
+| `tauRatioCut` | @ref gbts-graph | @f$\tau@f$ scale of the `validateTriplets` high-pT check. The linking cut comes from @ref Acts::Experimental::GbtsBinConnection |
 | `validateTriplets`, `d0Max` | @ref gbts-graph | circle fit on pixel-barrel triplets |
 | `maxEdgesPerSP` | @ref gbts-graph | cap on the edge array per space point (30 by default); exceeding it costs efficiency |
 | `matchBeforeCreate`, `tauRatioPrecut`, `matchBeforeCreateMaxBarrelOrder` | @ref gbts-graph | require a compatible incoming edge before creating one, down to that depth in the pixel barrel |
@@ -302,15 +329,14 @@ The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackS
 | Option | Stage | Effect |
 | --- | --- | --- |
 | `nMaxPhiSlice` | @ref gbts-nodes | sets the @f$\phi@f$ slice width, and with it the base sliding-window width the graph uses |
-| `ccaMaxIterations` | @ref gbts-graph | cap on the connected component iterations |
-| `minSeedLevel` | @ref gbts-extraction | chain length a candidate must reach |
-| `addTriplets`, `maxAbsEtaAddTriplets` | @ref gbts-extraction | allow shorter chains within an @f$\eta@f$ range |
+| `maxChainLength` | @ref gbts-levels | longest chain of edges taken into account |
+| `postFitCurvatureFactor` | @ref gbts-extraction | tighter curvature bound on the fitted chain, as a factor on the filter's `maxCurvature`; values below 1 does nothing |
 | `hitShareThreshold` | @ref gbts-extraction | fraction of shared hits above which a candidate is a clone |
 | `maxSeedSplitEta`, `maxInvRadDiff` | @ref gbts-extraction | seed splitting |
-| `useClusterWidthCuts`, `tauLookupTable` | @ref gbts-ml | cluster-width based @f$\tau@f$ windows |
-| `maxEndcapClusterWidth`, `moduleHalfLengthY`, `moduleEdgeTolerance` | @ref gbts-ml | cluster-width acceptance and module-edge handling |
+| `useClusterWidthCuts`, `tauLookupTable` | @ref gbts-cluster-width | cluster-width based @f$\tau@f$ windows |
+| `maxEndcapClusterWidth`, `moduleHalfLengthY`, `moduleEdgeTolerance` | @ref gbts-cluster-width | cluster-width acceptance and module-edge handling |
 
-`useStripConnections`, which takes the strip layer connections from the
+`useStripConnections`, which takes the strip bin connections from the
 connector file instead of the pixel ones, is read where the file is loaded and
 so sits on `GraphBasedSeedingAlgorithm::Config` itself.
 
@@ -323,7 +349,7 @@ separately controls the chain-following filter of @ref gbts-extraction "seed ext
 | `maxDChi2X`, `maxDChi2Y` | per-step @f$\chi^2@f$ ceilings; a branch exceeding either is dropped |
 | `addHit`, `weightX`, `weightY` | the reward and the two @f$\chi^2@f$ weights in the branch score |
 | `sigmaMS`, `radLen` | multiple-scattering inflation added before each extrapolation |
-| `maxCurvature`, `maxZ0` | track-level bounds checked after each update |
+| `maxCurvature` | track-level bounds checked after each update, with @f$z_0@f$ against the geometry's `GbtsZ0Range` |
 
 ## Implementation pointers {#gbts-implementation}
 

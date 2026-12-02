@@ -58,7 +58,7 @@ __global__ void material_validation_kernel(
 
   // Create the actor states
   typename pathlimit_aborter_t::state aborter_state{cfg.stepping.path_limit};
-  actor::parameter_updater_state<algebra_t> updater_state{cfg};
+  actor::parameter_updater_state<algebra_t> updater_state{cfg, tracks[trk_id]};
   typename actor::pointwise_material_interactor<algebra_t>::state
       interactor_state{};
   typename material_tracer_t::state mat_tracer_state{mat_steps.at(trk_id)};
@@ -86,7 +86,7 @@ void material_validation_device(
     vecmem::data::vector_view<material_validator::track_material>
         &track_mat_view,
     vecmem::data::jagged_vector_view<material_record> &mat_steps_view) {
-  constexpr int thread_dim = 2 * WARP_SIZE;
+  constexpr int thread_dim = 64;
   int block_dim = tracks_view.size() / thread_dim + 1;
 
   // run the test kernel

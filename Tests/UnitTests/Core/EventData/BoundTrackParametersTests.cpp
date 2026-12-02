@@ -57,9 +57,9 @@ void checkParameters(const BoundTrackParameters& params, double l0, double l1,
   CHECK_CLOSE_OR_SMALL(params.template get<eBoundLoc0>(), l0, eps, eps);
   CHECK_CLOSE_OR_SMALL(params.template get<eBoundLoc1>(), l1, eps, eps);
   CHECK_CLOSE_OR_SMALL(params.template get<eBoundTime>(), time, eps, eps);
-  CHECK_CLOSE_OR_SMALL(detail::radian_sym(params.template get<eBoundPhi>()),
+  CHECK_CLOSE_OR_SMALL(detail::radian_sym(params.template get<eBoundDir0>()),
                        detail::radian_sym(phi), eps, eps);
-  CHECK_CLOSE_OR_SMALL(params.template get<eBoundTheta>(), theta, eps, eps);
+  CHECK_CLOSE_OR_SMALL(params.template get<eBoundDir1>(), theta, eps, eps);
   CHECK_CLOSE_OR_SMALL(params.template get<eBoundQOverP>(), qOverP, eps, eps);
   // convenience accessors
   BOOST_CHECK_EQUAL(params.charge(), q);
@@ -81,6 +81,19 @@ void checkParameters(const BoundTrackParameters& params, double l0, double l1,
                        reflectedParams.parameters(), eps, eps);
   CHECK_CLOSE_OR_SMALL(reflectedParams.reflect().parameters(),
                        params.parameters(), eps, eps);
+
+  // particle hypothesis
+  const auto newHypothesis = ParticleHypothesis::electron();
+  const BoundTrackParameters withHypothesis =
+      params.withParticleHypothesis(newHypothesis);
+  BOOST_CHECK(withHypothesis.particleHypothesis() == newHypothesis);
+  BOOST_CHECK(withHypothesis.parameters() == params.parameters());
+  BOOST_CHECK(withHypothesis.covariance() == params.covariance());
+  BOOST_CHECK_EQUAL(&withHypothesis.referenceSurface(),
+                    &params.referenceSurface());
+  BoundTrackParameters setHypothesis = params;
+  setHypothesis.setParticleHypothesis(newHypothesis);
+  BOOST_CHECK(setHypothesis == withHypothesis);
 }
 
 void runTest(const std::shared_ptr<const Surface>& surface, double l0,
@@ -104,8 +117,8 @@ void runTest(const std::shared_ptr<const Surface>& surface, double l0,
     vector[eBoundLoc0] = l0;
     vector[eBoundLoc1] = l1;
     vector[eBoundTime] = time;
-    vector[eBoundPhi] = phi;
-    vector[eBoundTheta] = theta;
+    vector[eBoundDir0] = phi;
+    vector[eBoundDir1] = theta;
     vector[eBoundQOverP] = 0;
     BoundTrackParameters params(surface, vector, std::nullopt,
                                 ParticleHypothesis::pion0());
@@ -125,8 +138,8 @@ void runTest(const std::shared_ptr<const Surface>& surface, double l0,
     vector[eBoundLoc0] = l0;
     vector[eBoundLoc1] = l1;
     vector[eBoundTime] = time;
-    vector[eBoundPhi] = phi;
-    vector[eBoundTheta] = theta;
+    vector[eBoundDir0] = phi;
+    vector[eBoundDir1] = theta;
     vector[eBoundQOverP] = -1_e / p;
     BoundTrackParameters params(surface, vector, std::nullopt,
                                 ParticleHypothesis::pion());
@@ -146,8 +159,8 @@ void runTest(const std::shared_ptr<const Surface>& surface, double l0,
     vector[eBoundLoc0] = l0;
     vector[eBoundLoc1] = l1;
     vector[eBoundTime] = time;
-    vector[eBoundPhi] = phi;
-    vector[eBoundTheta] = theta;
+    vector[eBoundDir0] = phi;
+    vector[eBoundDir1] = theta;
     vector[eBoundQOverP] = 1_e / p;
     BoundTrackParameters params(surface, vector, std::nullopt,
                                 ParticleHypothesis::pion());
@@ -167,8 +180,8 @@ void runTest(const std::shared_ptr<const Surface>& surface, double l0,
     vector[eBoundLoc0] = l0;
     vector[eBoundLoc1] = l1;
     vector[eBoundTime] = time;
-    vector[eBoundPhi] = phi;
-    vector[eBoundTheta] = theta;
+    vector[eBoundDir0] = phi;
+    vector[eBoundDir1] = theta;
     vector[eBoundQOverP] = -2_e / p;
     BoundTrackParameters params(surface, vector, std::nullopt,
                                 ParticleHypothesis::pionLike(2_e));

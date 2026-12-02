@@ -108,8 +108,8 @@ auto makeParameters() {
   stddev[eBoundLoc0] = 100_um;
   stddev[eBoundLoc1] = 100_um;
   stddev[eBoundTime] = 25_ns;
-  stddev[eBoundPhi] = 2_degree;
-  stddev[eBoundTheta] = 2_degree;
+  stddev[eBoundDir0] = 2_degree;
+  stddev[eBoundDir1] = 2_degree;
   stddev[eBoundQOverP] = 1 / 100_GeV;
   BoundMatrix cov = stddev.cwiseProduct(stddev).asDiagonal();
 
@@ -291,6 +291,13 @@ BOOST_AUTO_TEST_CASE(WithFinalMultiComponentState) {
   BOOST_CHECK(res->template component<FinalMultiComponentState>(
                      kFinalMultiComponentStateColumn)
                   .has_value());
+}
+
+BOOST_AUTO_TEST_CASE(OutputTrackParticleHypothesis) {
+  auto multi_pars = makeParameters();
+  auto options = makeDefaultGsfOptions();
+
+  tester.test_ParticleHypothesis(gsfZero, options, multi_pars, rng);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 namespace Acts::Experimental {
 
@@ -28,13 +29,26 @@ struct GbtsLayerBinning final {
   float etaBinWidth{};
 };
 
-/// A pair of eta bins the graph builds edges between. Pairs come in the order
-/// the graph is built, outside-in, and the pairs of one inner bin are adjacent.
-struct GbtsBinPair final {
-  /// The inner eta bin.
-  std::uint32_t inner{};
+/// One outer eta bin reachable from an inner one, with the cuts the layer pair
+/// they belong to carries.
+struct GbtsBinLink final {
   /// The outer eta bin.
-  std::uint32_t outer{};
+  std::uint32_t bin{};
+  /// GbtsBinConnection::tauRatioCutInner of the pair this link came from.
+  float tauRatioCutInner{};
+  /// GbtsBinConnection::tauRatioCutOuter of the pair this link came from.
+  float tauRatioCutOuter{};
+  /// GbtsBinConnection::minSeedLevel of the pair this link came from.
+  std::uint8_t minSeedLevel{};
+};
+
+/// The outer eta bins reachable from one inner eta bin. Groups come in the
+/// order the graph is built, outside-in.
+struct GbtsBinGroup final {
+  /// The inner eta bin.
+  std::uint32_t bin{};
+  /// The outer bins it links to.
+  std::vector<GbtsBinLink> links;
 };
 
 }  // namespace Acts::Experimental

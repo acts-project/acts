@@ -15,6 +15,7 @@
 #include "traccc/cuda/finding/combinatorial_kalman_filter_algorithm.hpp"
 #include "traccc/cuda/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/cuda/gbts_seeding/gbts_seeding_algorithm.hpp"
+#include "traccc/cuda/seeding/hough_transform_seeding_algorithm.hpp"
 #include "traccc/cuda/seeding/seed_parameter_estimation_algorithm.hpp"
 #include "traccc/cuda/seeding/silicon_pixel_spacepoint_formation_algorithm.hpp"
 #include "traccc/cuda/seeding/triplet_seeding_algorithm.hpp"
@@ -39,6 +40,7 @@
 #include <vecmem/memory/cuda/device_memory_resource.hpp>
 #include <vecmem/memory/cuda/host_memory_resource.hpp>
 #include <vecmem/memory/memory_resource.hpp>
+#include <vecmem/memory/synchronized_memory_resource.hpp>
 #include <vecmem/utils/cuda/async_copy.hpp>
 #include <vecmem/utils/cuda/stream_wrapper.hpp>
 
@@ -91,6 +93,32 @@ class full_chain_algorithm
 
     /// Device memory resource
     vecmem::cuda::device_memory_resource m_device_mr;
+
+    /// @name Memory resources shared by all instances of the algorithm
+    ///
+    /// The caching memory resources are not thread safe, so every user goes
+    /// through a @c vecmem::synchronized_memory_resource. Sharing one cache
+    /// between all instances keeps the peak memory usage of the
+    /// multi-threaded throughput test independent of the number of threads.
+    ///
+    /// @{
+
+    /// Device caching memory resource
+    mutable vecmem::binary_page_memory_resource m_cached_device_mr{m_device_mr};
+    /// Thread safe access to the cached device memory resource
+    mutable vecmem::synchronized_memory_resource m_synchronized_device_mr{
+        m_cached_device_mr};
+    /// Pinned host memory resource
+    vecmem::cuda::host_memory_resource m_pinned_host_mr;
+    /// Cached pinned host memory resource
+    mutable vecmem::binary_page_memory_resource m_cached_pinned_host_mr{
+        m_pinned_host_mr};
+    /// Thread safe access to the cached pinned host memory resource
+    mutable vecmem::synchronized_memory_resource m_synchronized_pinned_host_mr{
+        m_cached_pinned_host_mr};
+
+    /// @}
+
     /// B field for the track finding and fitting
     magnetic_field m_field;
     /// Detector description buffer
@@ -114,11 +142,13 @@ class full_chain_algorithm
       const spacepoint_grid_config& grid_config,
       const seedfilter_config& filter_config,
       const gbts_seedfinder_config& gbts_config,
+      const hough_seeding_config& hough_config,
       const track_params_estimation_config& track_params_estimation_config,
       const finding_algorithm::config_type& finding_config,
       const fitting_algorithm::config_type& fitting_config,
       const shared_data& data, std::unique_ptr<const traccc::Logger> logger,
-      bool useGBTS = false, await_strategy = await_strategy::sync_event);
+      bool useGBTS = false, bool useHough = false,
+      await_strategy = await_strategy::sync_event);
 
   /// Algorithm destructor
   ~full_chain_algorithm();
@@ -142,18 +172,14 @@ class full_chain_algorithm
  private:
   /// Host memory resource
   vecmem::memory_resource& m_host_mr;
-  /// Pinned host memory resource
-  vecmem::cuda::host_memory_resource m_pinned_host_mr;
-  /// Cached pinned host memory resource
-  mutable vecmem::binary_page_memory_resource m_cached_pinned_host_mr;
+  /// Cached pinned host memory resource, shared by all instances
+  vecmem::memory_resource& m_cached_pinned_host_mr;
   /// (vecmem) CUDA stream to use
   vecmem::cuda::stream_wrapper m_vecmem_stream;
   /// (traccc) CUDA stream to use
   stream_wrapper m_stream;
-  /// Device memory resource
-  vecmem::cuda::device_memory_resource m_device_mr;
-  /// Device caching memory resource
-  mutable vecmem::binary_page_memory_resource m_cached_device_mr;
+  /// Device caching memory resource, shared by all instances
+  vecmem::memory_resource& m_cached_device_mr;
   /// (Asynchronous) Memory copy object
   mutable vecmem::cuda::async_copy m_copy;
   /// The function for awaiting asynchronous operations
@@ -183,6 +209,8 @@ class full_chain_algorithm
   triplet_seeding_algorithm m_seeding;
   /// Seeding with GBTS algorithm
   gbts_seeding_algorithm m_gbts_seeding;
+  /// Seeding with Hough algorithm
+  hough_transform_seeding_algorithm m_hough_seeding;
   /// Track parameter estimation algorithm
   seed_parameter_estimation_algorithm m_track_parameter_estimation;
 
@@ -197,6 +225,7 @@ class full_chain_algorithm
   /// @{
 
   bool usingGBTS;
+  bool usingHough;
 
   /// @}
 };  // class full_chain_algorithm

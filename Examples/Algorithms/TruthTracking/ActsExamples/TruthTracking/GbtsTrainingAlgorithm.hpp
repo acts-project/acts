@@ -9,6 +9,7 @@
 #pragma once
 
 #include "Acts/Geometry/TrackingGeometry.hpp"
+#include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsBinConnectionTool.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Utilities/Logger.hpp"
@@ -21,6 +22,7 @@
 #include "ActsExamples/Framework/ProcessCode.hpp"
 #include "ActsExamples/TrackFinding/GbtsLayerDescriptions.hpp"
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -59,6 +61,10 @@ class GbtsTrainingAlgorithm final : public IAlgorithm {
     std::shared_ptr<const Acts::TrackingGeometry> trackingGeometry;
     /// output directory for bin connection table
     std::string outputFileDir{};
+    /// `Acts::Experimental::GbtsBinConnection::minSeedLevel` written for
+    /// every trained connection
+    std::uint8_t minSeedLevel =
+        Acts::Experimental::GbtsBinConnection{}.minSeedLevel;
   };
 
   /// Constructor for GBTS training algorithm

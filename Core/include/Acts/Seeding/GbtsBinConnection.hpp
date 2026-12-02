@@ -12,6 +12,7 @@
 
 #include <compare>
 #include <cstdint>
+#include <span>
 
 namespace Acts::Experimental {
 
@@ -33,11 +34,46 @@ struct GbtsLayerBin {
 /// A pair of eta bins the seeder may build a graph edge between. Edges are
 /// made outside-in, so a hit in @c src is the outer end of the doublet and a
 /// hit in @c dst the inner one.
+///
+/// A triplet is cut at the larger of the tolerances its inner and outer pair
+/// carry for that role.
 struct GbtsBinConnection {
+  /// Smallest `minSeedLevel`: a seed has at least three space points
+  static constexpr std::uint8_t kSmallestMinSeedLevel = 2;
+
   /// Outer bin.
   GbtsLayerBin src{};
   /// Inner bin.
   GbtsLayerBin dst{};
+  /// Largest |tau ratio| if this is the inner pair of a triplet.
+  float tauRatioCutInner = 0.007f;
+  /// Largest |tau ratio| if this is the outer pair of a triplet.
+  float tauRatioCutOuter = 0.007f;
+  /// Chain length, in edges, a seed candidate whose innermost edge joins this
+  /// pair must reach: a triplet plus one confirmation by default.
+  std::uint8_t minSeedLevel = 3;
 };
+
+/// Tau ratio tolerances for `assignAdaptiveTauRatioCuts`.
+struct GbtsAdaptiveTauRatioCuts {
+  /// Tolerance of a triplet nothing widens.
+  float tauRatioCut = 0.007f;
+  /// Widening for a pixel barrel layer skipped, or for the pixel barrel left.
+  float tauRatioCorr = 0.006f;
+  /// Widening, on top, for a strip layer in the triplet.
+  float tauRatioCorrStrip = 0.03f;
+};
+
+/// Fill the tau ratio tolerances of the bin pairs from their layers. A pair is
+/// widened by `tauRatioCorr` if it skips a pixel barrel layer, or, as an outer
+/// pair, if it leaves the pixel barrel. A pair with a strip layer is widened by
+/// `tauRatioCorrStrip` on top.
+///
+/// @param connections The bin pairs, whose tolerances are overwritten
+/// @param layers The layers the geometry is built from
+/// @param cuts The tolerances to assign
+void assignAdaptiveTauRatioCuts(std::span<GbtsBinConnection> connections,
+                                std::span<const GbtsLayerDescription> layers,
+                                const GbtsAdaptiveTauRatioCuts& cuts = {});
 
 }  // namespace Acts::Experimental

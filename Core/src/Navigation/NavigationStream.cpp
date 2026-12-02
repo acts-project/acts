@@ -8,6 +8,7 @@
 
 #include "Acts/Navigation/NavigationStream.hpp"
 
+#include "Acts/Geometry/TrackingVolume.hpp"
 #include "Acts/Propagator/NavigationTarget.hpp"
 #include "Acts/Surfaces/BoundaryTolerance.hpp"
 #include "Acts/Surfaces/Surface.hpp"
@@ -104,7 +105,13 @@ bool NavigationStream::initialize(const GeometryContext& gctx,
     }
   }
 
-  // Append the multi intersection candidates
+  // Drop the candidates without a valid intersection before sorting,
+  // would sort last and be cut off anyway...
+  std::erase_if(m_candidates, [](const NavigationTarget& a) {
+    return !a.intersection().isValid();
+  });
+
+  // Append the multi intersection candidates (all valid)
   m_candidates.insert(m_candidates.end(), additionalCandidates.begin(),
                       additionalCandidates.end());
 
@@ -121,15 +128,6 @@ bool NavigationStream::initialize(const GeometryContext& gctx,
                a.intersectionIndex() == b.intersectionIndex();
       });
   m_candidates.erase(nonUniqueRange.begin(), nonUniqueRange.end());
-
-  // The we find the first invalid candidate
-  auto firstInvalid = std::ranges::find_if(
-      m_candidates,
-      [](const NavigationTarget& a) { return !a.intersection().isValid(); });
-
-  // Set the range and initialize
-  m_candidates.resize(std::distance(m_candidates.begin(), firstInvalid),
-                      NavigationTarget::None());
 
   m_currentIndex = 0;
   return isValid();
@@ -194,11 +192,24 @@ void NavigationStream::addPortalCandidate(const Portal& portal) {
                             BoundaryTolerance::None());
 }
 
-AppendOnlyNavigationStream::AppendOnlyNavigationStream(NavigationStream& stream)
-    : m_stream{&stream} {}
+void NavigationStream::addPortalCandidate(const Portal& portal,
+                                          const Surface& representation) {
+  m_candidates.emplace_back(Intersection3D::Invalid(), 0, portal,
+                            representation, BoundaryTolerance::None());
+}
+
+AppendOnlyNavigationStream::AppendOnlyNavigationStream(
+    NavigationStream& stream, const TrackingVolume* volume)
+    : m_stream{&stream}, m_volume{volume} {}
 
 void AppendOnlyNavigationStream::addPortalCandidate(const Portal& portal) {
-  m_stream->addPortalCandidate(portal);
+  const Surface* face =
+      m_volume != nullptr ? m_volume->portalFace(portal) : nullptr;
+  if (face != nullptr) {
+    m_stream->addPortalCandidate(portal, *face);
+  } else {
+    m_stream->addPortalCandidate(portal);
+  }
 }
 
 void AppendOnlyNavigationStream::addSurfaceCandidate(

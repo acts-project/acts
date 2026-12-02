@@ -123,8 +123,11 @@ GbtsTrainingAlgorithm::GbtsTrainingAlgorithm(
 }
 
 ProcessCode GbtsTrainingAlgorithm::finalize() {
-  Acts::Experimental::writeGbtsConnections(
-      m_cfg.outputFileDir, m_binConnectionTool->createConnectionTable());
+  auto connections = m_binConnectionTool->createConnectionTable();
+  for (auto& connection : connections) {
+    connection.minSeedLevel = m_cfg.minSeedLevel;
+  }
+  Acts::Experimental::writeGbtsConnections(m_cfg.outputFileDir, connections);
 
   return ProcessCode::SUCCESS;
 }
