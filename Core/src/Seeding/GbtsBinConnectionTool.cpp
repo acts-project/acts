@@ -86,8 +86,8 @@ std::vector<GbtsBinConnection> GbtsBinConnectionTool::createConnectionTable()
     const auto trainedPairs = tempPairs;
     for (const auto& [bin1, bin2] : trainedPairs) {
       // find mirrored bins
-      const auto bin1Swapped = oppositeSideBin(bin1);
-      const auto bin2Swapped = oppositeSideBin(bin2);
+      const auto bin1Swapped = mirroredBin(bin1);
+      const auto bin2Swapped = mirroredBin(bin2);
 
       if (!bin1Swapped || !bin2Swapped) {
         ACTS_WARNING("Cannot find oppisite side bin, skipping");
@@ -119,7 +119,7 @@ std::uint32_t GbtsBinConnectionTool::getIndexByGbtsId(
   throw std::runtime_error("index not found for GBTS ID");
 }
 
-std::optional<GbtsExperimentLayerId> GbtsBinConnectionTool::oppositeSideLayer(
+std::optional<GbtsExperimentLayerId> GbtsBinConnectionTool::mirroredLayer(
     GbtsExperimentLayerId layerId) const {
   const std::uint32_t layerIndex = getIndexByGbtsId(layerId);
 
@@ -146,9 +146,9 @@ std::optional<GbtsExperimentLayerId> GbtsBinConnectionTool::oppositeSideLayer(
   return std::nullopt;
 }
 
-std::optional<GbtsLayerBin> GbtsBinConnectionTool::oppositeSideBin(
+std::optional<GbtsLayerBin> GbtsBinConnectionTool::mirroredBin(
     const GbtsLayerBin& bin) const {
-  const auto oppositeLayer = oppositeSideLayer(bin.layer);
+  const auto oppositeLayer = mirroredLayer(bin.layer);
   if (!oppositeLayer.has_value()) {
     return std::nullopt;
   }

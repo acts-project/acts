@@ -82,14 +82,14 @@ class GbtsBinConnectionTool {
   /// layer
   /// @param layer the detector layer
   /// @return oppsite side layers gbts id
-  std::optional<GbtsExperimentLayerId> oppositeSideLayer(
+  std::optional<GbtsExperimentLayerId> mirroredLayer(
       GbtsExperimentLayerId layer) const;
 
   /// finds the mirrored bin of a symmetrical detector: the bin of the opposite
   /// side layer with the mirrored index, as the bins run with increasing eta
   /// @param bin the bin to mirror
   /// @return the bin on the opposite side
-  std::optional<GbtsLayerBin> oppositeSideBin(const GbtsLayerBin& bin) const;
+  std::optional<GbtsLayerBin> mirroredBin(const GbtsLayerBin& bin) const;
 
   /// Config for bin connection tool
   Config m_cfg;
