@@ -268,6 +268,65 @@ class combinatorial_kalman_filter_algorithm
   /// @}
 
  private:
+  /// The buffers left by one pass of the CKF step loop, which the track
+  /// building reads
+  struct ckf_pass_result {
+    /// The candidate links of all steps
+    vecmem::data::vector_buffer<candidate_link> links;
+    /// The capacity of the link buffer at the end of the pass
+    unsigned int link_buffer_capacity = 0u;
+    /// The tip links
+    vecmem::data::vector_buffer<unsigned int> tips;
+    /// The number of candidates per tip
+    vecmem::data::vector_buffer<unsigned int> tip_lengths;
+    /// The Jacobian per link (MBF smoother only)
+    vecmem::data::vector_buffer<bound_matrix<default_algebra>> jacobians;
+    /// The predicted parameters per link (MBF smoother only)
+    bound_track_parameters_collection_types::buffer link_predicted;
+    /// The filtered parameters per link (MBF smoother only)
+    bound_track_parameters_collection_types::buffer link_filtered;
+  };
+
+  /// Run the CKF step loop (find, condense, remove duplicates, propagate)
+  /// from a set of input parameters
+  ///
+  /// @param cfg The track finding configuration
+  /// @param det The detector object
+  /// @param device_detector The device detector object
+  /// @param bfield The magnetic field object
+  /// @param measurements_view All measurements in an event
+  /// @param n_measurements The number of measurements
+  /// @param meas_ranges_buffer The measurement ranges per surface
+  /// @param in_params The input parameters, one per seed (consumed)
+  /// @param n_seeds The number of input parameters
+  /// @return The links, tips and smoother buffers of the pass
+  ///
+  ckf_pass_result run_ckf_pass(
+      const finding_config& cfg, const detector_buffer& det,
+      const move_only_any& device_detector, const magnetic_field& bfield,
+      const edm::measurement_collection::const_view& measurements_view,
+      unsigned int n_measurements,
+      const vecmem::data::vector_buffer<unsigned int>& meas_ranges_buffer,
+      bound_track_parameters_collection_types::buffer&& in_params,
+      unsigned int n_seeds) const;
+
+  /// Build the tracks from the tips of a CKF pass, after the optional
+  /// pruning of tracks sharing measurements
+  ///
+  /// @param cfg The track finding configuration
+  /// @param measurements_view All measurements in an event
+  /// @param n_measurements The number of measurements
+  /// @param seeds The seeds the pass started from
+  /// @param pass The result of the pass (its tip lengths may be replaced)
+  /// @return A container of the found tracks
+  ///
+  edm::track_container<default_algebra>::buffer build_tracks_from_pass(
+      const finding_config& cfg,
+      const edm::measurement_collection::const_view& measurements_view,
+      unsigned int n_measurements,
+      const bound_track_parameters_collection_types::const_view& seeds,
+      ckf_pass_result& pass) const;
+
   /// Internal data type
   struct data;
   /// Pointer to internal data
