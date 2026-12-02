@@ -49,10 +49,36 @@ constexpr std::span<const Hit_t>
   return {first, last};
 }
 
-/// Variance of a hit's bending measurement across its sensor: a straw is a disc (its drift
-/// radius and the radius uncertainty), a strip its own resolution
+/// Whether a hit measures a component
+///  @param spacePoint: The hit, in the local frame of its bucket
+///  @param idx: The component (the hit must measure it)
 template <CompositeSpacePoint SpacePoint_t>
-double bendingVariance(const SpacePoint_t& spacePoint);
+bool measures(const SpacePoint_t& spacePoint, 
+              const CompSpacePointAuxiliaries::ResidualIdx idx) {
+  return idx == CompSpacePointAuxiliaries::ResidualIdx::bending ? spacePoint.measuresLoc1()
+                                                                : spacePoint.measuresLoc0();
+}
+
+/// The transverse direction a hit measures in one component, across a strip or wire:
+/// bending across sensorDirection; nonBending across toNextSensor (the second strip of a
+/// combined hit) or across sensorDirection (the strip of a phi-only hit)
+///  @param spacePoint: The hit, in the local frame of its bucket
+///  @param idx: The component (the hit must measure it)
+template <CompositeSpacePoint SpacePoint_t>
+Vector2 measuredDirection(const SpacePoint_t& spacePoint,
+                          const CompSpacePointAuxiliaries::ResidualIdx idx);
+
+/// The variance of a hit's measurement in one component, for a line of the given slopes:
+/// bending: the hit's variance, for a straw the disc (drift radius and its uncertainty) times
+/// 1 + t^2 (seen at fixed depth, t the line's slope across the wire); nonBending: the hit's
+/// covariance. At zero slopes: the hit's own variance
+///  @param spacePoint: The hit, in the local frame of its bucket
+///  @param idx: The component (the hit must measure it)
+///  @param slopes: The line's slopes (tanAlpha, tanBeta)
+template <CompositeSpacePoint SpacePoint_t>
+double measuredVariance(const SpacePoint_t& spacePoint,
+                        const CompSpacePointAuxiliaries::ResidualIdx idx,
+                        const Vector2& slopes);
 
 /// Result of a weighted least-squares line fit v = v0 + slope * (u - u0), 
 /// expressed at the weighted centroid of the points, where v0 and the slope
@@ -104,11 +130,23 @@ struct LinearFit3D {
   Vector3 direction() const;
   /// Point of the line at depth z
   Vector3 position(const double z) const;
+  /// Variances of the line's position in x and in y at depth z
+  Vector2 positionVariance(const double z) const;
   /// The same line in another frame: its parameters at z = 0 of that frame and their
   /// covariance (straight-line propagation between the two reference planes)
   ///  @param toFrame: The transform from this line's frame to the other one
   ///  @return: None if the line is parallel to the plane z = 0 of the other frame
   std::optional<LinearFit3D> transformed(const Transform3& toFrame) const;
+  /// Adds the uncertainty of an unknown deviation of the line in the plane of a local axis
+  /// and the depth: its position at depth zRef and its slope deviate together (fully
+  /// correlated, as a curvature over a path does)
+  ///  @param axis: AxisX (x0, tanAlpha) or AxisY (y0, tanBeta)
+  ///  @param position: Deviation of the position at zRef
+  ///  @param slope: Deviation of the slope
+  ///  @param zRef: The depth of the position deviation
+  void addDeviation(const AxisDirection axis, 
+                    const double position, const double slope,
+                    const double zRef);
   /// Prints the parameters with their uncertainties
   ///  @param ostr: The output stream
   void print(std::ostream& ostr) const;
@@ -141,6 +179,29 @@ class LineMoments3D {
   Vector4 m_b{Vector4::Zero()};
 };
 
+/// Adds a hit to the moments of a line fit: a row per measurement, the same measurements as
+/// residual() (across the strip or wire, a straw as a disc; across the second strip of a
+/// combined hit or the strip of a phi-only one)
+///  @param moments: The moments of the fit
+///  @param spacePoint: The hit, in the local frame of the fit
+///  @param slopes: The line's slopes (tanAlpha, tanBeta), for the straws
+template <CompositeSpacePoint SpacePoint_t>
+void addHitToLineMoments(LineMoments3D& moments, 
+                         const SpacePoint_t& spacePoint, 
+                         const Vector2& slopes);
+
+/// Whether a line crosses a 1D hit's sensor within its length: the line's position along the
+/// unmeasured direction (along the strip or wire) at the hit's depth, relative to the sensor's
+/// centre, within the half-length (from the hit's covariance along the sensor) plus nSigma of
+/// the line's uncertainty along it
+///  @param line: The line, in the local frame of the hit's bucket
+///  @param spacePoint: A 1D hit (tube, eta-only or phi-only strip)
+///  @param nSigma: Number of standard deviations of the line's uncertainty
+template <CompositeSpacePoint SpacePoint_t>
+bool crossesSensor(const LinearFit3D& line, 
+                   const SpacePoint_t& spacePoint, 
+                   const double nSigma);
+
 /// Residual of a hit against a line, in the local frame of the hit's bucket: one component
 /// per measurement of the hit (bending: across the strip or wire; nonBending: across the 
 /// second strip of a combined hit)
@@ -154,18 +215,6 @@ struct HitResidual {
   /// r^T S^-1 r: the unmeasured component contributes 0
   double chi2() const;
 };
-
-/// Whether a line crosses a 1D hit's sensor within its length: the line's position along the
-/// unmeasured direction (along the strip or wire) at the hit's depth, relative to the sensor's
-/// centre, within the half-length (from the hit's covariance along the sensor) plus nSigma of
-/// the line's uncertainty along it
-///  @param line: The line, in the local frame of the hit's bucket
-///  @param spacePoint: A 1D hit (tube, eta-only or phi-only strip)
-///  @param nSigma: Number of standard deviations of the line's uncertainty
-template <CompositeSpacePoint SpacePoint_t>
-bool crossesSensor(const LinearFit3D& line, 
-                   const SpacePoint_t& spacePoint, 
-                   const double nSigma);
 
 /// Residual of a hit against a line, with its covariance: one row per measurement of the hit
 /// (the bending one; the second strip of a combined hit), the line's uncertainty included

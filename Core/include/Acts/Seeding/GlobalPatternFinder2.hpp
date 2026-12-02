@@ -60,7 +60,7 @@
 ///  with the main @ref PatternStateAux object used by the GPF, are provided in the GlobalPatternFinderAuxiliaries.
 
 //******** Integrate in the docs */
-/// Bucket-driven Global Pattern Finder (GPFstudies/06_GPFrefactor/CODE_PLAN.md).
+/// Bucket-driven Global Pattern Finder
 /// The input is the user's buckets of space points in the local frame of the
 /// bucket. Seed lines are searched in the seed buckets; for each seed line the
 /// compatible buckets are selected first, and only their hits are tested by
@@ -101,20 +101,13 @@ class GlobalPatternFinder {
 
   /// Configuration
   struct Config {
+    /// *************** Seed lines & Pattern seeding ***************
     /// Number of standard deviations of a hit from a line (seed lines, patterns) 
     /// and of a line from a bucket (compatible buckets)
     double nSigma{2.};
     /// Collision mode: number of standard deviations of the widened beam spot
     /// from a seed pair line
     double beamSpotNSigma{3.};
-    /// Deviation of a straight line from the muon per unit path from the seed
-    /// (non-bending, bending): compatible buckets
-    Vector2 pathTolerance{0.05, 0.02};
-    /// Curvature uncertainty of the line carried between buckets: it moves by 
-    /// kappa L^2 / 2 and turns by kappa L over a path L (pattern prior)
-    double curvatureTolerance{0.7e-5 / UnitConstants::mm};
-    /// Minimum number of layers of a bucket attached to a pattern
-    std::uint8_t minPatternBucketLayers{3u};
     /// Minimum number of layers of a seed line
     std::uint8_t minSeedLineLayers{4u};
     /// Number of layers at each end of a bucket from which the two hits 
@@ -126,21 +119,35 @@ class GlobalPatternFinder {
     /// A seed line whose space points are all already in at least maxSeedAttempts
     /// candidate patterns is not tried again
     std::uint8_t maxSeedAttempts{3u};
+    /// *************** Compatible buckets ***************
     /// Margin added to the half-sizes of a bucket box per local axis (x: non-bending,
     /// y: bending, z: depth):
     Vector3 bucketMargin{30. * UnitConstants::mm, 130. * UnitConstants::mm, 30. * UnitConstants::mm};
-    /// Maximum number of compatible hits of a layer giving a branch each in a bucket
-    /// (1: no branching, the closest compatible hit is attached)
-    std::uint8_t maxLayerHits{1u};
-    /// Maximum number of branches inside a bucket (with maxLayerHits > 1)
-    std::uint8_t maxBucketBranches{16u};
-    ////////////// PU & Fake rate suppression
-    /// Minimum number of layer groups required to accept a pattern
-    std::uint8_t minGroups{2u};
+    /// Deviation of a straight line from the muon per unit path from the seed
+    /// (non-bending, bending): compatible buckets
+    Vector2 pathTolerance{0.05, 0.02};
+    /// *************** Pattern building ***************
+    /// Curvature uncertainty of the line carried between buckets: it moves by 
+    /// kappa L^2 / 2 and turns by kappa L over a path L (pattern prior)
+    double curvatureTolerance{0.7e-5 / UnitConstants::mm};
+    /// A branch inside a bucket that missed more layers than the best branch by
+    /// more than this amount is dropped
+    std::uint8_t nMissedLayers{1u};
+    /// Minimum number of layers of a bucket attached to a pattern
+    std::uint8_t minPatternBucketLayers{3u};
+    /// Maximum number of branches inside a bucket (a branch per compatible hit of a layer):
+    /// the best are kept (most layers, then the smallest chi2 / nDof)
+    std::uint8_t maxBucketBranches{4u};
+    /// Number of the best branches of a bucket that extend the pattern
+    std::uint8_t nExitBranches{1u};
+    /// *************** PU & Fake rate suppression ***************
     /// Minimum number of groups with at least minGroupLayers layers in the pattern
+    std::uint8_t minGroups{2u};
+    /// Minimum number of layers of a group for it to count in minGroups
     std::uint8_t minGroupLayers{4u};
     /// Minimum number of phi layers required to accept a pattern
     std::uint8_t minPhiLayers{0u};
+    /// *************** Delegates describing the buckets ***************
     /// Detector description of the buckets (all must be connected)
     /// Transform from the local frame of a bucket to the global frame
     Delegate<Transform3(const GeometryContext&, const Bucket_t&)> localToGlobal{};
@@ -308,6 +315,9 @@ class GlobalPatternFinder {
 
   /// Configuration
   Config m_cfg;
+  /// The chi2 cuts at the same probability as nSigma for one degree of freedom
+  std::array<double, 3> m_chi2Cut{0., square(m_cfg.nSigma),
+    -2. * std::log(std::erfc(m_cfg.nSigma / std::numbers::sqrt2))};
   /// Logger
   std::unique_ptr<const Logger> m_logger{};
   /// Access to the logger
