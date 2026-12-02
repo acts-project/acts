@@ -49,8 +49,8 @@ GlobalPatternFinder<Bucket_t>::GlobalPatternFinder(
   if (m_cfg.pathTolerance.x() < 0. || m_cfg.pathTolerance.y() < 0. || m_cfg.curvatureTolerance < 0.) {
     throw std::invalid_argument("pathTolerance and curvatureTolerance must not be negative");
   }
-  if (m_cfg.minPatternBucketLayers == 0u || m_cfg.maxLayerHits == 0u || m_cfg.maxBucketBranches == 0u) {
-    throw std::invalid_argument("minPatternBucketLayers, maxLayerHits and maxBucketBranches must be positive");
+  if (m_cfg.minPatternBucketLayers == 0u || m_cfg.maxBucketBranches == 0u || m_cfg.nExitBranches == 0u) {
+    throw std::invalid_argument("minPatternBucketLayers, maxBucketBranches and nExitBranches must be positive");
   }
   if (!m_cfg.localToGlobal.connected() || !m_cfg.group.connected() ||
       !m_cfg.isSeedBucket.connected() || !m_cfg.sameChamber.connected() ||
@@ -155,7 +155,7 @@ auto GlobalPatternFinder<Bucket_t>::prepareEvent(
       if (!sp->measuresLoc1()) {
         continue;
       }
-      const double sigmaYSq{bendingVariance(*sp)};
+      const double sigmaYSq{measuredVariance(*sp, ResIdx::bending, Vector2::Zero())};
       const double sigmaY{std::sqrt(sigmaYSq)};
       lo.y() = std::min(lo.y(), pos.y() - sigmaY);
       hi.y() = std::max(hi.y(), pos.y() + sigmaY);
@@ -295,7 +295,6 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
   }
   /// The surviving lines: the 3D line of their hits, each measurement across its strip or
   /// wire, the bucket for the 1D sensors, and the beam spot in collision mode
-  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
   std::vector<SeedLine> seeds{};
   seeds.reserve(kept.size());
   for (Candidate& line : kept) {
@@ -303,15 +302,7 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
     const double tanBeta{line.bendLine.slope};
     LineMoments3D moments{};
     for (const BucketHit* hit : line.hits) {
-      const SpacePoint_t& sp{*hit->sp};
-      /// The bending measurement, across sensorDirection (straws: discs)
-      moments.add(sp.localPosition(), Vector3::UnitZ().cross(sp.sensorDirection()),
-                  hit->varianceY(tanBeta));
-      /// The second measurement of a combined hit (phi), across toNextSensor
-      if (sp.measuresLoc0()) {
-        moments.add(sp.localPosition(), Vector3::UnitZ().cross(sp.toNextSensor()),
-                    sp.covariance()[toUnderlying(ResIdx::nonBending)]);
-      }
+      addHitToLineMoments(moments, *hit->sp, Vector2{0., tanBeta});
     }
     /// The 1D sensors only say that the muon crossed the bucket:
     /// its x extent, uniform, at its centre
@@ -352,16 +343,7 @@ auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
   /// and slopes for its uncertainty at the targets
   const Vector3 linePoint{seedToGlobal * seedFit.position(0.)};
   const Vector3 lineDir{seedToGlobal.linear() * seedFit.direction()};
-  using ParIndex = LinearFit3D::ParIndex;
-  const LinearFit3D::Cov_t& covSlopes{seedFit.covariance};
-  /// Variance of the line's coordinate value + slope * z at depth z of the seed frame
-  auto lineVariance = [&covSlopes](const ParIndex value, const ParIndex slope,
-                                   const double z) -> double {
-    const auto v{toUnderlying(value)};
-    const auto s{toUnderlying(slope)};
-    return covSlopes(v, v) + 2. * z * covSlopes(v, s) + 
-           square(z) * covSlopes(s, s);
-  };
+
   std::vector<const BucketInfo*> compatible{};
   for (const BucketInfo& target : targets) {
     /// Not a bucket of the seed's chamber
@@ -398,8 +380,7 @@ auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
     const Vector3 globIsec{linePoint + isec.pathLength() * lineDir};
     const double zSeed{(globIsec - seedToGlobal.translation())
                        .dot(seedToGlobal.linear().col(2))};
-    const Vector2 lineVar{lineVariance(ParIndex::x0, ParIndex::phi, zSeed),
-                          lineVariance(ParIndex::y0, ParIndex::theta, zSeed)};
+    const Vector2 lineVar{seedFit.positionVariance(zSeed)};
     /// The crossing must be inside the box, enlarged by the drift, the line uncertainty
     /// and tolerances growing with the path
     const Vector2 deviation{std::abs(isec.pathLength()) * m_cfg.pathTolerance};
@@ -484,6 +465,150 @@ auto GlobalPatternFinder<Bucket_t>::buildPatterns(
   }
   ACTS_VERBOSE(__func__ << "() " << patterns.size() << " patterns");
   return patterns;
+}
+
+template <CompositeSpacePointContainer Bucket_t>
+void GlobalPatternFinder<Bucket_t>::extendInBucket(
+    const Pattern& pattern,
+    const BucketInfo& target,
+    std::vector<Pattern>& extended) const
+{
+  const std::size_t nLayers{target.nLayers()};
+  if (nLayers < m_cfg.minPatternBucketLayers) {
+    return;
+  }
+  /// The incoming line in the frame of the bucket
+  const Transform3 toTarget{target.localToGlobal.inverse(Eigen::Isometry) *
+                            pattern.frame->localToGlobal};
+  std::optional<LinearFit3D> prior{pattern.line.transformed(toTarget)};
+  if (!prior) {
+    return;
+  }
+  /// Over the path from the bucket of its last fit the line may bend: its position by
+  /// kappa L^2 / 2 and its slope by kappa L, together
+  const Vector3 from{toTarget * pattern.frame->centre};
+  const double path{(target.centre - from).norm()};
+  prior->addDeviation(AxisDirection::AxisY, 
+                      0.5 * m_cfg.curvatureTolerance * square(path),
+                      m_cfg.curvatureTolerance * path, 
+                      target.centre.z());
+  /// The layers in the direction of motion: from the side the line comes from
+  const bool upwards{from.z() < target.centre.z()};
+  /// A branch inside the bucket
+  struct Branch {
+    /// The moments of the hits in the branch, to fit the line
+    LineMoments3D moments{};
+    /// The line fitted to the moments
+    LinearFit3D line{};
+    /// The hits of the branch, in order of the layers
+    std::vector<const BucketHit*> hits{};
+    /// The chi2 and nDof of the branch
+    double chi2{0.};
+    std::uint32_t nDof{0u};
+    /// The number of layers the branch missed
+    std::size_t missedLayers{0u};
+  };
+  Branch start{};
+  start.moments.addLine(*prior);
+  start.line = std::move(*prior);
+
+  std::vector<Branch> branches{std::move(start)};
+  std::vector<Branch> next{};
+  /// The better branch: more layers, then the smaller chi2 / nDof
+  auto isBetter = [](const Branch& a, const Branch& b) {
+    if (a.hits.size() != b.hits.size()) {
+      return a.hits.size() > b.hits.size();
+    }
+    return a.chi2 * std::max(1u, b.nDof) < b.chi2 * std::max(1u, a.nDof);
+  };
+  /// Candidate hit compatible with one branch
+  struct Candidate {
+    double chi2{0.};
+    std::uint32_t nDof{0u};
+    const BucketHit* hit{nullptr};
+  };
+  std::vector<Candidate> compatible{};
+
+  for (std::size_t k = 0; k < nLayers; ++k) {
+    const auto layer{target.layerHits(upwards ? k : nLayers - 1 - k)};
+    const double zLayer{layer.front().z};
+    next.clear();
+    for (Branch& branch : branches) {
+      const LinearFit3D& line{branch.line};
+      const Vector2 slopes{line.parameters[toUnderlying(LinearFit3D::ParIndex::phi)],
+                           line.parameters[toUnderlying(LinearFit3D::ParIndex::theta)]};
+      /// Window in y: an upper bound for all the hits of the layer
+      const double halfWidth{m_cfg.nSigma *
+                             std::sqrt(line.positionVariance(zLayer).y() +
+                                       square(target.maxSigma) * (1. + square(slopes.y())))};
+      compatible.clear();
+      for (const BucketHit& hit : hitsInWindow(layer, line.position(zLayer).y(), halfWidth)) {
+        const HitResidual res{residual(line, *hit.sp)};
+        const double chi2{res.chi2()};
+        /// A 1D hit: the line must also cross its sensor within the length
+        if (chi2 >= m_chi2Cut[res.nDof] ||
+            (res.nDof == 1u && !crossesSensor(line, *hit.sp, m_cfg.nSigma))) {
+          continue;
+        }
+        compatible.push_back(Candidate{chi2, res.nDof, std::addressof(hit)});
+      }
+      if (compatible.empty()) {
+        ++branch.missedLayers;
+        next.push_back(std::move(branch));
+        continue;
+      }
+      /// A branch per compatible hit
+      for (const Candidate& candidate : compatible) {
+        Branch& child{next.emplace_back(branch)};
+        addHitToLineMoments(child.moments, *candidate.hit->sp, slopes);
+        std::optional<LinearFit3D> fitted{child.moments.fit()};
+        if (!fitted) {
+          next.pop_back();
+          continue;
+        }
+        child.line = std::move(*fitted);
+        child.hits.push_back(candidate.hit);
+        child.chi2 += candidate.chi2;
+        child.nDof += candidate.nDof;
+      }
+    }
+    /// The branches that missed too many layers compared with the best one
+    if (!next.empty()) {
+      const std::size_t fewestMissed{
+          std::ranges::min(next, {}, &Branch::missedLayers).missedLayers};
+      std::erase_if(next, [&](const Branch& b) {
+        return b.missedLayers > fewestMissed + m_cfg.nMissedLayers;
+      });
+    }
+    /// Keep only the best branches, to limit the combinatorics
+    if (next.size() > m_cfg.maxBucketBranches) {
+      std::ranges::stable_sort(next, isBetter);
+      next.resize(m_cfg.maxBucketBranches);
+    }
+    std::swap(branches, next);
+  }
+  /// The best nExitBranches branches with enough layers extend the pattern
+  std::erase_if(branches, [&](const Branch& b) {
+    return b.hits.size() < m_cfg.minPatternBucketLayers;
+  });
+  if (branches.size() > m_cfg.nExitBranches) {
+    std::ranges::stable_sort(branches, isBetter);
+    branches.resize(m_cfg.nExitBranches);
+  }
+  for (Branch& branch : branches) {
+    branch.moments.add(target.centre, Vector3::UnitX(), square(target.halfSize.x()) / 3.);
+    std::optional<LinearFit3D> fitted{branch.moments.fit()};
+    if (!fitted) {
+      continue;
+    }
+    Pattern& ext{extended.emplace_back(pattern)};
+    ext.line = std::move(*fitted);
+    ext.frame = std::addressof(target);
+    ext.hits.insert(ext.hits.end(), branch.hits.begin(), branch.hits.end());
+    ext.chi2 += branch.chi2;
+    ext.nDof += branch.nDof;
+    ext.groups.set(target.group);
+  }
 }
 
 template <CompositeSpacePointContainer Bucket_t>

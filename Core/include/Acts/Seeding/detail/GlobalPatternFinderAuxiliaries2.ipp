@@ -29,11 +29,28 @@ constexpr double inDeg(double angle) {
 }
 
 template <CompositeSpacePoint SpacePoint_t>
-double bendingVariance(const SpacePoint_t& spacePoint) {
+Vector2 measuredDirection(const SpacePoint_t& spacePoint,
+                          const CompSpacePointAuxiliaries::ResidualIdx idx) {
   using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
-  const double var{spacePoint.covariance()[toUnderlying(ResIdx::bending)]};
-  return spacePoint.isStraw() ? var + square(spacePoint.driftRadius()) 
-                              : var;
+  const Vector3& alongSensor{idx == ResIdx::nonBending && spacePoint.measuresLoc1()
+                                 ? spacePoint.toNextSensor()
+                                 : spacePoint.sensorDirection()};
+  return Vector3::UnitZ().cross(alongSensor).template head<2>().normalized();
+}
+
+template <CompositeSpacePoint SpacePoint_t>
+double measuredVariance(const SpacePoint_t& spacePoint,
+                        const CompSpacePointAuxiliaries::ResidualIdx idx,
+                        const Vector2& slopes) {
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  const double variance{spacePoint.covariance()[toUnderlying(idx)]};
+  if (idx == ResIdx::nonBending || !spacePoint.isStraw()) {
+    return variance;
+  }
+  /// A straw is a disc: seen at fixed depth, its variance grows with
+  /// the line's slope across the wire
+  const double slope{measuredDirection(spacePoint, idx).dot(slopes)};
+  return (variance + square(spacePoint.driftRadius())) * (1. + square(slope));
 }
 
 inline double LinearFit::operator()(const double u) const {
@@ -94,6 +111,18 @@ inline Vector3 LinearFit3D::position(const double z) const {
                  z};
 }
 
+inline Vector2 LinearFit3D::positionVariance(const double z) const {
+  /// The position at depth z, value + slope z, is linear in the intercept and the slope
+  auto variance = [&](const ParIndex value, const ParIndex slope) {
+    const auto v{toUnderlying(value)};
+    const auto t{toUnderlying(slope)};
+    return covariance(v, v) + 2. * z * covariance(v, t) + 
+           square(z) * covariance(t, t);
+  };
+  return Vector2{variance(ParIndex::x0, ParIndex::phi), 
+                 variance(ParIndex::y0, ParIndex::theta)};
+}
+
 inline std::optional<LinearFit3D> LinearFit3D::transformed(const Transform3& toFrame) const {
   constexpr auto ix0{toUnderlying(ParIndex::x0)};
   constexpr auto iy0{toUnderlying(ParIndex::y0)};
@@ -134,6 +163,22 @@ inline std::optional<LinearFit3D> LinearFit3D::transformed(const Transform3& toF
   column(iBeta, Vector3::Zero(), rotation.col(1));
   result.covariance = jacobian * covariance * jacobian.transpose();
   return result;
+}
+
+inline void LinearFit3D::addDeviation(const AxisDirection axis, const double position,
+                                      const double slope, const double zRef) {
+  assert(axis == AxisDirection::AxisX || axis == AxisDirection::AxisY);
+  const bool isX{axis == AxisDirection::AxisX};
+  const auto iv{toUnderlying(isX ? ParIndex::x0 : ParIndex::y0)};
+  const auto is{toUnderlying(isX ? ParIndex::phi : ParIndex::theta)};
+  /// In (position at zRef, slope), fully correlated; moved to the intercept at z = 0
+  /// (value at z = 0 = value at zRef - zRef slope)
+  const Vector2 deviation{position - zRef * slope, slope};
+  const SquareMatrix2 added{deviation * deviation.transpose()};
+  covariance(iv, iv) += added(0, 0);
+  covariance(iv, is) += added(0, 1);
+  covariance(is, iv) += added(1, 0);
+  covariance(is, is) += added(1, 1);
 }
 
 inline void LinearFit3D::print(std::ostream& ostr) const {
@@ -186,8 +231,22 @@ inline std::optional<LinearFit3D> LineMoments3D::fit() const {
   return fit;
 }
 
-inline double HitResidual::chi2() const {
-  return residual.dot(covariance.inverse() * residual);
+template <CompositeSpacePoint SpacePoint_t>
+void addHitToLineMoments(LineMoments3D& moments, 
+                         const SpacePoint_t& spacePoint, 
+                         const Vector2& slopes) {
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  const Vector3& position{spacePoint.localPosition()};
+  for (const ResIdx idx : {ResIdx::bending, ResIdx::nonBending}) {
+    if (!measures(spacePoint, idx)) {
+      continue;
+    }
+    const Vector2 direction{measuredDirection(spacePoint, idx)};
+    moments.add(position, 
+                Vector3{direction.x(), direction.y(), 0.},
+                measuredVariance(spacePoint, idx, slopes));
+
+  }
 }
 
 template <CompositeSpacePoint SpacePoint_t>
@@ -220,6 +279,10 @@ bool crossesSensor(const LinearFit3D& line,
   return std::abs(offset) <= halfLength + nSigma * std::sqrt(lineVar);
 }
 
+inline double HitResidual::chi2() const {
+  return residual.dot(covariance.inverse() * residual);
+}
+
 template <CompositeSpacePoint SpacePoint_t>
 HitResidual residual(const LinearFit3D& line, 
                      const SpacePoint_t& spacePoint) {
@@ -237,32 +300,19 @@ HitResidual residual(const LinearFit3D& line,
   /// A component the hit does not measure keeps a zero row.
   using Jacobian_t = Eigen::Matrix<double, 2, LinearFit3D::Line_t::s_nPars>;
   Jacobian_t jacobian{Jacobian_t::Zero()};
-  auto measure = [&](const ResIdx idx) -> Vector2 {
+  for (const ResIdx idx : {ResIdx::bending, ResIdx::nonBending}) {
+    if (!measures(spacePoint, idx)) {
+      continue;
+    }
+    const Vector2 measDir{measuredDirection(spacePoint, idx)};
     const auto i{toUnderlying(idx)};
-    const Vector3& sensorDir{(idx == ResIdx::bending || !spacePoint.measuresLoc1()) 
-      ? spacePoint.sensorDirection() :  spacePoint.toNextSensor()};
-    const Vector2 measDir{Vector3::UnitZ().cross(sensorDir).template head<2>()
-                          .normalized()};
     result.residual[i] = measDir.dot(offset);
     jacobian(i, toUnderlying(ParIndex::x0)) = measDir.x();
     jacobian(i, toUnderlying(ParIndex::y0)) = measDir.y();
     jacobian(i, toUnderlying(ParIndex::phi)) = measDir.x() * z;
     jacobian(i, toUnderlying(ParIndex::theta)) = measDir.y() * z;
     ++result.nDof;
-    return measDir;
-  };
-  if (spacePoint.measuresLoc1()) {
-    const Vector2 measDir{measure(ResIdx::bending)};
-    /// A straw is a disc: seen at fixed depth, its variance grows with the line's slope
-    /// along the measured direction
-    constexpr auto i{toUnderlying(ResIdx::bending)};
-    result.covariance(i, i) = bendingVariance(spacePoint) *
-                              (spacePoint.isStraw() ? 1. + square(measDir.dot(slopes)) : 1.);
-  }
-  if (spacePoint.measuresLoc0()) {
-    measure(ResIdx::nonBending);
-    constexpr auto i{toUnderlying(ResIdx::nonBending)};
-    result.covariance(i, i) = spacePoint.covariance()[i];
+    result.covariance(i, i) = measuredVariance(spacePoint, idx, slopes);
   }
   /// The line's uncertainty on the measured components (and their correlation)
   result.covariance += jacobian * line.covariance * jacobian.transpose();
