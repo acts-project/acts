@@ -65,7 +65,7 @@ GBTS therefore runs on any layer numbering.
 
 Which *eta bin* pairs may be joined by an edge is a list of
 @ref Acts::Experimental::GbtsBinConnection, each naming a source (outer) and a
-destination (inner) @ref Acts::Experimental::GbtsLayerBin: a layer ID together
+destination (inner) @ref Acts::Experimental::GbtsLayerBin, a layer ID together
 with the index of the bin inside that layer, counted from the layer's first bin
 rather than in the global numbering. @ref Acts::Experimental::GbtsGeometry
 cuts the layers into their eta bins, keeps the connected bin pairs that are
