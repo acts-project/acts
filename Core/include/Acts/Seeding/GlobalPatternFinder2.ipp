@@ -16,7 +16,6 @@
 #include "Acts/Utilities/AxisDefinitions.hpp"
 #include "Acts/Utilities/Helpers.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
-#include "Acts/Utilities/UnitVectors.hpp"
 #include "Acts/Utilities/VectorHelpers.hpp"
 #include "Acts/Utilities/detail/periodic.hpp"
 #include <algorithm>
@@ -87,8 +86,9 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
       }
       */
       /// 5. Compatible buckets: the seed line through their boxes
+      const bool collisionMode{beamSpot.has_value()};
       const std::vector<const BucketInfo*> targetBkts{
-          compatibleBuckets(seedLine, bucketInfos, beamSpot.has_value())};
+          compatibleBuckets(seedLine, bucketInfos, collisionMode)};
       if (targetBkts.empty()) {
         continue;
       }
@@ -111,7 +111,7 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
       /// ... (to do) Phi-only hits... somewhere it should happen
     }
   }
-  /// 8. (to do) Global resolution of the overlapping candidates.
+  /// 8. (to do) Global resolution of the overlapping candidates. To-DO: Refine qualty cuts.
   std::vector<OutputPattern> patterns{};
   patterns.reserve(candidates.size());
   std::ranges::transform(candidates, std::back_inserter(patterns),
@@ -227,7 +227,7 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
     return bsVar[toUnderlying(dir)] + square(slope) * bsVar.z();
   };
   struct Candidate {
-    LinearFit bendLine{};
+    LinearFit2D bendLine{};
     std::vector<const BucketHit*> hits{};
   };
   std::vector<Candidate> lines{};
@@ -244,7 +244,7 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
           pair.add(Vector2{a.z, a.y}, 1. / a.sigmaSq);
           pair.add(Vector2{b.z, b.y}, 1. / b.sigmaSq);
           /// a and b are at least two layers apart: always a line
-          LinearFit pairLine{*pair.fitLinear()};
+          LinearFit2D pairLine{*pair.fit()};
           /// Collision mode: the beam spot as a measurement of the pair line
           if (bsLocal && square(pairLine(bsLocal->z()) - bsLocal->y()) >
                 bsNSigmaSq * (pairLine.variance(bsLocal->z()) + bsVarAlong(AxisDirection::AxisY, pairLine.slope))) {
@@ -302,7 +302,7 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
     const double tanBeta{line.bendLine.slope};
     LineMoments3D moments{};
     for (const BucketHit* hit : line.hits) {
-      addHitToLineMoments(moments, *hit->sp, Vector2{0., tanBeta});
+      addHitToFit(moments, *hit->sp, Vector2{0., tanBeta});
     }
     /// The 1D sensors only say that the muon crossed the bucket:
     /// its x extent, uniform, at its centre
@@ -346,10 +346,6 @@ auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
 
   std::vector<const BucketInfo*> compatible{};
   for (const BucketInfo& target : targets) {
-    /// Not a bucket of the seed's chamber
-    if (m_cfg.sameChamber(*target.bucket, *seedBkt.bucket)) {
-      continue;
-    }
     /// Collision mode: a muon from the beam spot keeps its phi: the target must
     /// overlap the phi range of the seed bucket
     if (collisionMode) {
@@ -360,6 +356,10 @@ auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
       if (deltaPhi > target.phiHalf + seedBkt.phiHalf) {
         continue;
       }
+    }
+    /// Not a bucket of the seed's chamber
+    if (m_cfg.sameChamber(*target.bucket, *seedBkt.bucket)) {
+      continue;
     }
     /// The box of the target: centre and half-sizes with the margins, in its local frame
     const Vector3 boxHalfSize{target.halfSize + m_cfg.bucketMargin};
@@ -380,7 +380,8 @@ auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
     const Vector3 globIsec{linePoint + isec.pathLength() * lineDir};
     const double zSeed{(globIsec - seedToGlobal.translation())
                        .dot(seedToGlobal.linear().col(2))};
-    const Vector2 lineVar{seedFit.positionVariance(zSeed)};
+    const Vector2 lineVar{seedFit.covariance(AxisDirection::AxisX, zSeed),
+                          seedFit.covariance(AxisDirection::AxisY, zSeed)};
     /// The crossing must be inside the box, enlarged by the drift, the line uncertainty
     /// and tolerances growing with the path
     const Vector2 deviation{std::abs(isec.pathLength()) * m_cfg.pathTolerance};
@@ -456,6 +457,7 @@ auto GlobalPatternFinder<Bucket_t>::buildPatterns(
                           std::next(in.hits.begin(), static_cast<long>(nSeedHits)),
                           in.hits.end());
       pattern.chi2 += in.chi2;
+      pattern.nDof += in.nDof;
       pattern.groups |= in.groups;
       /// The quality cuts of a single pattern, as early as possible
       if (!passesQuality(pattern)) {
@@ -496,9 +498,7 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
   const bool upwards{from.z() < target.centre.z()};
   /// A branch inside the bucket
   struct Branch {
-    /// The moments of the hits in the branch, to fit the line
-    LineMoments3D moments{};
-    /// The line fitted to the moments
+    /// The line being updated with new hits
     LinearFit3D line{};
     /// The hits of the branch, in order of the layers
     std::vector<const BucketHit*> hits{};
@@ -509,7 +509,6 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
     std::size_t missedLayers{0u};
   };
   Branch start{};
-  start.moments.addLine(*prior);
   start.line = std::move(*prior);
 
   std::vector<Branch> branches{std::move(start)};
@@ -535,11 +534,11 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
     next.clear();
     for (Branch& branch : branches) {
       const LinearFit3D& line{branch.line};
-      const Vector2 slopes{line.parameters[toUnderlying(LinearFit3D::ParIndex::phi)],
-                           line.parameters[toUnderlying(LinearFit3D::ParIndex::theta)]};
+      const Vector2 slopes{line.parameters()[toUnderlying(LinearFit3D::ParIndex::phi)],
+                           line.parameters()[toUnderlying(LinearFit3D::ParIndex::theta)]};
       /// Window in y: an upper bound for all the hits of the layer
       const double halfWidth{m_cfg.nSigma *
-                             std::sqrt(line.positionVariance(zLayer).y() +
+                             std::sqrt(line.covariance(AxisDirection::AxisY, zLayer) +
                                        square(target.maxSigma) * (1. + square(slopes.y())))};
       compatible.clear();
       for (const BucketHit& hit : hitsInWindow(layer, line.position(zLayer).y(), halfWidth)) {
@@ -560,13 +559,7 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
       /// A branch per compatible hit
       for (const Candidate& candidate : compatible) {
         Branch& child{next.emplace_back(branch)};
-        addHitToLineMoments(child.moments, *candidate.hit->sp, slopes);
-        std::optional<LinearFit3D> fitted{child.moments.fit()};
-        if (!fitted) {
-          next.pop_back();
-          continue;
-        }
-        child.line = std::move(*fitted);
+        addHitToFit(child.line, *candidate.hit->sp, slopes);
         child.hits.push_back(candidate.hit);
         child.chi2 += candidate.chi2;
         child.nDof += candidate.nDof;
@@ -596,13 +589,10 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
     branches.resize(m_cfg.nExitBranches);
   }
   for (Branch& branch : branches) {
-    branch.moments.add(target.centre, Vector3::UnitX(), square(target.halfSize.x()) / 3.);
-    std::optional<LinearFit3D> fitted{branch.moments.fit()};
-    if (!fitted) {
-      continue;
-    }
+    branch.line.add(target.centre, Vector3::UnitX(), 
+                    square(target.halfSize.x()) / 3.);
     Pattern& ext{extended.emplace_back(pattern)};
-    ext.line = std::move(*fitted);
+    ext.line = std::move(branch.line);
     ext.frame = std::addressof(target);
     ext.hits.insert(ext.hits.end(), branch.hits.begin(), branch.hits.end());
     ext.chi2 += branch.chi2;
