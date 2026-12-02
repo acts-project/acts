@@ -10,7 +10,6 @@
 #include "traccc/seeding/device/hough_transform_seeding_algorithm.hpp"
 
 #include <bitset>
-#include <optional>
 
 namespace traccc::device {
 
@@ -150,6 +149,14 @@ auto hough_transform_seeding_algorithm::operator()(
   for (unsigned int i(0); i < maxima_sizes_host.size(); ++i)
     total_maxima += maxima_sizes_host[i];
 
+  const unsigned int scratch_size =
+      contributing_hits_scratch_size(n_spacepoints, total_maxima);
+  if (scratch_size == 0u) {
+    return {};
+  }
+  vecmem::data::vector_buffer<global_index_t> hit_scratch(
+      scratch_size, mr().main);
+
   vecmem::data::jagged_vector_buffer<global_index_t> maxima_global_index(
       maxima_sizes_host, mr().main, mr().host,
       vecmem::data::buffer_type::resizable);
@@ -185,25 +192,13 @@ auto hough_transform_seeding_algorithm::operator()(
   // ---------------------------------------------------
   // Count and find the contributing hits
   // ---------------------------------------------------
-  const unsigned int scratch_size =
-      contributing_hits_scratch_size(n_spacepoints, total_maxima);
-  const bool cache_hits = scratch_size != 0u;
-  std::optional<vecmem::data::vector_buffer<global_index_t>> hit_scratch;
-  vecmem::data::vector_view<global_index_t> hit_scratch_view{};
-  if (cache_hits) {
-    hit_scratch_view = hit_scratch.emplace(scratch_size, mr().main);
-  }
-
   vecmem::data::vector_buffer<unsigned int> hits_sizes(total_maxima, mr().main);
   copy().setup(vecmem::ignore_event, hits_sizes);
-  if (!cache_hits) {
-    copy().memset(vecmem::ignore_event, hits_sizes, 0);
-  }
 
   count_contributing_hits_kernel(
       {m_config, total_maxima, bfield, edges_x, edges_y, spacepoint_r,
        spacepoint_phi, spacepoint_bfield_z, spacepoint_wedge_association,
-       maxima_global_index, nn_outcome, hits_sizes, hit_scratch_view});
+       maxima_global_index, nn_outcome, hits_sizes, hit_scratch});
 
   vecmem::vector<unsigned int> hits_sizes_host =
       ((mr().host != nullptr) ? vecmem::vector<unsigned int>(mr().host)
@@ -212,14 +207,13 @@ auto hough_transform_seeding_algorithm::operator()(
 
   vecmem::data::jagged_vector_buffer<global_index_t> hits(
       hits_sizes_host, mr().main, mr().host,
-      cache_hits ? vecmem::data::buffer_type::fixed_size
-                 : vecmem::data::buffer_type::resizable);
+      vecmem::data::buffer_type::fixed_size);
   copy().setup(vecmem::ignore_event, hits);
 
   find_contributing_hits_kernel(
       {m_config, total_maxima, bfield, edges_x, edges_y, spacepoint_r,
        spacepoint_phi, spacepoint_bfield_z, spacepoint_wedge_association,
-       maxima_global_index, nn_outcome, hits, hit_scratch_view});
+       maxima_global_index, nn_outcome, hits, hit_scratch});
 
   // Compute cot-theta
   std::vector<unsigned int> matrices_sizes(hits_sizes_host.size());
