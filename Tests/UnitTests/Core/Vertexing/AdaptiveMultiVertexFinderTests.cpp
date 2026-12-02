@@ -767,6 +767,108 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_removes_rejected_seed) {
   BOOST_CHECK_GT(allVertices.front().tracks().size(), 1u);
 }
 
+/// Tracks with a time far from the seed time must not be rejected by the
+/// IP significance cut when useTime is true
+BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_seed_time_variance_test) {
+  auto bField = std::make_shared<ConstantBField>(Vector3(0., 0., 2_T));
+
+  EigenStepper<> stepper(bField);
+  auto propagator = std::make_shared<Propagator>(stepper);
+
+  ImpactPointEstimator::Config ipEstCfg(bField, propagator);
+  ImpactPointEstimator ipEst(ipEstCfg);
+
+  std::vector<double> temperatures{
+      8., 4., 2., std::numbers::sqrt2, std::sqrt(3. / 2.), 1.};
+  AnnealingUtility::Config annealingConfig;
+  annealingConfig.setOfTemperatures = temperatures;
+  AnnealingUtility annealingUtility(annealingConfig);
+
+  using Fitter = AdaptiveMultiVertexFitter;
+
+  Fitter::Config fitterCfg(ipEst);
+  fitterCfg.annealingTool = annealingUtility;
+  fitterCfg.useTime = true;
+
+  Linearizer::Config ltConfig;
+  ltConfig.propagator = propagator;
+  Linearizer linearizer(ltConfig);
+
+  fitterCfg.doSmoothing = true;
+  fitterCfg.extractParameters.connect<&InputTrack::extractParameters>();
+  fitterCfg.trackLinearizer.connect<&Linearizer::linearizeTrack>(&linearizer);
+
+  Fitter fitter(fitterCfg);
+
+  // All tracks come from a vertex at the origin, with a time far from the
+  // seed time (t = 0)
+  const double trueTime = 250_ps;
+  const double timeRes = 35_ps;
+  const std::size_t nTracks = 10;
+
+  auto perigee = Surface::makeShared<PerigeeSurface>(Vector3::Zero());
+  std::vector<BoundTrackParameters> tracks;
+  for (std::size_t i = 0; i < nTracks; ++i) {
+    BoundVector params = BoundVector::Zero();
+    params[eBoundDir0] = -std::numbers::pi + (static_cast<double>(i) + 0.5) *
+                                                 2. * std::numbers::pi /
+                                                 nTracks;
+    params[eBoundDir1] = 1. + 0.1 * static_cast<double>(i);
+    params[eBoundQOverP] = ((i % 2 == 0) ? 1. : -1.) / 5_GeV;
+    params[eBoundTime] = trueTime;
+
+    BoundMatrix cov = BoundMatrix::Zero();
+    cov(eBoundLoc0, eBoundLoc0) = std::pow(10_um, 2);
+    cov(eBoundLoc1, eBoundLoc1) = std::pow(10_um, 2);
+    cov(eBoundDir0, eBoundDir0) = 1e-6;
+    cov(eBoundDir1, eBoundDir1) = 1e-6;
+    cov(eBoundQOverP, eBoundQOverP) = std::pow(0.01 / 5_GeV, 2);
+    cov(eBoundTime, eBoundTime) = timeRes * timeRes;
+
+    tracks.emplace_back(perigee, params, cov, ParticleHypothesis::pion());
+  }
+
+  // Seed at t = 0
+  std::vector<Vertex> seeds;
+  seeds.emplace_back(Vector3(0., 0., 0.));
+  auto seedFinder = std::make_shared<FixedVertexSeedFinder>(std::move(seeds));
+
+  AdaptiveMultiVertexFinder::Config finderConfig(
+      std::move(fitter), std::move(seedFinder), ipEst, bField);
+  finderConfig.extractParameters.connect<&InputTrack::extractParameters>();
+  finderConfig.useTime = true;
+  finderConfig.useSeedConstraint = false;
+
+  AdaptiveMultiVertexFinder finder(std::move(finderConfig));
+  IVertexFinder::State state = finder.makeState(magFieldContext);
+
+  std::vector<InputTrack> inputTracks;
+  for (const auto& trk : tracks) {
+    inputTracks.emplace_back(&trk);
+  }
+
+  // Beam constraint at t = 0 with a loose time variance (no time information)
+  Vertex constraint;
+  constraint.setFullPosition(Vector4::Zero());
+  SquareMatrix4 constraintCov = SquareMatrix4::Zero();
+  constraintCov(0, 0) = std::pow(12_um, 2);
+  constraintCov(1, 1) = std::pow(12_um, 2);
+  constraintCov(2, 2) = std::pow(50_mm, 2);
+  constraintCov(eTime, eTime) = std::pow(10_ns, 2);
+  constraint.setFullCovariance(constraintCov);
+
+  VertexingOptions vertexingOptions(geoContext, magFieldContext, constraint);
+
+  auto findResult = finder.find(inputTracks, vertexingOptions, state);
+  BOOST_REQUIRE(findResult.ok());
+
+  std::vector<Vertex> allVertices = *findResult;
+  BOOST_REQUIRE_EQUAL(allVertices.size(), 1u);
+  const Vertex& vtx = allVertices.front();
+  BOOST_CHECK_EQUAL(vtx.tracks().size(), nTracks);
+  BOOST_CHECK_SMALL(vtx.time() - trueTime, 50_ps);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 }  // namespace ActsTests
