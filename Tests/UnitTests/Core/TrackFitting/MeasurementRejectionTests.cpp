@@ -17,14 +17,17 @@
 #include "Acts/TrackFitting/GainMatrixSmoother.hpp"
 #include "Acts/TrackFitting/MbfSmoother.hpp"
 #include "Acts/TrackFitting/MeasurementRejection.hpp"
+#include "Acts/Utilities/TrackHelpers.hpp"
 #include "ActsTests/CommonHelpers/FloatComparisons.hpp"
 
 #include <array>
 #include <cstddef>
 #include <iterator>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -35,8 +38,6 @@ const GeometryContext gctx = GeometryContext::dangerouslyDefaultConstruct();
 
 using Container = TrackContainer<VectorTrackContainer, VectorMultiTrajectory,
                                  detail::ValueHolder>;
-
-constexpr std::size_t kNoOutlier = static_cast<std::size_t>(-1);
 
 enum class Kind { Measurement2, Measurement1, Hole };
 
@@ -91,11 +92,12 @@ const BoundMatrix kPriorCov = [] {
   return BoundMatrix(d.asDiagonal());
 }();
 
-/// Filter the chain the way the CKF stores it, with @p outlier as outlier,
+/// Filter the chain the way the CKF stores it, with @p outliers as outliers,
 /// and smooth it
 template <typename smoother_t = MbfSmoother>
-Container::TrackProxy buildTrack(Container& tc, const std::vector<Node>& nodes,
-                                 std::size_t outlier = kNoOutlier) {
+Container::TrackProxy buildTrack(
+    Container& tc, const std::vector<Node>& nodes,
+    const std::vector<std::size_t>& outliers = {}) {
   auto track = tc.makeTrack();
   BoundVector mean = kPriorMean;
   BoundMatrix cov = kPriorCov;
@@ -130,7 +132,7 @@ Container::TrackProxy buildTrack(Container& tc, const std::vector<Node>& nodes,
         h * cov * h.transpose() + node.V.topLeftCorner(dim, dim);
     const DynamicVector r = node.y.head(dim) - h * mean;
     ts.chi2() = static_cast<float>(r.dot(s.inverse() * r));
-    if (i == outlier) {
+    if (std::ranges::contains(outliers, i)) {
       ts.typeFlags().setIsOutlier();
       ts.shareFrom(TrackStatePropMask::Predicted, TrackStatePropMask::Filtered);
       track.nOutliers()++;
@@ -151,33 +153,56 @@ Container::TrackProxy buildTrack(Container& tc, const std::vector<Node>& nodes,
   return track;
 }
 
-template <typename smoother_t>
-void checkRejection(std::size_t k) {
-  const auto nodes = makeChain();
-  Container tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
-  auto track = buildTrack<smoother_t>(tc, nodes);
-  auto expected = buildTrack(tc, nodes, k);
+/// Reject one measurement
+Result<void> rejectOne(Container::TrackProxy& track,
+                       Container::TrackStateProxy state) {
+  return rejectMeasurements(track, std::span(&state, 1));
+}
 
-  auto state = track.trackStatesReversed().begin();
-  for (std::size_t i = nodes.size() - 1; i > k; --i) {
-    ++state;
-  }
-  BOOST_REQUIRE(rejectMeasurement(track, *state).ok());
-  BOOST_CHECK((*state).typeFlags().isOutlier());
-  CHECK_CLOSE_ABS((*state).filtered(), (*state).predicted(), 0.);
+/// The state of node @p i of a track built from @p nNodes nodes
+Container::TrackStateProxy stateOfNode(Container::TrackProxy& track,
+                                       std::size_t nNodes, std::size_t i) {
+  return *std::next(track.trackStatesReversed().begin(),
+                    static_cast<std::ptrdiff_t>(nNodes - 1 - i));
+}
 
+/// Compare every state and the summary of two tracks
+void checkSameTrack(const Container::TrackProxy& track,
+                    const Container::TrackProxy& expected) {
   BOOST_CHECK_EQUAL(track.nMeasurements(), expected.nMeasurements());
   BOOST_CHECK_EQUAL(track.nOutliers(), expected.nOutliers());
   BOOST_CHECK_EQUAL(track.nDoF(), expected.nDoF());
   CHECK_CLOSE_REL(track.chi2(), expected.chi2(), 1e-5);
 
-  auto expectedStates = expected.trackStatesReversed();
-  auto e = expectedStates.begin();
+  auto e = expected.trackStatesReversed().begin();
   for (const auto& ts : track.trackStatesReversed()) {
+    BOOST_CHECK_EQUAL(ts.typeFlags().isMeasurement(),
+                      (*e).typeFlags().isMeasurement());
+    BOOST_CHECK_EQUAL(ts.typeFlags().isOutlier(), (*e).typeFlags().isOutlier());
+    CHECK_CLOSE_ABS(ts.predicted(), (*e).predicted(), 1e-10);
+    CHECK_CLOSE_ABS(ts.predictedCovariance(), (*e).predictedCovariance(),
+                    1e-10);
+    CHECK_CLOSE_ABS(ts.filtered(), (*e).filtered(), 1e-10);
+    CHECK_CLOSE_ABS(ts.filteredCovariance(), (*e).filteredCovariance(), 1e-10);
     CHECK_CLOSE_ABS(ts.smoothed(), (*e).smoothed(), 1e-10);
     CHECK_CLOSE_ABS(ts.smoothedCovariance(), (*e).smoothedCovariance(), 1e-10);
+    CHECK_CLOSE_ABS(ts.chi2(), (*e).chi2(), 1e-4);
     ++e;
   }
+}
+
+template <typename smoother_t>
+void checkRejection(std::size_t k) {
+  const auto nodes = makeChain();
+  Container tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  auto track = buildTrack<smoother_t>(tc, nodes);
+  auto expected = buildTrack(tc, nodes, {k});
+
+  auto state = stateOfNode(track, nodes.size(), k);
+  BOOST_REQUIRE(rejectOne(track, state).ok());
+  BOOST_CHECK(state.typeFlags().isOutlier());
+  CHECK_CLOSE_ABS(state.filtered(), state.predicted(), 0.);
+  checkSameTrack(track, expected);
 }
 
 /// The smoothed states, flags and summary of a track
@@ -237,6 +262,62 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(RejectionMatchesFitWithOutlier, smoother_t,
   }
 }
 
+BOOST_AUTO_TEST_CASE_TEMPLATE(SequentialRejectionsMatchBatch, smoother_t,
+                              Smoothers) {
+  const auto nodes = makeChain();
+  for (const auto& [k1, k2] : std::vector<std::pair<std::size_t, std::size_t>>{
+           {2, 6}, {6, 2}, {0, 8}, {3, 4}, {7, 0}}) {
+    BOOST_TEST_CONTEXT("rejected nodes " << k1 << " and " << k2) {
+      Container tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+      auto expected = buildTrack(tc, nodes, {k1, k2});
+
+      auto sequential = buildTrack<smoother_t>(tc, nodes);
+      BOOST_REQUIRE(
+          rejectOne(sequential, stateOfNode(sequential, nodes.size(), k1))
+              .ok());
+      BOOST_REQUIRE(
+          rejectOne(sequential, stateOfNode(sequential, nodes.size(), k2))
+              .ok());
+      checkSameTrack(sequential, expected);
+
+      auto batch = buildTrack<smoother_t>(tc, nodes);
+      const std::array states = {stateOfNode(batch, nodes.size(), k1),
+                                 stateOfNode(batch, nodes.size(), k2)};
+      BOOST_REQUIRE(rejectMeasurements(batch, std::span(states)).ok());
+      checkSameTrack(batch, expected);
+    }
+  }
+}
+
+BOOST_AUTO_TEST_CASE(RejectionKeepsTrackQuantitiesConsistent) {
+  const auto nodes = makeChain();
+  Container tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  auto track = buildTrack(tc, nodes);
+  BOOST_REQUIRE(rejectOne(track, stateOfNode(track, nodes.size(), 2)).ok());
+  const float chi2 = track.chi2();
+  const unsigned int nDoF = track.nDoF();
+  const unsigned int nMeasurements = track.nMeasurements();
+  const unsigned int nOutliers = track.nOutliers();
+  calculateTrackQuantities(track);
+  CHECK_CLOSE_REL(track.chi2(), chi2, 1e-5);
+  BOOST_CHECK_EQUAL(track.nDoF(), nDoF);
+  BOOST_CHECK_EQUAL(track.nMeasurements(), nMeasurements);
+  BOOST_CHECK_EQUAL(track.nOutliers(), nOutliers);
+}
+
+BOOST_AUTO_TEST_CASE(RejectionNeedsDistinctStates) {
+  const auto nodes = makeChain();
+  Container tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  auto track = buildTrack(tc, nodes);
+  const std::array states = {stateOfNode(track, nodes.size(), 2),
+                             stateOfNode(track, nodes.size(), 2)};
+  BOOST_CHECK_THROW((void)rejectMeasurements(track, std::span(states)),
+                    std::invalid_argument);
+  BOOST_CHECK(
+      rejectMeasurements(track, std::span<const Container::TrackStateProxy>{})
+          .ok());
+}
+
 BOOST_AUTO_TEST_CASE(RejectionNeedsMeasurementOnTrack) {
   const auto nodes = makeChain();
   Container tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
@@ -245,9 +326,8 @@ BOOST_AUTO_TEST_CASE(RejectionNeedsMeasurementOnTrack) {
   // the tip is a measurement, the state before it a hole
   auto hole = *std::next(track.trackStatesReversed().begin(), 3);
   BOOST_REQUIRE(hole.typeFlags().isHole());
-  BOOST_CHECK_THROW((void)rejectMeasurement(track, hole),
-                    std::invalid_argument);
-  BOOST_CHECK_THROW((void)rejectMeasurement(track, other.outermostTrackState()),
+  BOOST_CHECK_THROW((void)rejectOne(track, hole), std::invalid_argument);
+  BOOST_CHECK_THROW((void)rejectOne(track, other.outermostTrackState()),
                     std::invalid_argument);
 }
 
@@ -264,7 +344,7 @@ BOOST_AUTO_TEST_CASE(RejectionRejectsNonFiniteInputs) {
         state.calibrated<2>()[0] = value;
       }
       const TrackSnapshot before(track);
-      BOOST_CHECK(!rejectMeasurement(track, state).ok());
+      BOOST_CHECK(!rejectOne(track, state).ok());
       before.checkUnchanged(track);
     }
   }
@@ -287,7 +367,7 @@ BOOST_AUTO_TEST_CASE(FailedRejectionLeavesTrackUnchanged) {
             std::numeric_limits<double>::infinity();
       }
       const TrackSnapshot before(track);
-      BOOST_CHECK(!rejectMeasurement(track, state).ok());
+      BOOST_CHECK(!rejectOne(track, state).ok());
       before.checkUnchanged(track);
     }
   }
@@ -298,8 +378,7 @@ BOOST_AUTO_TEST_CASE(RejectionRejectsStateFromAnotherTrajectory) {
   Container other{VectorTrackContainer{}, VectorMultiTrajectory{}};
   auto track = buildTrack(tc, makeChain());
   auto foreign = buildTrack(other, makeChain()).outermostTrackState();
-  BOOST_CHECK_THROW((void)rejectMeasurement(track, foreign),
-                    std::invalid_argument);
+  BOOST_CHECK_THROW((void)rejectOne(track, foreign), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(RejectionWithPermutedProjectors, smoother_t,
@@ -363,7 +442,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(RejectionWithPermutedProjectors, smoother_t,
     auto track = build(false);
     auto expected = build(true);
     auto state = *std::next(track.trackStatesReversed().begin(), 3);
-    BOOST_REQUIRE(rejectMeasurement(track, state).ok());
+    BOOST_REQUIRE(rejectOne(track, state).ok());
     CHECK_CLOSE_ABS(track.chi2(), expected.chi2(), 1e-5);
     auto e = expected.trackStatesReversed().begin();
     for (const auto& ts : track.trackStatesReversed()) {

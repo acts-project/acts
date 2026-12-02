@@ -15,5 +15,6 @@ The @ref Acts::TrackletJoiner joins a second tracklet, filtered from a state of
 a first one, and combines their smoothed estimates without a new propagation;
 this is the two-way track finding.
 
-@ref Acts::rejectMeasurement turns a measurement of a smoothed track into an
-outlier and updates the smoothed states without a refit.
+@ref Acts::rejectMeasurements turns measurements of a smoothed track into
+outliers and runs the filter and smoother again on the stored trajectory,
+without a refit.
