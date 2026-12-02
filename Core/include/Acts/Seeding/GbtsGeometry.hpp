@@ -9,8 +9,8 @@
 #pragma once
 
 #include "Acts/Definitions/Units.hpp"
-#include "Acts/Seeding/GbtsBinning.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
+#include "Acts/Seeding/GbtsBinning.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/detail/GbtsLayer.hpp"
 #include "Acts/Utilities/Logger.hpp"
