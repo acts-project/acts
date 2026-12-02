@@ -188,8 +188,9 @@ class hough_transform_seeding_algorithm
     const vecmem::data::vector_view<const unsigned int>& nn_outcome;
     // The count vector
     vecmem::data::vector_view<unsigned int>& count_vector;
-    // Scratch for wedge lists and cached hit IDs.
-    const vecmem::data::vector_view<global_index_t>& scratch;
+    vecmem::data::vector_view<global_index_t>& wedge_hit_counts;
+    vecmem::data::vector_view<global_index_t>& wedge_hit_ids;
+    vecmem::data::vector_view<global_index_t>& cached_hits;
   };
 
   struct find_contributing_hits_payload {
@@ -210,8 +211,9 @@ class hough_transform_seeding_algorithm
     const vecmem::data::jagged_vector_view<const global_index_t>& global_index;
     // The hits
     vecmem::data::jagged_vector_view<global_index_t>& hits;
-    // Scratch written by the count pass.
-    const vecmem::data::vector_view<global_index_t>& scratch;
+    const vecmem::data::vector_view<const global_index_t>& wedge_hit_counts;
+    const vecmem::data::vector_view<const global_index_t>& wedge_hit_ids;
+    const vecmem::data::vector_view<const global_index_t>& cached_hits;
   };
 
   struct compute_cottheta_matrix_payload {

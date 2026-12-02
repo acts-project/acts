@@ -10,6 +10,7 @@
 #include "traccc/seeding/device/hough_transform_seeding_algorithm.hpp"
 
 #include <bitset>
+#include <cstddef>
 
 namespace traccc::device {
 
@@ -157,6 +158,17 @@ auto hough_transform_seeding_algorithm::operator()(
   vecmem::data::vector_buffer<global_index_t> hit_scratch(
       scratch_size, mr().main);
 
+  // Scratch stores wedge counts, then fixed-stride hit lists, then peak caches.
+  const auto wedge_ids_size = wedge_hit_id_capacity(n_slices, n_spacepoints);
+  const auto cached_hits_size =
+      static_cast<std::size_t>(total_maxima) * hits_per_peak_cache;
+  auto wedge_hit_counts =
+      hit_buffer_slice<global_index_t>(hit_scratch, 0u, n_slices);
+  auto wedge_hit_ids =
+      hit_buffer_slice<global_index_t>(hit_scratch, n_slices, wedge_ids_size);
+  auto cached_hits = hit_buffer_slice<global_index_t>(
+      hit_scratch, n_slices + wedge_ids_size, cached_hits_size);
+
   vecmem::data::jagged_vector_buffer<global_index_t> maxima_global_index(
       maxima_sizes_host, mr().main, mr().host,
       vecmem::data::buffer_type::resizable);
@@ -198,7 +210,7 @@ auto hough_transform_seeding_algorithm::operator()(
   count_contributing_hits_kernel(
       {m_config, total_maxima, edges_x, edges_y, spacepoint_r, spacepoint_phi,
        spacepoint_bfield_z, spacepoint_wedge_association, maxima_global_index,
-       nn_outcome, hits_sizes, hit_scratch});
+       nn_outcome, hits_sizes, wedge_hit_counts, wedge_hit_ids, cached_hits});
 
   vecmem::vector<unsigned int> hits_sizes_host =
       ((mr().host != nullptr) ? vecmem::vector<unsigned int>(mr().host)
@@ -212,7 +224,8 @@ auto hough_transform_seeding_algorithm::operator()(
 
   find_contributing_hits_kernel(
       {m_config, total_maxima, edges_x, edges_y, spacepoint_r, spacepoint_phi,
-       spacepoint_bfield_z, maxima_global_index, hits, hit_scratch});
+       spacepoint_bfield_z, maxima_global_index, hits, wedge_hit_counts,
+       wedge_hit_ids, cached_hits});
 
   // Compute cot-theta
   std::vector<unsigned int> matrices_sizes(hits_sizes_host.size());

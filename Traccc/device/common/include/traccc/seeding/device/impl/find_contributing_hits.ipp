@@ -15,20 +15,29 @@ namespace traccc::device {
 
 template <typename subgroup_t>
 TRACCC_HOST_DEVICE inline void find_contributing_hits(
-    global_index_t peak, const subgroup_t& subgroup,
-    const contributing_hit_search& search,
-    const vecmem::data::jagged_vector_view<global_index_t>& hits_view) {
-  if (peak >= search.n_peaks) {
+    global_index_t peak, const subgroup_t& subgroup, unsigned int n_cols,
+    unsigned int n_rows, unsigned int n_peaks,
+    const vecmem::data::jagged_vector_view<const global_index_t>& peak_bins_view,
+    const vecmem::data::vector_view<const scalar>& edges_x_view,
+    const vecmem::data::vector_view<const scalar>& edges_y_view,
+    const vecmem::data::vector_view<const scalar>& radius_view,
+    const vecmem::data::vector_view<const scalar>& phi_view,
+    const vecmem::data::vector_view<const scalar>& bfield_z_view,
+    const vecmem::data::vector_view<const global_index_t>& wedge_hit_counts_view,
+    const vecmem::data::vector_view<const global_index_t>& wedge_hit_ids_view,
+    const vecmem::data::vector_view<const global_index_t>& cached_hits_view,
+    vecmem::data::jagged_vector_view<global_index_t> hits_view) {
+  if (peak >= n_peaks) {
     return;
   }
-  const auto output_view = hits_view.ptr()[peak];
+  auto output_view = hits_view.ptr()[peak];
   const unsigned int count = output_view.capacity();
   if (count == 0u) {
     return;
   }
   if (count <= hits_per_peak_cache) {
     const vecmem::device_vector<const global_index_t> cached(
-        cached_hits_for_peak(search, peak));
+        cached_hits_for_peak(cached_hits_view, peak));
     vecmem::device_vector<global_index_t> output(output_view);
     for (unsigned int i = subgroup.lane_id(); i < count; i += subgroup.size()) {
       output[i] = cached[i];
@@ -37,8 +46,10 @@ TRACCC_HOST_DEVICE inline void find_contributing_hits(
   }
 
   // Replay only this peak in its wedge and write the full, ordered row.
-  [[maybe_unused]] const auto found =
-      collect_wedge_hits(search, peak, subgroup, output_view);
+  [[maybe_unused]] const auto found = collect_wedge_hits(
+      peak, subgroup, n_cols, n_rows, peak_bins_view, edges_x_view, edges_y_view,
+      radius_view, phi_view, bfield_z_view, wedge_hit_counts_view,
+      wedge_hit_ids_view, output_view);
   assert(found == count);
 }
 
