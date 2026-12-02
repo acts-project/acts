@@ -32,7 +32,7 @@ namespace Acts {
 /// Interpretation of the coordinates of a bound state.
 ///
 /// @ingroup eventdata_tracks
-/// @see @ref track-parametrization "Track parametrization"
+/// @see @ref bound_track_parametrization
 ///
 /// This value owns its interpretation independently of any @ref Acts::Surface
 /// or @ref Acts::GeometryContext. Construction and copying do not allocate. Vectors and
