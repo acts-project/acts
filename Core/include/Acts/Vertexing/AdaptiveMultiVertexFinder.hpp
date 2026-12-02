@@ -29,6 +29,9 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
  public:
   /// Configuration struct
   struct Config {
+    // GCC diagnoses initializing useSeedConstraint, and both GCC and Clang
+    // diagnose copying it in the defaulted move constructor.
+    ACTS_PUSH_IGNORE_DEPRECATED()
     /// @brief Config constructor
     ///
     /// @param fitter The vertex fitter
@@ -64,6 +67,7 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
     /// Move constructor
     /// @param other is the other adaptive multi vertex finder
     Config(Config&& other) noexcept = default;
+    ACTS_POP_IGNORE_DEPRECATED()
 
     /// Vertex fitter
     VertexFitter vertexFitter;
@@ -144,7 +148,11 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
     /// Maximum vertex contamination value
     double maximumVertexContamination = 0.5;
 
-    /// Use seed vertex as a constraint for the fit
+    /// Use the seed as the prior when VertexingOptions::useConstraintInFit is
+    /// enabled. This mode cannot be combined with an explicit fitConstraint.
+    /// @deprecated Select the AMVF prior per call with VertexingOptions::useSeedPrior.
+    [[deprecated(
+        "Set VertexingOptions::useSeedPrior for a seed-derived prior")]]
     bool useSeedConstraint = true;
 
     /// Variances of the 4D vertex position before the vertex fit if no beamspot
@@ -248,6 +256,8 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
   /// Private access to logging instance
   const Logger& logger() const { return *m_logger; }
 
+  bool usesLegacySeedPrior(const VertexingOptions& options) const;
+
   /// @brief Calls the seed finder and sets constraints on the found seed
   /// vertex if desired
   ///
@@ -268,10 +278,10 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
   /// @brief Sets constraint vertex after seeding
   ///
   /// @param currentConstraint Vertex constraint
-  /// @param useVertexConstraintInFit Indicates whether constraint is used during vertex fit
+  /// @param options Per-call reference and fit constraint settings
   /// @param seedVertex Seed vertex
   void setConstraintAfterSeeding(Vertex& currentConstraint,
-                                 bool useVertexConstraintInFit,
+                                 const VertexingOptions& options,
                                  Vertex& seedVertex) const;
 
   /// @brief Calculates the IP significance of a track to a given vertex

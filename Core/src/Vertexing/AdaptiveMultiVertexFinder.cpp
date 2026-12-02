@@ -17,10 +17,34 @@
 
 namespace Acts {
 
+bool AdaptiveMultiVertexFinder::usesLegacySeedPrior(
+    const VertexingOptions& options) const {
+  ACTS_PUSH_IGNORE_DEPRECATED()
+  return options.useConstraintInFit && m_cfg.useSeedConstraint;
+  ACTS_POP_IGNORE_DEPRECATED()
+}
+
 Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::find(
     const std::vector<InputTrack>& allTracks,
     const VertexingOptions& vertexingOptions,
     IVertexFinder::State& anyState) const {
+  const bool legacySeedPrior = usesLegacySeedPrior(vertexingOptions);
+  const bool seedPrior = vertexingOptions.useSeedPrior || legacySeedPrior;
+  const auto externalPrior = legacySeedPrior
+                                 ? vertexingOptions.fitConstraint
+                                 : vertexingOptions.externalFitConstraint();
+  if (seedPrior && externalPrior) {
+    ACTS_ERROR(
+        "A seed-derived prior cannot be combined with an external fit "
+        "constraint");
+    return VertexingError::InvalidInput;
+  }
+  if (vertexingOptions.fitConstraint &&
+      vertexingOptions.fitConstraint->covariance().determinant() == 0.) {
+    ACTS_ERROR("The external fit constraint covariance must be invertible");
+    return VertexingError::InvalidInput;
+  }
+
   if (allTracks.empty()) {
     ACTS_ERROR("Empty track collection handed to find method");
     return VertexingError::EmptyInput;
@@ -41,7 +65,8 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::find(
   std::vector<InputTrack> removedSeedTracks;
   while (!seedTracks.empty() && iteration < m_cfg.maxIterations &&
          (m_cfg.addSingleTrackVertices || seedTracks.size() >= 2)) {
-    Vertex currentConstraint = vertexingOptions.constraint;
+    Vertex currentConstraint =
+        externalPrior.value_or(vertexingOptions.reference());
 
     // Retrieve seed vertex from all remaining seedTracks
     auto seedResult = doSeeding(seedTracks, currentConstraint, vertexingOptions,
@@ -118,9 +143,9 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::find(
       ACTS_DEBUG("Position of vertex candidate after the fit: "
                  << vtxCandidate.fullPosition().transpose());
       // Check if vertex is good vertex
-      auto [nCompatibleTracks, isGoodVertex] =
-          checkVertexAndCompatibleTracks(vtxCandidate, seedTracks, fitProblem,
-                                         vertexingOptions.useConstraintInFit);
+      auto [nCompatibleTracks, isGoodVertex] = checkVertexAndCompatibleTracks(
+          vtxCandidate, seedTracks, fitProblem,
+          vertexingOptions.hasFitConstraint() || seedPrior);
 
       ACTS_DEBUG("Vertex is good vertex: " << isGoodVertex);
       if (nCompatibleTracks > 0) {
@@ -173,8 +198,9 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::doSeeding(
                 ->seed(trackVector, detail::seedingOptions(vertexingOptions),
                        seedFinderState)
                 .transform(detail::seedVertices)
-          : m_cfg.seedFinder->find(trackVector, vertexingOptions,
-                                   seedFinderState);
+          : m_cfg.seedFinder->find(
+                trackVector, detail::legacySeedingOptions(vertexingOptions),
+                seedFinderState);
 
   if (!seedResult.ok()) {
     return seedResult.error();
@@ -185,25 +211,22 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::doSeeding(
 
   for (auto& seedVertex : seedVector) {
     // Update constraints according to seed vertex
-    setConstraintAfterSeeding(currentConstraint,
-                              vertexingOptions.useConstraintInFit, seedVertex);
+    setConstraintAfterSeeding(currentConstraint, vertexingOptions, seedVertex);
   }
 
   return std::move(seedVector);
 }
 
 void AdaptiveMultiVertexFinder::setConstraintAfterSeeding(
-    Vertex& currentConstraint, bool useVertexConstraintInFit,
+    Vertex& currentConstraint, const VertexingOptions& options,
     Vertex& seedVertex) const {
-  if (useVertexConstraintInFit) {
-    if (!m_cfg.useSeedConstraint) {
-      // Set seed vertex constraint to old constraint before seeding
-      seedVertex.setFullCovariance(currentConstraint.fullCovariance());
-    } else {
-      // Use the constraint provided by the seed finder
-      currentConstraint.setFullPosition(seedVertex.fullPosition());
-      currentConstraint.setFullCovariance(seedVertex.fullCovariance());
-    }
+  if (options.useSeedPrior || usesLegacySeedPrior(options)) {
+    currentConstraint.setFullPosition(seedVertex.fullPosition());
+    currentConstraint.setFullCovariance(seedVertex.fullCovariance());
+  } else if (options.hasFitConstraint()) {
+    // Keep the external prior unchanged and initialize the seed uncertainty
+    // from it, independently of the reference used to find the seed.
+    seedVertex.setFullCovariance(currentConstraint.fullCovariance());
   } else {
     currentConstraint.setFullPosition(seedVertex.fullPosition());
     currentConstraint.setFullCovariance(m_cfg.initialVariances.asDiagonal());
