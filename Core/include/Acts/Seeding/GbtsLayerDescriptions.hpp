@@ -14,30 +14,30 @@
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
-#include <filesystem>
+#include <span>
 #include <vector>
 
-namespace ActsExamples {
+namespace Acts::Experimental {
 
 /// One module's entry in the layer mapping file.
 struct GbtsLayerInfo {
   /// GBTS layer id
-  Acts::Experimental::GbtsExperimentLayerId layerId{};
+  GbtsExperimentLayerId layerId{};
   /// whether the layer is a barrel or an endcap layer
-  Acts::Experimental::GbtsLayerType type{};
+  GbtsLayerType type{};
   /// sensor technology of the layer
-  Acts::Experimental::GbtsLayerTechnology technology{};
+  GbtsLayerTechnology technology{};
 };
 
 /// conversion between ACTS labelling of volume, layer and modules to that used
 /// by GBTS: the entry of a surface is the one of its module or, without one,
 /// the one of its whole layer
-using GbtsLayerMap = Acts::GeometryHierarchyMap<GbtsLayerInfo>;
+using GbtsLayerMap = GeometryHierarchyMap<GbtsLayerInfo>;
 
 /// make the map between ACTS geometry ID's and GBTS geometry ID's
-/// @param layerMappingFile The layer mapping file to read
-/// @return The entry of every surface of the file
-GbtsLayerMap makeGbtsLayerMap(const std::filesystem::path &layerMappingFile);
+/// @param layers The layers of the layer mapping file
+/// @return The entry of every surface of the layers
+GbtsLayerMap makeGbtsLayerMap(std::span<const GbtsLayerConfig> layers);
 
 /// makes the geometry objects used by GBTS that correspond to the objects in
 /// the connection table for ease these are sometimes called "logical layers"
@@ -46,12 +46,11 @@ GbtsLayerMap makeGbtsLayerMap(const std::filesystem::path &layerMappingFile);
 /// @param gctx The geometry context
 /// @param useLayerTilt Whether to give inclined layers the slope of their
 ///                     modules, along which the eta bins are cut
-/// @param fillModuleCsv Whether to write every module to ACTS_modules.csv
-/// @param logger The logger the surfaces on none of the layers go to
+/// @param logger The logger the modules are listed to at debug level
 /// @return One description per GBTS layer
-std::vector<Acts::Experimental::GbtsLayerDescription> makeGbtsLayerDescriptions(
-    const Acts::TrackingGeometry &trackingGeometry,
-    const GbtsLayerMap &layerMap, const Acts::GeometryContext &gctx,
-    bool useLayerTilt, bool fillModuleCsv, const Acts::Logger &logger);
+std::vector<GbtsLayerDescription> makeGbtsLayerDescriptions(
+    const TrackingGeometry& trackingGeometry, const GbtsLayerMap& layerMap,
+    const GeometryContext& gctx, bool useLayerTilt,
+    const Logger& logger = getDummyLogger());
 
-}  // namespace ActsExamples
+}  // namespace Acts::Experimental

@@ -19,6 +19,6 @@ target_include_directories(
 )
 target_link_libraries(
     ActsExamplesTruthTracking
-    PUBLIC Acts::ExamplesFramework Acts::ExamplesTrackFinding
+    PUBLIC Acts::ExamplesFramework
     PRIVATE Acts::PluginJson
 )

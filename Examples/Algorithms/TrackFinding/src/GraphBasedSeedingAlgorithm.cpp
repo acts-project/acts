@@ -44,7 +44,8 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
   m_inputClusters.initialize(m_cfg.inputClusters);
 
   // parse the mapping file and turn into map
-  m_actsGbtsMap = makeGbtsLayerMap(m_cfg.layerMappingFile);
+  m_actsGbtsMap = Acts::Experimental::makeGbtsLayerMap(
+      Acts::Experimental::readGbtsLayers(m_cfg.layerMappingFile));
 
   // read which eta bins may be connected
   auto connections =
@@ -58,7 +59,7 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
   std::map<Acts::Experimental::GbtsExperimentLayerId,
            Acts::Experimental::GbtsLayerTechnology>
       layerTechnology;
-  for (const GbtsLayerInfo &layerInfo : m_actsGbtsMap) {
+  for (const Acts::Experimental::GbtsLayerInfo &layerInfo : m_actsGbtsMap) {
     layerTechnology.emplace(layerInfo.layerId, layerInfo.technology);
   }
   const auto isSeededTechnology =
@@ -81,10 +82,10 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
 
   // create the TrigInDetSiLayers (Logical Layers),
   // as well as a map that tracks there index in m_layerGeometry
-  const auto layerGeometry = makeGbtsLayerDescriptions(
+  const auto layerGeometry = Acts::Experimental::makeGbtsLayerDescriptions(
       *m_cfg.trackingGeometry, m_actsGbtsMap,
       Acts::GeometryContext::dangerouslyDefaultConstruct(), m_cfg.useLayerTilt,
-      m_cfg.fillModuleCsv, this->logger());
+      this->logger());
 
   Acts::Experimental::GbtsAdaptiveTauRatioCuts tauRatioCuts =
       m_cfg.tauRatioCuts;

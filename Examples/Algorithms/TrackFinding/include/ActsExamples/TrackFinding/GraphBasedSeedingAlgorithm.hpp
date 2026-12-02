@@ -17,6 +17,7 @@
 #include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsGraphBuilder.hpp"
+#include "Acts/Seeding/GbtsLayerDescriptions.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
 #include "ActsExamples/EventData/Cluster.hpp"
@@ -24,7 +25,6 @@
 #include "ActsExamples/EventData/SpacePoint.hpp"
 #include "ActsExamples/Framework/DataHandle.hpp"
 #include "ActsExamples/Framework/IAlgorithm.hpp"
-#include "ActsExamples/TrackFinding/GbtsLayerDescriptions.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -106,8 +106,6 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
     /// holds detector information, used to make the geometry objects used by
     /// GBTS
     std::shared_ptr<const Acts::TrackingGeometry> trackingGeometry;
-
-    bool fillModuleCsv = false;
   };
 
   /// @param cfg is the algorithm configuration
@@ -142,7 +140,7 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
 
   /// conversion between ACTS labelling of volume, layer and modules to that
   /// used by GBTS
-  GbtsLayerMap m_actsGbtsMap;
+  Acts::Experimental::GbtsLayerMap m_actsGbtsMap;
 
   /// used to define region of interest
   std::optional<Acts::Experimental::GbtsRoiDescriptor> m_internalRoi;

@@ -6,20 +6,18 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-#include "ActsExamples/TrackFinding/GbtsLayerDescriptions.hpp"
+#include "Acts/Seeding/GbtsLayerDescriptions.hpp"
 
 #include "Acts/Geometry/Polyhedron.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
-#include "ActsPlugins/Json/GbtsConfigJsonConverter.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <limits>
 #include <stdexcept>
 
-namespace ActsExamples {
+namespace Acts::Experimental {
 
 namespace {
 
@@ -30,14 +28,14 @@ namespace {
 /// @param layerMap The GBTS layer of the surfaces
 /// @param inputVector The layer descriptions, one per GBTS layer seen so far
 /// @param countVector The number of surfaces added to each layer description
-/// @param fillModuleCsv Whether to write the module to ACTS_modules.csv
-/// @param logger The logger a surface on none of the layers goes to
-void addSurfaceToGbtsLayers(
-    const Acts::Surface &surface, const Acts::GeometryContext &gctx,
-    const GbtsLayerMap &layerMap,
-    std::vector<Acts::Experimental::GbtsLayerDescription> &inputVector,
-    std::vector<std::size_t> &countVector, bool fillModuleCsv,
-    const Acts::Logger &logger) {
+/// @param logger The logger the module and a surface on none of the layers go
+///               to
+void addSurfaceToGbtsLayers(const Acts::Surface &surface,
+                            const Acts::GeometryContext &gctx,
+                            const GbtsLayerMap &layerMap,
+                            std::vector<GbtsLayerDescription> &inputVector,
+                            std::vector<std::size_t> &countVector,
+                            const Acts::Logger &logger) {
   Acts::GeometryIdentifier geoId = surface.geometryId();
   auto actsVolId = geoId.volume();
   auto actsLayId = geoId.layer();
@@ -64,19 +62,19 @@ void addSurfaceToGbtsLayers(
     return;  // skip this surface
   }
 
-  const Acts::Experimental::GbtsExperimentLayerId gbtsId = find->layerId;
+  const GbtsExperimentLayerId gbtsId = find->layerId;
 
   // a variable that says if barrrel, 0 = barrel
-  Acts::Experimental::GbtsLayerType barrelEc = find->type;
+  GbtsLayerType barrelEc = find->type;
 
-  if (barrelEc == Acts::Experimental::GbtsLayerType::Barrel) {
+  if (barrelEc == GbtsLayerType::Barrel) {
     rc = Acts::fastHypot(center.x(), center.y());  // barrel center in r
     // bounds of z
     for (const Acts::Vector3 &corner : corners) {
       minBound = std::min(minBound, static_cast<float>(corner.z()));
       maxBound = std::max(maxBound, static_cast<float>(corner.z()));
     }
-  } else if (barrelEc == Acts::Experimental::GbtsLayerType::Endcap) {
+  } else if (barrelEc == GbtsLayerType::Endcap) {
     rc = center.z();  // not barrel center in Z
     // bounds of r
     for (const Acts::Vector3 &corner : corners) {
@@ -96,9 +94,8 @@ void addSurfaceToGbtsLayers(
         surface.normal(gctx, center, Acts::Vector3::UnitZ());
     const double nr = normal.head<2>().dot(center.head<2>().normalized());
     const double nz = normal.z();
-    slope = static_cast<float>(
-        barrelEc == Acts::Experimental::GbtsLayerType::Barrel ? -nz / nr
-                                                              : -nr / nz);
+    slope = static_cast<float>(barrelEc == GbtsLayerType::Barrel ? -nz / nr
+                                                                 : -nr / nz);
   }
 
   const auto currentIndex =
@@ -117,42 +114,30 @@ void addSurfaceToGbtsLayers(
 
   } else {  // end so doesn't exists
     // make new if one with Gbts ID doesn't exist:
-    inputVector.push_back(
-        Acts::Experimental::GbtsLayerDescription{.id = gbtsId,
-                                                 .type = barrelEc,
-                                                 .technology = find->technology,
-                                                 .refCoord = rc,
-                                                 .minBound = minBound,
-                                                 .maxBound = maxBound,
-                                                 .slope = slope});
+    inputVector.push_back(GbtsLayerDescription{.id = gbtsId,
+                                               .type = barrelEc,
+                                               .technology = find->technology,
+                                               .refCoord = rc,
+                                               .minBound = minBound,
+                                               .maxBound = maxBound,
+                                               .slope = slope});
     // so the element exists and not divinding by 0
     countVector.push_back(1);
   }
 
-  // add to file each time,
-  // print to csv for each module, no repeats so dont need to make
-  // map for averaging
-  if (fillModuleCsv) {
-    std::fstream fout;
-    fout.open("ACTS_modules.csv", std::ios::out | std::ios::app);
-    fout << actsVolId << ", "                        // vol
-         << actsLayId << ", "                        // lay
-         << mod_id << ", "                           // module
-         << gbtsId << ","                            // Gbts id
-         << center.z() << ", "                       // z
-         << Acts::fastHypot(center.x(), center.y())  // r
-         << "\n";
-  }
+  ACTS_DEBUG("GBTS module: volume " << actsVolId << " layer " << actsLayId
+                                    << " sensitive " << mod_id << " GBTS id "
+                                    << gbtsId << " z " << center.z() << " r "
+                                    << Acts::fastHypot(center.x(), center.y()));
 }
 
 }  // namespace
 
-GbtsLayerMap makeGbtsLayerMap(const std::filesystem::path &layerMappingFile) {
+GbtsLayerMap makeGbtsLayerMap(std::span<const GbtsLayerConfig> layers) {
   std::vector<GbtsLayerMap::InputElement> actsToGbtsMap;
 
   // one entry per surface of a layer, sensitive 0 for a whole geometry layer
-  for (const Acts::Experimental::GbtsLayerConfig &layer :
-       Acts::Experimental::readGbtsLayers(layerMappingFile)) {
+  for (const GbtsLayerConfig &layer : layers) {
     for (const Acts::GeometryIdentifier &surface : layer.surfaces) {
       const GbtsLayerInfo layerInfo{.layerId = layer.id,
                                     .type = layer.type,
@@ -164,17 +149,16 @@ GbtsLayerMap makeGbtsLayerMap(const std::filesystem::path &layerMappingFile) {
   return GbtsLayerMap(std::move(actsToGbtsMap));
 }
 
-std::vector<Acts::Experimental::GbtsLayerDescription> makeGbtsLayerDescriptions(
+std::vector<GbtsLayerDescription> makeGbtsLayerDescriptions(
     const Acts::TrackingGeometry &trackingGeometry,
     const GbtsLayerMap &layerMap, const Acts::GeometryContext &gctx,
-    const bool useLayerTilt, const bool fillModuleCsv,
-    const Acts::Logger &logger) {
-  std::vector<Acts::Experimental::GbtsLayerDescription> inputVector;
+    const bool useLayerTilt, const Acts::Logger &logger) {
+  std::vector<GbtsLayerDescription> inputVector;
   std::vector<std::size_t> countVector;
 
   trackingGeometry.visitSurfaces([&](const Acts::Surface *surface) {
     addSurfaceToGbtsLayers(*surface, gctx, layerMap, inputVector, countVector,
-                           fillModuleCsv, logger);
+                           logger);
   });
 
   for (std::size_t i = 0; i < inputVector.size(); i++) {
@@ -188,4 +172,4 @@ std::vector<Acts::Experimental::GbtsLayerDescription> makeGbtsLayerDescriptions(
   return inputVector;
 }
 
-}  // namespace ActsExamples
+}  // namespace Acts::Experimental

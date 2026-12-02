@@ -63,14 +63,15 @@ GbtsTrainingAlgorithm::GbtsTrainingAlgorithm(
 
   // the layers and the surfaces they are made of
   const auto layers = Acts::Experimental::readGbtsLayers(m_cfg.geometryFileDir);
-  m_surfaceLayers = makeGbtsLayerMap(m_cfg.geometryFileDir);
+  m_surfaceLayers = Acts::Experimental::makeGbtsLayerMap(layers);
 
   // the layers and their eta bins as the seeding makes them, which the bins of
   // the connection table refer to
   const auto gctx = Acts::GeometryContext::dangerouslyDefaultConstruct();
   m_geometry = std::make_shared<const Acts::Experimental::GbtsGeometry>(
-      makeGbtsLayerDescriptions(*m_cfg.trackingGeometry, m_surfaceLayers, gctx,
-                                m_cfg.useLayerTilt, false, logger()),
+      Acts::Experimental::makeGbtsLayerDescriptions(
+          *m_cfg.trackingGeometry, m_surfaceLayers, gctx, m_cfg.useLayerTilt,
+          logger()),
       std::span<const Acts::Experimental::GbtsBinConnection>{},
       m_cfg.etaBinWidth, Acts::Experimental::GbtsZ0Range{}, logger());
 

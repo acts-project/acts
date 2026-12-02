@@ -12,6 +12,7 @@
 #include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsBinConnectionTool.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
+#include "Acts/Seeding/GbtsLayerDescriptions.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "ActsExamples/EventData/Measurement.hpp"
 #include "ActsExamples/EventData/SimHit.hpp"
@@ -20,7 +21,6 @@
 #include "ActsExamples/Framework/DataHandle.hpp"
 #include "ActsExamples/Framework/IAlgorithm.hpp"
 #include "ActsExamples/Framework/ProcessCode.hpp"
-#include "ActsExamples/TrackFinding/GbtsLayerDescriptions.hpp"
 
 #include <cstdint>
 #include <map>
@@ -104,7 +104,7 @@ class GbtsTrainingAlgorithm final : public IAlgorithm {
   /// mutex used for thread safety
   mutable std::mutex m_gbtsBinConnectionToolMutex;
   /// GBTS layer of every surface of the layer file
-  GbtsLayerMap m_surfaceLayers;
+  Acts::Experimental::GbtsLayerMap m_surfaceLayers;
   /// the GBTS layers and their eta bins, made as the seeding makes them
   std::shared_ptr<const Acts::Experimental::GbtsGeometry> m_geometry;
   /// bin connection tool from core

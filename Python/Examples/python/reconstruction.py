@@ -1536,7 +1536,6 @@ def addGbtsSeeding(
         connectorInputFile=connectorInputFileStr,
         lutInputFile=lutInputConfigFileStr,
         trackingGeometry=trackingGeometry,
-        fillModuleCsv=False,
         inputClusters="clusters",
         **acts.examples.defaultKWArgs(
             bFieldInZ=seedFinderOptionsArg.bFieldInZ,

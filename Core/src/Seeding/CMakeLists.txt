@@ -25,5 +25,6 @@ target_sources(
         GraphBasedTrackSeeder.cpp
         GbtsRoiDescriptor.cpp
         GbtsBinConnectionTool.cpp
+        GbtsLayerDescriptions.cpp
         HoughAccumulatorSection.cpp
 )
