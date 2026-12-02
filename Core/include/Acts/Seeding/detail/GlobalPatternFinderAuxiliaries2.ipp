@@ -190,4 +190,83 @@ inline double HitResidual::chi2() const {
   return residual.dot(covariance.inverse() * residual);
 }
 
+template <CompositeSpacePoint SpacePoint_t>
+bool crossesSensor(const LinearFit3D& line, 
+                   const SpacePoint_t& spacePoint, 
+                   const double nSigma) {
+  /// A hit measuring both directions has no unmeasured direction
+  assert(spacePoint.measuresLoc0() != spacePoint.measuresLoc1());
+  const Vector3& position{spacePoint.localPosition()};
+  const double z{position.z()};
+  /// The unmeasured direction: along the sensor, in its plane
+  const Vector2 sensor{spacePoint.sensorDirection().template head<2>()
+                       .normalized()};
+  const double offset{sensor.dot(
+                      (line.position(z) - position).template head<2>())};
+  /// The line's variance: we compute first the derivative of the line 
+  /// position along the sensor: (x0 + tanAlpha z) * Sx + (y0 + tanBeta z) * Sy
+  using ParIndex = LinearFit3D::ParIndex;
+  Vector4 gradient{Vector4::Zero()};
+  gradient[toUnderlying(ParIndex::x0)] = sensor.x();
+  gradient[toUnderlying(ParIndex::y0)] = sensor.y();
+  gradient[toUnderlying(ParIndex::phi)] = sensor.x() * z;
+  gradient[toUnderlying(ParIndex::theta)] = sensor.y() * z;
+  const double lineVar{gradient.dot(line.covariance * gradient)};
+  /// The half-length: the hit's covariance along the sensor, (half length)^2
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  const ResIdx nonMeasured{spacePoint.measuresLoc1() ? ResIdx::nonBending 
+                                                     : ResIdx::bending};
+  const double halfLength{std::sqrt(spacePoint.covariance()[toUnderlying(nonMeasured)])};
+  return std::abs(offset) <= halfLength + nSigma * std::sqrt(lineVar);
+}
+
+template <CompositeSpacePoint SpacePoint_t>
+HitResidual residual(const LinearFit3D& line, 
+                     const SpacePoint_t& spacePoint) {
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  using ParIndex = LinearFit3D::ParIndex;
+  const Vector3& position{spacePoint.localPosition()};
+  const double z{position.z()};
+  /// The line at the depth of the hit, and its slopes
+  const Vector2 offset{(position - line.position(z)).head<2>()};
+  const Vector2 slopes{line.parameters[toUnderlying(ParIndex::phi)],
+                       line.parameters[toUnderlying(ParIndex::theta)]};
+  HitResidual result{};
+  /// Jacobian of the residuals in the line's intercepts and slopes: the line's position at
+  /// depth z, (x0 + tanAlpha z, y0 + tanBeta z), seen along the measured direction.
+  /// A component the hit does not measure keeps a zero row.
+  using Jacobian_t = Eigen::Matrix<double, 2, LinearFit3D::Line_t::s_nPars>;
+  Jacobian_t jacobian{Jacobian_t::Zero()};
+  auto measure = [&](const ResIdx idx) -> Vector2 {
+    const auto i{toUnderlying(idx)};
+    const Vector3& sensorDir{(idx == ResIdx::bending || !spacePoint.measuresLoc1()) 
+      ? spacePoint.sensorDirection() :  spacePoint.toNextSensor()};
+    const Vector2 measDir{Vector3::UnitZ().cross(sensorDir).template head<2>()
+                          .normalized()};
+    result.residual[i] = measDir.dot(offset);
+    jacobian(i, toUnderlying(ParIndex::x0)) = measDir.x();
+    jacobian(i, toUnderlying(ParIndex::y0)) = measDir.y();
+    jacobian(i, toUnderlying(ParIndex::phi)) = measDir.x() * z;
+    jacobian(i, toUnderlying(ParIndex::theta)) = measDir.y() * z;
+    ++result.nDof;
+    return measDir;
+  };
+  if (spacePoint.measuresLoc1()) {
+    const Vector2 measDir{measure(ResIdx::bending)};
+    /// A straw is a disc: seen at fixed depth, its variance grows with the line's slope
+    /// along the measured direction
+    constexpr auto i{toUnderlying(ResIdx::bending)};
+    result.covariance(i, i) = bendingVariance(spacePoint) *
+                              (spacePoint.isStraw() ? 1. + square(measDir.dot(slopes)) : 1.);
+  }
+  if (spacePoint.measuresLoc0()) {
+    measure(ResIdx::nonBending);
+    constexpr auto i{toUnderlying(ResIdx::nonBending)};
+    result.covariance(i, i) = spacePoint.covariance()[i];
+  }
+  /// The line's uncertainty on the measured components (and their correlation)
+  result.covariance += jacobian * line.covariance * jacobian.transpose();
+  return result;
+}
+
 }  // namespace Acts::Experimental::detail::v2
