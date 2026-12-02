@@ -106,15 +106,4 @@ Result<void> conditionStatesBeforeNode(
     const Vector<C>& u, const SquareMatrix<C>& w,
     std::vector<SmoothedUpdate>& updates, const Logger& logger);
 
-/// Condition the smoothed states on all measurements but the one at
-/// @p rejected. Predicted and filtered states are not changed; on error no
-/// state is changed.
-/// @param states The states of the track in filter order
-/// @param rejected The position of the rejected state in @p states
-/// @param logger The logger
-/// @return The chi2 of the measurement against the smoothed state without it
-Result<double> rejectSmoothedMeasurement(
-    std::span<AnyMutableTrackStateProxy> states, std::size_t rejected,
-    const Logger& logger);
-
 }  // namespace Acts::detail

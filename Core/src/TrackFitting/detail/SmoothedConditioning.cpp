@@ -15,11 +15,8 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <vector>
-
-#include <Eigen/Cholesky>
 
 namespace {
 
@@ -123,10 +120,10 @@ Result<void> conditionStatesAfterNode(
   // per state from the forward sweep: the filtered sensitivity, the gain and
   // the measurement term `H^T S^-1 H Dp` of the backward sweep
   struct Sweep {
-    Factor df;
-    Factor hshDp;
-    BoundMatrix k;
-    std::array<std::uint8_t, eBoundSize> indices;
+    Factor df = Factor::Zero();
+    Factor hshDp = Factor::Zero();
+    BoundMatrix k = BoundMatrix::Zero();
+    std::array<std::uint8_t, eBoundSize> indices{};
     std::size_t dim = 0;
   };
   std::vector<Sweep> sweep(states.size());
@@ -146,7 +143,6 @@ Result<void> conditionStatesAfterNode(
         const auto& indices = gain.subspace.indices();
         const Matrix<N, C> hDp = dp(indices, detail::EigenCompat::all);
         sj.df = dp - gain.k * hDp;
-        sj.hshDp.setZero();
         sj.hshDp(indices, detail::EigenCompat::all) = gain.sInv * hDp;
         sj.k.template leftCols<N>() = gain.k;
         std::ranges::copy(indices, sj.indices.begin());
@@ -173,7 +169,7 @@ Result<void> conditionStatesAfterNode(
     if (sj.dim > 0) {
       visit_measurement(
           sj.dim, [&]<std::size_t N>(std::integral_constant<std::size_t, N>) {
-            std::array<std::uint8_t, N> indices;
+            std::array<std::uint8_t, N> indices{};
             std::copy_n(sj.indices.begin(), N, indices.begin());
             psiTilde += sj.hshDp;
             psiTilde(indices, detail::EigenCompat::all) -=
@@ -211,92 +207,6 @@ Result<void> conditionStatesBeforeNode(
     }
   }
   return Result<void>::success();
-}
-
-namespace {
-
-/// Remove the information `(H, m, V)` on the state at @p k from the smoothed
-/// states: an update with `-V` on that state, `dx = Ps H^T u`,
-/// `dP = Ps H^T R^-1 H Ps` with `u = -R^-1 r`, conditioned onto the other
-/// states. `Z Ps H^T = Pp H^T`, so the sweeps need no inverse of `Ps`. The
-/// new estimates are appended to @p updates.
-template <std::size_t N>
-Result<double> removeInformation(std::span<AnyMutableTrackStateProxy> states,
-                                 std::size_t k, const Matrix<N, eBoundSize>& h,
-                                 const Vector<N>& m, const SquareMatrix<N>& v,
-                                 std::vector<SmoothedUpdate>& updates,
-                                 const Logger& logger) {
-  const AnyMutableTrackStateProxy& target = states[k];
-  const BoundMatrix ps = target.smoothedCovariance();
-  const BoundMatrix pp = target.predictedCovariance();
-
-  // the residual against the smoothed state and its covariance
-  const Vector<N> r = m - h * target.smoothed();
-  const SquareMatrix<N> residualCov = v - h * ps * h.transpose();
-  if (!r.allFinite() || !residualCov.allFinite() || !ps.allFinite() ||
-      !pp.allFinite()) {
-    return KalmanFitterError::SmoothFailed;
-  }
-  const Eigen::LLT<SquareMatrix<N>> rLlt(residualCov);
-  Eigen::LDLT<BoundMatrix> ppLdlt;
-  if (k > 0) {
-    ppLdlt.compute(pp);
-  }
-  if (rLlt.info() != Eigen::Success ||
-      (k > 0 && (ppLdlt.info() != Eigen::Success ||
-                 !(ppLdlt.vectorD().array() > 0).all()))) {
-    ACTS_DEBUG("Residual or predicted covariance of state "
-               << target.index() << " is not positive definite");
-    return KalmanFitterError::SmoothFailed;
-  }
-  const SquareMatrix<N> rInv = rLlt.solve(SquareMatrix<N>::Identity());
-  const Vector<N> u = -rInv * r;
-  const Matrix<eBoundSize, N> psh = ps * h.transpose();
-  const double chi2 = -r.dot(u);
-  if (!u.allFinite() || !rInv.allFinite() || !std::isfinite(chi2)) {
-    return KalmanFitterError::SmoothFailed;
-  }
-
-  auto res = conditionStatesAfterNode<N>(
-      states.subspan(k + 1), filteredSensitivity<N>(target, pp * h.transpose()),
-      u, rInv, updates, logger);
-  if (res.ok() && k > 0) {
-    res = conditionStatesBeforeNode<N>(states.first(k + 1), ppLdlt.solve(psh),
-                                       u, rInv, updates, logger);
-  }
-  if (!res.ok()) {
-    return res.error();
-  }
-
-  res = addToSmoothed<N>(target, psh, u, rInv, updates, logger);
-  if (!res.ok()) {
-    return res.error();
-  }
-  return chi2;
-}
-
-}  // namespace
-
-Result<double> rejectSmoothedMeasurement(
-    std::span<AnyMutableTrackStateProxy> states, std::size_t rejected,
-    const Logger& logger) {
-  const AnyMutableTrackStateProxy& ts = states[rejected];
-  std::vector<SmoothedUpdate> updates;
-  updates.reserve(states.size());
-  Result<double> result = KalmanFitterError::SmoothFailed;
-  visit_measurement(ts.calibratedSize(),
-                    [&]<std::size_t N>(std::integral_constant<std::size_t, N>) {
-                      result = removeInformation<N>(
-                          states, rejected,
-                          ts.template projectorSubspaceHelper<N>().projector(),
-                          ts.template calibrated<N>(),
-                          ts.template calibratedCovariance<N>(), updates,
-                          logger);
-                    });
-  if (result.ok()) {
-    commitSmoothedUpdates(updates);
-  }
-  return result;
 }
 
 #define ACTS_INSTANTIATE_CONDITIONING(C)                                      \

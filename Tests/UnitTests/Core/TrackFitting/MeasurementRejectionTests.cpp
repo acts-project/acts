@@ -10,6 +10,7 @@
 
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Definitions/TrackParametrization.hpp"
+#include "Acts/EventData/MeasurementHelpers.hpp"
 #include "Acts/EventData/TrackContainer.hpp"
 #include "Acts/EventData/VectorMultiTrajectory.hpp"
 #include "Acts/EventData/VectorTrackContainer.hpp"
@@ -401,15 +402,18 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(RejectionWithPermutedProjectors, smoother_t,
         ts.predicted() = mean;
         ts.predictedCovariance() = cov;
         const std::size_t dim = 1 + (i + offset) % eBoundSize;
-        std::vector<BoundIndices> indices;
         DynamicMatrix h = DynamicMatrix::Zero(dim, eBoundSize);
-        for (std::size_t j = 0; j < dim; ++j) {
-          indices.push_back(
-              static_cast<BoundIndices>((5 * j + i) % eBoundSize));
-          h(j, indices.back()) = 1;
-        }
         ts.allocateCalibrated(dim);
-        ts.setProjectorSubspaceIndices(indices);
+        visit_measurement(
+            dim, [&]<std::size_t N>(std::integral_constant<std::size_t, N>) {
+              std::array<BoundIndices, N> indices{};
+              for (std::size_t j = 0; j < N; ++j) {
+                indices[j] =
+                    static_cast<BoundIndices>((5 * j + i) % eBoundSize);
+                h(j, indices[j]) = 1;
+              }
+              ts.setProjectorSubspaceIndices(indices);
+            });
         const DynamicMatrix v = 0.01 * DynamicMatrix::Identity(dim, dim);
         const DynamicVector y =
             h * kPriorMean + DynamicVector::Constant(dim, 0.01 * i);
