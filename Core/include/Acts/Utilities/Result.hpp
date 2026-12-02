@@ -29,6 +29,16 @@ class [[nodiscard]] Result {
   /// the variant unambiguously in all cases.
   explicit Result(std::variant<T, E>&& var) : m_var(std::move(var)) {}
 
+  template <typename U>
+  using Alternative = std::conditional_t<std::is_convertible_v<U, T>, T, E>;
+
+  template <typename U>
+  static constexpr bool canConvert =
+      (std::is_convertible_v<U, T> != std::is_convertible_v<U, E>) &&
+      (!std::same_as<std::remove_cv_t<Alternative<U>>, bool> ||
+       std::same_as<U, bool>) &&
+      requires { Alternative<U>{std::declval<U>()}; };
+
  public:
   /// Type alias for the value type contained in successful result
   using ValueType = T;
@@ -53,44 +63,27 @@ class [[nodiscard]] Result {
   /// @return The assigned instance
   Result<T, E>& operator=(Result<T, E>&& other) = default;
 
-  /// @brief Constructor from arbitrary value
-  /// This constructor allows construction from any value. This constructor is
-  /// only enabled if T and E are unambiguous, meaning they cannot be implicitly
-  /// converted and there is T cannot be constructed from E and vice-versa.
-  /// This means that when this is invoked, the value can be propagated to the
-  /// underlying variant, and the assignment will be correct, and error will be
-  /// an error, and a value will be a value.
-  /// @note If T and E are ambiguous, use the `success` and `failure` static
-  /// factory methods.
-  /// @tparam T2 Type of the potential assignment
-  /// @param value The potential value, could be an actual valid value or an
-  /// error.
-  template <typename T2>
-  Result(T2 value) noexcept  // NOLINT(google-explicit-constructor)
-                             // ^ Conversion here is crucial for ergonomics
-    requires(!std::same_as<T, E> && !std::constructible_from<T, E> &&
-             !std::convertible_to<T, E> && !std::constructible_from<E, T> &&
-             !std::convertible_to<E, T> &&
-             !(std::convertible_to<T2, T> && std::convertible_to<T2, E>))
-      : m_var(std::conditional_t<std::is_convertible_v<T2, T>, T, E>{
-            std::move(value)}) {}
+  /// Implicitly construct from an input convertible to exactly one alternative.
+  /// Narrowing conversions are excluded and a bool alternative requires a bool
+  /// input. Use success() or failure() to select an alternative explicitly.
+  /// @tparam U The input type
+  /// @param value The value or error
+  template <typename U>
+    requires(canConvert<U>)
+  // NOLINTNEXTLINE(google-explicit-constructor)
+  Result(U value) noexcept(noexcept(std::variant<T, E>{
+      Alternative<U>{std::move(value)}}))
+      : m_var(Alternative<U>{std::move(value)}) {}
 
-  /// @brief Assignment operator from arbitrary value
-  /// This operator allows construction from any value. The same rules as for
-  /// the `Result(T2 value)` constructor apply.
-  /// * @tparam T2 Type of the potential assignment
-  /// @param value The potential value, could be an actual valid value or an
-  /// error.
-  /// @return The assigned instance
-  template <typename T2>
-  Result<T, E>& operator=(T2 value) noexcept
-    requires(!std::same_as<T, E> && !std::constructible_from<T, E> &&
-             !std::convertible_to<T, E> && !std::constructible_from<E, T> &&
-             !std::convertible_to<E, T> &&
-             !(std::convertible_to<T2, T> && std::convertible_to<T2, E>))
-  {
-    m_var = std::move(std::conditional_t<std::is_convertible_v<T2, T>, T, E>{
-        std::move(value)});
+  /// Assign a value or error using the same conversion rules as construction.
+  /// @tparam U The input type
+  /// @param value The value or error
+  /// @return The assigned result
+  template <typename U>
+    requires(canConvert<U>)
+  Result& operator=(U value) noexcept(noexcept(m_var = Alternative<U>{
+                                                   std::move(value)})) {
+    m_var = Alternative<U>{std::move(value)};
     return *this;
   }
 

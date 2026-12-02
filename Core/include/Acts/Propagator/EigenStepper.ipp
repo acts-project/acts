@@ -232,10 +232,6 @@ Acts::Result<double> Acts::EigenStepper<E>::step(
   // integration error. The results are stated in the local variables above,
   // allowing integration to continue once the error is deemed satisfactory
   const auto tryRungeKuttaStep = [&](const double h) -> Result<bool> {
-    // helpers because bool and std::error_code are ambiguous
-    constexpr auto success = &Result<bool>::success;
-    constexpr auto failure = &Result<bool>::failure;
-
     // State the square and half of the step size
     h2 = h * h;
     half_h = h * 0.5;
@@ -244,31 +240,31 @@ Acts::Result<double> Acts::EigenStepper<E>::step(
     const Vector3 pos1 = pos + half_h * dir + h2 * 0.125 * sd.k1;
     auto field = getField(state, pos1);
     if (!field.ok()) {
-      return failure(field.error());
+      return field.error();
     }
     sd.B_middle = *field;
 
     if (!state.extension.template k<1>(state, *this, material, sd.k2,
                                        sd.B_middle, sd.kQoP, half_h, sd.k1)) {
-      return success(false);
+      return false;
     }
 
     // Third Runge-Kutta point
     if (!state.extension.template k<2>(state, *this, material, sd.k3,
                                        sd.B_middle, sd.kQoP, half_h, sd.k2)) {
-      return success(false);
+      return false;
     }
 
     // Last Runge-Kutta point
     const Vector3 pos2 = pos + h * dir + h2 * 0.5 * sd.k3;
     field = getField(state, pos2);
     if (!field.ok()) {
-      return failure(field.error());
+      return field.error();
     }
     sd.B_last = *field;
     if (!state.extension.template k<3>(state, *this, material, sd.k4, sd.B_last,
                                        sd.kQoP, h, sd.k3)) {
-      return success(false);
+      return false;
     }
 
     // Compute and check the local integration error estimate
@@ -278,7 +274,7 @@ Acts::Result<double> Acts::EigenStepper<E>::step(
     // Protect against division by zero
     errorEstimate = std::max(1e-20, errorEstimate);
 
-    return success(isErrorTolerable(errorEstimate));
+    return isErrorTolerable(errorEstimate);
   };
 
   const double initialH = state.stepSize.value() * propDir;

@@ -335,6 +335,34 @@ BOOST_AUTO_TEST_CASE(BoolResult) {
   BOOST_CHECK_EQUAL(res.error(), MyError::Failure);
 }
 
+BOOST_AUTO_TEST_CASE(ImplicitResultConversions) {
+  using R = Acts::Result<bool>;
+  static_assert(std::is_convertible_v<bool, R>);
+  static_assert(std::is_convertible_v<MyError, R>);
+  static_assert(std::is_convertible_v<std::error_code, R>);
+  static_assert(!std::is_convertible_v<int, R>);
+  static_assert(!std::is_assignable_v<R&, int*>);
+  static_assert(!std::is_convertible_v<std::string, R>);
+  static_assert(!std::is_convertible_v<double, Acts::Result<int>>);
+  static_assert(!std::is_convertible_v<int, Acts::Result<double, int>>);
+  static_assert(!std::is_assignable_v<Acts::Result<int, int>&, int>);
+
+  R result = false;
+  BOOST_REQUIRE(result.ok());
+  BOOST_CHECK(!result.value());
+  result = MyError::Failure;
+  BOOST_REQUIRE(!result.ok());
+  BOOST_CHECK_EQUAL(result.error(), MyError::Failure);
+
+  const std::error_code error = result.error();
+  R forwarded = error;
+  BOOST_REQUIRE(!forwarded.ok());
+  BOOST_CHECK_EQUAL(forwarded.error(), error);
+  forwarded = true;
+  BOOST_REQUIRE(forwarded.ok());
+  BOOST_CHECK(forwarded.value());
+}
+
 BOOST_AUTO_TEST_CASE(ValueOrResult) {
   using Result = Result<int>;
 
