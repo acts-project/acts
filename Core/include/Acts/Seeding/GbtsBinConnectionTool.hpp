@@ -47,7 +47,6 @@ class GbtsBinConnectionTool {
 
     /// Symmeterize bin connection table
     bool doSymmetrization = false;
-    /// Minimum probability cut applied to bin transitions, -1 keeps them all
     /// Minimum probability cut applied to bin transitions
     float probThreshold = 1e-4f;
   };
@@ -79,17 +78,18 @@ class GbtsBinConnectionTool {
   /// @return detector layer index
   std::uint32_t getIndexByGbtsId(GbtsExperimentLayerId gbtsId) const;
 
-  /// finds the opposide layer of a symmetrical detector with a given reference
-  /// layer
+  /// finds the layer mirrored in z (z -> -z) of a symmetrical detector with a
+  /// given reference layer
   /// @param layer the detector layer
-  /// @return oppsite side layers gbts id
+  /// @return the gbts id of the z-mirrored layer
   std::optional<GbtsExperimentLayerId> mirroredLayer(
       GbtsExperimentLayerId layer) const;
 
-  /// finds the mirrored bin of a symmetrical detector: the bin of the opposite
-  /// side layer with the mirrored index, as the bins run with increasing eta
+  /// finds the bin mirrored in z (z -> -z) of a symmetrical detector: the bin
+  /// of the z-mirrored layer with the mirrored index, as the bins run with
+  /// increasing eta
   /// @param bin the bin to mirror
-  /// @return the bin on the opposite side
+  /// @return the z-mirrored bin
   std::optional<GbtsLayerBin> mirroredBin(const GbtsLayerBin& bin) const;
 
   /// Config for bin connection tool

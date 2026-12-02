@@ -83,17 +83,17 @@ std::vector<GbtsBinConnection> GbtsBinConnectionTool::createConnectionTable()
   if (m_cfg.doSymmetrization) {
     const auto trainedPairs = tempPairs;
     for (const auto& [bin1, bin2] : trainedPairs) {
-      // find mirrored bins
-      const auto bin1Swapped = mirroredBin(bin1);
-      const auto bin2Swapped = mirroredBin(bin2);
+      // find the z-mirrored bins
+      const auto mirroredBin1 = mirroredBin(bin1);
+      const auto mirroredBin2 = mirroredBin(bin2);
 
-      if (!bin1Swapped || !bin2Swapped) {
-        ACTS_WARNING("Cannot find oppisite side bin, skipping");
+      if (!mirroredBin1 || !mirroredBin2) {
+        ACTS_WARNING("Cannot find z-mirrored bin, skipping");
         continue;
       }
 
       // the set keeps a mirrored pair only once
-      tempPairs.emplace(bin1Swapped.value(), bin2Swapped.value());
+      tempPairs.emplace(mirroredBin1.value(), mirroredBin2.value());
     }
   }
 
@@ -140,25 +140,25 @@ std::optional<GbtsExperimentLayerId> GbtsBinConnectionTool::mirroredLayer(
 
 std::optional<GbtsLayerBin> GbtsBinConnectionTool::mirroredBin(
     const GbtsLayerBin& bin) const {
-  const auto oppositeLayer = mirroredLayer(bin.layer);
-  if (!oppositeLayer.has_value()) {
+  const auto mirrorLayerId = mirroredLayer(bin.layer);
+  if (!mirrorLayerId.has_value()) {
     return std::nullopt;
   }
 
   const auto layerIndex = m_geometry->layerIndex(bin.layer);
-  const auto oppositeIndex = m_geometry->layerIndex(oppositeLayer.value());
-  if (!layerIndex.has_value() || !oppositeIndex.has_value()) {
+  const auto mirrorIndex = m_geometry->layerIndex(mirrorLayerId.value());
+  if (!layerIndex.has_value() || !mirrorIndex.has_value()) {
     return std::nullopt;
   }
 
   // a mirrored layer has its bins in the opposite eta order
   const std::uint32_t numBins = m_geometry->layerBinning(*layerIndex).numBins;
-  if (m_geometry->layerBinning(*oppositeIndex).numBins != numBins ||
+  if (m_geometry->layerBinning(*mirrorIndex).numBins != numBins ||
       bin.bin >= numBins) {
     return std::nullopt;
   }
 
-  return GbtsLayerBin{.layer = oppositeLayer.value(),
+  return GbtsLayerBin{.layer = mirrorLayerId.value(),
                       .bin = numBins - 1 - bin.bin};
 }
 
