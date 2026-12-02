@@ -155,13 +155,26 @@ struct HitResidual {
   double chi2() const;
 };
 
+/// Whether a line crosses a 1D hit's sensor within its length: the line's position along the
+/// unmeasured direction (along the strip or wire) at the hit's depth, relative to the sensor's
+/// centre, within the half-length (from the hit's covariance along the sensor) plus nSigma of
+/// the line's uncertainty along it
+///  @param line: The line, in the local frame of the hit's bucket
+///  @param spacePoint: A 1D hit (tube, eta-only or phi-only strip)
+///  @param nSigma: Number of standard deviations of the line's uncertainty
+template <CompositeSpacePoint SpacePoint_t>
+bool crossesSensor(const LinearFit3D& line, 
+                   const SpacePoint_t& spacePoint, 
+                   const double nSigma);
+
 /// Residual of a hit against a line, with its covariance: one row per measurement of the hit
 /// (the bending one; the second strip of a combined hit), the line's uncertainty included
-///  @return: chi2 and its degrees of freedom (1 or 2)
+///  @param line: The line, in the local frame of the hit's bucket
+///  @param spacePoint: The hit, in the same frame
+///  @return: the residuals, their covariance and nDof.
 template <CompositeSpacePoint SpacePoint_t>
 HitResidual residual(const LinearFit3D& line, 
                      const SpacePoint_t& spacePoint);
-
 
 }  // namespace Acts::Experimental::detail::v2
 #include "Acts/Seeding/detail/GlobalPatternFinderAuxiliaries2.ipp"
