@@ -169,8 +169,6 @@ class hough_transform_seeding_algorithm
     const hough_seeding_config& config;
     // Number of images
     unsigned int n_images;
-    // The magnetic field object
-    const magnetic_field& bfield;
     // The edges X
     const vecmem::data::vector_view<const scalar>& edges_x;
     // The edges Y
@@ -190,16 +188,14 @@ class hough_transform_seeding_algorithm
     const vecmem::data::vector_view<const unsigned int>& nn_outcome;
     // The count vector
     vecmem::data::vector_view<unsigned int>& count_vector;
-    // Optional scratch for collecting hit IDs during the count pass.
-    vecmem::data::vector_view<global_index_t> scratch{};
+    // Scratch for wedge lists and cached hit IDs.
+    const vecmem::data::vector_view<global_index_t>& scratch;
   };
 
   struct find_contributing_hits_payload {
     const hough_seeding_config& config;
     // Number of images
     unsigned int n_images;
-    // The magnetic field object
-    const magnetic_field& bfield;
     // The edges X
     const vecmem::data::vector_view<const scalar>& edges_x;
     // The edges Y
@@ -210,16 +206,12 @@ class hough_transform_seeding_algorithm
     const vecmem::data::vector_view<const scalar>& spacepoint_phi;
     // The z-component of the bfield
     const vecmem::data::vector_view<const scalar>& spacepoint_bfield_z;
-    // association to wedge
-    const vecmem::data::vector_view<const unsigned long long>&
-        spacepoint_wedge_association;
     // The maxima location
     const vecmem::data::jagged_vector_view<const global_index_t>& global_index;
-    // The NN outcome
-    const vecmem::data::vector_view<const unsigned int>& nn_outcome;
     // The hits
     vecmem::data::jagged_vector_view<global_index_t>& hits;
-    vecmem::data::vector_view<global_index_t> scratch{};
+    // Scratch written by the count pass.
+    const vecmem::data::vector_view<global_index_t>& scratch;
   };
 
   struct compute_cottheta_matrix_payload {
@@ -295,10 +287,8 @@ class hough_transform_seeding_algorithm
   virtual void take_picture_kernel(
       const take_picture_payload& payload) const = 0;
   virtual void evaluate_nn_kernel(const evaluate_nn_payload& payload) const = 0;
-  virtual unsigned int contributing_hits_scratch_size(unsigned int,
-                                                      unsigned int) const {
-    return 0u;
-  }
+  virtual unsigned int contributing_hits_scratch_size(
+      unsigned int n_spacepoints, unsigned int n_peaks) const = 0;
   virtual void count_contributing_hits_kernel(
       const count_contributing_hits_payload& payload) const = 0;
   virtual void find_contributing_hits_kernel(

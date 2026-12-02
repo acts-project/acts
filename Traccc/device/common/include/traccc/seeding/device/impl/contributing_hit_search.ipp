@@ -24,7 +24,6 @@ struct contributing_hit_search {
   unsigned int n_rows;
   unsigned int n_peaks;
   vecmem::data::jagged_vector_view<const global_index_t> peak_bins;
-  vecmem::data::vector_view<const unsigned int> nn_outcome;
   vecmem::data::vector_view<const scalar> edges_x;
   vecmem::data::vector_view<const scalar> edges_y;
   vecmem::data::vector_view<const scalar> radius;
@@ -62,7 +61,6 @@ inline contributing_hit_search make_contributing_hit_search(
           payload.config.n_rows,
           payload.n_images,
           payload.global_index,
-          payload.nn_outcome,
           payload.edges_x,
           payload.edges_y,
           payload.spacepoint_r,

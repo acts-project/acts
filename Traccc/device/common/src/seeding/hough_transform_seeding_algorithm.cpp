@@ -196,9 +196,9 @@ auto hough_transform_seeding_algorithm::operator()(
   copy().setup(vecmem::ignore_event, hits_sizes);
 
   count_contributing_hits_kernel(
-      {m_config, total_maxima, bfield, edges_x, edges_y, spacepoint_r,
-       spacepoint_phi, spacepoint_bfield_z, spacepoint_wedge_association,
-       maxima_global_index, nn_outcome, hits_sizes, hit_scratch});
+      {m_config, total_maxima, edges_x, edges_y, spacepoint_r, spacepoint_phi,
+       spacepoint_bfield_z, spacepoint_wedge_association, maxima_global_index,
+       nn_outcome, hits_sizes, hit_scratch});
 
   vecmem::vector<unsigned int> hits_sizes_host =
       ((mr().host != nullptr) ? vecmem::vector<unsigned int>(mr().host)
@@ -211,9 +211,8 @@ auto hough_transform_seeding_algorithm::operator()(
   copy().setup(vecmem::ignore_event, hits);
 
   find_contributing_hits_kernel(
-      {m_config, total_maxima, bfield, edges_x, edges_y, spacepoint_r,
-       spacepoint_phi, spacepoint_bfield_z, spacepoint_wedge_association,
-       maxima_global_index, nn_outcome, hits, hit_scratch});
+      {m_config, total_maxima, edges_x, edges_y, spacepoint_r, spacepoint_phi,
+       spacepoint_bfield_z, maxima_global_index, hits, hit_scratch});
 
   // Compute cot-theta
   std::vector<unsigned int> matrices_sizes(hits_sizes_host.size());
