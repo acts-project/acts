@@ -9,7 +9,7 @@
 #pragma once
 
 #include "traccc/device/global_index.hpp"
-#include "traccc/seeding/device/impl/hough_seeding_utilities.ipp"
+#include "traccc/seeding/device/impl/contributing_hit_search.ipp"
 
 namespace traccc::device {
 
@@ -80,6 +80,26 @@ inline void count_contributing_hits(
   }
   vecmem::device_vector<unsigned int> count_vector(count_vector_view);
   count_vector[globalIndex] = n_contributing_hits;
+}
+
+template <typename subgroup_t>
+TRACCC_HOST_DEVICE inline void count_and_cache_contributing_hits(
+    global_index_t peak, const subgroup_t& subgroup,
+    const contributing_hit_search& search,
+    vecmem::data::vector_view<unsigned int> counts) {
+  if (peak >= search.n_peaks) {
+    return;
+  }
+  unsigned int found = 0u;
+  if (search.nn_outcome[peak] != 0u) {
+    auto* const cached =
+        search.cached_hits + static_cast<std::size_t>(peak) * hits_per_peak_cache;
+    found =
+        collect_wedge_hits(search, peak, subgroup, cached, hits_per_peak_cache);
+  }
+  if (subgroup.lane_id() == 0u) {
+    counts.ptr()[peak] = found;
+  }
 }
 
 }  // namespace traccc::device

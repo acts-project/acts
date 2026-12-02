@@ -8,8 +8,17 @@
 
 #pragma once
 
+#include "traccc/definitions/math.hpp"
+#include "traccc/definitions/primitives.hpp"
+#include "traccc/definitions/qualifiers.hpp"
 #include "traccc/device/global_index.hpp"
+#include "vecmem/containers/jagged_device_vector.hpp"
 #include "vecmem/memory/device_atomic_ref.hpp"
+
+#include <cassert>
+#include <cmath>
+#include <numbers>
+#include <utility>
 
 namespace traccc::device {
 

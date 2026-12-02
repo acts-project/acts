@@ -9,7 +9,7 @@
 #pragma once
 
 #include "traccc/device/global_index.hpp"
-#include "traccc/seeding/device/impl/hough_seeding_utilities.ipp"
+#include "traccc/seeding/device/impl/contributing_hit_search.ipp"
 
 namespace traccc::device {
 
@@ -74,6 +74,35 @@ inline void find_contributing_hits(
       hits[globalIndex].push_back(i);
     }
   }
+}
+
+template <typename subgroup_t>
+TRACCC_HOST_DEVICE inline void write_contributing_hits(
+    global_index_t peak, const subgroup_t& subgroup,
+    const contributing_hit_search& search,
+    vecmem::data::jagged_vector_view<global_index_t> hits_view) {
+  if (peak >= search.n_peaks) {
+    return;
+  }
+  vecmem::jagged_device_vector<global_index_t> hits(hits_view);
+  auto output = hits[peak];
+  const unsigned int count = output.capacity();
+  if (count == 0u) {
+    return;
+  }
+  if (count <= hits_per_peak_cache) {
+    const auto* const cached =
+        search.cached_hits + static_cast<std::size_t>(peak) * hits_per_peak_cache;
+    for (unsigned int i = subgroup.lane_id(); i < count; i += subgroup.size()) {
+      output[i] = cached[i];
+    }
+    return;
+  }
+
+  // Replay only this peak in its wedge and write the full, ordered row.
+  [[maybe_unused]] const auto found =
+      collect_wedge_hits(search, peak, subgroup, output.data(), count);
+  assert(found == count);
 }
 
 }  // namespace traccc::device
