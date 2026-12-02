@@ -22,7 +22,7 @@
 #include "detray/tracks/ray.hpp"
 #include "detray/utils/curvilinear_frame.hpp"
 
-namespace detray {
+namespace detray::actor {
 
 /// Actor that exits from a navigation stream, if it has reached the perigee
 /// @note Currently only works with step constraints (will be changed in the
@@ -129,4 +129,4 @@ struct perigee_stopper : public base_actor {
   }
 };
 
-}  // namespace detray
+}  // namespace detray::actor
