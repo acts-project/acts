@@ -16,6 +16,7 @@
 
 #include <bitset>
 #include <optional>
+#include <utility>
 #include <vector>
 
 /// The Global Pattern Finder (GPF) is a fast reconstruction algorithm whose
@@ -114,11 +115,11 @@ class GlobalPatternFinder {
     /// of a seed pair are taken
     std::uint8_t seedLinePairLayers{2u};
     /// Maximum fraction of its hits that a seed line may share with a better
-    /// (longer) seed line of the same bucket; above it the line is dropped
+    /// (longer) seed line of the same bucket, or that may be already used by the
+    /// candidate patterns; above it the line is dropped
     double seedLineMaxSharedFraction{0.5};
-    /// A seed line whose space points are all already in at least maxSeedAttempts
-    /// candidate patterns is not tried again
-    std::uint8_t maxSeedAttempts{3u};
+    /// A space point in maxSeedAttempts accepted candidate patterns is used
+    std::uint8_t maxSeedAttempts{2u};
     /// *************** Compatible buckets ***************
     /// Margin added to the half-sizes of a bucket box per local axis (x: non-bending,
     /// y: bending, z: depth):
@@ -202,6 +203,8 @@ class GlobalPatternFinder {
     bool isStraw{false};
     /// Group of its bucket
     std::uint8_t group{0u};
+    /// Index of the hit in the event, for its usage by the candidate patterns
+    std::uint32_t index{0u};
     /// Variance of the hit along y for a line of the given slope: a straw (disc) is
     /// isotropic, its variance along y grows with 1 + slope^2; a strip measures y
     double varianceY(const double slope) const {
@@ -241,8 +244,9 @@ class GlobalPatternFinder {
   /// Per-bucket information of an event: group, phi and theta ranges
   ///  @param gctx: Geometry context to retrieve the bucket transforms
   ///  @param buckets: The user's buckets, in a deterministic order
-  ///  @return: One entry per bucket, in the input order
-  std::vector<BucketInfo> 
+  ///  @return: One entry per bucket, in the input order, plus the
+  ///           total number of hits in the event (for the hit usage)
+  std::pair<std::vector<BucketInfo>, std::uint32_t> 
     prepareEvent(const GeometryContext& gctx,
                  std::span<const Bucket_t* const> buckets) const;
   /// Seed line: 3D line + its hits, in the local frame of the seed bucket
