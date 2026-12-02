@@ -36,6 +36,9 @@ GlobalPatternFinder<Bucket_t>::GlobalPatternFinder(
   if (m_cfg.seedLineMaxSharedFraction < 0. || m_cfg.seedLineMaxSharedFraction > 1.) {
     throw std::invalid_argument("seedLineMaxSharedFraction must be in [0, 1]");
   }
+  if (m_cfg.maxSeedAttempts == 0u) {
+    throw std::invalid_argument("maxSeedAttempts must be positive");
+  }
   if (m_cfg.bucketMargin.x() < 0. || m_cfg.bucketMargin.y() < 0. || m_cfg.bucketMargin.z() < 0.) {
     throw std::invalid_argument("bucketMargin must not be negative");
   }
@@ -65,13 +68,14 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
     const BeamspotOpt_t& beamSpot) const -> std::vector<OutputPattern>
 {
   /// 1. Per-bucket information: group, seed flag, transform, local box
-  const std::vector<BucketInfo> bucketInfos{prepareEvent(gctx, buckets)};
+  const auto [bucketInfos, nEventHits] = prepareEvent(gctx, buckets);
   if (bucketInfos.empty()) {
     ACTS_DEBUG(__func__ << "() no buckets");
     return {};
   }
-  std::vector<Pattern> candidates{};
+  std::vector<std::uint8_t> hitUsage(nEventHits, 0u);
 
+  std::vector<Pattern> candidates{};
   /// 2. Seeding: the seed buckets in the input order
   for (const BucketInfo& seedBkt : bucketInfos) {
     if (!m_cfg.isSeedBucket(*seedBkt.bucket)) {
@@ -79,12 +83,14 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
     }
     /// 3. Seed lines in the local frame of the bucket
     for (auto& seedLine : findSeedLines(seedBkt, beamSpot)) {
-      /*
-      /// 4. A seed line whose hits are already in a pattern is not tried again
-      if (usedHits.isUsed(seedLine)) {
+      /// 4. A seed line sharing too many hits with the candidates is a 
+      /// duplicate of a muon already found: it is not tried again
+      const auto nUsed{std::ranges::count_if(seedLine.hits, [&](const BucketHit* hit) {
+        return hitUsage[hit->index] >= m_cfg.maxSeedAttempts;
+      })};
+      if (nUsed > m_cfg.seedLineMaxSharedFraction * seedLine.hits.size()) {
         continue;
       }
-      */
       /// 5. Compatible buckets: the seed line through their boxes
       const bool collisionMode{beamSpot.has_value()};
       const std::vector<const BucketInfo*> targetBkts{
@@ -105,12 +111,17 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
       }
       /// 7. Pattern building through the seed and compatible buckets. Only candidates
       /// passing the quality cuts are returned.
-      std::ranges::move(buildPatterns(std::move(seedLine), targetBkts),
-                        std::back_inserter(candidates));
-
-      /// ... (to do) Phi-only hits... somewhere it should happen
+      for (Pattern& candidate : buildPatterns(std::move(seedLine), targetBkts)) {
+        for (const BucketHit* hit : candidate.hits) {
+          if (hitUsage[hit->index] < m_cfg.maxSeedAttempts) {
+            ++hitUsage[hit->index];   /// Overflow protection
+          }
+        }
+        candidates.push_back(std::move(candidate));
+      }
     }
   }
+  /// ... (to do) Phi-only hits... somewhere it should happen
   /// 8. (to do) Global resolution of the overlapping candidates. To-DO: Refine qualty cuts.
   std::vector<OutputPattern> patterns{};
   patterns.reserve(candidates.size());
@@ -124,12 +135,14 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
 template <CompositeSpacePointContainer Bucket_t>
 auto GlobalPatternFinder<Bucket_t>::prepareEvent(
     const GeometryContext& gctx,
-    std::span<const Bucket_t* const> buckets) const -> std::vector<BucketInfo>
+    std::span<const Bucket_t* const> buckets) const 
+                            -> std::pair<std::vector<BucketInfo>, std::uint32_t>
 {
   using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
   
   std::vector<BucketInfo> infos{};
   infos.reserve(buckets.size());
+  std::uint32_t nEventHits{0u};
   for (const auto* bucket : buckets) {
     if (bucket->empty()) {
       continue;
@@ -170,7 +183,7 @@ auto GlobalPatternFinder<Bucket_t>::prepareEvent(
         lastLayer = layer;
       }
       info.hits.emplace_back(std::addressof(*sp), 
-          pos.y(), pos.z(), sigmaYSq, sp->isStraw(), info.group);
+          pos.y(), pos.z(), sigmaYSq, sp->isStraw(), info.group, nEventHits++);
     }
     info.layerBegin.push_back(info.hits.size());
     /// A bucket of phi-only hits has no bending extent: use the hit positions
@@ -193,8 +206,9 @@ auto GlobalPatternFinder<Bucket_t>::prepareEvent(
                                   phiAtEnd, info.phi, 360._degree)));
     }
   }
-  ACTS_DEBUG(__func__ << "() " << infos.size() << " buckets");
-  return infos;
+  ACTS_DEBUG(__func__ << "() " << infos.size() << " buckets, " 
+                      << nEventHits << " hits");
+  return {std::move(infos), nEventHits};
 }
 template <CompositeSpacePointContainer Bucket_t>
 auto GlobalPatternFinder<Bucket_t>::findSeedLines(
@@ -306,13 +320,16 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
     }
     /// The 1D sensors only say that the muon crossed the bucket:
     /// its x extent, uniform, at its centre
-    moments.add(bucketInfo.centre, Vector3::UnitX(), square(bucketInfo.halfSize.x()) / 3.);
+    moments.add(bucketInfo.centre, Vector3::UnitX(), 
+                square(bucketInfo.halfSize.x()) / 3.);
     if (bsLocal) {
       /// The x slope of a line from the beam spot to the bucket centre
       const double tanAlpha{(bucketInfo.centre.x() - bsLocal->x()) /
                             (bucketInfo.centre.z() - bsLocal->z())};
-      moments.add(*bsLocal, Vector3::UnitX(), bsVarAlong(AxisDirection::AxisX, tanAlpha));
-      moments.add(*bsLocal, Vector3::UnitY(), bsVarAlong(AxisDirection::AxisY, tanBeta));
+      moments.add(*bsLocal, Vector3::UnitX(), 
+                  bsVarAlong(AxisDirection::AxisX, tanAlpha));
+      moments.add(*bsLocal, Vector3::UnitY(), 
+                  bsVarAlong(AxisDirection::AxisY, tanBeta));
     }
     std::optional<LinearFit3D> fit{moments.fit()};
     if (!fit) {
