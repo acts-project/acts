@@ -29,19 +29,9 @@ static_assert(
     std::same_as<detray::detectors::array::algebra_type, default_algebra>,
     "Detray detector types use a different algebra than traccc");
 
-/// All detray detector types with the array plugin: @c default_detector,
-/// @c odd_detector, @c toy_detector and the external metadata configurations
-/// (e.g. @c itk_detector, see DETRAY_GENERATE_METADATA). The aliases below
-/// take precedence.
+/// All detray detector types with the array plugin, as configured in
+/// TRACCC_SUPPORTED_DETECTORS (e.g. @c odd_detector, @c telescope_detector
+/// or external metadata configurations like @c itk_detector)
 using namespace detray::detectors::array;
-
-using default_detector_traits = detray::detector_traits<default_detector>;
-
-/// Detray telescope detector (test detector)
-using telescope_detector =
-    detray::detectors::array::telescope_detector<detray::rectangle2D>;
-
-/// Detray wire chamber detector (test detector)
-using wire_chamber = detray::detectors::array::wire_chamber_detector;
 
 }  // namespace traccc

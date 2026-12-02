@@ -11,12 +11,10 @@
 // Local include(s).
 #include "traccc/geometry/detector.hpp"
 
-// System include(s).
-#include <tuple>
-
 namespace traccc {
 
-/// Detector types supported by the built libraries.
-using detector_type_list = std::tuple<@TRACCC_DETECTOR_TYPES@>;
+/// Detector types supported by the built libraries (taken from detray, see
+/// TRACCC_SUPPORTED_DETECTORS and DETRAY_SUPPORTED_DETECTORS)
+using detector_type_list = detray::detectors::array::supported_detectors;
 
 }  // namespace traccc

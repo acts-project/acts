@@ -374,12 +374,13 @@ if(TRACCC_BUILD_CUDA)
     find_package(CUDAToolkit REQUIRED)
 endif()
 
-# The detector types supported by this build of traccc.
+# The detector types supported by this build of traccc. The tests also need the
+# test detectors (telescope and toy detector), see extern/acts.
 if(PROJECT_IS_TOP_LEVEL)
     set(TRACCC_SUPPORTED_DETECTORS
-        "default_detector;odd_detector;telescope_detector"
+        "odd_detector"
         CACHE STRING
-        "Semicolon-separated list of detector types to support in this build"
+        "Semicolon-separated list of detector types (<name>_detector) or metadata configurations (/path/to/<name>_detector.py:configure) to support"
     )
 endif()
 
@@ -686,14 +687,30 @@ option(
     FALSE
 )
 
-# Support the detector types of all external Detray metadata configurations
-# (see DETRAY_GENERATE_METADATA).
-get_property(TRACCC_EXTERNAL_METADATA GLOBAL PROPERTY DETRAY_EXTERNAL_METADATA)
-foreach(_name IN LISTS TRACCC_EXTERNAL_METADATA)
-    if(NOT "${_name}_detector" IN_LIST TRACCC_SUPPORTED_DETECTORS)
-        list(APPEND TRACCC_SUPPORTED_DETECTORS "${_name}_detector")
-    endif()
-endforeach()
+# Detray builds the detector types of TRACCC_SUPPORTED_DETECTORS (see
+# DETRAY_SUPPORTED_DETECTORS) and traccc supports these detector types. The
+# tests need the ODD and the test detectors (telescope and toy detector).
+get_property(
+    TRACCC_DETECTOR_TYPES
+    GLOBAL
+    PROPERTY DETRAY_SUPPORTED_DETECTOR_TYPES
+)
+if(NOT TRACCC_DETECTOR_TYPES)
+    message(FATAL_ERROR "TRACCC_SUPPORTED_DETECTORS: No detector type given")
+endif()
+if(BUILD_TESTING AND TRACCC_BUILD_TESTING)
+    foreach(_detector odd_detector telescope_detector toy_detector)
+        if(NOT _detector IN_LIST TRACCC_DETECTOR_TYPES)
+            message(
+                FATAL_ERROR
+                "TRACCC_SUPPORTED_DETECTORS: The tests need '${_detector}'"
+            )
+        endif()
+    endforeach()
+endif()
+string(REPLACE ";" ", " _traccc_detector_names "${TRACCC_DETECTOR_TYPES}")
+message(STATUS "Building with detector types: ${_traccc_detector_names}")
+unset(_traccc_detector_names)
 
 # Build the traccc code.
 add_subdirectory(core)

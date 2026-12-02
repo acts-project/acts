@@ -50,7 +50,7 @@ int simulate(const traccc::opts::generation& generation_opts,
    *****************************/
 
   // Detector type
-  using detector_type = detray::detector_host_t<traccc::wire_chamber>;
+  using detector_type = detray::detector_host_t<traccc::wire_chamber_detector>;
 
   // B field value and its type
   // @TODO: Set B field as argument

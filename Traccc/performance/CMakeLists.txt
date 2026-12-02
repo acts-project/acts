@@ -82,7 +82,24 @@ if(TARGET detray::validation_utils)
         traccc_performance
         PRIVATE
             "include/traccc/performance/kalman_filter_comparison.hpp"
-            "src/performance/kalman_filter_comparison.cpp"
+            "src/performance/kalman_filter_comparison.ipp"
+    )
+    # One translation unit per supported detector type
+    foreach(DETECTOR_NAME IN LISTS TRACCC_DETECTOR_TYPES)
+        set(_source
+            "${CMAKE_CURRENT_BINARY_DIR}/src/performance/kalman_filter_comparison_${DETECTOR_NAME}.cpp"
+        )
+        configure_file(
+            "src/performance/kalman_filter_comparison.cpp.in"
+            "${_source}"
+            @ONLY
+        )
+        target_sources(traccc_performance PRIVATE "${_source}")
+    endforeach()
+    unset(_source)
+    target_include_directories(
+        traccc_performance
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/performance"
     )
     target_link_libraries(traccc_performance PUBLIC detray::validation_utils)
 else()

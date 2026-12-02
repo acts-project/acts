@@ -9,7 +9,9 @@
 // Library include(s).
 #include "traccc/io/read_detector_description.hpp"
 
-#include "detector_type_dispatch.hpp"
+#include "traccc/geometry/detector.hpp"
+#include "traccc/geometry/detector_type_list.hpp"
+#include "traccc/geometry/host_detector.hpp"
 #include "traccc/io/detector.hpp"
 #include "traccc/io/read_conditions_config.hpp"
 #include "traccc/io/read_detector.hpp"
@@ -121,8 +123,7 @@ void read_json_dd(traccc::detector_design_description::host& det_desc,
                   const traccc::digitization_config& digi,
                   const traccc::conditions_config& cond) {
   //
-  // TODO: Remove and reuse existing detector (for compile time and runtime
-  // performance)
+  // TODO: Remove and reuse existing detector (for runtime performance)
   //
   // Set up the detector reader configuration for the optional components
   vecmem::host_memory_resource mr;
@@ -132,11 +133,13 @@ void read_json_dd(traccc::detector_design_description::host& det_desc,
   detray::io::convert_json_to_payload(
       payload, {traccc::io::get_absolute_path(geometry_file)});
 
-  traccc::io::details::visit_detector_type(
+  detray::io::visit_detector_type<traccc::detector_type_list>(
       payload, [&]<typename detector_t>(std::type_identity<detector_t>) {
-        auto [det, names] =
-            detray::io::read_detector<detector_t>(mr, cfg, payload);
-        read_json_dd_impl(det_desc, det_cond, det, digi, cond);
+        // The detector reader is precompiled in detray
+        traccc::host_detector det;
+        detray::io::read_any_detector<detector_t>(det, mr, cfg, payload);
+        read_json_dd_impl(det_desc, det_cond, det.template as<detector_t>(),
+                          digi, cond);
       });
 }
 

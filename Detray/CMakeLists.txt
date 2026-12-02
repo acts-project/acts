@@ -78,19 +78,24 @@ if(DETRAY_IS_ACTS_COMPONENT)
     # Enable dependencies of ACTS Detray plugin unit tests
     set_option_if(DETRAY_BUILD_TEST_UTILS ACTS_BUILD_EXAMPLES_UNITTESTS)
 
+    # The ACTS Detray plugin and its python bindings use the default and the
+    # ODD detector metadata
+    if(ACTS_BUILD_PLUGIN_TRACCC)
+        set(_detray_acts_detectors "default_detector" "odd_detector")
+    endif()
+
     if(ACTS_BUILD_TRACCC)
         set(DETRAY_SET_LOGGING "${ACTS_TRACCC_DEVICE_LOG_LEVEL}")
-        # traccc only supports the array algebra plugin
-        foreach(
-            _plugin
-            EIGEN
-            FASTOR
-            SMATRIX
-            VC_AOS
-            VC_SOA
-        )
-            set(DETRAY_${_plugin}_PLUGIN OFF)
-        endforeach()
+        # Build the detector types that traccc supports (and the test
+        # detectors for the traccc tests)
+        set(DETRAY_SUPPORTED_DETECTORS ${ACTS_TRACCC_SUPPORTED_DETECTORS})
+        if(ACTS_TRACCC_BUILD_TESTS)
+            list(
+                APPEND DETRAY_SUPPORTED_DETECTORS
+                "telescope_detector"
+                "toy_detector"
+            )
+        endif()
         # The detray test utilities are used in optional traccc libraries
         set_option_if(
             DETRAY_BUILD_TEST_UTILS
@@ -114,12 +119,31 @@ set_property(
     PROPERTY STRINGS "NONE" "WARNING" "INFO" "VERBOSE" "DEBUG"
 )
 option(DETRAY_BUILD_CLI_TOOLS "Build the command line tools of Detray" OFF)
-# Additional detector metadata headers to generate; shipped ones always are
-set(DETRAY_GENERATE_METADATA
-    ""
+# Detector types to build: Shipped detectors (<name>_detector) or metadata
+# configurations of external detectors (/path/to/<name>_detector.py:configure)
+set(DETRAY_SUPPORTED_DETECTORS
+    "default_detector"
     CACHE STRING
-    "Semicolon-separated external /path/to/<name>_detector.py:configure selectors"
+    "Semicolon-separated list of shipped detector types and metadata configurations"
 )
+# Deprecated: Metadata configurations are part of DETRAY_SUPPORTED_DETECTORS
+if(DETRAY_GENERATE_METADATA)
+    message(
+        DEPRECATION
+        "DETRAY_GENERATE_METADATA is deprecated: Add the metadata "
+        "configurations to DETRAY_SUPPORTED_DETECTORS instead"
+    )
+    set(_detray_generate_metadata ${DETRAY_GENERATE_METADATA})
+    list(
+        TRANSFORM _detray_generate_metadata
+        REPLACE "^([A-Za-z_][A-Za-z0-9_]*)_metadata$" "\\1_detector"
+    )
+    set(DETRAY_SUPPORTED_DETECTORS
+        ${DETRAY_SUPPORTED_DETECTORS}
+        ${_detray_generate_metadata}
+    )
+    unset(_detray_generate_metadata)
+endif()
 
 # Device compilation
 
@@ -145,12 +169,22 @@ cmake_dependent_option(
 
 # Plugins / Algebra backends
 option(DETRAY_SVG_DISPLAY "Build ActSVG display module" OFF)
-option(DETRAY_ARRAY_PLUGIN "Build std::array math plugin" ON)
-option(DETRAY_EIGEN_PLUGIN "Build Eigen math plugin" OFF)
-option(DETRAY_FASTOR_PLUGIN "Build Fastor math plugin" OFF)
-option(DETRAY_SMATRIX_PLUGIN "Build ROOT/SMatrix math plugin" OFF)
-option(DETRAY_VC_AOS_PLUGIN "Build Vc based AoS math plugin" OFF)
-option(DETRAY_VC_SOA_PLUGIN "Build Vc based SoA math plugin" OFF)
+
+# Algebra plugins: Only the array plugin is on by default. Every plugin option
+# DETRAY_<PLUGIN>_PLUGIN registers its plugin name.
+set(_detray_plugins "")
+macro(detray_plugin_option _plugin _description _default)
+    string(TOUPPER "${_plugin}" _plugin_option)
+    option(DETRAY_${_plugin_option}_PLUGIN "${_description}" ${_default})
+    list(APPEND _detray_plugins "${_plugin}")
+endmacro()
+
+detray_plugin_option(array "Build std::array math plugin" ON)
+detray_plugin_option(eigen "Build Eigen math plugin" OFF)
+detray_plugin_option(fastor "Build Fastor math plugin" OFF)
+detray_plugin_option(smatrix "Build ROOT/SMatrix math plugin" OFF)
+detray_plugin_option(vc_aos "Build Vc based AoS math plugin" OFF)
+detray_plugin_option(vc_soa "Build Vc based SoA math plugin" OFF)
 
 # Python related options
 option(
@@ -599,6 +633,17 @@ endif()
 
 # Apply warnings after dependency setup so they only affect our targets.
 acts_apply_warning_flags(CXX ${DETRAY_FAIL_ON_WARNINGS})
+
+# The algebra plugins that are turned on (detector types are generated for them)
+set(DETRAY_ALGEBRA_PLUGINS "")
+foreach(_plugin IN LISTS _detray_plugins)
+    string(TOUPPER "${_plugin}" _plugin_option)
+    if(DETRAY_${_plugin_option}_PLUGIN)
+        list(APPEND DETRAY_ALGEBRA_PLUGINS "${_plugin}")
+    endif()
+endforeach()
+unset(_detray_plugins)
+message(STATUS "Enabled detray algebra plugins: ${DETRAY_ALGEBRA_PLUGINS}")
 
 add_subdirectory(core)
 add_subdirectory(detectors)

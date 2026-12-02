@@ -45,19 +45,14 @@ message(
     "Setting DETRAY and TRACCC device log level to ${DETRAY_SET_LOGGING}"
 )
 
-# Test utils and validation tools are needed for traccc unittests/ACTS detray plugin
-# traccc only supports the array algebra plugin of Detray
-foreach(
-    _plugin
-    EIGEN
-    FASTOR
-    SMATRIX
-    VC_AOS
-    VC_SOA
-)
-    set(DETRAY_${_plugin}_PLUGIN OFF)
-endforeach()
+# Detray builds the detector types that traccc supports (and the test detectors
+# for the traccc tests)
+set(DETRAY_SUPPORTED_DETECTORS ${TRACCC_SUPPORTED_DETECTORS})
+if(TRACCC_BUILD_TESTING)
+    list(APPEND DETRAY_SUPPORTED_DETECTORS "telescope_detector" "toy_detector")
+endif()
 
+# Test utils and validation tools are needed for traccc unittests/ACTS detray plugin
 set(DETRAY_BUILD_VALIDATION_TOOLS TRUE CACHE BOOL "")
 set(DETRAY_BUILD_TEST_UTILS TRUE CACHE BOOL "")
 # HACK: Make sure that ACTS builds ACTSVG, which is required by Detray validation tools.

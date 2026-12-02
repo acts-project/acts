@@ -19,10 +19,13 @@
 
 namespace traccc::io {
 
-/// Construct a "default" / ODD detector geometry from a set of input files
+/// Construct a detector geometry from a set of input files
 ///
-/// It is mostly just a wrapper around Detray's more generic
-/// @c detray::io::read_detector_json code.
+/// The detector type is selected from @c traccc::detector_type_list by the
+/// metadata in the files. It is a wrapper around
+/// @c detray::io::read_detector_json.
+///
+/// @throws std::invalid_argument if no supported detector type fits the files
 ///
 /// @param detector The detector object to be set up
 /// @param mr The memory resource to be used by the detector object

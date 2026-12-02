@@ -40,8 +40,9 @@ Detray/detectors/
 ## Building
 
 The shipped configurations (`default`, `odd`, `toy`, `wire_chamber`) are
-always generated through the ACTS codegen manifest, or taken from prebuilt
-headers. Generated headers are never committed.
+generated through the ACTS codegen manifest, or taken from prebuilt headers,
+if they are in `DETRAY_SUPPORTED_DETECTORS`. Generated headers are never
+committed.
 
 To generate a header manually:
 
@@ -72,30 +73,39 @@ def configure(md):
     )
 ```
 
-Select it with
-`-DDETRAY_GENERATE_METADATA='/path/to/custom_detector.py:configure'`
+Select it with an entry in `DETRAY_SUPPORTED_DETECTORS`, e.g.
+`-DDETRAY_SUPPORTED_DETECTORS='/path/to/custom_detector.py:configure'`
 (semicolon-separated), or pass `--detector /path/to/custom_detector.py:configure`
 to `generate_metadata.py`. A trailing `_detector` is dropped from the file stem
 to form the name, so this produces `detray/detectors/custom_metadata.hpp` with
 `detray::custom_metadata`. The name must not reuse a shipped one. CMake tracks
 changes to the configuration file.
 
-For example, the ATLAS ITk metadata is generated with
-`-DDETRAY_GENERATE_METADATA='<source>/Detray/detectors/codegen/examples/itk_detector.py:configure'`.
+For example, the default and the ATLAS ITk detector types are built with
+`-DDETRAY_SUPPORTED_DETECTORS='default_detector;<source>/Detray/detectors/codegen/examples/itk_detector.py:configure'`.
 
 ### Detector types
 
+`DETRAY_SUPPORTED_DETECTORS` selects the detector types to build. Every entry
+is a shipped detector (`<name>_detector` with the names `default`, `odd`,
+`telescope`, `toy`, `wire_chamber`) or the metadata configuration of an
+external detector (`/path/to/<name>_detector.py:configure`). The
+detray tests, benchmarks, tools and python bindings add all shipped detectors.
+
 For every enabled algebra plugin, CMake generates
-`detray/detectors/<plugin>/detector_types.hpp`. It defines the detector types
-of all shipped and external metadata in the namespace
+`detray/detectors/<plugin>/detector_types.hpp`. It defines these detector types
+in the namespace
 `detray::detectors::<plugin>` (for example
 `detray::detectors::array::odd_detector` or
 `detray::detectors::array::itk_detector`). The header needs the matching
 algebra plugin.
 
-The names of all external configurations are stored in the global CMake
-property `DETRAY_EXTERNAL_METADATA`. traccc reads this property and adds
-`<name>_detector` to its supported detectors automatically.
+The tuple `supported_detectors` in the same namespace holds only the requested
+detector types (without the ones that the tests add). The names of all built
+detector types are stored in the global CMake property `DETRAY_DETECTORS`, the
+requested ones (`<name>_detector`) in `DETRAY_SUPPORTED_DETECTOR_TYPES`. traccc
+passes `TRACCC_SUPPORTED_DETECTORS` to `DETRAY_SUPPORTED_DETECTORS` and builds
+its algorithms for `supported_detectors`.
 
 External configurations use the common generator runtime and prebuilt lookup,
 but are not part of release pregeneration. They generate locally unless a header

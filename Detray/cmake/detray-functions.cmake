@@ -285,8 +285,7 @@ endfunction(detray_add_codegen_header)
 
 # Generate the metadata header for a shipped detector name (e.g. "odd") or an
 # external configuration given as /path/to/<name>_detector.py:configure. Both
-# produce detray/detectors/<name>_metadata.hpp. The names of external
-# configurations are appended to the global property DETRAY_EXTERNAL_METADATA.
+# produce detray/detectors/<name>_metadata.hpp.
 function(detray_add_metadata_header target configuration)
     if(NOT configuration MATCHES "^(.+\\.py):([A-Za-z_][A-Za-z0-9_]*)$")
         detray_add_codegen_header(
@@ -330,7 +329,4 @@ function(detray_add_metadata_header target configuration)
         UNIT "${_unit}"
         DEPENDS "${_file}"
     )
-    # Publish the name, so that dependent projects (e.g. traccc) can set up
-    # the corresponding detector types.
-    set_property(GLOBAL APPEND PROPERTY DETRAY_EXTERNAL_METADATA "${_name}")
 endfunction()

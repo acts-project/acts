@@ -43,6 +43,9 @@ class KalmanFittingTelescopeTests
           std::array<scalar, 2u>, traccc::pdg_particle<scalar>, unsigned int,
           unsigned int, bool, scalar, unsigned int, scalar, vector3>> {
  public:
+  /// Detector type of the test
+  using host_detector_type = traccc::telescope_detector;
+
   /// Plane alignment direction (aligned to x-axis)
   static const inline detray::detail::ray<traccc::default_algebra> traj{
       {0, 0, 0}, 0, {1, 0, 0}, -1};

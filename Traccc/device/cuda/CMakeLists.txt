@@ -145,7 +145,7 @@ function(traccc_add_cuda_specialization TEMPLATE_FILE)
 endfunction()
 
 # Generate specializations for the kernels.
-foreach(DETECTOR_NAME ${TRACCC_SUPPORTED_DETECTORS})
+foreach(DETECTOR_NAME ${TRACCC_DETECTOR_TYPES})
     traccc_add_cuda_specialization(
       "src/finding/kernels/specializations/create_device_detector.cu.in"
       DETECTOR_NAME "${DETECTOR_NAME}"

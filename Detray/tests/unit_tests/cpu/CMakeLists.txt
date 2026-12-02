@@ -13,6 +13,7 @@ detray_add_unit_test(cpu
    "geometry/identifier.cpp"
    "utils/find_bounds.cpp"
    "utils/invalid_values.cpp"
+   "utils/move_only_any.cpp"
    "utils/ranges.cpp"
    "utils/tuple_helpers.cpp"
    "utils/type_list.cpp"

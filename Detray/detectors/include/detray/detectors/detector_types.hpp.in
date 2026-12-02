@@ -15,21 +15,22 @@
 // Project include(s).
 #include "detray/core/detector.hpp"
 #include "detray/definitions/algebra.hpp"
-#include "detray/detectors/telescope_metadata.hpp"
 @DETRAY_METADATA_INCLUDES@
+// System include(s).
+#include <tuple>
+
 /// Detector types with the '@DETRAY_PLUGIN@' algebra plugin
 namespace detray::detectors::@DETRAY_PLUGIN@ {
 
 /// Algebra type of all detector types in this namespace
 using algebra_type = detray::@DETRAY_PLUGIN@<DETRAY_CUSTOM_SCALARTYPE>;
 
-/// Telescope test detector
-/// @tparam mask_shape_t shape of the module surfaces
-template <typename mask_shape_t = rectangle2D>
-using telescope_detector =
-    host::detector<telescope_metadata<algebra_type, mask_shape_t>>;
-
-/// Detector types of the shipped and external metadata configurations
-/// (see DETRAY_GENERATE_METADATA)
+/// Detector types in DETRAY_SUPPORTED_DETECTORS (shipped detectors and
+/// external metadata configurations). The telescope detector has rectangular
+/// modules.
 @DETRAY_DETECTOR_TYPES@
+/// The requested detector types (DETRAY_SUPPORTED_DETECTORS). The tests and
+/// tools can build more detector types.
+using supported_detectors = std::tuple<@DETRAY_SUPPORTED_DETECTOR_TYPES@>;
+
 }  // namespace detray::detectors::@DETRAY_PLUGIN@
