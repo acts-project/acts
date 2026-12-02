@@ -1,0 +1,35 @@
+// This file is part of the ACTS project.
+//
+// Copyright (C) 2016 CERN for the benefit of the ACTS project
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#pragma once
+
+#if !DETRAY_ALGEBRA_@DETRAY_PLUGIN_DEFINE@
+#error "This header needs the '@DETRAY_PLUGIN@' algebra plugin"
+#endif
+
+// Project include(s).
+#include "detray/core/detector.hpp"
+#include "detray/definitions/algebra.hpp"
+#include "detray/detectors/telescope_metadata.hpp"
+@DETRAY_METADATA_INCLUDES@
+/// Detector types with the '@DETRAY_PLUGIN@' algebra plugin
+namespace detray::detectors::@DETRAY_PLUGIN@ {
+
+/// Algebra type of all detector types in this namespace
+using algebra_type = detray::@DETRAY_PLUGIN@<DETRAY_CUSTOM_SCALARTYPE>;
+
+/// Telescope test detector
+/// @tparam mask_shape_t shape of the module surfaces
+template <typename mask_shape_t = rectangle2D>
+using telescope_detector =
+    host::detector<telescope_metadata<algebra_type, mask_shape_t>>;
+
+/// Detector types of the shipped and external metadata configurations
+/// (see DETRAY_GENERATE_METADATA)
+@DETRAY_DETECTOR_TYPES@
+}  // namespace detray::detectors::@DETRAY_PLUGIN@

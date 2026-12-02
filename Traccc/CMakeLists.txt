@@ -686,6 +686,15 @@ option(
     FALSE
 )
 
+# Support the detector types of all external Detray metadata configurations
+# (see DETRAY_GENERATE_METADATA).
+get_property(TRACCC_EXTERNAL_METADATA GLOBAL PROPERTY DETRAY_EXTERNAL_METADATA)
+foreach(_name IN LISTS TRACCC_EXTERNAL_METADATA)
+    if(NOT "${_name}_detector" IN_LIST TRACCC_SUPPORTED_DETECTORS)
+        list(APPEND TRACCC_SUPPORTED_DETECTORS "${_name}_detector")
+    endif()
+endforeach()
+
 # Build the traccc code.
 add_subdirectory(core)
 add_subdirectory(device/common)

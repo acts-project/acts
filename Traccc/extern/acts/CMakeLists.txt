@@ -46,6 +46,18 @@ message(
 )
 
 # Test utils and validation tools are needed for traccc unittests/ACTS detray plugin
+# traccc only supports the array algebra plugin of Detray
+foreach(
+    _plugin
+    EIGEN
+    FASTOR
+    SMATRIX
+    VC_AOS
+    VC_SOA
+)
+    set(DETRAY_${_plugin}_PLUGIN OFF)
+endforeach()
+
 set(DETRAY_BUILD_VALIDATION_TOOLS TRUE CACHE BOOL "")
 set(DETRAY_BUILD_TEST_UTILS TRUE CACHE BOOL "")
 # HACK: Make sure that ACTS builds ACTSVG, which is required by Detray validation tools.

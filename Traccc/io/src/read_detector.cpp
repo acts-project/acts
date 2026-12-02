@@ -9,7 +9,7 @@
 // Local include(s).
 #include "traccc/io/read_detector.hpp"
 
-#include "traccc/geometry/detector.hpp"
+#include "detector_type_dispatch.hpp"
 #include "traccc/geometry/host_detector.hpp"
 #include "traccc/io/detector.hpp"
 #include "traccc/io/utils.hpp"
@@ -19,6 +19,7 @@
 
 // System include(s).
 #include <string>
+#include <type_traits>
 
 namespace {
 
@@ -54,18 +55,11 @@ void read_detector(host_detector& detector, vecmem::memory_resource& mr,
   detray::io::detector_reader_config cfg;
   cfg.do_check(do_consistency_check);
 
-  // TODO: Update this and remove detector name
-  const std::string_view det_name{payload.header.detector};
-  const std::string_view metadata{payload.header.metadata};
-  if (metadata == "odd_metadata" ||
-      det_name == "Cylindrical detector from DD4hep blueprint") {
-    ::read_detector<traccc::odd_detector>(detector, mr, payload, cfg);
-  } else if (metadata == "itk_metadata" || det_name == "detray_detector") {
-    ::read_detector<traccc::itk_detector>(detector, mr, payload, cfg);
-  } else {
-    // TODO: Warning here
-    ::read_detector<traccc::default_detector>(detector, mr, payload, cfg);
-  }
+  // Build the detector type that fits the payload
+  details::visit_detector_type(
+      payload, [&]<typename detector_t>(std::type_identity<detector_t>) {
+        ::read_detector<detector_t>(detector, mr, payload, cfg);
+      });
 }
 
 }  // namespace traccc::io

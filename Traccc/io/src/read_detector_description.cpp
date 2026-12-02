@@ -9,6 +9,7 @@
 // Library include(s).
 #include "traccc/io/read_detector_description.hpp"
 
+#include "detector_type_dispatch.hpp"
 #include "traccc/io/detector.hpp"
 #include "traccc/io/read_conditions_config.hpp"
 #include "traccc/io/read_detector.hpp"
@@ -27,6 +28,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
 
 namespace {
 
@@ -130,23 +132,12 @@ void read_json_dd(traccc::detector_design_description::host& det_desc,
   detray::io::convert_json_to_payload(
       payload, {traccc::io::get_absolute_path(geometry_file)});
 
-  const std::string_view det_name{payload.header.detector};
-  const std::string_view metadata{payload.header.metadata};
-  if (metadata == "odd_metadata" ||
-      det_name == "Cylindrical detector from DD4hep blueprint") {
-    auto [det, names] =
-        detray::io::read_detector<traccc::odd_detector>(mr, cfg, payload);
-    read_json_dd_impl(det_desc, det_cond, det, digi, cond);
-  } else if (metadata == "itk_metadata" || det_name == "detray_detector") {
-    auto [det, names] =
-        detray::io::read_detector<traccc::itk_detector>(mr, cfg, payload);
-    read_json_dd_impl(det_desc, det_cond, det, digi, cond);
-  } else {
-    // TODO: Warning here
-    auto [det, names] =
-        detray::io::read_detector<traccc::default_detector>(mr, cfg, payload);
-    read_json_dd_impl(det_desc, det_cond, det, digi, cond);
-  }
+  traccc::io::details::visit_detector_type(
+      payload, [&]<typename detector_t>(std::type_identity<detector_t>) {
+        auto [det, names] =
+            detray::io::read_detector<detector_t>(mr, cfg, payload);
+        read_json_dd_impl(det_desc, det_cond, det, digi, cond);
+      });
 }
 
 }  // namespace

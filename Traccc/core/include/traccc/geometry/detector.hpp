@@ -16,43 +16,32 @@
 // Turn off excessive detector building debug logs (only works with gcc!)
 // clang-format off
 #include <detray/utils/quiet_log_start.hpp>
-#include <detray/core/detector.hpp>
+#include <detray/detectors/array/detector_types.hpp>
 #include <detray/utils/quiet_log_end.hpp>
 // clang-format on
 
-#include <detray/detectors/default_metadata.hpp>
-#include <detray/detectors/itk_metadata.hpp>
-#include <detray/detectors/odd_metadata.hpp>
-#include <detray/detectors/telescope_metadata.hpp>
-#include <detray/detectors/toy_metadata.hpp>
-#include <detray/detectors/wire_chamber_metadata.hpp>
+// System include(s).
+#include <concepts>
 
 namespace traccc {
 
-/// Default detector (can contain (almost) any detector data)
-using default_detector =
-    detray::host::detector<detray::default_metadata<traccc::default_algebra>>;
+static_assert(
+    std::same_as<detray::detectors::array::algebra_type, default_algebra>,
+    "Detray detector types use a different algebra than traccc");
+
+/// All detray detector types with the array plugin: @c default_detector,
+/// @c odd_detector, @c toy_detector and the external metadata configurations
+/// (e.g. @c itk_detector, see DETRAY_GENERATE_METADATA). The aliases below
+/// take precedence.
+using namespace detray::detectors::array;
 
 using default_detector_traits = detray::detector_traits<default_detector>;
 
-/// ATLAS Inner Tracker (ITk) detector
-using itk_detector =
-    detray::host::detector<detray::itk_metadata<traccc::default_algebra>>;
-
-/// Open Data Detector (ODD) detector
-using odd_detector =
-    detray::host::detector<detray::odd_metadata<traccc::default_algebra>>;
-
 /// Detray telescope detector (test detector)
-using telescope_detector = detray::host::detector<
-    detray::telescope_metadata<traccc::default_algebra, detray::rectangle2D>>;
-
-/// Detray toy detector (test detector)
-using toy_detector =
-    detray::host::detector<detray::toy_metadata<traccc::default_algebra>>;
+using telescope_detector =
+    detray::detectors::array::telescope_detector<detray::rectangle2D>;
 
 /// Detray wire chamber detector (test detector)
-using wire_chamber = detray::host::detector<
-    detray::wire_chamber_metadata<traccc::default_algebra>>;
+using wire_chamber = detray::detectors::array::wire_chamber_detector;
 
 }  // namespace traccc

@@ -80,6 +80,17 @@ if(DETRAY_IS_ACTS_COMPONENT)
 
     if(ACTS_BUILD_TRACCC)
         set(DETRAY_SET_LOGGING "${ACTS_TRACCC_DEVICE_LOG_LEVEL}")
+        # traccc only supports the array algebra plugin
+        foreach(
+            _plugin
+            EIGEN
+            FASTOR
+            SMATRIX
+            VC_AOS
+            VC_SOA
+        )
+            set(DETRAY_${_plugin}_PLUGIN OFF)
+        endforeach()
         # The detray test utilities are used in optional traccc libraries
         set_option_if(
             DETRAY_BUILD_TEST_UTILS

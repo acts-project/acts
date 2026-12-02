@@ -33,12 +33,13 @@ Detray/detectors/
         ├── impl/                  # metadata model and header rendering
         ├── options/               # command line options
         ├── utils/                 # reusable tracker/material defaults
-        └── configurations/        # <name>_detector.py, one per shipped detector
+        ├── configurations/        # <name>_detector.py, one per shipped detector
+    └── examples/                  # external configurations (e.g. ATLAS ITk)
 ```
 
 ## Building
 
-The shipped configurations (`default`, `itk`, `odd`, `toy`, `wire_chamber`) are
+The shipped configurations (`default`, `odd`, `toy`, `wire_chamber`) are
 always generated through the ACTS codegen manifest, or taken from prebuilt
 headers. Generated headers are never committed.
 
@@ -78,6 +79,23 @@ to `generate_metadata.py`. A trailing `_detector` is dropped from the file stem
 to form the name, so this produces `detray/detectors/custom_metadata.hpp` with
 `detray::custom_metadata`. The name must not reuse a shipped one. CMake tracks
 changes to the configuration file.
+
+For example, the ATLAS ITk metadata is generated with
+`-DDETRAY_GENERATE_METADATA='<source>/Detray/detectors/codegen/examples/itk_detector.py:configure'`.
+
+### Detector types
+
+For every enabled algebra plugin, CMake generates
+`detray/detectors/<plugin>/detector_types.hpp`. It defines the detector types
+of all shipped and external metadata in the namespace
+`detray::detectors::<plugin>` (for example
+`detray::detectors::array::odd_detector` or
+`detray::detectors::array::itk_detector`). The header needs the matching
+algebra plugin.
+
+The names of all external configurations are stored in the global CMake
+property `DETRAY_EXTERNAL_METADATA`. traccc reads this property and adds
+`<name>_detector` to its supported detectors automatically.
 
 External configurations use the common generator runtime and prebuilt lookup,
 but are not part of release pregeneration. They generate locally unless a header

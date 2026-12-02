@@ -45,13 +45,7 @@ endif()
 # Generate the metadata headers. Only hand-written headers (telescope) live in
 # the source tree; the shipped detector configurations in
 # codegen/detray_metadata/configurations are always generated.
-set(_detray_shipped_metadata
-    default
-    itk
-    odd
-    toy
-    wire_chamber
-)
+set(_detray_shipped_metadata default odd toy wire_chamber)
 foreach(_name IN LISTS _detray_shipped_metadata)
     detray_add_metadata_header(detray_detectors "${_name}")
 endforeach()
@@ -70,4 +64,52 @@ foreach(_configuration IN LISTS DETRAY_GENERATE_METADATA)
     detray_add_metadata_header(detray_detectors "${_configuration}")
 endforeach()
 
+# Generate the detector types for every enabled algebra plugin as
+# detray/detectors/<plugin>/detector_types.hpp, in the namespace
+# detray::detectors::<plugin>.
+get_property(_detray_external_metadata GLOBAL PROPERTY DETRAY_EXTERNAL_METADATA)
+set(DETRAY_METADATA_INCLUDES "")
+set(DETRAY_DETECTOR_TYPES "")
+foreach(_name IN LISTS _detray_shipped_metadata _detray_external_metadata)
+    string(
+        APPEND DETRAY_METADATA_INCLUDES
+        "#include \"detray/detectors/${_name}_metadata.hpp\"\n"
+    )
+    string(
+        APPEND DETRAY_DETECTOR_TYPES
+        "using ${_name}_detector = host::detector<${_name}_metadata<algebra_type>>;\n"
+    )
+endforeach()
+
+set(_detray_types_dir "${CMAKE_CURRENT_BINARY_DIR}/detector_types/include")
+foreach(
+    DETRAY_PLUGIN
+    array
+    eigen
+    fastor
+    smatrix
+    vc_aos
+    vc_soa
+)
+    string(TOUPPER "${DETRAY_PLUGIN}" DETRAY_PLUGIN_DEFINE)
+    if(NOT DETRAY_${DETRAY_PLUGIN_DEFINE}_PLUGIN)
+        continue()
+    endif()
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/detray/detectors/detector_types.hpp.in"
+        "${_detray_types_dir}/detray/detectors/${DETRAY_PLUGIN}/detector_types.hpp"
+        @ONLY
+    )
+endforeach()
+target_include_directories(
+    detray_detectors
+    INTERFACE $<BUILD_INTERFACE:${_detray_types_dir}>
+)
+install(
+    DIRECTORY "${_detray_types_dir}/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+)
+
+unset(_detray_types_dir)
+unset(_detray_external_metadata)
 unset(_detray_shipped_metadata)
