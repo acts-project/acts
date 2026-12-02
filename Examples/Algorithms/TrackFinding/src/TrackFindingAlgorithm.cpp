@@ -473,10 +473,14 @@ ProcessCode TrackFindingAlgorithm::execute(const AlgorithmContext& ctx) const {
 
   Acts::SeedDeduplicator seedDeduplicator(m_cfg.seedDeduplicatorCfg);
   if (m_cfg.seedDeduplication) {
-    seedDeduplicator.reset(measurements.size());
+    // the keys are source link indices, which index the full container also
+    // for a subset
+    const MeasurementContainer& allMeasurements = measurements.container();
+    seedDeduplicator.reset(allMeasurements.size());
     // a pixel and a strip space point both count 2
-    for (Index i = 0; i < measurements.size(); ++i) {
-      seedDeduplicator.setWeight(i, localPositionDimension(measurements.at(i)));
+    for (Index i = 0; i < allMeasurements.size(); ++i) {
+      seedDeduplicator.setWeight(i,
+                                 localPositionDimension(allMeasurements.at(i)));
     }
   }
   std::vector<Acts::SeedDeduplicator::MeasurementKey> measKeys;
