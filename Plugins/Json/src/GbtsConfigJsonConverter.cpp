@@ -36,6 +36,20 @@ void Acts::Experimental::from_json(const nlohmann::json& j,
 }
 
 void Acts::Experimental::to_json(nlohmann::json& j,
+                                 const GbtsConnectionTable& table) {
+  j["etaBinWidth"] = table.etaBinWidth;
+  j["useLayerTilt"] = table.useLayerTilt;
+  j["connections"] = table.connections;
+}
+
+void Acts::Experimental::from_json(const nlohmann::json& j,
+                                   GbtsConnectionTable& table) {
+  table.etaBinWidth = j.at("etaBinWidth").get<float>();
+  table.useLayerTilt = j.at("useLayerTilt").get<bool>();
+  table.connections = j.at("connections").get<std::vector<GbtsBinConnection>>();
+}
+
+void Acts::Experimental::to_json(nlohmann::json& j,
                                  const GbtsLayerConfig& layer) {
   j["id"] = layer.id;
   j["type"] = layer.type;
@@ -74,18 +88,14 @@ Acts::Experimental::readGbtsLayers(const std::filesystem::path& path) {
       .get<std::vector<GbtsLayerConfig>>();
 }
 
-std::vector<Acts::Experimental::GbtsBinConnection>
-Acts::Experimental::readGbtsConnections(const std::filesystem::path& path) {
-  return Acts::detail::readJsonFile(path)
-      .at("connections")
-      .get<std::vector<GbtsBinConnection>>();
+Acts::Experimental::GbtsConnectionTable Acts::Experimental::readGbtsConnections(
+    const std::filesystem::path& path) {
+  return Acts::detail::readJsonFile(path).get<GbtsConnectionTable>();
 }
 
 void Acts::Experimental::writeGbtsConnections(
-    const std::filesystem::path& path,
-    const std::vector<GbtsBinConnection>& connections) {
-  Acts::detail::writeJsonFile(
-      path, nlohmann::json{{"connections", connections}}, 4, 0);
+    const std::filesystem::path& path, const GbtsConnectionTable& table) {
+  Acts::detail::writeJsonFile(path, nlohmann::json(table), 4, 0);
 }
 
 Acts::Experimental::GbtsTauLookupTable

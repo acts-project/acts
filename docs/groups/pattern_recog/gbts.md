@@ -47,8 +47,8 @@ decodes it.
 
 A ring of inclined modules is described by its `slope` in @f$r@f$-@f$z@f$,
 along which its eta bins are cut. `ActsExamples::GraphBasedSeedingAlgorithm`
-takes the slope from the module planes of the tracking geometry when
-`useLayerTilt` is set.
+takes the slope from the module planes of the tracking geometry when the
+connection table's `useLayerTilt` is set.
 
 A pixel barrel layer carries one more field, `barrelOrder`: the position of the
 layer in the inside-out ordering of the pixel barrel. Every other layer keeps
@@ -77,8 +77,10 @@ the inner bins that depend on them.
 
 The bins only mean something together with the layers, the eta bin width and
 the layer tilt they were cut with, so a connection table has to be used with the
-same ones it was trained on. @ref Acts::Experimental::GbtsGeometry::etaBin gives
-the bin a hit falls into, as an index inside its layer.
+same ones it was trained on. The table carries its eta bin width and layer
+tilt, which the seeding takes from it.
+@ref Acts::Experimental::GbtsGeometry::etaBin gives the bin a hit falls into, as
+an index inside its layer.
 
 The binning it worked out is readable back off the geometry, so a consumer that
 runs the same algorithm elsewhere does not have to recompute or pre-generate it:
@@ -96,8 +98,8 @@ configured from.
 > `Examples/Scripts/Python/gbts_layer_connection_training_itk.py` and
 > `gbts_layer_connection_training_odd.py` scripts drive it for the ITk and the
 > Open Data Detector. The training cuts the layers into eta bins the way the
-> seeding does, so its `etaBinWidth` and `useLayerTilt` have to be the
-> seeding's.
+> seeding does, and writes its `etaBinWidth` and `useLayerTilt` into the
+> table.
 > `ActsExamples::GraphBasedSeedingAlgorithm` reads the resulting table, from a
 > JSON file, and hands the pairs it lists to the geometry.
 > No table is kept in the repository for the Open Data Detector. It is made

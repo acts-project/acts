@@ -128,7 +128,10 @@ ProcessCode GbtsTrainingAlgorithm::finalize() {
   for (auto& connection : connections) {
     connection.minSeedLevel = m_cfg.minSeedLevel;
   }
-  Acts::Experimental::writeGbtsConnections(m_cfg.outputFileDir, connections);
+  Acts::Experimental::writeGbtsConnections(
+      m_cfg.outputFileDir, {.etaBinWidth = m_cfg.etaBinWidth,
+                            .useLayerTilt = m_cfg.useLayerTilt,
+                            .connections = std::move(connections)});
 
   return ProcessCode::SUCCESS;
 }

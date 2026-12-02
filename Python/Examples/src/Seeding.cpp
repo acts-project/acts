@@ -96,7 +96,7 @@ void addSeeding(py::module& mex) {
       inputSpacePoints, outputSeeds, seedFinderConfig, graphConfig,
       useStripConnections, useAdaptiveCuts, layerMappingFile,
       connectorInputFile, lutInputFile, collisionRegionMin, collisionRegionMax,
-      trackingGeometry, inputClusters, bFieldInZ, useLayerTilt, magneticField,
+      trackingGeometry, inputClusters, bFieldInZ, magneticField,
       outputFreeParameters);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(

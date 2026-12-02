@@ -48,11 +48,11 @@ class GbtsTrainingAlgorithm final : public IAlgorithm {
     /// The bin connection tool config
     Acts::Experimental::GbtsBinConnectionTool::Config
         gbtsBinConnectionToolConfig;
-    /// Width of the eta bins the layers are split into, which has to be the
-    /// one of the seeding the connection table is used by
+    /// Width of the eta bins the layers are split into, written into the
+    /// connection table for the seeding
     float etaBinWidth = 0.2f;
-    /// Cut the eta bins along the module tilt of inclined layers, which has to
-    /// match the seeding the connection table is used by
+    /// Cut the eta bins along the module tilt of inclined layers, written into
+    /// the connection table for the seeding
     bool useLayerTilt = false;
     /// geometry file used for creating layers
     std::string geometryFileDir{};

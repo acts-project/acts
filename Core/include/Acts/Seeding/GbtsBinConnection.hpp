@@ -13,6 +13,7 @@
 #include <compare>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace Acts::Experimental {
 
@@ -52,6 +53,17 @@ struct GbtsBinConnection {
   /// Chain length, in edges, a seed candidate whose innermost edge joins this
   /// pair must reach: a triplet plus one confirmation by default.
   std::uint8_t minSeedLevel = 3;
+};
+
+/// The bin pairs of a connection table and how the layers were split into eta
+/// bins, which the seeding splits them by for the bins to match.
+struct GbtsConnectionTable {
+  /// Width of the eta bins the layers are split into.
+  float etaBinWidth = 0.2f;
+  /// Whether the eta bins are cut along the module tilt of inclined layers.
+  bool useLayerTilt = false;
+  /// The bin pairs.
+  std::vector<GbtsBinConnection> connections{};
 };
 
 /// Tau ratio tolerances for `assignAdaptiveTauRatioCuts`.

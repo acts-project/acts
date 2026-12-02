@@ -53,6 +53,16 @@ void to_json(nlohmann::json& j, const GbtsBinConnection& connection);
 /// @param connection Destination GbtsBinConnection to populate
 void from_json(const nlohmann::json& j, GbtsBinConnection& connection);
 
+/// Convert GbtsConnectionTable to JSON
+/// @param j Destination JSON object
+/// @param table Source GbtsConnectionTable to convert
+void to_json(nlohmann::json& j, const GbtsConnectionTable& table);
+
+/// Convert JSON to GbtsConnectionTable
+/// @param j Source JSON object
+/// @param table Destination GbtsConnectionTable to populate
+void from_json(const nlohmann::json& j, GbtsConnectionTable& table);
+
 /// Convert GbtsLayerConfig to JSON
 /// @param j Destination JSON object
 /// @param layer Source GbtsLayerConfig to convert
@@ -80,15 +90,14 @@ std::vector<GbtsLayerConfig> readGbtsLayers(const std::filesystem::path& path);
 
 /// Read the eta bin connections from a connection table file
 /// @param path The file to read, any format the JSON plugin reads
-/// @return The connections of the file's `connections` entry
-std::vector<GbtsBinConnection> readGbtsConnections(
-    const std::filesystem::path& path);
+/// @return The file's eta binning and connections
+GbtsConnectionTable readGbtsConnections(const std::filesystem::path& path);
 
 /// Write eta bin connections to a connection table file
 /// @param path The file to write, whose extension selects the format
-/// @param connections The connections to write as the `connections` entry
+/// @param table The eta binning and connections to write
 void writeGbtsConnections(const std::filesystem::path& path,
-                          const std::vector<GbtsBinConnection>& connections);
+                          const GbtsConnectionTable& table);
 
 /// Read the tau lookup table of the cluster width cuts
 /// @param path The file to read, any format the JSON plugin reads

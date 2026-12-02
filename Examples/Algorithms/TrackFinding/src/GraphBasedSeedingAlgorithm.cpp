@@ -47,8 +47,9 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
   m_actsGbtsMap = Acts::Experimental::makeGbtsLayerMap(
       Acts::Experimental::readGbtsLayers(m_cfg.layerMappingFile));
 
-  // read which eta bins may be connected
-  auto connections =
+  // read which eta bins may be connected, and the eta binning they were made
+  // with
+  auto [etaBinWidth, useLayerTilt, connections] =
       Acts::Experimental::readGbtsConnections(m_cfg.connectorInputFile);
 
   // keep the connections between layers of the seeded technology
@@ -84,7 +85,7 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
   // as well as a map that tracks there index in m_layerGeometry
   const auto layerGeometry = Acts::Experimental::makeGbtsLayerDescriptions(
       *m_cfg.trackingGeometry, m_actsGbtsMap,
-      Acts::GeometryContext::dangerouslyDefaultConstruct(), m_cfg.useLayerTilt,
+      Acts::GeometryContext::dangerouslyDefaultConstruct(), useLayerTilt,
       this->logger());
 
   Acts::Experimental::GbtsAdaptiveTauRatioCuts tauRatioCuts =
@@ -102,7 +103,7 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
   // initialise the object that holds all the geometry information needed for
   // the algorithm
   m_geometry = std::make_shared<Acts::Experimental::GbtsGeometry>(
-      layerGeometry, connections, m_cfg.etaBinWidth, z0Range, this->logger());
+      layerGeometry, connections, etaBinWidth, z0Range, this->logger());
 
   // ROI file:Defines what region in detector we are interested in, currently
   // set to entire detector
@@ -236,7 +237,6 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("layerMappingFile: " << m_cfg.layerMappingFile);
   ACTS_DEBUG("connectorInputFile: " << m_cfg.connectorInputFile);
   ACTS_DEBUG("lutInputFile: " << m_cfg.lutInputFile);
-  ACTS_DEBUG("etaBinWidth: " << m_cfg.etaBinWidth);
   ACTS_DEBUG("collisionRegionMin: " << m_cfg.collisionRegionMin);
   ACTS_DEBUG("collisionRegionMax: " << m_cfg.collisionRegionMax);
   ACTS_DEBUG("useStripConnections: " << m_cfg.useStripConnections);

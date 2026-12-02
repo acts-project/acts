@@ -84,17 +84,10 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
     /// cluster width cuts
     std::filesystem::path lutInputFile;
 
-    /// Eta bin width the layers are split into (0.2 in ATLAS'
-    /// createLinkingScheme.py)
-    float etaBinWidth = 0.2f;
-
     /// Widen the tau ratio cut of layer pairs by `tauRatioCuts`
     bool useAdaptiveCuts = true;
     /// Tau ratio cuts assigned to the layer pairs
     Acts::Experimental::GbtsAdaptiveTauRatioCuts tauRatioCuts;
-
-    /// Cut the eta bins along the module tilt of inclined layers.
-    bool useLayerTilt = false;
 
     /// The luminous region along the beam line: the z0 window of the whole
     /// seeding, which the geometry holds for the eta bin table, the doublet
