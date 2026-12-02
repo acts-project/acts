@@ -12,6 +12,9 @@
 #include "traccc/device/concepts/barrier.hpp"
 #include "traccc/device/global_index.hpp"
 
+#include <vecmem/containers/data/vector_view.hpp>
+#include <vecmem/containers/device_vector.hpp>
+
 #include <cassert>
 #include <cstddef>
 
@@ -32,18 +35,24 @@ template <unsigned int block_size, typename subgroup_t,
           concepts::barrier barrier_t>
 TRACCC_HOST_DEVICE inline void build_wedge_hit_lists(
     unsigned int wedge, const subgroup_t& subgroup, const barrier_t& barrier,
-    unsigned int* subgroup_counts, const unsigned long long* wedge_masks,
-    unsigned int n_spacepoints, global_index_t* wedge_hit_counts,
-    global_index_t* wedge_hit_ids) {
+    const vecmem::data::vector_view<unsigned int>& subgroup_counts_view,
+    const vecmem::data::vector_view<const unsigned long long>& wedge_masks_view,
+    const vecmem::data::vector_view<global_index_t>& wedge_hit_counts_view,
+    const vecmem::data::vector_view<global_index_t>& wedge_hit_ids_view) {
   const unsigned int subgroup_size = subgroup.size();
   assert(subgroup_size != 0u && block_size % subgroup_size == 0u);
   const unsigned int subgroups = block_size / subgroup_size;
+  assert(subgroups <= subgroup_counts_view.capacity());
   const unsigned int group_id = subgroup.id();
   const unsigned int lane = subgroup.lane_id();
   const unsigned int local_index = group_id * subgroup_size + lane;
   const unsigned long long wedge_bit = 1ULL << wedge;
-  auto* const output =
-      wedge_hit_ids + static_cast<std::size_t>(wedge) * n_spacepoints;
+  vecmem::device_vector<unsigned int> subgroup_counts(subgroup_counts_view);
+  const vecmem::device_vector<const unsigned long long> wedge_masks(
+      wedge_masks_view);
+  vecmem::device_vector<global_index_t> wedge_hit_ids(wedge_hit_ids_view);
+  const auto n_spacepoints = wedge_masks.capacity();
+  const auto wedge_offset = static_cast<std::size_t>(wedge) * n_spacepoints;
 
   unsigned int written = 0u;
   for (std::size_t base = 0u; base < n_spacepoints; base += block_size) {
@@ -66,13 +75,15 @@ TRACCC_HOST_DEVICE inline void build_wedge_hit_lists(
     }
 
     if (keep) {
-      output[written + subgroup_offset + rank] = static_cast<global_index_t>(hit);
+      wedge_hit_ids[wedge_offset + written + subgroup_offset + rank] =
+          static_cast<global_index_t>(hit);
     }
     written += tile_count;
     // Finish reading the counts before the next tile overwrites them.
     barrier.blockBarrier();
   }
   if (local_index == 0u) {
+    vecmem::device_vector<global_index_t> wedge_hit_counts(wedge_hit_counts_view);
     wedge_hit_counts[wedge] = written;
   }
 }

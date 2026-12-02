@@ -86,19 +86,19 @@ template <typename subgroup_t>
 TRACCC_HOST_DEVICE inline void count_and_cache_contributing_hits(
     global_index_t peak, const subgroup_t& subgroup,
     const contributing_hit_search& search,
-    vecmem::data::vector_view<unsigned int> counts) {
+    const vecmem::data::vector_view<unsigned int>& counts_view) {
   if (peak >= search.n_peaks) {
     return;
   }
   unsigned int found = 0u;
-  if (search.nn_outcome[peak] != 0u) {
-    auto* const cached =
-        search.cached_hits + static_cast<std::size_t>(peak) * hits_per_peak_cache;
-    found =
-        collect_wedge_hits(search, peak, subgroup, cached, hits_per_peak_cache);
+  const vecmem::device_vector<const unsigned int> nn_outcome(search.nn_outcome);
+  if (nn_outcome[peak] != 0u) {
+    const auto cache_view = cached_hits_for_peak(search, peak);
+    found = collect_wedge_hits(search, peak, subgroup, cache_view);
   }
   if (subgroup.lane_id() == 0u) {
-    counts.ptr()[peak] = found;
+    vecmem::device_vector<unsigned int> counts(counts_view);
+    counts[peak] = found;
   }
 }
 

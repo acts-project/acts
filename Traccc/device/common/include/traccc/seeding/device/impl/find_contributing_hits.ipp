@@ -80,19 +80,19 @@ template <typename subgroup_t>
 TRACCC_HOST_DEVICE inline void write_contributing_hits(
     global_index_t peak, const subgroup_t& subgroup,
     const contributing_hit_search& search,
-    vecmem::data::jagged_vector_view<global_index_t> hits_view) {
+    const vecmem::data::jagged_vector_view<global_index_t>& hits_view) {
   if (peak >= search.n_peaks) {
     return;
   }
-  vecmem::jagged_device_vector<global_index_t> hits(hits_view);
-  auto output = hits[peak];
-  const unsigned int count = output.capacity();
+  const auto output_view = hits_view.ptr()[peak];
+  const unsigned int count = output_view.capacity();
   if (count == 0u) {
     return;
   }
   if (count <= hits_per_peak_cache) {
-    const auto* const cached =
-        search.cached_hits + static_cast<std::size_t>(peak) * hits_per_peak_cache;
+    const vecmem::device_vector<const global_index_t> cached(
+        cached_hits_for_peak(search, peak));
+    vecmem::device_vector<global_index_t> output(output_view);
     for (unsigned int i = subgroup.lane_id(); i < count; i += subgroup.size()) {
       output[i] = cached[i];
     }
@@ -101,7 +101,7 @@ TRACCC_HOST_DEVICE inline void write_contributing_hits(
 
   // Replay only this peak in its wedge and write the full, ordered row.
   [[maybe_unused]] const auto found =
-      collect_wedge_hits(search, peak, subgroup, output.data(), count);
+      collect_wedge_hits(search, peak, subgroup, output_view);
   assert(found == count);
 }
 

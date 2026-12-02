@@ -191,14 +191,16 @@ constexpr unsigned int peaks_per_block =
     hit_search_threads / hough_subgroup::width;
 
 __global__ void build_wedge_hit_lists(
-    const unsigned long long* wedge_masks, unsigned int n_spacepoints,
-    device::global_index_t* wedge_hit_counts,
-    device::global_index_t* wedge_hit_ids) {
-  __shared__ unsigned int
-      subgroup_counts[wedge_list_threads / hough_subgroup::width];
+    vecmem::data::vector_view<const unsigned long long> wedge_masks,
+    vecmem::data::vector_view<device::global_index_t> wedge_hit_counts,
+    vecmem::data::vector_view<device::global_index_t> wedge_hit_ids) {
+  constexpr unsigned int subgroups = wedge_list_threads / hough_subgroup::width;
+  __shared__ unsigned int subgroup_counts[subgroups];
+  const vecmem::data::vector_view<unsigned int> subgroup_counts_view(
+      subgroups, subgroup_counts);
   device::build_wedge_hit_lists<wedge_list_threads>(
-      blockIdx.x, hough_subgroup{}, barrier{}, subgroup_counts, wedge_masks,
-      n_spacepoints, wedge_hit_counts, wedge_hit_ids);
+      blockIdx.x, hough_subgroup{}, barrier{}, subgroup_counts_view, wedge_masks,
+      wedge_hit_counts, wedge_hit_ids);
 }
 
 __global__ void count_and_cache_contributing_hits(
@@ -406,8 +408,8 @@ void hough_transform_seeding_algorithm::count_contributing_hits_kernel(
     kernels::build_wedge_hit_lists<<<payload.config.n_wedges,
                                      kernels::wedge_list_threads, 0,
                                      cuda_stream>>>(
-        payload.spacepoint_wedge_association.ptr(), search.n_spacepoints,
-        search.wedge_hit_counts, search.wedge_hit_ids);
+        payload.spacepoint_wedge_association, search.wedge_hit_counts,
+        search.wedge_hit_ids);
     TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
 
     const unsigned int n_blocks =
