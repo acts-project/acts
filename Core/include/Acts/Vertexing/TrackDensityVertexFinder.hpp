@@ -12,7 +12,7 @@
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/GaussianTrackDensity.hpp"
-#include "Acts/Vertexing/IVertexFinder.hpp"
+#include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
 
@@ -28,7 +28,7 @@ namespace Acts {
 /// of the maximum of all summed track density functions.
 ///
 /// Ref. (1): https://cds.cern.ch/record/2670380
-class TrackDensityVertexFinder final : public IVertexFinder {
+class TrackDensityVertexFinder final : public IVertexSeeder {
  public:
   /// @brief The Config struct
   struct Config {
@@ -42,13 +42,13 @@ class TrackDensityVertexFinder final : public IVertexFinder {
   /// @brief Function that finds single vertex candidate
   ///
   /// @param trackVector Input track collection
-  /// @param vertexingOptions Vertexing options
+  /// @param options Seeding options
   /// @param state State for fulfilling interfaces
   ///
   /// @return Vector of vertices, filled with a single
   ///         vertex (for consistent interfaces)
-  Result<std::vector<Vertex>> find(const std::vector<InputTrack>& trackVector,
-                                   const VertexingOptions& vertexingOptions,
+  Result<std::vector<Vertex>> seed(const std::vector<InputTrack>& trackVector,
+                                   const VertexSeedingOptions& options,
                                    IVertexFinder::State& state) const override;
 
   IVertexFinder::State makeState(

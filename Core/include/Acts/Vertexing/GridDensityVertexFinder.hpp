@@ -13,7 +13,7 @@
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/DummyVertexFitter.hpp"
 #include "Acts/Vertexing/GaussianGridTrackDensity.hpp"
-#include "Acts/Vertexing/IVertexFinder.hpp"
+#include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
 
@@ -28,7 +28,7 @@ namespace Acts {
 /// density vector) needs to be calculated. All track contributions along the
 /// beam axis (main density grid) a superimposed and the z-value of the bin
 /// with the highest track density is returned as a vertex candidate.
-class GridDensityVertexFinder final : public IVertexFinder {
+class GridDensityVertexFinder final : public IVertexSeeder {
  public:
   /// Type alias for main grid vector used in density calculations
   using MainGridVector = GaussianGridTrackDensity::MainGridVector;
@@ -96,16 +96,16 @@ class GridDensityVertexFinder final : public IVertexFinder {
   /// @brief Function that finds single vertex candidate
   ///
   /// @param trackVector Input track collection
-  /// @param vertexingOptions Vertexing options
+  /// @param options Seeding options
   /// @param anyState The state object to cache the density grid
   /// and density contributions of each track, to be used
   /// if cacheGridStateForTrackRemoval == true
   ///
   /// @return Vector of vertices, filled with a single
   ///         vertex (for consistent interfaces)
-  Result<std::vector<Vertex>> find(
+  Result<std::vector<Vertex>> seed(
       const std::vector<InputTrack>& trackVector,
-      const VertexingOptions& vertexingOptions,
+      const VertexSeedingOptions& options,
       IVertexFinder::State& anyState) const override;
 
   IVertexFinder::State makeState(

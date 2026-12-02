@@ -12,7 +12,7 @@
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/AdaptiveGridTrackDensity.hpp"
 #include "Acts/Vertexing/DummyVertexFitter.hpp"
-#include "Acts/Vertexing/IVertexFinder.hpp"
+#include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
 
@@ -29,7 +29,7 @@ namespace Acts {
 /// with the highest track density is returned as a vertex candidate.
 /// Unlike the GridDensityVertexFinder, this seeder implements an adaptive
 /// version where the density grid grows bigger with added tracks.
-class AdaptiveGridDensityVertexFinder final : public IVertexFinder {
+class AdaptiveGridDensityVertexFinder final : public IVertexSeeder {
  public:
   /// Type alias for the density map used in adaptive grid vertex finding
   using DensityMap = AdaptiveGridTrackDensity::DensityMap;
@@ -96,16 +96,16 @@ class AdaptiveGridDensityVertexFinder final : public IVertexFinder {
   /// @brief Function that finds single vertex candidate
   ///
   /// @param trackVector Input track collection
-  /// @param vertexingOptions Vertexing options
+  /// @param options Seeding options
   /// @param anyState The state object to cache the density grid
   /// and density contributions of each track, to be used
   /// if cacheGridStateForTrackRemoval == true
   ///
   /// @return Vector of vertices, filled with a single
   ///         vertex (for consistent interfaces)
-  Result<std::vector<Vertex>> find(
+  Result<std::vector<Vertex>> seed(
       const std::vector<InputTrack>& trackVector,
-      const VertexingOptions& vertexingOptions,
+      const VertexSeedingOptions& options,
       IVertexFinder::State& anyState) const override;
 
   IVertexFinder::State makeState(

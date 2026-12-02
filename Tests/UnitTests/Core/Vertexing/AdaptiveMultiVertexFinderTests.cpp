@@ -18,6 +18,7 @@
 #include "Acts/Propagator/EigenStepper.hpp"
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Utilities/AnnealingUtility.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/AdaptiveGridDensityVertexFinder.hpp"
 #include "Acts/Vertexing/AdaptiveMultiVertexFinder.hpp"
@@ -26,11 +27,13 @@
 #include "Acts/Vertexing/GridDensityVertexFinder.hpp"
 #include "Acts/Vertexing/HelicalTrackLinearizer.hpp"
 #include "Acts/Vertexing/IVertexFinder.hpp"
+#include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/ImpactPointEstimator.hpp"
 #include "Acts/Vertexing/TrackAtVertex.hpp"
 #include "Acts/Vertexing/TrackDensityVertexFinder.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
+#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
 #include "ActsTests/CommonHelpers/FloatComparisons.hpp"
 
 #include <array>
@@ -39,6 +42,7 @@
 #include <iostream>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <tuple>
@@ -64,15 +68,19 @@ const std::string toolString = "AMVF";
 
 class FixedVertexSeedFinder final : public IVertexFinder {
  public:
-  struct State {};
+  struct State {
+    std::optional<VertexingOptions> receivedOptions;
+    std::vector<InputTrack> removedTracks;
+  };
 
   explicit FixedVertexSeedFinder(std::vector<Vertex> seeds)
       : m_seeds(std::move(seeds)) {}
 
   Result<std::vector<Vertex>> find(
       const std::vector<InputTrack>& /*trackVector*/,
-      const VertexingOptions& /*vertexingOptions*/,
-      IVertexFinder::State& /*state*/) const override {
+      const VertexingOptions& options,
+      IVertexFinder::State& state) const override {
+    state.as<State>().receivedOptions = options;
     return m_seeds;
   }
 
@@ -82,14 +90,46 @@ class FixedVertexSeedFinder final : public IVertexFinder {
   }
 
   void setTracksToRemove(
-      IVertexFinder::State& /*state*/,
-      const std::vector<InputTrack>& /*removedTracks*/) const override {}
+      IVertexFinder::State& state,
+      const std::vector<InputTrack>& removedTracks) const override {
+    state.as<State>().removedTracks = removedTracks;
+  }
 
  private:
   std::vector<Vertex> m_seeds;
 };
 
 BOOST_AUTO_TEST_SUITE(VertexingSuite)
+
+BOOST_AUTO_TEST_CASE(legacy_seed_finder_adapter) {
+  auto legacy = std::make_shared<FixedVertexSeedFinder>(std::vector<Vertex>{});
+  auto seeder = detail::asVertexSeeder(legacy);
+  auto state = seeder->makeState(magFieldContext);
+  auto& received = state.as<FixedVertexSeedFinder::State>();
+  int trackId = 1;
+  std::vector<InputTrack> tracks{InputTrack{&trackId}};
+  seeder->setTracksToRemove(state, tracks);
+  BOOST_CHECK(received.removedTracks == tracks);
+
+  Vertex reference(Vector4(1., 2., 3., 4.));
+  reference.setFullCovariance(2. * SquareMatrix4::Identity());
+  for (bool useConstraint : {false, true}) {
+    VertexingOptions options(geoContext, magFieldContext, reference,
+                             useConstraint);
+    auto result = seeder->seed(tracks, detail::seedingOptions(options), state);
+    BOOST_REQUIRE(result.ok());
+    BOOST_CHECK(result->empty());
+    BOOST_REQUIRE(received.receivedOptions.has_value());
+    const auto& forwarded = *received.receivedOptions;
+    BOOST_CHECK(&forwarded.geoContext.get() == &geoContext);
+    BOOST_CHECK(&forwarded.magFieldContext.get() == &magFieldContext);
+    BOOST_CHECK_EQUAL(forwarded.useConstraintInFit, useConstraint);
+    BOOST_CHECK(forwarded.constraint.fullPosition() ==
+                reference.fullPosition());
+    BOOST_CHECK(forwarded.constraint.fullCovariance() ==
+                reference.fullCovariance());
+  }
+}
 
 /// @brief AMVF test with Gaussian seed finder
 BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_test) {
@@ -737,8 +777,10 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_removes_rejected_seed) {
 
   auto seedFinder = std::make_shared<FixedVertexSeedFinder>(std::move(seeds));
 
+  ACTS_PUSH_IGNORE_DEPRECATED()
   AdaptiveMultiVertexFinder::Config finderConfig(
       std::move(fitter), std::move(seedFinder), ipEst, bField);
+  ACTS_POP_IGNORE_DEPRECATED()
   finderConfig.extractParameters.connect<&InputTrack::extractParameters>();
   finderConfig.maxMergeVertexSignificance = 1e9;
   finderConfig.maxIterations = 1;

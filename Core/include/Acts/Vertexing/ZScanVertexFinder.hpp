@@ -13,7 +13,7 @@
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/FsmwMode1dFinder.hpp"
-#include "Acts/Vertexing/IVertexFinder.hpp"
+#include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/ImpactPointEstimator.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
@@ -29,7 +29,7 @@ namespace Acts {
 /// 2. If no constraint is given, returns (0,0, z0_mode) as vertex position
 /// 3. If vertex constraint is given with x=x_constr and y=y_constr,
 ///    the returned vertex position will be (x_constr, y_constr, z0_mode).
-class ZScanVertexFinder final : public IVertexFinder {
+class ZScanVertexFinder final : public IVertexSeeder {
  public:
   /// Configuration struct
   struct Config {
@@ -82,13 +82,13 @@ class ZScanVertexFinder final : public IVertexFinder {
   /// using a Half Sample Mode algorithm
   ///
   /// @param trackVector Input track collection
-  /// @param vertexingOptions Vertexing options
+  /// @param options Seeding options
   /// @param state State for fulfilling correct interface
   ///
   /// @return Vector of vertices, filled with a single
   ///         vertex (for consistent interfaces)
-  Result<std::vector<Vertex>> find(const std::vector<InputTrack>& trackVector,
-                                   const VertexingOptions& vertexingOptions,
+  Result<std::vector<Vertex>> seed(const std::vector<InputTrack>& trackVector,
+                                   const VertexSeedingOptions& options,
                                    IVertexFinder::State& state) const override;
 
   IVertexFinder::State makeState(

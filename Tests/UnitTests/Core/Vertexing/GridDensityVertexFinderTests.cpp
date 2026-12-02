@@ -93,7 +93,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_test) {
   std::shared_ptr<PerigeeSurface> perigeeSurface =
       Surface::makeShared<PerigeeSurface>(pos0);
 
-  VertexingOptions vertexingOptions(geoContext, magFieldContext);
+  VertexSeedingOptions options{geoContext, magFieldContext};
 
   using Finder1 = GridDensityVertexFinder;
   GaussianGridTrackDensity::Config gDensityConfig(100, mainGridSize,
@@ -158,12 +158,12 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_test) {
     inputTracks.emplace_back(&trk);
   }
 
-  auto res1 = finder1.find(inputTracks, vertexingOptions, state1);
+  auto res1 = finder1.seed(inputTracks, options, state1);
   if (!res1.ok()) {
     std::cout << res1.error().message() << std::endl;
   }
 
-  auto res2 = finder2.find(inputTracks, vertexingOptions, state2);
+  auto res2 = finder2.seed(inputTracks, options, state2);
   if (!res2.ok()) {
     std::cout << res2.error().message() << std::endl;
   }
@@ -209,7 +209,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
   std::shared_ptr<PerigeeSurface> perigeeSurface =
       Surface::makeShared<PerigeeSurface>(pos0);
 
-  VertexingOptions vertexingOptions(geoContext, magFieldContext);
+  VertexSeedingOptions options{geoContext, magFieldContext};
 
   using Finder1 = GridDensityVertexFinder;
   using GridDensity = GaussianGridTrackDensity;
@@ -283,7 +283,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
   double zResult1 = 0;
   double zResult2 = 0;
 
-  auto res1 = finder1.find(inputTracks, vertexingOptions, state1);
+  auto res1 = finder1.seed(inputTracks, options, state1);
   if (!res1.ok()) {
     std::cout << res1.error().message() << std::endl;
   }
@@ -298,7 +298,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
     zResult1 = result[eZ];
   }
 
-  auto res2 = finder2.find(inputTracks, vertexingOptions, state2);
+  auto res2 = finder2.seed(inputTracks, options, state2);
   if (!res2.ok()) {
     std::cout << res2.error().message() << std::endl;
   }
@@ -324,10 +324,10 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
     trkCount++;
   }
 
-  state1.as<Finder1::State>().tracksToRemove = removedTracks;
-  state2.as<Finder2::State>().tracksToRemove = removedTracks;
+  finder1.setTracksToRemove(state1, removedTracks);
+  finder2.setTracksToRemove(state2, removedTracks);
 
-  auto res3 = finder1.find(inputTracks, vertexingOptions, state1);
+  auto res3 = finder1.seed(inputTracks, options, state1);
   if (!res3.ok()) {
     std::cout << res3.error().message() << std::endl;
   }
@@ -343,7 +343,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
     zResult1 = result[eZ];
   }
 
-  auto res4 = finder2.find(inputTracks, vertexingOptions, state2);
+  auto res4 = finder2.seed(inputTracks, options, state2);
   if (!res4.ok()) {
     std::cout << res4.error().message() << std::endl;
   }
@@ -378,10 +378,10 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_seed_width_test) {
   std::shared_ptr<PerigeeSurface> perigeeSurface =
       Surface::makeShared<PerigeeSurface>(pos0);
 
-  VertexingOptions vertexingOptions(geoContext, magFieldContext);
+  VertexSeedingOptions options{geoContext, magFieldContext};
   Vertex constraintVtx;
   constraintVtx.setCovariance(SquareMatrix3::Identity());
-  vertexingOptions.constraint = constraintVtx;
+  options.reference = &constraintVtx;
 
   using Finder1 = GridDensityVertexFinder;
   GaussianGridTrackDensity::Config gDensityConfig(100, mainGridSize,
@@ -447,7 +447,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_seed_width_test) {
   }
 
   // Test finder 1
-  auto res1 = finder1.find(inputTracks, vertexingOptions, state1);
+  auto res1 = finder1.seed(inputTracks, options, state1);
   if (!res1.ok()) {
     std::cout << res1.error().message() << std::endl;
   }
@@ -465,7 +465,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_seed_width_test) {
   }
 
   // Test finder 2
-  auto res2 = finder2.find(inputTracks, vertexingOptions, state2);
+  auto res2 = finder2.seed(inputTracks, options, state2);
   if (!res2.ok()) {
     std::cout << res2.error().message() << std::endl;
   }

@@ -9,10 +9,9 @@
 #include "Acts/Vertexing/AdaptiveGridDensityVertexFinder.hpp"
 
 Acts::Result<std::vector<Acts::Vertex>>
-Acts::AdaptiveGridDensityVertexFinder::find(
+Acts::AdaptiveGridDensityVertexFinder::seed(
     const std::vector<InputTrack>& trackVector,
-    const VertexingOptions& vertexingOptions,
-    IVertexFinder::State& anyState) const {
+    const VertexSeedingOptions& options, IVertexFinder::State& anyState) const {
   auto& state = anyState.as<State>();
   // Remove density contributions from tracks removed from track collection
   if (m_cfg.cacheGridStateForTrackRemoval && state.isInitialized &&
@@ -78,12 +77,12 @@ Acts::AdaptiveGridDensityVertexFinder::find(
   }
 
   // Construct output vertex, t will be 0 if temporalTrkGridSize == 1
-  Vector4 seedPos =
-      vertexingOptions.constraint.fullPosition() + Vector4(0., 0., z, t);
+  const Vertex& reference = options.referenceOrOrigin();
+  Vector4 seedPos = reference.fullPosition() + Vector4(0., 0., z, t);
 
   Vertex returnVertex = Vertex(seedPos);
 
-  SquareMatrix4 seedCov = vertexingOptions.constraint.fullCovariance();
+  SquareMatrix4 seedCov = reference.fullCovariance();
 
   if (zWidth != 0.) {
     // Use z-constraint from seed width

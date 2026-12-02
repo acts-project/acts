@@ -9,7 +9,9 @@
 #include "Acts/Vertexing/IterativeVertexFinder.hpp"
 
 #include "Acts/Surfaces/PerigeeSurface.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Vertexing/VertexingError.hpp"
+#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
 
 namespace {
 
@@ -27,15 +29,19 @@ Acts::Result<Acts::Vertex> fitVertex(
 
 }  // namespace
 
+ACTS_PUSH_IGNORE_DEPRECATED()
 Acts::IterativeVertexFinder::Config::Config(
     FullBilloirVertexFitter fitter, std::shared_ptr<IVertexFinder> sfinder,
     ImpactPointEstimator est)
     : Config(std::make_shared<FullBilloirVertexFitter>(std::move(fitter)),
              std::move(sfinder), std::move(est)) {}
+ACTS_POP_IGNORE_DEPRECATED()
 
 Acts::IterativeVertexFinder::IterativeVertexFinder(
     Config cfg, std::unique_ptr<const Logger> logger)
-    : m_cfg(std::move(cfg)), m_logger(std::move(logger)) {
+    : m_cfg(std::move(cfg)),
+      m_seeder(detail::asVertexSeeder(m_cfg.seedFinder)),
+      m_logger(std::move(logger)) {
   if (!m_cfg.vertexFitter) {
     throw std::invalid_argument(
         "IterativeVertexFinder: No vertex fitter provided.");
@@ -54,7 +60,7 @@ Acts::IterativeVertexFinder::IterativeVertexFinder(
         "No track linearizer provided.");
   }
 
-  if (!m_cfg.seedFinder) {
+  if (!m_seeder) {
     throw std::invalid_argument(
         "IterativeVertexFinder: "
         "No seed finder provided.");
@@ -225,8 +231,9 @@ auto Acts::IterativeVertexFinder::getVertexSeed(
     State& state, const std::vector<InputTrack>& seedTracks,
     const VertexingOptions& vertexingOptions) const
     -> Result<std::optional<Vertex>> {
-  auto finderState = m_cfg.seedFinder->makeState(state.magContext);
-  auto res = m_cfg.seedFinder->find(seedTracks, vertexingOptions, finderState);
+  auto finderState = m_seeder->makeState(state.magContext);
+  auto res = m_seeder->seed(
+      seedTracks, detail::seedingOptions(vertexingOptions), finderState);
 
   if (!res.ok()) {
     ACTS_ERROR("Internal seeding error. Number of input tracks: "

@@ -8,9 +8,9 @@
 
 #include "Acts/Vertexing/TrackDensityVertexFinder.hpp"
 
-Acts::Result<std::vector<Acts::Vertex>> Acts::TrackDensityVertexFinder::find(
+Acts::Result<std::vector<Acts::Vertex>> Acts::TrackDensityVertexFinder::seed(
     const std::vector<InputTrack>& trackVector,
-    const VertexingOptions& vertexingOptions,
+    const VertexSeedingOptions& options,
     IVertexFinder::State& /*state*/) const {
   GaussianTrackDensity::State densityState(trackVector.size());
 
@@ -30,12 +30,12 @@ Acts::Result<std::vector<Acts::Vertex>> Acts::TrackDensityVertexFinder::find(
 
   // Calculate seed position
   // Note: constraint position is (0,0,0) if no constraint provided
-  Vector4 seedPos =
-      vertexingOptions.constraint.fullPosition() + Vector4(0., 0., z, 0.);
+  const Vertex& reference = options.referenceOrOrigin();
+  Vector4 seedPos = reference.fullPosition() + Vector4(0., 0., z, 0.);
 
   Vertex returnVertex = Vertex(seedPos);
 
-  SquareMatrix4 seedCov = vertexingOptions.constraint.fullCovariance();
+  SquareMatrix4 seedCov = reference.fullCovariance();
 
   // Check if a constraint is provided and set the new z position constraint
   if (seedCov != SquareMatrix4::Zero() && std::isnormal(zAndWidth.second)) {

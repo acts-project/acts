@@ -21,6 +21,7 @@
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Surfaces/PerigeeSurface.hpp"
 #include "Acts/Surfaces/Surface.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/FullBilloirVertexFitter.hpp"
 #include "Acts/Vertexing/HelicalTrackLinearizer.hpp"
@@ -167,10 +168,10 @@ BOOST_AUTO_TEST_CASE(zscan_finder_test) {
 
     VertexFinder finder(cfg);
 
-    VertexingOptions vertexingOptions(geoContext, magFieldContext);
+    VertexSeedingOptions options{geoContext, magFieldContext};
 
     auto state = finder.makeState(magFieldContext);
-    auto res = finder.find(inputTracks, vertexingOptions, state);
+    auto res = finder.seed(inputTracks, options, state);
 
     BOOST_CHECK(res.ok());
 
@@ -291,9 +292,9 @@ BOOST_AUTO_TEST_CASE(zscan_finder_usertrack_test) {
     VertexFinder finder(cfg);
     auto state = finder.makeState(magFieldContext);
 
-    VertexingOptions vertexingOptions(geoContext, magFieldContext);
+    VertexSeedingOptions options{geoContext, magFieldContext};
 
-    auto res = finder.find(inputTracks, vertexingOptions, state);
+    auto res = finder.seed(inputTracks, options, state);
 
     BOOST_CHECK(res.ok());
 
@@ -307,6 +308,61 @@ BOOST_AUTO_TEST_CASE(zscan_finder_usertrack_test) {
       CHECK_CLOSE_ABS(result[eZ], z, 1_mm);
     }
   }
+}
+
+BOOST_AUTO_TEST_CASE(zscan_reference_policy) {
+  // A straight track rises by one millimetre in z per millimetre in x.
+  // Moving the perigee reference from x=0 to x=10 therefore changes its z
+  // coordinate from 2 to 12, independently of any track weighting.
+  auto field = std::make_shared<ConstantBField>(Vector3::Zero());
+  auto propagator = std::make_shared<Propagator>(EigenStepper<>(field));
+  ImpactPointEstimator estimator(
+      ImpactPointEstimator::Config(field, propagator));
+  ZScanVertexFinder::Config cfg(estimator);
+  cfg.extractParameters.connect<&InputTrack::extractParameters>();
+  cfg.useLogPt = false;
+
+  auto surface = Surface::makeShared<PerigeeSurface>(Vector3::Zero());
+  BoundVector parameters = BoundVector::Zero();
+  parameters[eBoundLoc0] = 5_mm;
+  parameters[eBoundLoc1] = 2_mm;
+  parameters[eBoundDir0] = 0.;
+  parameters[eBoundDir1] = std::numbers::pi / 4.;
+  parameters[eBoundQOverP] = 1. / 1_GeV;
+  BoundTrackParameters track(surface, parameters,
+                             BoundMatrix::Identity() * 1e-6,
+                             ParticleHypothesis::pion());
+  std::vector<InputTrack> tracks{InputTrack{&track}};
+
+  Vertex reference(Vector4(10_mm, 5_mm, 6_mm, 3_ns));
+  reference.setFullCovariance(SquareMatrix4::Identity());
+  cfg.disableAllWeights = true;
+  ZScanVertexFinder finder(cfg);
+  auto state = finder.makeState(magFieldContext);
+  VertexSeedingOptions options{geoContext, magFieldContext, &reference};
+  auto native = finder.seed(tracks, options, state);
+  BOOST_REQUIRE(native.ok());
+  BOOST_REQUIRE_EQUAL(native->size(), 1u);
+  CHECK_CLOSE_ABS(native->front().fullPosition(),
+                  Vector4(10_mm, 5_mm, 12_mm, 3_ns), 1e-5_mm);
+
+  for (bool useIP : {false, true}) {
+    VertexingOptions legacy(geoContext, magFieldContext, reference, useIP);
+    ACTS_PUSH_IGNORE_DEPRECATED()
+    auto result = finder.find(tracks, legacy, state);
+    ACTS_POP_IGNORE_DEPRECATED()
+    BOOST_REQUIRE(result.ok());
+    BOOST_REQUIRE_EQUAL(result->size(), 1u);
+    CHECK_CLOSE_ABS(result->front().fullPosition(),
+                    Vector4(10_mm, 5_mm, useIP ? 12_mm : 2_mm, 3_ns), 1e-5_mm);
+  }
+
+  options.reference = nullptr;
+  auto absent = finder.seed(tracks, options, state);
+  BOOST_REQUIRE(absent.ok());
+  BOOST_REQUIRE_EQUAL(absent->size(), 1u);
+  CHECK_CLOSE_ABS(absent->front().fullPosition(), Vector4(0., 0., 2_mm, 0.),
+                  1e-5_mm);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

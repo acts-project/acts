@@ -11,6 +11,7 @@
 #include "Acts/Utilities/AlgebraHelpers.hpp"
 #include "Acts/Vertexing/IVertexFinder.hpp"
 #include "Acts/Vertexing/VertexingError.hpp"
+#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
 
 #include <algorithm>
 
@@ -163,14 +164,13 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::doSeeding(
     const VertexingOptions& vertexingOptions,
     IVertexFinder::State& seedFinderState,
     const std::vector<InputTrack>& removedSeedTracks) const {
-  VertexingOptions seedOptions = vertexingOptions;
-  seedOptions.constraint = currentConstraint;
+  auto seedOptions = detail::seedingOptions(vertexingOptions);
+  seedOptions.reference = &currentConstraint;
 
-  m_cfg.seedFinder->setTracksToRemove(seedFinderState, removedSeedTracks);
+  m_seeder->setTracksToRemove(seedFinderState, removedSeedTracks);
 
   // Run seed finder
-  auto seedResult =
-      m_cfg.seedFinder->find(trackVector, seedOptions, seedFinderState);
+  auto seedResult = m_seeder->seed(trackVector, seedOptions, seedFinderState);
 
   if (!seedResult.ok()) {
     return seedResult.error();
@@ -181,8 +181,8 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::doSeeding(
 
   for (auto& seedVertex : seedVector) {
     // Update constraints according to seed vertex
-    setConstraintAfterSeeding(currentConstraint, seedOptions.useConstraintInFit,
-                              seedVertex);
+    setConstraintAfterSeeding(currentConstraint,
+                              vertexingOptions.useConstraintInFit, seedVertex);
   }
 
   return std::move(seedVector);

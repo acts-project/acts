@@ -1,0 +1,53 @@
+// This file is part of the ACTS project.
+//
+// Copyright (C) 2016 CERN for the benefit of the ACTS project
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#pragma once
+
+#include "Acts/Vertexing/IVertexFinder.hpp"
+
+#include <optional>
+
+namespace Acts {
+
+/// Borrowed inputs for one synchronous seeding call.
+struct VertexSeedingOptions {
+  /// Geometry context for track positions and propagation.
+  const GeometryContext& geoContext;
+  /// Magnetic field context for propagation.
+  const MagneticFieldContext& magFieldContext;
+  /// Optional reference position and covariance for seed finding.
+  const Vertex* reference = nullptr;
+  /// Override whether to calculate impact parameters relative to the reference.
+  /// Without an override the seeder uses its own policy.
+  std::optional<bool> useReferenceForImpactParameters = std::nullopt;
+
+  /// @return The reference, or an origin vertex with zero covariance.
+  const Vertex& referenceOrOrigin() const;
+};
+
+/// Produces candidate vertices from tracks and an optional seeding reference.
+/// Inheritance preserves existing finder calls during migration. Once the
+/// legacy seeder API is retired, this interface can stand on its own.
+class IVertexSeeder : public IVertexFinder {
+ public:
+  /// @param tracks Input track collection.
+  /// @param options Seeding contexts, reference and impact parameter policy.
+  /// @param state State created by this seeder's makeState().
+  /// @return Ordered seed candidates, possibly empty, or a seeding error.
+  virtual Result<std::vector<Vertex>> seed(
+      const std::vector<InputTrack>& tracks,
+      const VertexSeedingOptions& options, State& state) const = 0;
+
+  /// @deprecated Call seed() with VertexSeedingOptions.
+  [[deprecated("Call seed() with VertexSeedingOptions")]]
+  Result<std::vector<Vertex>> find(const std::vector<InputTrack>& tracks,
+                                   const VertexingOptions& options,
+                                   State& state) const final;
+};
+
+}  // namespace Acts

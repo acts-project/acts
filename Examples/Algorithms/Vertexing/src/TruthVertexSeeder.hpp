@@ -9,7 +9,7 @@
 #pragma once
 
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
-#include "Acts/Vertexing/IVertexFinder.hpp"
+#include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/TrackAtVertex.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
 #include "ActsExamples/EventData/SimVertex.hpp"
@@ -17,7 +17,7 @@
 
 namespace ActsExamples {
 
-class TruthVertexSeeder final : public Acts::IVertexFinder {
+class TruthVertexSeeder final : public Acts::IVertexSeeder {
  public:
   struct Config {
     bool useXY = false;
@@ -33,9 +33,9 @@ class TruthVertexSeeder final : public Acts::IVertexFinder {
 
   explicit TruthVertexSeeder(const Config& cfg);
 
-  Acts::Result<VertexContainer> find(
+  Acts::Result<VertexContainer> seed(
       const std::vector<Acts::InputTrack>& trackVector,
-      const Acts::VertexingOptions& vertexingOptions,
+      const Acts::VertexSeedingOptions& options,
       IVertexFinder::State& state) const final;
 
   IVertexFinder::State makeState(

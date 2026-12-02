@@ -18,10 +18,11 @@ Acts::ZScanVertexFinder::ZScanVertexFinder(const Config& cfg,
   }
 }
 
-Acts::Result<std::vector<Acts::Vertex>> Acts::ZScanVertexFinder::find(
+Acts::Result<std::vector<Acts::Vertex>> Acts::ZScanVertexFinder::seed(
     const std::vector<InputTrack>& trackVector,
-    const VertexingOptions& vertexingOptions,
+    const VertexSeedingOptions& options,
     IVertexFinder::State& /*state*/) const {
+  const Vertex& reference = options.referenceOrOrigin();
   double ZResult = 0.;
   // Prepare the vector of points, on which the 3d mode has later to be
   // calculated
@@ -33,11 +34,10 @@ Acts::Result<std::vector<Acts::Vertex>> Acts::ZScanVertexFinder::find(
 
     std::pair<double, double> z0AndWeight;
     ImpactParametersAndSigma ipas;
-    if (vertexingOptions.useConstraintInFit &&
-        vertexingOptions.constraint.covariance()(0, 0) != 0) {
+    if (options.useReferenceForImpactParameters.value_or(true) &&
+        reference.covariance()(0, 0) != 0) {
       auto estRes = m_cfg.ipEstimator.getImpactParameters(
-          params, vertexingOptions.constraint, vertexingOptions.geoContext,
-          vertexingOptions.magFieldContext);
+          params, reference, options.geoContext, options.magFieldContext);
       if (estRes.ok()) {
         ipas = *estRes;
       } else {
@@ -47,7 +47,7 @@ Acts::Result<std::vector<Acts::Vertex>> Acts::ZScanVertexFinder::find(
 
     if (ipas.sigmaD0 > 0) {
       // calculate z0
-      z0AndWeight.first = ipas.z0 + vertexingOptions.constraint.position().z();
+      z0AndWeight.first = ipas.z0 + reference.position().z();
 
       // calculate chi2 of IP
       double chi2IP = std::pow(ipas.d0 / ipas.sigmaD0, 2);
@@ -68,7 +68,7 @@ Acts::Result<std::vector<Acts::Vertex>> Acts::ZScanVertexFinder::find(
           "Unable to compute IP significance. "
           "Setting IP weight to 1.");
 
-      z0AndWeight.first = params.position(vertexingOptions.geoContext)[eZ];
+      z0AndWeight.first = params.position(options.geoContext)[eZ];
       z0AndWeight.second = 1.;
     }
 
@@ -102,9 +102,8 @@ Acts::Result<std::vector<Acts::Vertex>> Acts::ZScanVertexFinder::find(
   }
 
   // constraint x()/y() equals 0 if no constraint
-  Vector4 output(vertexingOptions.constraint.position().x(),
-                 vertexingOptions.constraint.position().y(), ZResult,
-                 vertexingOptions.constraint.time());
+  Vector4 output(reference.position().x(), reference.position().y(), ZResult,
+                 reference.time());
   Vertex vtxResult = Vertex(output);
 
   return std::vector<Vertex>{vtxResult};

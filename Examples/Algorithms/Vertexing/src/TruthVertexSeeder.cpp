@@ -12,9 +12,9 @@ namespace ActsExamples {
 
 TruthVertexSeeder::TruthVertexSeeder(const Config &cfg) : m_cfg(cfg) {}
 
-Acts::Result<VertexContainer> TruthVertexSeeder::find(
+Acts::Result<VertexContainer> TruthVertexSeeder::seed(
     const std::vector<Acts::InputTrack> & /*trackVector*/,
-    const Acts::VertexingOptions &vertexingOptions,
+    const Acts::VertexSeedingOptions &options,
     Acts::IVertexFinder::State &anyState) const {
   auto &state = anyState.template as<State>();
 
@@ -41,7 +41,7 @@ Acts::Result<VertexContainer> TruthVertexSeeder::find(
       converted.setTime(truthVertex.time());
     }
 
-    Acts::SquareMatrix4 seedCov = vertexingOptions.constraint.fullCovariance();
+    Acts::SquareMatrix4 seedCov = options.referenceOrOrigin().fullCovariance();
     converted.setFullCovariance(seedCov);
 
     seeds.push_back(converted);
