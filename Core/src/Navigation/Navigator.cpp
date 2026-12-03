@@ -640,13 +640,10 @@ NavigationTarget Navigator::getNextTargetGen3(State& state,
     checkVolumeExit(state, position, direction);
     if (state.backtrack == ePending) {
       ACTS_VERBOSE(volInfo(state) << "Left the volume, step back onto "
-                                  << state.backtrackTarget);
+                                  << state.navCandidate());
       state.backtrack = eActive;
       ++state.statistics.nPortalBacktracks;
-      state.stream.reset();
-      state.stream.addPortalCandidate(state.backtrackTarget.portal());
-      state.stream.currentCandidate() = state.backtrackTarget;
-      return state.backtrackTarget;
+      return state.navCandidate();
     }
   }
 
@@ -722,24 +719,28 @@ NavigationTarget Navigator::tryGetNextTarget(State& state,
   }
 }
 
-bool Navigator::resolveVolumeExit(State& state, const Vector3& position,
-                                  const Vector3& direction) const {
-  state.exitCheckHasPrevious = true;
-  state.exitCheckPosition = position;
-  if (state.currentVolume->inside(state.options.geoContext, position,
-                                  2 * state.options.surfaceTolerance)) {
-    return false;
+bool Navigator::resolveVolumeExit(
+    State& state, const INavigationPolicy::VolumeExitArguments& args) const {
+  NavigationTarget exit = NavigationTarget::None();
+  if (state.exitCheckPolicy != nullptr) {
+    if (!state.exitCheckPolicy->checkVolumeExit(state.options.geoContext, args,
+                                                exit, logger())) {
+      return false;
+    }
+  } else {
+    exit = findVolumeExitGeneric(state, args.position, args.direction);
+    if (exit.isNone()) {
+      return false;
+    }
   }
-  state.backtrackTarget = findVolumeExitGeneric(state, position, direction);
-  return !state.backtrackTarget.isNone() && startBacktrack(state);
-}
-
-bool Navigator::startBacktrack(State& state) const {
-  // Converging onto the portal the candidates target already
+  // The staged candidate may already be converging on this portal.
   if (state.stream.isValid() && state.navCandidate().isPortalTarget() &&
-      &state.navCandidate().portal() == &state.backtrackTarget.portal()) {
+      &state.navCandidate().portal() == &exit.portal()) {
     return false;
   }
+  state.stream.reset();
+  state.stream.addPortalCandidate(exit.portal());
+  state.stream.currentCandidate() = exit;
   state.backtrack = State::Backtrack::ePending;
   return true;
 }

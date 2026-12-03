@@ -313,8 +313,6 @@ class Navigator final {
     enum class Backtrack { eIdle, ePending, eActive, eFailed };
     /// Backtracking in the current volume
     Backtrack backtrack = Backtrack::eIdle;
-    /// The portal to step back onto, while pending
-    NavigationTarget backtrackTarget = NavigationTarget::None();
   };
 
   /// Constructor with configuration object
@@ -504,39 +502,23 @@ class Navigator final {
         (state.exitCheckHasPrevious && position == state.exitCheckPosition)) {
       return false;
     }
-    if (state.exitCheckPolicy == nullptr) {
-      return resolveVolumeExit(state, position, direction);
-    }
-    const INavigationPolicy::VolumeExitArguments args{
-        .position = position,
-        .direction = direction,
-        .previousPosition =
-            state.exitCheckHasPrevious ? &state.exitCheckPosition : nullptr,
-        // A position on a portal is off the volume by up to the surface
-        // tolerance
-        .tolerance = 2 * state.options.surfaceTolerance};
-    const bool exited = state.exitCheckPolicy->checkVolumeExit(
-        state.options.geoContext, args, state.backtrackTarget, logger());
+    const Vector3* previous =
+        state.exitCheckHasPrevious ? &state.exitCheckPosition : nullptr;
+    const double tolerance = 2 * state.options.surfaceTolerance;
+    const bool needsCheck =
+        state.exitCheckPolicy == nullptr ||
+        state.exitCheckPolicy->mayHaveExited(position, previous, tolerance);
+    const bool exited =
+        needsCheck &&
+        resolveVolumeExit(state, {position, direction, previous, tolerance});
     state.exitCheckHasPrevious = true;
     state.exitCheckPosition = position;
-    return exited && startBacktrack(state);
+    return exited;
   }
 
-  /// @brief Check if the last step left a volume whose policy does not
-  ///
-  /// @param state The navigation state
-  /// @param position The current position
-  /// @param direction The current direction
-  /// @return True if the last step left the volume
-  bool resolveVolumeExit(State& state, const Vector3& position,
-                         const Vector3& direction) const;
-
-  /// @brief Step back onto @c State::backtrackTarget, unless the candidates
-  /// target it already
-  ///
-  /// @param state The navigation state
-  /// @return True if stepping back is pending
-  bool startBacktrack(State& state) const;
+  /// Resolve a possible exit and stage its portal in the navigation stream.
+  bool resolveVolumeExit(
+      State& state, const INavigationPolicy::VolumeExitArguments& args) const;
 
   /// @brief Find the portal the position left the current volume through,
   /// for any volume

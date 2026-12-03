@@ -93,6 +93,10 @@ class CylinderNavigationPolicy final : public INavigationPolicy {
   /// @param delegate is the navigation delegate
   void connect(NavigationDelegate& delegate) const override;
 
+  /// @copydoc INavigationPolicy::mayHaveExited
+  bool mayHaveExited(const Vector3& position, const Vector3* previousPosition,
+                     double tolerance) const override;
+
   /// Check if the last step left the cylinder
   ///
   /// A position beyond a face left through the portal behind it. A step that
