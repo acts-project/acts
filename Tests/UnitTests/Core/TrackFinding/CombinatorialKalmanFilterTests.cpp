@@ -429,6 +429,64 @@ BOOST_AUTO_TEST_CASE(PathLengthGrowsAfterBranchSwitch) {
   }
 }
 
+/// Following the unexplored branches one by one must find the same tracks as
+/// the exhaustive search
+BOOST_AUTO_TEST_CASE(FollowBranchesOneByOne) {
+  Fixture f(0_T);
+
+  auto options = f.makeCkfOptions();
+  options.propagatorPlainOptions.maxSteps = 100000;
+
+  MeasurementSelector measSel{MeasurementSelector::Config{
+      {GeometryIdentifier(), {{}, {std::numeric_limits<double>::max()}, {2u}}},
+  }};
+
+  Fixture::TestSourceLinkAccessor slAccessor;
+  slAccessor.container = &f.sourceLinks;
+
+  auto trackStateCreator = makeTrackStateCreator(slAccessor, measSel);
+
+  options.extensions.createTrackStates
+      .template connect<&decltype(trackStateCreator)::createTrackStates>(
+          &trackStateCreator);
+
+  TrackContainer tcAll{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  auto all = f.ckf.findTracks(f.startParameters.front(), options, tcAll);
+  BOOST_REQUIRE(all.ok());
+  BOOST_REQUIRE_GT(all->size(), 1u);
+
+  TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  std::vector<TrackContainer::TrackProxy> tracks;
+  std::vector<TrackContainer::TrackProxy> pending;
+  auto path =
+      f.ckf.findTrack(f.startParameters.front(), options, tc, tc.makeTrack());
+  BOOST_REQUIRE(path.ok());
+  // one measurement per surface is left for later
+  BOOST_CHECK_EQUAL(path->branches.size(), f.detector.numMeasurements);
+
+  while (true) {
+    BOOST_REQUIRE(path.ok());
+    if (path->track.has_value()) {
+      tracks.push_back(*path->track);
+    }
+    pending.insert(pending.end(), path->branches.begin(), path->branches.end());
+    if (pending.empty()) {
+      break;
+    }
+    const auto branch = pending.back();
+    pending.pop_back();
+    path = f.ckf.findTrack(branch, options, tc);
+  }
+
+  BOOST_REQUIRE_EQUAL(tracks.size(), all->size());
+  for (std::size_t i = 0; i < tracks.size(); ++i) {
+    BOOST_CHECK_EQUAL(tracks[i].nMeasurements(), (*all)[i].nMeasurements());
+    BOOST_CHECK_EQUAL(tracks[i].chi2(), (*all)[i].chi2());
+    BOOST_CHECK_EQUAL(tracks[i].outermostTrackState().filtered(),
+                      (*all)[i].outermostTrackState().filtered());
+  }
+}
+
 /// Creates one track state which is neither a measurement nor an outlier
 struct HoleTrackStateCreator {
   Result<CkfTypes::BranchVector<TrackIndexType>> createTrackStates(
