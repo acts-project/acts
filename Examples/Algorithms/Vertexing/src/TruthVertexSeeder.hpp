@@ -33,9 +33,15 @@ class TruthVertexSeeder final : public Acts::IVertexSeeder {
 
   explicit TruthVertexSeeder(const Config& cfg);
 
-  Acts::Result<VertexContainer> seed(
+  Acts::Result<std::vector<Acts::VertexSeed>> seed(
       const std::vector<Acts::InputTrack>& trackVector,
       const Acts::VertexSeedingOptions& options,
+      IVertexFinder::State& state) const final;
+
+  [[deprecated("Call seed() with VertexSeedingOptions")]]
+  Acts::Result<VertexContainer> find(
+      const std::vector<Acts::InputTrack>& tracks,
+      const Acts::VertexingOptions& options,
       IVertexFinder::State& state) const final;
 
   IVertexFinder::State makeState(

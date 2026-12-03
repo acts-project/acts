@@ -17,7 +17,6 @@
 #include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/ImpactPointEstimator.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
-#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
 
 #include <concepts>
 
@@ -194,7 +193,7 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
       Config cfg, std::unique_ptr<const Logger> logger = getDefaultLogger(
                       "AdaptiveMultiVertexFinder", Logging::INFO))
       : m_cfg(std::move(cfg)),
-        m_seeder(detail::asVertexSeeder(m_cfg.seedFinder)),
+        m_seeder(dynamic_cast<const IVertexSeeder*>(m_cfg.seedFinder.get())),
         m_logger(std::move(logger)) {
     if (!m_cfg.extractParameters.connected()) {
       throw std::invalid_argument(
@@ -203,7 +202,7 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
           "from InputTrack provided.");
     }
 
-    if (!m_seeder) {
+    if (!m_cfg.seedFinder) {
       throw std::invalid_argument(
           "AdaptiveMultiVertexFinder: "
           "No vertex fitter provided.");
@@ -226,7 +225,7 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
   IVertexFinder::State makeState(
       const Acts::MagneticFieldContext& mctx) const override {
     return IVertexFinder::State{
-        State{mctx, IVertexFinder::State{m_seeder->makeState(mctx)}}};
+        State{mctx, IVertexFinder::State{m_cfg.seedFinder->makeState(mctx)}}};
   }
 
   void setTracksToRemove(
@@ -239,8 +238,8 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
   /// Configuration object
   Config m_cfg;
 
-  /// Seeder selected at finder construction.
-  std::shared_ptr<const IVertexSeeder> m_seeder;
+  /// Native seeder, or null for a legacy finder-only implementation.
+  const IVertexSeeder* m_seeder;
 
   /// Logging instance
   std::unique_ptr<const Logger> m_logger;

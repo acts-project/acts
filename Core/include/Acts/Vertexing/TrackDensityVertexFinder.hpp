@@ -47,9 +47,10 @@ class TrackDensityVertexFinder final : public IVertexSeeder {
   ///
   /// @return Vector of vertices, filled with a single
   ///         vertex (for consistent interfaces)
-  Result<std::vector<Vertex>> seed(const std::vector<InputTrack>& trackVector,
-                                   const VertexSeedingOptions& options,
-                                   IVertexFinder::State& state) const override;
+  Result<std::vector<VertexSeed>> seed(
+      const std::vector<InputTrack>& trackVector,
+      const VertexSeedingOptions& options,
+      IVertexFinder::State& state) const override;
 
   IVertexFinder::State makeState(
       const Acts::MagneticFieldContext& /*mctx*/) const override {

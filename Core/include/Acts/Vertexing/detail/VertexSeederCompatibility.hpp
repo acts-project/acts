@@ -10,15 +10,14 @@
 
 #include "Acts/Vertexing/IVertexSeeder.hpp"
 
-#include <memory>
-
 namespace Acts::detail {
 
-/// Project legacy options onto the inputs used by native seeders.
+/// @param options Legacy finder options which outlive the returned view.
+/// @return Seeding contexts and the legacy reference.
 VertexSeedingOptions seedingOptions(const VertexingOptions& options);
 
-/// Recover the native seeder, or adapt a finder-only implementation.
-std::shared_ptr<const IVertexSeeder> asVertexSeeder(
-    std::shared_ptr<const IVertexFinder> finder);
+/// @param seeds Candidates returned by a native seeder.
+/// @return Full vertices for the legacy finder entry point, in candidate order.
+std::vector<Vertex> seedVertices(const std::vector<VertexSeed>& seeds);
 
 }  // namespace Acts::detail

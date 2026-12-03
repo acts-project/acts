@@ -110,8 +110,8 @@ BOOST_AUTO_TEST_CASE(track_density_finder_test) {
   if (res1.ok() && res2.ok()) {
     BOOST_CHECK(!(*res1).empty());
     BOOST_CHECK(!(*res2).empty());
-    Vector3 result1 = (*res1).back().position();
-    Vector3 result2 = (*res2).back().position();
+    Vector3 result1 = (*res1).back().position.head<3>();
+    Vector3 result2 = (*res2).back().position.head<3>();
     BOOST_CHECK_EQUAL(result1, result2);
   }
 }
@@ -182,7 +182,7 @@ BOOST_AUTO_TEST_CASE(track_density_finder_constr_test) {
 
   if (res.ok()) {
     BOOST_CHECK(!(*res).empty());
-    Vector3 result = (*res).back().position();
+    Vector3 result = (*res).back().position.head<3>();
 
     BOOST_CHECK_EQUAL(result[eX], constraintPos[eX]);
     BOOST_CHECK_EQUAL(result[eY], constraintPos[eY]);
@@ -273,7 +273,7 @@ BOOST_AUTO_TEST_CASE(track_density_finder_random_test) {
 
   if (res3.ok()) {
     BOOST_CHECK(!(*res3).empty());
-    Vector3 result = (*res3).back().position();
+    Vector3 result = (*res3).back().position.head<3>();
     CHECK_CLOSE_ABS(result[eZ], zVertexPos, 1_mm);
   }
 }
@@ -362,7 +362,7 @@ BOOST_AUTO_TEST_CASE(track_density_finder_usertrack_test) {
 
   if (res.ok()) {
     BOOST_CHECK(!(*res).empty());
-    Vector3 result = (*res).back().position();
+    Vector3 result = (*res).back().position.head<3>();
 
     BOOST_CHECK_EQUAL(result[eX], constraintPos[eX]);
     BOOST_CHECK_EQUAL(result[eY], constraintPos[eY]);

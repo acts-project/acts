@@ -103,7 +103,7 @@ class AdaptiveGridDensityVertexFinder final : public IVertexSeeder {
   ///
   /// @return Vector of vertices, filled with a single
   ///         vertex (for consistent interfaces)
-  Result<std::vector<Vertex>> seed(
+  Result<std::vector<VertexSeed>> seed(
       const std::vector<InputTrack>& trackVector,
       const VertexSeedingOptions& options,
       IVertexFinder::State& anyState) const override;

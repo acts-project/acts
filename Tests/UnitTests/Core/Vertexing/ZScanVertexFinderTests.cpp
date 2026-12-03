@@ -181,7 +181,7 @@ BOOST_AUTO_TEST_CASE(zscan_finder_test) {
 
     if (res.ok()) {
       BOOST_CHECK(!(*res).empty());
-      Vector3 result = (*res).back().position();
+      Vector3 result = (*res).back().position.head<3>();
       CHECK_CLOSE_ABS(result[eZ], z, 1_mm);
     }
   }
@@ -304,7 +304,7 @@ BOOST_AUTO_TEST_CASE(zscan_finder_usertrack_test) {
 
     if (res.ok()) {
       BOOST_CHECK(!(*res).empty());
-      Vector3 result = (*res).back().position();
+      Vector3 result = (*res).back().position.head<3>();
       CHECK_CLOSE_ABS(result[eZ], z, 1_mm);
     }
   }
@@ -343,8 +343,18 @@ BOOST_AUTO_TEST_CASE(zscan_reference_policy) {
   auto native = finder.seed(tracks, options, state);
   BOOST_REQUIRE(native.ok());
   BOOST_REQUIRE_EQUAL(native->size(), 1u);
-  CHECK_CLOSE_ABS(native->front().fullPosition(),
-                  Vector4(10_mm, 5_mm, 12_mm, 3_ns), 1e-5_mm);
+  CHECK_CLOSE_ABS(native->front().position, Vector4(10_mm, 5_mm, 12_mm, 3_ns),
+                  1e-5_mm);
+
+  BOOST_CHECK(!native->front().covariance);
+  cfg.useReferenceForImpactParameters = false;
+  ZScanVertexFinder rawFinder(cfg);
+  auto rawState = rawFinder.makeState(magFieldContext);
+  auto raw = rawFinder.seed(tracks, options, rawState);
+  BOOST_REQUIRE(raw.ok());
+  BOOST_REQUIRE_EQUAL(raw->size(), 1u);
+  CHECK_CLOSE_ABS(raw->front().position, Vector4(10_mm, 5_mm, 2_mm, 3_ns),
+                  1e-5_mm);
 
   for (bool useIP : {false, true}) {
     VertexingOptions legacy(geoContext, magFieldContext, reference, useIP);
@@ -361,8 +371,7 @@ BOOST_AUTO_TEST_CASE(zscan_reference_policy) {
   auto absent = finder.seed(tracks, options, state);
   BOOST_REQUIRE(absent.ok());
   BOOST_REQUIRE_EQUAL(absent->size(), 1u);
-  CHECK_CLOSE_ABS(absent->front().fullPosition(), Vector4(0., 0., 2_mm, 0.),
-                  1e-5_mm);
+  CHECK_CLOSE_ABS(absent->front().position, Vector4(0., 0., 2_mm, 0.), 1e-5_mm);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

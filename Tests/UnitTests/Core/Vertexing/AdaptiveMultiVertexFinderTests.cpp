@@ -33,7 +33,7 @@
 #include "Acts/Vertexing/TrackDensityVertexFinder.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
-#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
+#include "Acts/Vertexing/ZScanVertexFinder.hpp"
 #include "ActsTests/CommonHelpers/FloatComparisons.hpp"
 
 #include <array>
@@ -68,19 +68,15 @@ const std::string toolString = "AMVF";
 
 class FixedVertexSeedFinder final : public IVertexFinder {
  public:
-  struct State {
-    std::optional<VertexingOptions> receivedOptions;
-    std::vector<InputTrack> removedTracks;
-  };
+  struct State {};
 
   explicit FixedVertexSeedFinder(std::vector<Vertex> seeds)
       : m_seeds(std::move(seeds)) {}
 
   Result<std::vector<Vertex>> find(
       const std::vector<InputTrack>& /*trackVector*/,
-      const VertexingOptions& options,
-      IVertexFinder::State& state) const override {
-    state.as<State>().receivedOptions = options;
+      const VertexingOptions& /*vertexingOptions*/,
+      IVertexFinder::State& /*state*/) const override {
     return m_seeds;
   }
 
@@ -90,46 +86,14 @@ class FixedVertexSeedFinder final : public IVertexFinder {
   }
 
   void setTracksToRemove(
-      IVertexFinder::State& state,
-      const std::vector<InputTrack>& removedTracks) const override {
-    state.as<State>().removedTracks = removedTracks;
-  }
+      IVertexFinder::State& /*state*/,
+      const std::vector<InputTrack>& /*removedTracks*/) const override {}
 
  private:
   std::vector<Vertex> m_seeds;
 };
 
 BOOST_AUTO_TEST_SUITE(VertexingSuite)
-
-BOOST_AUTO_TEST_CASE(legacy_seed_finder_adapter) {
-  auto legacy = std::make_shared<FixedVertexSeedFinder>(std::vector<Vertex>{});
-  auto seeder = detail::asVertexSeeder(legacy);
-  auto state = seeder->makeState(magFieldContext);
-  auto& received = state.as<FixedVertexSeedFinder::State>();
-  int trackId = 1;
-  std::vector<InputTrack> tracks{InputTrack{&trackId}};
-  seeder->setTracksToRemove(state, tracks);
-  BOOST_CHECK(received.removedTracks == tracks);
-
-  Vertex reference(Vector4(1., 2., 3., 4.));
-  reference.setFullCovariance(2. * SquareMatrix4::Identity());
-  for (bool useConstraint : {false, true}) {
-    VertexingOptions options(geoContext, magFieldContext, reference,
-                             useConstraint);
-    auto result = seeder->seed(tracks, detail::seedingOptions(options), state);
-    BOOST_REQUIRE(result.ok());
-    BOOST_CHECK(result->empty());
-    BOOST_REQUIRE(received.receivedOptions.has_value());
-    const auto& forwarded = *received.receivedOptions;
-    BOOST_CHECK(&forwarded.geoContext.get() == &geoContext);
-    BOOST_CHECK(&forwarded.magFieldContext.get() == &magFieldContext);
-    BOOST_CHECK_EQUAL(forwarded.useConstraintInFit, useConstraint);
-    BOOST_CHECK(forwarded.constraint.fullPosition() ==
-                reference.fullPosition());
-    BOOST_CHECK(forwarded.constraint.fullCovariance() ==
-                reference.fullCovariance());
-  }
-}
 
 /// @brief AMVF test with Gaussian seed finder
 BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_test) {
@@ -264,6 +228,59 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_test) {
     CHECK_CLOSE_OR_SMALL(recoVtx.tracks()[0].vertexCompatibility,
                          expVtx.trk1Comp, relTol, small);
   }
+}
+
+// Exercise the same ZScan instance through AMVF with both legacy flag values.
+BOOST_AUTO_TEST_CASE(amvf_zscan_reference_policy) {
+  auto field = std::make_shared<ConstantBField>(Vector3(0., 0., 2_T));
+  auto propagator = std::make_shared<Propagator>(EigenStepper<>(field));
+  ImpactPointEstimator estimator(
+      ImpactPointEstimator::Config(field, propagator));
+  Linearizer::Config linConfig;
+  linConfig.propagator = propagator;
+  Linearizer linearizer(linConfig);
+
+  AdaptiveMultiVertexFitter::Config fitConfig(estimator);
+  fitConfig.extractParameters.connect<&InputTrack::extractParameters>();
+  fitConfig.trackLinearizer.connect<&Linearizer::linearizeTrack>(&linearizer);
+  ZScanVertexFinder::Config scanConfig(estimator);
+  scanConfig.extractParameters.connect<&InputTrack::extractParameters>();
+  auto data = readTracksAndVertexCSV(toolString);
+  std::vector<InputTrack> tracks;
+  for (const auto& track : std::get<TracksData>(data)) {
+    tracks.emplace_back(&track);
+  }
+  const Vertex& beamSpot = std::get<BeamSpotData>(data);
+  std::array<double, 2> seedZ{};
+  for (bool useReference : {false, true}) {
+    scanConfig.useReferenceForImpactParameters = useReference;
+    auto scan = std::make_shared<ZScanVertexFinder>(scanConfig);
+    AdaptiveMultiVertexFinder::Config cfg(AdaptiveMultiVertexFitter(fitConfig),
+                                          scan, estimator, field);
+    cfg.extractParameters.connect<&InputTrack::extractParameters>();
+    cfg.maxIterations = 1;
+    cfg.useSeedConstraint = false;
+    AdaptiveMultiVertexFinder finder(std::move(cfg));
+
+    auto seedState = scan->makeState(magFieldContext);
+    auto seeds =
+        scan->seed(tracks, {geoContext, magFieldContext, &beamSpot}, seedState);
+    BOOST_REQUIRE(seeds.ok());
+    BOOST_REQUIRE_EQUAL(seeds->size(), 1u);
+    seedZ[useReference] = seeds->front().position.z();
+
+    for (bool constrainFit : {false, true}) {
+      VertexingOptions options(geoContext, magFieldContext, beamSpot,
+                               constrainFit);
+      auto state = finder.makeState(magFieldContext);
+      auto result = finder.find(tracks, options, state);
+      BOOST_REQUIRE(result.ok());
+      BOOST_REQUIRE_EQUAL(result->size(), 1u);
+      CHECK_CLOSE_ABS(result->front().fullSeedPosition(),
+                      seeds->front().position, 1e-10);
+    }
+  }
+  BOOST_CHECK_NE(seedZ[0], seedZ[1]);
 }
 
 // Dummy user-defined InputTrackStub type

@@ -14,6 +14,14 @@
 
 namespace Acts {
 
+/// A candidate position and the uncertainty supplied by the seeder.
+struct VertexSeed {
+  /// Four-position of the candidate.
+  Vector4 position = Vector4::Zero();
+  /// May include reference uncertainty or a measured peak width.
+  std::optional<SquareMatrix4> covariance = std::nullopt;
+};
+
 /// Borrowed inputs for one synchronous seeding call.
 struct VertexSeedingOptions {
   /// Geometry context for track positions and propagation.
@@ -22,9 +30,6 @@ struct VertexSeedingOptions {
   const MagneticFieldContext& magFieldContext;
   /// Optional reference position and covariance for seed finding.
   const Vertex* reference = nullptr;
-  /// Override whether to calculate impact parameters relative to the reference.
-  /// Without an override the seeder uses its own policy.
-  std::optional<bool> useReferenceForImpactParameters = std::nullopt;
 
   /// @return The reference, or an origin vertex with zero covariance.
   const Vertex& referenceOrOrigin() const;
@@ -36,10 +41,10 @@ struct VertexSeedingOptions {
 class IVertexSeeder : public IVertexFinder {
  public:
   /// @param tracks Input track collection.
-  /// @param options Seeding contexts, reference and impact parameter policy.
+  /// @param options Seeding contexts and optional reference.
   /// @param state State created by this seeder's makeState().
   /// @return Ordered seed candidates, possibly empty, or a seeding error.
-  virtual Result<std::vector<Vertex>> seed(
+  virtual Result<std::vector<VertexSeed>> seed(
       const std::vector<InputTrack>& tracks,
       const VertexSeedingOptions& options, State& state) const = 0;
 
@@ -51,7 +56,7 @@ class IVertexSeeder : public IVertexFinder {
   [[deprecated("Call seed() with VertexSeedingOptions")]]
   Result<std::vector<Vertex>> find(const std::vector<InputTrack>& tracks,
                                    const VertexingOptions& options,
-                                   State& state) const final;
+                                   State& state) const override;
 };
 
 }  // namespace Acts

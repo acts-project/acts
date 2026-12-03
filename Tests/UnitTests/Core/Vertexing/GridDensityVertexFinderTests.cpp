@@ -171,7 +171,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_test) {
   double zResult1 = 0;
   if (res1.ok()) {
     BOOST_CHECK(!(*res1).empty());
-    Vector3 result1 = (*res1).back().position();
+    Vector3 result1 = (*res1).back().position.head<3>();
     if (debugMode) {
       std::cout << "Vertex position result 1: " << result1.transpose()
                 << std::endl;
@@ -183,7 +183,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_test) {
   double zResult2 = 0;
   if (res2.ok()) {
     BOOST_CHECK(!(*res2).empty());
-    Vector3 result2 = (*res2).back().position();
+    Vector3 result2 = (*res2).back().position.head<3>();
     if (debugMode) {
       std::cout << "Vertex position result 2: " << result2.transpose()
                 << std::endl;
@@ -289,7 +289,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
   }
   if (res1.ok()) {
     BOOST_CHECK(!(*res1).empty());
-    Vector3 result = (*res1).back().position();
+    Vector3 result = (*res1).back().position.head<3>();
     if (debugMode) {
       std::cout << "Vertex position after first fill 1: " << result.transpose()
                 << std::endl;
@@ -304,7 +304,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
   }
   if (res2.ok()) {
     BOOST_CHECK(!(*res2).empty());
-    Vector3 result = (*res2).back().position();
+    Vector3 result = (*res2).back().position.head<3>();
     if (debugMode) {
       std::cout << "Vertex position after first fill 2: " << result.transpose()
                 << std::endl;
@@ -333,7 +333,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
   }
   if (res3.ok()) {
     BOOST_CHECK(!(*res3).empty());
-    Vector3 result = (*res3).back().position();
+    Vector3 result = (*res3).back().position.head<3>();
     if (debugMode) {
       std::cout
           << "Vertex position after removing tracks near first density peak 1: "
@@ -349,7 +349,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
   }
   if (res4.ok()) {
     BOOST_CHECK(!(*res4).empty());
-    Vector3 result = (*res4).back().position();
+    Vector3 result = (*res4).back().position.head<3>();
     if (debugMode) {
       std::cout
           << "Vertex position after removing tracks near first density peak 2: "
@@ -455,7 +455,8 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_seed_width_test) {
   double covZZ1 = 0;
   if (res1.ok()) {
     BOOST_CHECK(!(*res1).empty());
-    SquareMatrix3 cov = (*res1).back().covariance();
+    BOOST_REQUIRE((*res1).back().covariance.has_value());
+    SquareMatrix3 cov = (*res1).back().covariance->topLeftCorner<3, 3>();
     BOOST_CHECK_NE(constraintVtx.covariance(), cov);
     BOOST_CHECK_NE(cov(eZ, eZ), 0.);
     covZZ1 = cov(eZ, eZ);
@@ -473,7 +474,8 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_seed_width_test) {
   double covZZ2 = 0;
   if (res2.ok()) {
     BOOST_CHECK(!(*res2).empty());
-    SquareMatrix3 cov = (*res2).back().covariance();
+    BOOST_REQUIRE((*res2).back().covariance.has_value());
+    SquareMatrix3 cov = (*res2).back().covariance->topLeftCorner<3, 3>();
     BOOST_CHECK_NE(constraintVtx.covariance(), cov);
     BOOST_CHECK_NE(cov(eZ, eZ), 0.);
     covZZ2 = cov(eZ, eZ);

@@ -164,13 +164,17 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::doSeeding(
     const VertexingOptions& vertexingOptions,
     IVertexFinder::State& seedFinderState,
     const std::vector<InputTrack>& removedSeedTracks) const {
-  auto seedOptions = detail::seedingOptions(vertexingOptions);
-  seedOptions.reference = &currentConstraint;
-
-  m_seeder->setTracksToRemove(seedFinderState, removedSeedTracks);
+  m_cfg.seedFinder->setTracksToRemove(seedFinderState, removedSeedTracks);
 
   // Run seed finder
-  auto seedResult = m_seeder->seed(trackVector, seedOptions, seedFinderState);
+  auto seedResult =
+      m_seeder != nullptr
+          ? m_seeder
+                ->seed(trackVector, detail::seedingOptions(vertexingOptions),
+                       seedFinderState)
+                .transform(detail::seedVertices)
+          : m_cfg.seedFinder->find(trackVector, vertexingOptions,
+                                   seedFinderState);
 
   if (!seedResult.ok()) {
     return seedResult.error();

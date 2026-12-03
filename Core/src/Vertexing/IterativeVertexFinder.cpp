@@ -40,7 +40,7 @@ ACTS_POP_IGNORE_DEPRECATED()
 Acts::IterativeVertexFinder::IterativeVertexFinder(
     Config cfg, std::unique_ptr<const Logger> logger)
     : m_cfg(std::move(cfg)),
-      m_seeder(detail::asVertexSeeder(m_cfg.seedFinder)),
+      m_seeder(dynamic_cast<const IVertexSeeder*>(m_cfg.seedFinder.get())),
       m_logger(std::move(logger)) {
   if (!m_cfg.vertexFitter) {
     throw std::invalid_argument(
@@ -60,7 +60,7 @@ Acts::IterativeVertexFinder::IterativeVertexFinder(
         "No track linearizer provided.");
   }
 
-  if (!m_seeder) {
+  if (!m_cfg.seedFinder) {
     throw std::invalid_argument(
         "IterativeVertexFinder: "
         "No seed finder provided.");
@@ -231,9 +231,14 @@ auto Acts::IterativeVertexFinder::getVertexSeed(
     State& state, const std::vector<InputTrack>& seedTracks,
     const VertexingOptions& vertexingOptions) const
     -> Result<std::optional<Vertex>> {
-  auto finderState = m_seeder->makeState(state.magContext);
-  auto res = m_seeder->seed(
-      seedTracks, detail::seedingOptions(vertexingOptions), finderState);
+  auto finderState = m_cfg.seedFinder->makeState(state.magContext);
+  auto res =
+      m_seeder != nullptr
+          ? m_seeder
+                ->seed(seedTracks, detail::seedingOptions(vertexingOptions),
+                       finderState)
+                .transform(detail::seedVertices)
+          : m_cfg.seedFinder->find(seedTracks, vertexingOptions, finderState);
 
   if (!res.ok()) {
     ACTS_ERROR("Internal seeding error. Number of input tracks: "

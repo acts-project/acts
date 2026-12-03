@@ -8,7 +8,7 @@
 
 #include "Acts/Vertexing/AdaptiveGridDensityVertexFinder.hpp"
 
-Acts::Result<std::vector<Acts::Vertex>>
+Acts::Result<std::vector<Acts::VertexSeed>>
 Acts::AdaptiveGridDensityVertexFinder::seed(
     const std::vector<InputTrack>& trackVector,
     const VertexSeedingOptions& options, IVertexFinder::State& anyState) const {
@@ -47,7 +47,7 @@ Acts::AdaptiveGridDensityVertexFinder::seed(
     // No tracks passed selection
     // Return empty seed
     // (Note: Upstream finder should check for this break condition)
-    return std::vector<Vertex>{};
+    return std::vector<VertexSeed>{};
   }
 
   double z = 0;
@@ -80,18 +80,17 @@ Acts::AdaptiveGridDensityVertexFinder::seed(
   const Vertex& reference = options.referenceOrOrigin();
   Vector4 seedPos = reference.fullPosition() + Vector4(0., 0., z, t);
 
-  Vertex returnVertex = Vertex(seedPos);
-
-  SquareMatrix4 seedCov = reference.fullCovariance();
-
-  if (zWidth != 0.) {
-    // Use z-constraint from seed width
-    seedCov(2, 2) = zWidth * zWidth;
+  VertexSeed seed{seedPos};
+  if (options.reference != nullptr) {
+    seed.covariance = reference.fullCovariance();
   }
-
-  returnVertex.setFullCovariance(seedCov);
-
-  return std::vector<Vertex>{returnVertex};
+  if (zWidth != 0.) {
+    if (!seed.covariance) {
+      seed.covariance = SquareMatrix4::Zero();
+    }
+    (*seed.covariance)(eZ, eZ) = zWidth * zWidth;
+  }
+  return std::vector<VertexSeed>{seed};
 }
 
 bool Acts::AdaptiveGridDensityVertexFinder::doesPassTrackSelection(

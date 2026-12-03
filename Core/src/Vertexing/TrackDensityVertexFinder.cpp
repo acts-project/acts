@@ -8,10 +8,10 @@
 
 #include "Acts/Vertexing/TrackDensityVertexFinder.hpp"
 
-Acts::Result<std::vector<Acts::Vertex>> Acts::TrackDensityVertexFinder::seed(
-    const std::vector<InputTrack>& trackVector,
-    const VertexSeedingOptions& options,
-    IVertexFinder::State& /*state*/) const {
+Acts::Result<std::vector<Acts::VertexSeed>>
+Acts::TrackDensityVertexFinder::seed(const std::vector<InputTrack>& trackVector,
+                                     const VertexSeedingOptions& options,
+                                     IVertexFinder::State& /*state*/) const {
   GaussianTrackDensity::State densityState(trackVector.size());
 
   // Calculate z seed position
@@ -22,7 +22,7 @@ Acts::Result<std::vector<Acts::Vertex>> Acts::TrackDensityVertexFinder::seed(
   }
   const auto& zAndWidthOpt = *zAndWidthRes;
   if (!zAndWidthOpt) {
-    return std::vector<Vertex>();
+    return std::vector<VertexSeed>();
   }
   const auto& zAndWidth = *zAndWidthOpt;
 
@@ -33,16 +33,13 @@ Acts::Result<std::vector<Acts::Vertex>> Acts::TrackDensityVertexFinder::seed(
   const Vertex& reference = options.referenceOrOrigin();
   Vector4 seedPos = reference.fullPosition() + Vector4(0., 0., z, 0.);
 
-  Vertex returnVertex = Vertex(seedPos);
-
-  SquareMatrix4 seedCov = reference.fullCovariance();
-
-  // Check if a constraint is provided and set the new z position constraint
-  if (seedCov != SquareMatrix4::Zero() && std::isnormal(zAndWidth.second)) {
-    seedCov(eZ, eZ) = zAndWidth.second * zAndWidth.second;
+  VertexSeed seed{seedPos};
+  if (options.reference != nullptr) {
+    seed.covariance = reference.fullCovariance();
   }
-
-  returnVertex.setFullCovariance(seedCov);
-
-  return std::vector<Vertex>{returnVertex};
+  if (seed.covariance && *seed.covariance != SquareMatrix4::Zero() &&
+      std::isnormal(zAndWidth.second)) {
+    (*seed.covariance)(eZ, eZ) = zAndWidth.second * zAndWidth.second;
+  }
+  return std::vector<VertexSeed>{seed};
 }
