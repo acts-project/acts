@@ -38,6 +38,14 @@ std::string_view faceName(CylinderVolumeBounds::Face face) {
       return "Unknown";
   }
 }
+
+// The chord passes its closest approach to the cylinder axis within the step
+// if the transverse projection satisfies 0 < p.c < c.c.
+bool crossesClosestApproach(const Vector3& local, const Vector3& chord) {
+  const double along = local.head<2>().dot(chord.head<2>());
+  return along > 0. && along < chord.head<2>().squaredNorm();
+}
+
 }  // namespace
 
 bool CylinderNavigationPolicy::isApplicable(const TrackingVolume& volume,
@@ -355,6 +363,22 @@ bool CylinderNavigationPolicy::onFace(const Vector3& local,
          std::abs(local.z()) <= m_halfLengthZ + tolerance;
 }
 
+bool CylinderNavigationPolicy::mayHaveExited(const Vector3& position,
+                                             const Vector3* previousPosition,
+                                             double tolerance) const {
+  if (!m_shifted) {
+    return true;
+  }
+  const Vector3 local = position - m_center;
+  if (!onFace(local, tolerance)) {
+    return true;
+  }
+  if (previousPosition == nullptr) {
+    return false;
+  }
+  return crossesClosestApproach(local, position - *previousPosition);
+}
+
 bool CylinderNavigationPolicy::checkVolumeExit(const GeometryContext& gctx,
                                                const VolumeExitArguments& args,
                                                NavigationTarget& exit,
@@ -372,8 +396,7 @@ bool CylinderNavigationPolicy::checkVolumeExit(const GeometryContext& gctx,
   if (m_rMin > 0. && args.previousPosition != nullptr) {
     const Vector3 chord =
         toLocalDirection(gctx, args.position - *args.previousPosition);
-    const double along = local.x() * chord.x() + local.y() * chord.y();
-    if (along > 0. && along < chord.x() * chord.x() + chord.y() * chord.y()) {
+    if (crossesClosestApproach(local, chord)) {
       if (NavigationTarget crossing = findExit(gctx, args, true);
           !crossing.isNone()) {
         ACTS_VERBOSE("Dipped out of " << m_volume->volumeName());

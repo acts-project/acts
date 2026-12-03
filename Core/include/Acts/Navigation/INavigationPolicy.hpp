@@ -271,12 +271,25 @@ class INavigationPolicy {
 
   /// The policy that checks if a step left the volume
   ///
-  /// The navigator asks for it on entering a volume and calls its
-  /// @ref checkVolumeExit after every step. A policy combining others returns
-  /// the first one that checks.
+  /// The navigator asks for it on entering a volume and calls
+  /// @ref checkVolumeExit for steps that pass @ref mayHaveExited. A policy
+  /// combining others returns the first one that checks.
   ///
   /// @return This policy if it checks volume exits, else none
   virtual const INavigationPolicy* volumeExitPolicy() const { return nullptr; }
+
+  /// Cheap rejection before checking for an exit. Return false only if
+  /// checkVolumeExit would reject this step. Policies that need the geometry
+  /// context or direction can defer to checkVolumeExit by returning true.
+  /// @param position Position after the step
+  /// @param previousPosition Previous position, or null after surface handling
+  /// @param tolerance Allowed distance beyond a volume face
+  /// @return Whether the full exit check is needed
+  virtual bool mayHaveExited([[maybe_unused]] const Vector3& position,
+                             [[maybe_unused]] const Vector3* previousPosition,
+                             [[maybe_unused]] double tolerance) const {
+    return true;
+  }
 
   /// Check if the last step left the volume
   ///
