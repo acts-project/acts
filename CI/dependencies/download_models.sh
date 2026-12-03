@@ -35,5 +35,5 @@ download \
   1185060ce697bbc96c9dc32b85e5f0eb4db1f64a645c0fc4d2cb2731cb2ef3dc
 
 download \
-  https://acts.web.cern.ch/ci/gnn/odd_module_map_v02.tar \
-  1954d20ec0d947476dda06a6982774a193a8ad15dca4dec621b53761f329d493
+  https://acts.web.cern.ch/ci/gnn/odd_module_map_v03.tar \
+  4e9cc010e9cd1abff59d11a6e6bc5131d7668c5626897de890c3a067f9840013
