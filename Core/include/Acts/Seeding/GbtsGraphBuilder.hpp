@@ -13,8 +13,8 @@
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
-#include "Acts/Seeding/GbtsProfiler.hpp"
 #include "Acts/Seeding/GbtsRoiDescriptor.hpp"
+#include "Acts/Seeding/detail/GbtsProfiler.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
 #include <cstdint>
@@ -200,9 +200,9 @@ class GbtsGraphBuilder {
   /// @param profile Records the doublets and triplets accepted and rejected,
   ///                if not null
   /// @return The graph, with its edges and the links between them
-  GbtsGraph buildTheGraph(const GbtsRoiDescriptor& roi,
-                          GbtsNodeStorage& nodeStorage, float bFieldInZ,
-                          GbtsProfiler::Event* profile = nullptr) const;
+  GbtsGraph buildTheGraph(
+      const GbtsRoiDescriptor& roi, GbtsNodeStorage& nodeStorage,
+      float bFieldInZ, detail::GbtsProfiler::Record* profile = nullptr) const;
 
  private:
   /// `buildTheGraph`, compiled with and without the profiling so that the
@@ -210,7 +210,7 @@ class GbtsGraphBuilder {
   template <bool doProfile>
   GbtsGraph buildTheGraphImpl(const GbtsRoiDescriptor& roi,
                               GbtsNodeStorage& nodeStorage, float bFieldInZ,
-                              GbtsProfiler::Event* profile) const;
+                              detail::GbtsProfiler::Record* profile) const;
 
   Config m_cfg;
 

@@ -9,7 +9,7 @@
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 
 #include "Acts/Seeding/GbtsGeometry.hpp"
-#include "Acts/Seeding/GbtsProfilerTypes.hpp"
+#include "Acts/Seeding/detail/GbtsProfiler.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 
 #include <algorithm>
@@ -169,7 +169,8 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
   const float sinPhiEnd = sinPhiStart + state.transverse[2] * dSinPhidQOverPt;
   if (!(std::abs(sinPhiEnd) < 1)) {
     if constexpr (doProfile) {
-      *failure = {GbtsFilterCut::TurnedPastHeadFrame, std::abs(sinPhiEnd), 1.f};
+      *failure = {detail::GbtsFilterCut::TurnedPastHeadFrame,
+                  std::abs(sinPhiEnd), 1.f};
     }
     return false;
   }
@@ -263,10 +264,10 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
         chi2Z <= m_cfg.maxDChi2Longitudinal)) {
     if constexpr (doProfile) {
       if (!(chi2Y <= m_cfg.maxDChi2Transverse)) {
-        *failure = {GbtsFilterCut::Chi2Transverse, chi2Y,
+        *failure = {detail::GbtsFilterCut::Chi2Transverse, chi2Y,
                     m_cfg.maxDChi2Transverse};
       } else {
-        *failure = {GbtsFilterCut::Chi2Longitudinal, chi2Z,
+        *failure = {detail::GbtsFilterCut::Chi2Longitudinal, chi2Z,
                     m_cfg.maxDChi2Longitudinal};
       }
     }
@@ -294,11 +295,11 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
       std::abs(state.transverse[2]) > m_maxQOverPt) {
     if constexpr (doProfile) {
       if (std::abs(state.transverse[1]) >= 1) {
-        *failure = {GbtsFilterCut::TurnedPastHeadFrame,
+        *failure = {detail::GbtsFilterCut::TurnedPastHeadFrame,
                     std::abs(state.transverse[1]), 1.f};
       } else {
-        *failure = {GbtsFilterCut::QOverPt, std::abs(state.transverse[2]),
-                    m_maxQOverPt};
+        *failure = {detail::GbtsFilterCut::QOverPt,
+                    std::abs(state.transverse[2]), m_maxQOverPt};
       }
     }
     return false;
@@ -312,7 +313,7 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
   const GbtsZ0Range& z0Range = m_geometry->z0Range();
   if (z0 < z0Range.min || z0 > z0Range.max) {
     if constexpr (doProfile) {
-      *failure = {GbtsFilterCut::Z0, z0,
+      *failure = {detail::GbtsFilterCut::Z0, z0,
                   z0 < z0Range.min ? z0Range.min : z0Range.max};
     }
     return false;

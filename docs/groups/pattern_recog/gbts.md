@@ -374,12 +374,12 @@ separately controls the chain-following filter of @ref gbts-extraction "seed ext
 
 ## Profiling {#gbts-profiling}
 
-To study where seeds are lost, hand `createSeeds` an
-@ref Acts::Experimental::GbtsProfiler "GbtsProfiler::Event". It is filled with
-the doublets, links and paths the cuts accept, and those they reject with the
-first cut that failed, the value and the threshold, all by the caller's space
-point indices, so that they can be matched to truth. The names of the cuts are
-in `Acts/Seeding/GbtsProfilerTypes.hpp`. The seeds are the same with and without
+To study where seeds are lost, hand `createSeeds` a
+`detail::GbtsProfiler::Record`. It is filled with the doublets, links and paths
+the cuts accept, and those they reject with the first cut that failed, the value
+and the threshold, all by the caller's space point indices, so that they can be
+matched to truth. The names of the cuts are in
+`Acts/Seeding/detail/GbtsProfiler.hpp`. The seeds are the same with and without
 it, but recording costs time and memory, on the order of ten million rejections
 in a busy event.
 
