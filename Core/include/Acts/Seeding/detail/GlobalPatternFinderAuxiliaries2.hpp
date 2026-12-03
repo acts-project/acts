@@ -11,6 +11,7 @@
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/EventData/CompositeSpacePoint.hpp"
 #include "Acts/Seeding/detail/CompSpacePointAuxiliaries.hpp"
+#include "Acts/Seeding/CompositeSpacePointLineSeeder.hpp"
 #include "Acts/Utilities/AxisDefinitions.hpp"
 #include "Acts/Utilities/detail/Line3DWithPartialDerivatives.hpp"
 
@@ -45,37 +46,6 @@ constexpr std::span<const Hit_t>
   return {first, last};
 }
 
-/// Whether a hit measures a component
-///  @param spacePoint: The hit, in the local frame of its bucket
-///  @param idx: The component (the hit must measure it)
-template <CompositeSpacePoint SpacePoint_t>
-bool measures(const SpacePoint_t& spacePoint, 
-              const CompSpacePointAuxiliaries::ResidualIdx idx) {
-  return idx == CompSpacePointAuxiliaries::ResidualIdx::bending ? spacePoint.measuresLoc1()
-                                                                : spacePoint.measuresLoc0();
-}
-
-/// The transverse direction a hit measures in one component, across a strip or wire:
-/// bending across sensorDirection; nonBending across toNextSensor (the second strip of a
-/// combined hit) or across sensorDirection (the strip of a phi-only hit)
-///  @param spacePoint: The hit, in the local frame of its bucket
-///  @param idx: The component (the hit must measure it)
-template <CompositeSpacePoint SpacePoint_t>
-Vector2 measuredDirection(const SpacePoint_t& spacePoint,
-                          const CompSpacePointAuxiliaries::ResidualIdx idx);
-
-/// The variance of a hit's measurement in one component, for a line of the given slopes:
-/// bending: the hit's variance, for a straw the disc (drift radius and its uncertainty) times
-/// 1 + t^2 (seen at fixed depth, t the line's slope across the wire); nonBending: the hit's
-/// covariance. At zero slopes: the hit's own variance
-///  @param spacePoint: The hit, in the local frame of its bucket
-///  @param idx: The component (the hit must measure it)
-///  @param slopes: The line's slopes (tanAlpha, tanBeta)
-template <CompositeSpacePoint SpacePoint_t>
-double measuredVariance(const SpacePoint_t& spacePoint,
-                        const CompSpacePointAuxiliaries::ResidualIdx idx,
-                        const Vector2& slopes);
-
 /// Result of a weighted least-squares line fit v = v0 + slope * (u - u0), 
 /// expressed at the weighted centroid of the points, where v0 and the slope
 /// are uncorrelated.
@@ -95,7 +65,7 @@ struct LinearFit2D {
 
 /// Weighted moments of points (u, v), accumulated relative to the first point
 /// (no cancellation far from the origin), for straight-line regressions
-class LineMoments {
+class LineMoments2D {
  public:
   /// Adds a point with its weight
   ///  @param point: The point (u, v)
@@ -110,6 +80,50 @@ class LineMoments {
   double m_w{0.}, m_su{0.}, m_sv{0.}, m_suu{0.}, m_suv{0.};
   std::uint32_t m_n{0u};
 };
+
+/// The line tangent to two drift circles, with its uncertainty. This
+/// line model is faster to evaluate the line at many hit positions,
+/// since no trigonometric functions are needed, and the line is expressed
+/// at the point where the intercept and slope are uncorrelated.
+///  @param pars: The parameters of the tangent line
+LinearFit2D makeLine2D(
+  const CompositeSpacePointLineSeeder::TwoCircleTangentPars& pars);
+
+/// Variance of a strip measurement in the bending plane: for a 1D strip
+/// rotated from the local x axis also its unknown position along it (its 
+/// length variance) times sin(alpha) contributes to the variance along y.
+template <CompositeSpacePoint SpacePoint_t>
+double stripBendVar2D(const SpacePoint_t& spacePoint);
+
+/// Pull squared of a hit from a 2D line in the bending plane, including 
+/// the line's uncertainty: a strip along y, a straw by the distance of 
+/// the line from its wire against its drift radius (no disc approximation).
+/// This method is used during seeding, where the L/R ambiguity of a straw
+/// is taken into account to build seed lines.
+template <CompositeSpacePoint SpacePoint_t>
+double pullSq2D(const LinearFit2D& line, 
+                const SpacePoint_t& spacePoint);
+
+//// Temporaryy
+/// The beam spot in the local frame of a bucket
+struct LocalBeamspot {
+  /// Position
+  Vector3 position{Vector3::Zero()};
+  /// Variance along the local axes (y: widened by the bending allowance of the bucket)
+  Vector3 variance{Vector3::Zero()};
+  /// Variance along x or y of a line with the given slope through the beam spot:
+  /// the uncertainty on its depth moves the line by slope * dz
+  double varianceAlong(const AxisDirection dir, const double slope) const;
+  /// Pull squared of the beam spot from a bending line, with the line's uncertainty
+  double pullSq(const LinearFit2D& line) const;
+  /// Window in y, at depth z, of the hits that make with a hit (u: depth, v: y) of
+  /// variance varHit a line passing the beam spot within nSigma; the second hit has a
+  /// sigma of at most maxSigma, the slope of the line is bounded by the window itself
+  ///  @return: Centre and half-width of the window
+  std::pair<double, double> pairWindow(const Vector2& hit, const double varHit, const double z,
+                                       const double maxSigma, const double nSigma) const;
+};
+/////
 
 /// Result of a weighted least-squares straight-line fit in 3D, in the local frame
 /// of a bucket: the intercepts and slopes of the line at z = 0, (x0, y0, tanAlpha,
@@ -208,6 +222,37 @@ class LineMoments3D {
   SquareMatrix<4> m_a{SquareMatrix<4>::Zero()};
   Vector4 m_b{Vector4::Zero()};
 };
+
+/// Whether a hit measures a component
+///  @param spacePoint: The hit, in the local frame of its bucket
+///  @param idx: The component (the hit must measure it)
+template <CompositeSpacePoint SpacePoint_t>
+bool measures(const SpacePoint_t& spacePoint, 
+              const CompSpacePointAuxiliaries::ResidualIdx idx) {
+  return idx == CompSpacePointAuxiliaries::ResidualIdx::bending ? spacePoint.measuresLoc1()
+                                                                : spacePoint.measuresLoc0();
+}
+
+/// The transverse direction a hit measures in one component, across a strip or wire:
+/// bending across sensorDirection; nonBending across toNextSensor (the second strip of a
+/// combined hit) or across sensorDirection (the strip of a phi-only hit)
+///  @param spacePoint: The hit, in the local frame of its bucket
+///  @param idx: The component (the hit must measure it)
+template <CompositeSpacePoint SpacePoint_t>
+Vector2 measuredDirection(const SpacePoint_t& spacePoint,
+                          const CompSpacePointAuxiliaries::ResidualIdx idx);
+
+/// The variance of a hit's measurement in one component, for a line of the given slopes:
+/// bending: the hit's variance, for a straw the disc (drift radius and its uncertainty) times
+/// 1 + t^2 (seen at fixed depth, t the line's slope across the wire); nonBending: the hit's
+/// covariance. At zero slopes: the hit's own variance
+///  @param spacePoint: The hit, in the local frame of its bucket
+///  @param idx: The component (the hit must measure it)
+///  @param slopes: The line's slopes (tanAlpha, tanBeta)
+template <CompositeSpacePoint SpacePoint_t>
+double measuredVariance(const SpacePoint_t& spacePoint,
+                        const CompSpacePointAuxiliaries::ResidualIdx idx,
+                        const Vector2& slopes);
 
 /// Adds a hit to a line fit, the moments of a fit (LineMoments3D) or a fitted line
 /// (LinearFit3D): a measurement per measured component.

@@ -19,34 +19,35 @@
 
 namespace Acts::Experimental::detail::v2 {
 
+/// Temporary
+inline double
+LocalBeamspot::varianceAlong(const AxisDirection dir, const double slope) const {
+  assert(dir == AxisDirection::AxisX || dir == AxisDirection::AxisY);
+  return variance[toUnderlying(dir)] + square(slope) * variance.z();
+}
+inline double
+LocalBeamspot::pullSq(const LinearFit2D& line) const {
+  return square(line(position.z()) - position.y()) /
+         (line.variance(position.z()) + varianceAlong(AxisDirection::AxisY, line.slope));
+}
+inline std::pair<double, double>
+LocalBeamspot::pairWindow(const Vector2& hit, const double varHit, const double z,
+                          const double maxSigma, const double nSigma) const {
+  /// The line through the two hits extrapolates the second one by t to the beam spot
+  const double t{(position.z() - hit.x()) / (z - hit.x())};
+  auto halfWidth = [&](const double slope) {
+    return nSigma * std::sqrt(varHit * square(1. - t) + square(maxSigma * t) +
+                              varianceAlong(AxisDirection::AxisY, slope)) / std::abs(t);
+  };
+  const double slope{std::abs((position.y() - hit.y()) / (position.z() - hit.x()))};
+  return {hit.y() + (position.y() - hit.y()) / t,
+          halfWidth(slope + 2. * halfWidth(slope) / std::abs(z - hit.x()))};
+}
+//////
+
 /// Convert an angle to degrees (for printouts)
 constexpr double inDeg(double angle) {
   return angle / UnitConstants::degree;
-}
-
-template <CompositeSpacePoint SpacePoint_t>
-Vector2 measuredDirection(const SpacePoint_t& spacePoint,
-                          const CompSpacePointAuxiliaries::ResidualIdx idx) {
-  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
-  const Vector3& alongSensor{idx == ResIdx::nonBending && spacePoint.measuresLoc1()
-                                 ? spacePoint.toNextSensor()
-                                 : spacePoint.sensorDirection()};
-  return Vector3::UnitZ().cross(alongSensor).template head<2>().normalized();
-}
-
-template <CompositeSpacePoint SpacePoint_t>
-double measuredVariance(const SpacePoint_t& spacePoint,
-                        const CompSpacePointAuxiliaries::ResidualIdx idx,
-                        const Vector2& slopes) {
-  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
-  const double variance{spacePoint.covariance()[toUnderlying(idx)]};
-  if (idx == ResIdx::nonBending || !spacePoint.isStraw()) {
-    return variance;
-  }
-  /// A straw is a disc: seen at fixed depth, its variance grows with
-  /// the line's slope across the wire
-  const double slope{measuredDirection(spacePoint, idx).dot(slopes)};
-  return (variance + square(spacePoint.driftRadius())) * (1. + square(slope));
 }
 
 inline double 
@@ -60,7 +61,7 @@ LinearFit2D::variance(const double u) const {
 }
 
 inline void 
-LineMoments::add(const Vector2& point, 
+LineMoments2D::add(const Vector2& point, 
                  const double weight) {
   if (m_n == 0u) {
     m_ref = point;
@@ -75,7 +76,7 @@ LineMoments::add(const Vector2& point,
 }
 
 inline std::optional<LinearFit2D> 
-LineMoments::fit() const {
+LineMoments2D::fit() const {
   // Insufficient measurements or total weight
   if (m_n < 2u || m_w < s_epsilon) {
     return std::nullopt;
@@ -96,6 +97,58 @@ LineMoments::fit() const {
   fit.varIntercept = 1. / m_w;
   fit.varSlope = 1. / muu;
   return fit;
+}
+
+inline LinearFit2D 
+makeLine2D(const CompositeSpacePointLineSeeder::TwoCircleTangentPars& pars) {
+  /// d tan(theta) / d theta = 1 + tan^2(theta)
+  const double slope{std::tan(pars.theta)};
+  const double dSlope{1. + square(slope)};
+  const double varSlope{square(pars.dTheta * dSlope)};
+  const double cov{pars.covThetaY0 * dSlope};
+  /// Stored at the point where the intercept
+  /// and the slope are uncorrelated
+  const double u0{-cov / varSlope};
+  
+  LinearFit2D line{};
+  line.point = Vector2{u0, pars.y0 + slope * u0};
+  line.slope = slope;
+  line.varIntercept = square(pars.dY0) - square(cov) / varSlope;
+  line.varSlope = varSlope;
+  return line;
+}
+
+template <CompositeSpacePoint SpacePoint_t>
+double stripBendVar2D(const SpacePoint_t& spacePoint) {
+  assert(!spacePoint.isStraw() && spacePoint.measuresLoc1());
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  const double bendCov{
+    spacePoint.covariance()[toUnderlying(ResIdx::bending)]};
+  if (spacePoint.measuresLoc0()) {
+    return bendCov;
+  }
+  const Vector2 n{measuredDirection(spacePoint, ResIdx::bending)};
+  return bendCov / square(n.y()) + square(n.x()) * 
+          spacePoint.covariance()[toUnderlying(ResIdx::nonBending)];
+}
+
+template <CompositeSpacePoint SpacePoint_t>
+double pullSq2D(const LinearFit2D& line, 
+                const SpacePoint_t& spacePoint) {
+  assert(spacePoint.measuresLoc1());
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  const Vector3& pos{spacePoint.localPosition()};
+  const double deltaY{pos.y() - line(pos.z())};
+  const double lineVar{line.variance(pos.z())};
+  if (!spacePoint.isStraw()) {
+    return square(deltaY) / (stripBendVar2D(spacePoint) + lineVar);
+  }
+  const double cosInvSq{1. + square(line.slope)};
+  const double residual{std::abs(deltaY) / std::sqrt(cosInvSq) - 
+                        spacePoint.driftRadius()};
+  const double sigmaR{
+    spacePoint.covariance()[toUnderlying(ResIdx::bending)]};
+  return square(residual) / (sigmaR + lineVar / cosInvSq);
 }
 
 inline Vector3 
@@ -278,6 +331,31 @@ LineMoments3D::fit() const {
   }
   fit.m_parameters = fit.m_covariance * m_b;
   return fit;
+}
+
+template <CompositeSpacePoint SpacePoint_t>
+Vector2 measuredDirection(const SpacePoint_t& spacePoint,
+                          const CompSpacePointAuxiliaries::ResidualIdx idx) {
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  const Vector3& alongSensor{idx == ResIdx::nonBending && spacePoint.measuresLoc1()
+                                 ? spacePoint.toNextSensor()
+                                 : spacePoint.sensorDirection()};
+  return Vector3::UnitZ().cross(alongSensor).template head<2>().normalized();
+}
+
+template <CompositeSpacePoint SpacePoint_t>
+double measuredVariance(const SpacePoint_t& spacePoint,
+                        const CompSpacePointAuxiliaries::ResidualIdx idx,
+                        const Vector2& slopes) {
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  const double variance{spacePoint.covariance()[toUnderlying(idx)]};
+  if (idx == ResIdx::nonBending || !spacePoint.isStraw()) {
+    return variance;
+  }
+  /// A straw is a disc: seen at fixed depth, its variance grows with
+  /// the line's slope across the wire
+  const double slope{measuredDirection(spacePoint, idx).dot(slopes)};
+  return (variance + square(spacePoint.driftRadius())) * (1. + square(slope));
 }
 
 template <typename Fit_t, CompositeSpacePoint SpacePoint_t>
