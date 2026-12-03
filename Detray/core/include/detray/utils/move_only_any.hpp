@@ -127,8 +127,9 @@ class move_only_any {
   /// @returns the contained object as type @c obj_t
   /// @throws std::logic_error if the container is empty
   /// @throws std::bad_any_cast if the object is not of type @c obj_t
+  /// @{
   template <typename obj_t>
-  obj_t &as() const {
+  const obj_t &as() const {
     if (!has_value()) {
       throw std::logic_error(
           "Value for `detray::move_only_any` requested, but no value "
@@ -138,8 +139,14 @@ class move_only_any {
       throw std::bad_any_cast();
     }
 
-    return *static_cast<obj_t *>(m_obj);
+    return *static_cast<const obj_t *>(m_obj);
   }
+
+  template <typename obj_t>
+  obj_t &as() {
+    return const_cast<obj_t &>(std::as_const(*this).template as<obj_t>());
+  }
+  /// @}
 
  private:
   /// @returns the allocation alignment for type @c T

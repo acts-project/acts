@@ -375,7 +375,7 @@ if(TRACCC_BUILD_CUDA)
 endif()
 
 # The detector types supported by this build of traccc. The tests also need the
-# test detectors (telescope and toy detector), see extern/acts.
+# ODD and the test detectors (telescope and toy detector), see extern/acts.
 if(PROJECT_IS_TOP_LEVEL)
     set(TRACCC_SUPPORTED_DETECTORS
         "odd_detector"
@@ -688,8 +688,8 @@ option(
 )
 
 # Detray builds the detector types of TRACCC_SUPPORTED_DETECTORS (see
-# DETRAY_SUPPORTED_DETECTORS) and traccc supports these detector types. The
-# tests need the ODD and the test detectors (telescope and toy detector).
+# DETRAY_SUPPORTED_DETECTORS) and traccc supports these detector types. Detray
+# also builds the detectors that the tests need (see extern/acts).
 get_property(
     TRACCC_DETECTOR_TYPES
     GLOBAL
@@ -697,16 +697,6 @@ get_property(
 )
 if(NOT TRACCC_DETECTOR_TYPES)
     message(FATAL_ERROR "TRACCC_SUPPORTED_DETECTORS: No detector type given")
-endif()
-if(BUILD_TESTING AND TRACCC_BUILD_TESTING)
-    foreach(_detector odd_detector telescope_detector toy_detector)
-        if(NOT _detector IN_LIST TRACCC_DETECTOR_TYPES)
-            message(
-                FATAL_ERROR
-                "TRACCC_SUPPORTED_DETECTORS: The tests need '${_detector}'"
-            )
-        endif()
-    endforeach()
 endif()
 string(REPLACE ";" ", " _traccc_detector_names "${TRACCC_DETECTOR_TYPES}")
 message(STATUS "Building with detector types: ${_traccc_detector_names}")

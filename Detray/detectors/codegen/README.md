@@ -40,9 +40,9 @@ Detray/detectors/
 ## Building
 
 The shipped configurations (`default`, `odd`, `toy`, `wire_chamber`) are
-generated through the ACTS codegen manifest, or taken from prebuilt headers,
-if they are in `DETRAY_SUPPORTED_DETECTORS`. Generated headers are never
-committed.
+always generated through the ACTS codegen manifest, or taken from prebuilt
+headers. `DETRAY_SUPPORTED_DETECTORS` only selects the detector types to build
+(see below). Generated headers are never committed.
 
 To generate a header manually:
 

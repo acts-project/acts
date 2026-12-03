@@ -15,7 +15,7 @@
 // Project include(s).
 #include "detray/core/detector.hpp"
 #include "detray/definitions/algebra.hpp"
-@DETRAY_METADATA_INCLUDES@
+@_detray_metadata_includes@
 // System include(s).
 #include <tuple>
 
@@ -28,9 +28,9 @@ using algebra_type = detray::@DETRAY_PLUGIN@<DETRAY_CUSTOM_SCALARTYPE>;
 /// Detector types in DETRAY_SUPPORTED_DETECTORS (shipped detectors and
 /// external metadata configurations). The telescope detector has rectangular
 /// modules.
-@DETRAY_DETECTOR_TYPES@
+@_detray_detector_types@
 /// The requested detector types (DETRAY_SUPPORTED_DETECTORS). The tests and
 /// tools can build more detector types.
-using supported_detectors = std::tuple<@DETRAY_SUPPORTED_DETECTOR_TYPES@>;
+using supported_detectors = std::tuple<@_detray_supported_types@>;
 
 }  // namespace detray::detectors::@DETRAY_PLUGIN@

@@ -78,20 +78,15 @@ if(DETRAY_IS_ACTS_COMPONENT)
     # Enable dependencies of ACTS Detray plugin unit tests
     set_option_if(DETRAY_BUILD_TEST_UTILS ACTS_BUILD_EXAMPLES_UNITTESTS)
 
-    # The ACTS Detray plugin and its python bindings use the default and the
-    # ODD detector metadata
-    if(ACTS_BUILD_PLUGIN_TRACCC)
-        set(_detray_acts_detectors "default_detector" "odd_detector")
-    endif()
-
     if(ACTS_BUILD_TRACCC)
         set(DETRAY_SET_LOGGING "${ACTS_TRACCC_DEVICE_LOG_LEVEL}")
-        # Build the detector types that traccc supports (and the test
-        # detectors for the traccc tests)
+        # Build the detector types that traccc supports (and the detectors
+        # that the traccc tests need)
         set(DETRAY_SUPPORTED_DETECTORS ${ACTS_TRACCC_SUPPORTED_DETECTORS})
         if(ACTS_TRACCC_BUILD_TESTS)
             list(
                 APPEND DETRAY_SUPPORTED_DETECTORS
+                "odd_detector"
                 "telescope_detector"
                 "toy_detector"
             )
@@ -126,23 +121,18 @@ set(DETRAY_SUPPORTED_DETECTORS
     CACHE STRING
     "Semicolon-separated list of shipped detector types and metadata configurations"
 )
-# Deprecated: Metadata configurations are part of DETRAY_SUPPORTED_DETECTORS
+# Deprecated: The shipped metadata headers are always generated and external
+# metadata configurations are part of DETRAY_SUPPORTED_DETECTORS
 if(DETRAY_GENERATE_METADATA)
     message(
         DEPRECATION
         "DETRAY_GENERATE_METADATA is deprecated: Add the metadata "
         "configurations to DETRAY_SUPPORTED_DETECTORS instead"
     )
-    set(_detray_generate_metadata ${DETRAY_GENERATE_METADATA})
-    list(
-        TRANSFORM _detray_generate_metadata
-        REPLACE "^([A-Za-z_][A-Za-z0-9_]*)_metadata$" "\\1_detector"
-    )
-    set(DETRAY_SUPPORTED_DETECTORS
-        ${DETRAY_SUPPORTED_DETECTORS}
-        ${_detray_generate_metadata}
-    )
-    unset(_detray_generate_metadata)
+    set(_detray_configurations ${DETRAY_GENERATE_METADATA})
+    list(FILTER _detray_configurations INCLUDE REGEX "\\.py:")
+    list(APPEND DETRAY_SUPPORTED_DETECTORS ${_detray_configurations})
+    unset(_detray_configurations)
 endif()
 
 # Device compilation
@@ -642,6 +632,7 @@ foreach(_plugin IN LISTS _detray_plugins)
         list(APPEND DETRAY_ALGEBRA_PLUGINS "${_plugin}")
     endif()
 endforeach()
+unset(_plugin_option)
 unset(_detray_plugins)
 message(STATUS "Enabled detray algebra plugins: ${DETRAY_ALGEBRA_PLUGINS}")
 

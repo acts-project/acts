@@ -330,3 +330,19 @@ function(detray_add_metadata_header target configuration)
         DEPENDS "${_file}"
     )
 endfunction()
+
+# Parse an entry of DETRAY_SUPPORTED_DETECTORS: A shipped detector type
+# (<name>_detector) or an external metadata configuration
+# (/path/to/<name>_detector.py:configure). Sets <name_var> to the detector name
+# <name> and <external_var> to TRUE for an external metadata configuration.
+function(detray_parse_detector_entry entry name_var external_var)
+    set(_external FALSE)
+    set(_name "${entry}")
+    if(entry MATCHES "^(.+\\.py):[A-Za-z_][A-Za-z0-9_]*$")
+        set(_external TRUE)
+        get_filename_component(_name "${CMAKE_MATCH_1}" NAME_WE)
+    endif()
+    string(REGEX REPLACE "_detector$" "" _name "${_name}")
+    set(${name_var} "${_name}" PARENT_SCOPE)
+    set(${external_var} ${_external} PARENT_SCOPE)
+endfunction()

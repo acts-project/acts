@@ -18,6 +18,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace {
@@ -78,6 +79,16 @@ GTEST_TEST(detray_utils, move_only_any_set) {
   ASSERT_TRUE(obj.is<std::unique_ptr<int>>());
   EXPECT_EQ(*obj.as<std::unique_ptr<int>>(), 3);
   EXPECT_THROW(static_cast<void>(obj.as<int>()), std::bad_any_cast);
+
+  // A const container gives only const access to the value
+  const detray::move_only_any& const_obj = obj;
+  static_assert(std::is_same_v<decltype(const_obj.as<int>()), const int&>);
+  static_assert(std::is_same_v<decltype(obj.as<int>()), int&>);
+  EXPECT_EQ(*const_obj.as<std::unique_ptr<int>>(), 3);
+
+  // A non-const container allows to change the value
+  *obj.as<std::unique_ptr<int>>() = 4;
+  EXPECT_EQ(*const_obj.as<std::unique_ptr<int>>(), 4);
 
   // Set from an lvalue: The value is copied
   const std::string str{"detray"};
