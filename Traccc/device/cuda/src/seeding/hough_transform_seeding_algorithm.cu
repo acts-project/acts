@@ -16,6 +16,7 @@
 #include "traccc/device/global_index.hpp"
 
 // System include(s).
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 
@@ -138,6 +139,7 @@ struct hough_subgroup {
   __device__ constexpr unsigned int size() const { return width; }
   __device__ unsigned int id() const { return threadIdx.x / width; }
   __device__ unsigned int lane_id() const { return threadIdx.x % width; }
+  __device__ void sync() const { __syncwarp(0xffffffffu); }
 
   __device__ device::subgroup_hit_count rank_and_count(
       const bool matches) const {
@@ -229,16 +231,20 @@ __global__ void compute_cottheta_matrix(
 }
 
 __global__ void select_hits(
-    const unsigned int n_images,
+    const unsigned int n_images, const unsigned int scratch_stride,
     const vecmem::data::vector_view<const unsigned int> nn_outcome,
-    const vecmem::data::jagged_vector_view<const unsigned int> hits,
+    const vecmem::data::jagged_vector_view<const device::global_index_t> hits,
     const vecmem::data::jagged_vector_view<const scalar> cot_theta_matrix,
-    vecmem::data::jagged_vector_view<unsigned int> indexes,
     vecmem::data::vector_view<scalar> mode_values,
     vecmem::data::vector_view<unsigned int> n_filtered_hits,
-    vecmem::data::vector_view<unsigned int> hit_indexes) {
-  device::select_hits(details::global_index1(), n_images, nn_outcome, hits,
-                      cot_theta_matrix, indexes, mode_values, n_filtered_hits,
+    vecmem::data::vector_view<device::global_index_t> hit_indexes) {
+  extern __shared__ scalar select_hit_scratch[];
+  const hough_subgroup subgroup;
+  const unsigned int peak = blockIdx.x * peaks_per_block + subgroup.id();
+  vecmem::data::vector_view<scalar> scratch(
+      scratch_stride, select_hit_scratch + subgroup.id() * scratch_stride);
+  device::select_hits(peak, n_images, subgroup, nn_outcome, hits,
+                      cot_theta_matrix, scratch, mode_values, n_filtered_hits,
                       hit_indexes);
 }
 
@@ -441,13 +447,21 @@ void hough_transform_seeding_algorithm::compute_cottheta_matrix_kernel(
 
 void hough_transform_seeding_algorithm::select_hits_kernel(
     const select_hits_payload& payload) const {
-  const unsigned int n_threads = 128;
-  const unsigned int n_blocks = (payload.n_images + n_threads - 1) / n_threads;
-  kernels::
-      select_hits<<<n_blocks, n_threads, 0, details::get_stream(stream())>>>(
-          payload.n_images, payload.nn_outcome, payload.hits,
-          payload.cot_theta_matrix, payload.indexes, payload.mode_values,
-          payload.n_filtered_hits, payload.hit_indexes);
+  if (payload.max_n_hits < 3u) {
+    return;
+  }
+  const unsigned int scratch_stride =
+      device::cot_theta_sort_size(payload.max_n_hits * payload.max_n_hits);
+  const std::size_t scratch_bytes = static_cast<std::size_t>(scratch_stride) *
+                                    kernels::peaks_per_block * sizeof(scalar);
+  const unsigned int n_blocks =
+      (payload.n_images - 1u) / kernels::peaks_per_block + 1u;
+  kernels::select_hits<<<n_blocks, kernels::hit_search_threads, scratch_bytes,
+                         details::get_stream(stream())>>>(
+      payload.n_images, scratch_stride, payload.nn_outcome, payload.hits,
+      payload.cot_theta_matrix, payload.mode_values, payload.n_filtered_hits,
+      payload.hit_indexes);
+  TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
 }
 
 void hough_transform_seeding_algorithm::make_seeds_kernel(
