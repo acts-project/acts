@@ -102,9 +102,9 @@ struct GbtsProfiler {
     std::uint32_t maxPathLength{};
   };
 
-  /// A path the tracking filter cut short, or a complete chain the post-fit
-  /// curvature cut rejected, whose innermost edge then counts as the failed
-  /// one.
+  /// A path the tracking filter or the path search cut short, or a complete
+  /// path that did not become the candidate of its head, whose innermost edge
+  /// then counts as the failed one.
   struct FilterRejection {
     /// The inner space point of the head edge the path started from.
     SpacePointIndex headInner{};
@@ -119,7 +119,7 @@ struct GbtsProfiler {
     std::string_view cut;
     /// Edges on the path before the failed one.
     std::uint32_t pathLength{};
-    /// The value cut on.
+    /// The value cut on, see `GbtsFilterCut`.
     float value{};
     /// The threshold it failed.
     float threshold{};
@@ -158,10 +158,16 @@ struct GbtsProfiler {
     std::vector<Link> links;
     /// Rejected triplets.
     std::vector<Triplet> rejectedTriplets;
+    /// The `links` no path follows, whatever its head. A path goes from an edge
+    /// to one exactly one level up, the level being the longest chain outwards,
+    /// so a link is skipped when its inner edge has a longer chain outwards
+    /// through another edge, or lies in a chain above `maxChainLength`.
+    std::vector<Link> skippedLinks;
     /// What became of each edge as a path head, in the order of `edges`.
     std::vector<Head> heads;
-    /// Paths the tracking filter cut short. One edge may fail on several
-    /// paths from the same head.
+    /// Paths cut short or not chosen. With `skippedLinks`, every path from a
+    /// head the search starts from is either here or the head's candidate. One
+    /// edge may fail on several paths from the same head.
     std::vector<FilterRejection> filterRejections;
     /// Seed candidates, one per head with the outcome `Candidate`.
     std::vector<Candidate> candidates;

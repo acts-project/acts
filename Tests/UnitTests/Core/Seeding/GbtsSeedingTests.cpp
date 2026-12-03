@@ -1733,8 +1733,7 @@ BOOST_AUTO_TEST_CASE(ProfilerListsTheLabelNames) {
   check(Experimental::GbtsDoubletCut::all, "IsolatedOuterNode", "ShortChain");
   check(Experimental::GbtsTripletCut::all, "TauRatio",
         "ValidationHighPtTauRatio");
-  check(Experimental::GbtsFilterCut::all, "TurnedPastHeadFrame",
-        "PostFitQOverPt");
+  check(Experimental::GbtsFilterCut::all, "TurnedPastHeadFrame", "WorseScore");
   check(Experimental::GbtsHeadOutcome::all, "Candidate", "NoPathSurvived");
   check(Experimental::GbtsCandidateFate::all, "Seed", "Clone");
 }
@@ -1817,6 +1816,120 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsThePostFitQOverPtCut) {
     }
   }
   BOOST_CHECK_GT(nNoPathSurvived, 0u);
+}
+
+// Follow every path from every head the search starts from over the recorded
+// links, without the skipped ones: each has to end at exactly one filter
+// rejection or be the candidate of its head, so that no path is lost silently.
+BOOST_AUTO_TEST_CASE(ProfilerAccountsForEveryPath) {
+  using Chain = std::vector<SpacePointIndex>;
+  using Pair = std::pair<SpacePointIndex, SpacePointIndex>;
+  using Triple = std::tuple<SpacePointIndex, SpacePointIndex, SpacePointIndex>;
+  namespace FilterCut = Experimental::GbtsFilterCut;
+  namespace HeadOutcome = Experimental::GbtsHeadOutcome;
+
+  std::map<std::string_view, std::size_t> nPerCut;
+  std::size_t nSkipped = 0;
+  for (const ToyDetector& detector : {barrelDetector(), forwardDetector()}) {
+    for (const auto& tracks : {makeDenseTracks(), makeMixedLengthTracks(),
+                               makeDenseForwardTracks()}) {
+      for (const ConnectionLevels& levels :
+           {ConnectionLevels{.level = 2, .byInnerLayer = {}},
+            ConnectionLevels{.level = 4, .byInnerLayer = {}},
+            ConnectionLevels{
+                .level = 4,
+                .byInnerLayer = {{detector.layers.front().id, 2}}}}) {
+        for (const bool tightFilter : {false, true}) {
+          const SpacePointContainer spacePoints =
+              makeSpacePoints(detector, tracks);
+          const SeederSetup setup =
+              makeSeeder(detector, /*calibrateStrips=*/true,
+                         /*quiet=*/true, levels);
+          // the default filter lets every toy path through, so a tight one too
+          Experimental::GbtsTrackingFilter::Config filterConfig;
+          if (tightFilter) {
+            filterConfig.maxDChi2Transverse = 1e-3f;
+            filterConfig.maxDChi2Longitudinal = 1e-3f;
+          }
+          const Experimental::GbtsTrackingFilter filter(
+              filterConfig, makeGeometry(detector, levels), 1_GeV,
+              getDummyLogger().clone());
+          Experimental::GbtsProfiler::Event event;
+          SeedContainer seeds;
+          seeds.assignSpacePointContainer(spacePoints);
+          setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
+                                   filter, setup.options, seeds, &event);
+
+          std::set<Triple> links;
+          for (const auto& link : event.links) {
+            BOOST_CHECK(
+                links.emplace(link.inner, link.middle, link.outer).second);
+          }
+          // a skipped link is an accepted one, listed once
+          for (const auto& link : event.skippedLinks) {
+            BOOST_CHECK_EQUAL(
+                links.erase({link.inner, link.middle, link.outer}), 1u);
+            ++nSkipped;
+          }
+          std::map<Pair, std::vector<SpacePointIndex>> inwards;
+          for (const auto& [inner, middle, outer] : links) {
+            inwards[{middle, outer}].push_back(inner);
+          }
+
+          // what ends a path, by its space points, innermost first
+          std::set<Chain> ends;
+          for (const auto& rejection : event.filterRejections) {
+            BOOST_CHECK(ends.insert(rejection.spacePoints).second);
+            ++nPerCut[rejection.cut];
+            if (rejection.cut == FilterCut::ShortChain) {
+              BOOST_CHECK_LT(rejection.value, rejection.threshold);
+            }
+            if (rejection.cut == FilterCut::WorseScore) {
+              BOOST_CHECK_GE(rejection.value, rejection.threshold - 1e-4f);
+            }
+          }
+          for (const auto& candidate : event.candidates) {
+            BOOST_CHECK(ends.insert(candidate.spacePoints).second);
+          }
+
+          std::size_t nEnds = 0;
+          std::size_t nLost = 0;
+          const auto follow = [&](const auto& self,
+                                  const Chain& chain) -> void {
+            if (ends.contains(chain)) {
+              ++nEnds;
+              return;
+            }
+            const auto it = inwards.find({chain[0], chain[1]});
+            if (it == inwards.end()) {
+              ++nLost;
+              return;
+            }
+            for (const SpacePointIndex inner : it->second) {
+              Chain next = chain;
+              next.insert(next.begin(), inner);
+              self(self, next);
+            }
+          };
+          for (const auto& head : event.heads) {
+            if (head.outcome != HeadOutcome::ChainTooLong &&
+                head.outcome != HeadOutcome::ChainTooShort) {
+              follow(follow, {head.inner, head.outer});
+            }
+          }
+          BOOST_CHECK_EQUAL(nLost, 0u);
+          BOOST_CHECK_EQUAL(nEnds, ends.size());
+        }
+      }
+    }
+  }
+  // the cases above do skip links and reach these cuts
+  BOOST_CHECK_GT(nSkipped, 0u);
+  BOOST_CHECK_GT(nPerCut[FilterCut::ShortChain], 0u);
+  BOOST_CHECK_GT(nPerCut[FilterCut::WorseScore], 0u);
+  BOOST_CHECK_GT(
+      nPerCut[FilterCut::Chi2Transverse] + nPerCut[FilterCut::Chi2Longitudinal],
+      0u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

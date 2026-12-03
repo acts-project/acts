@@ -89,8 +89,8 @@ inline constexpr std::array all = {TauRatio,
                                    ValidationHighPtTauRatio};
 }  // namespace GbtsTripletCut
 
-/// Tracking filter cuts, applied while a path is extended by one edge, and
-/// the post-fit cut on the complete chain.
+/// What ends a path: the tracking filter's cuts, applied while it is extended
+/// by one edge, the cuts on the complete path, and the path search's own.
 namespace GbtsFilterCut {
 /// The track turns 90 degrees or more away from the head edge, in the
 /// prediction or in the updated state.
@@ -107,11 +107,21 @@ inline constexpr std::string_view Z0 = "Z0";
 /// |q/pT| of a complete chain times `postFitQOverPtFactor` above the
 /// filter's largest |q/pT|.
 inline constexpr std::string_view PostFitQOverPt = "PostFitQOverPt";
+/// The path is complete below the `minSeedLevel` of its innermost connection,
+/// or no way on from the edge can reach the smallest `minSeedLevel` of the
+/// connections: the value is the edges it has or could have, the threshold
+/// the level needed.
+inline constexpr std::string_view ShortChain = "ShortChain";
+/// Another path from the same head has a better score per space point: the
+/// value is the quality of the complete path, or the best one an incomplete
+/// path could still reach, the threshold that of the path preferred to it.
+/// Lower is better, as for a candidate's quality.
+inline constexpr std::string_view WorseScore = "WorseScore";
 
 /// Every tracking filter cut.
 inline constexpr std::array all = {
     TurnedPastHeadFrame, Chi2Transverse, Chi2Longitudinal, QOverPt, Z0,
-    PostFitQOverPt};
+    PostFitQOverPt,      ShortChain,     WorseScore};
 }  // namespace GbtsFilterCut
 
 /// What became of an edge as the head of a path.
