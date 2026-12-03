@@ -27,15 +27,18 @@ BOOST_AUTO_TEST_CASE(GbtsLayerBinWithAndWithoutBin) {
   BOOST_CHECK_EQUAL(withBin.bin.value(), 2u);
   BOOST_CHECK_EQUAL(nlohmann::json(withBin)["bin"], 2);
 
-  // no bin stands for all bins of the layer, and is written back without one
+  // a layer id alone stands for all bins of the layer, and is written back as
+  // the layer id
+  const auto layerOnly = nlohmann::json(4).get<GbtsLayerBin>();
+  BOOST_CHECK_EQUAL(layerOnly.layer, 4u);
+  BOOST_CHECK(!layerOnly.bin.has_value());
+  BOOST_CHECK_EQUAL(nlohmann::json(layerOnly), 4);
+
+  // so does an entry without a bin
   const auto withoutBin = nlohmann::json{{"layerId", 4}}.get<GbtsLayerBin>();
   BOOST_CHECK_EQUAL(withoutBin.layer, 4u);
   BOOST_CHECK(!withoutBin.bin.has_value());
-  BOOST_CHECK(!nlohmann::json(withoutBin).contains("bin"));
-
-  // a plain layer id is not a bin
-  BOOST_CHECK_THROW(nlohmann::json(4).get<GbtsLayerBin>(),
-                    nlohmann::json::exception);
+  BOOST_CHECK_EQUAL(nlohmann::json(withoutBin), 4);
 }
 
 BOOST_AUTO_TEST_CASE(GbtsConnectionTableRoundTrip) {

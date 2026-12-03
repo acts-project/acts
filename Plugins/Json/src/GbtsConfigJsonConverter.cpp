@@ -11,15 +11,24 @@
 #include "ActsPlugins/Json/detail/JsonIo.hpp"
 
 void Acts::Experimental::to_json(nlohmann::json& j, const GbtsLayerBin& bin) {
-  j["layerId"] = bin.layer;
-  if (bin.bin.has_value()) {
-    j["bin"] = bin.bin.value();
+  // all bins of a layer are written as its layer id alone
+  if (!bin.bin.has_value()) {
+    j = bin.layer;
+    return;
   }
+  j["layerId"] = bin.layer;
+  j["bin"] = bin.bin.value();
 }
 
 void Acts::Experimental::from_json(const nlohmann::json& j, GbtsLayerBin& bin) {
+  // a layer id alone, or an entry without a bin, stands for all bins of the
+  // layer
+  if (j.is_number()) {
+    bin.layer = j.get<GbtsExperimentLayerId>();
+    bin.bin.reset();
+    return;
+  }
   bin.layer = j.at("layerId").get<GbtsExperimentLayerId>();
-  // without a bin the entry stands for all bins of the layer
   if (j.contains("bin")) {
     bin.bin = j.at("bin").get<std::uint32_t>();
   }

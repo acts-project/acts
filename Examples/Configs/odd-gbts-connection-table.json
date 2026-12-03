@@ -3,156 +3,88 @@
     "useLayerTilt": false,
     "connections": [
         {
-            "outer": {
-                "layerId": 4
-            },
-            "inner": {
-                "layerId": 3
-            },
+            "outer": 4,
+            "inner": 3,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 3
-            },
-            "inner": {
-                "layerId": 2
-            },
+            "outer": 3,
+            "inner": 2,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 2
-            },
-            "inner": {
-                "layerId": 1
-            },
+            "outer": 2,
+            "inner": 1,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 1
-            },
-            "inner": {
-                "layerId": 8
-            },
+            "outer": 1,
+            "inner": 8,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 9
-            },
-            "inner": {
-                "layerId": 8
-            },
+            "outer": 9,
+            "inner": 8,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 10
-            },
-            "inner": {
-                "layerId": 8
-            },
+            "outer": 10,
+            "inner": 8,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 12
-            },
-            "inner": {
-                "layerId": 8
-            },
+            "outer": 12,
+            "inner": 8,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 1
-            },
-            "inner": {
-                "layerId": 9
-            },
+            "outer": 1,
+            "inner": 9,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 10
-            },
-            "inner": {
-                "layerId": 9
-            },
+            "outer": 10,
+            "inner": 9,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 11
-            },
-            "inner": {
-                "layerId": 9
-            },
+            "outer": 11,
+            "inner": 9,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 12
-            },
-            "inner": {
-                "layerId": 9
-            },
+            "outer": 12,
+            "inner": 9,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 1
-            },
-            "inner": {
-                "layerId": 10
-            },
+            "outer": 1,
+            "inner": 10,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 11
-            },
-            "inner": {
-                "layerId": 10
-            },
+            "outer": 11,
+            "inner": 10,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 12
-            },
-            "inner": {
-                "layerId": 10
-            },
+            "outer": 12,
+            "inner": 10,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 13
-            },
-            "inner": {
-                "layerId": 12
-            },
+            "outer": 13,
+            "inner": 12,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 14
-            },
-            "inner": {
-                "layerId": 13
-            },
+            "outer": 14,
+            "inner": 13,
             "minSeedLevel": 2
         },
         {
-            "outer": {
-                "layerId": 15
-            },
-            "inner": {
-                "layerId": 14
-            },
+            "outer": 15,
+            "inner": 14,
             "minSeedLevel": 2
         }
     ]

@@ -67,9 +67,9 @@ Which *eta bin* pairs may be joined by an edge is a list of
 @ref Acts::Experimental::GbtsBinConnection, each naming a source (outer) and a
 destination (inner) @ref Acts::Experimental::GbtsLayerBin, a layer ID together
 with the index of the bin inside that layer, counted from the layer's first bin
-rather than in the global numbering. A side without a bin index stands for all
-bins of its layer. @ref Acts::Experimental::GbtsGeometry
-cuts the layers into their eta bins, keeps the connected bin pairs that are
+rather than in the global numbering. A side given as a layer ID alone, without
+a bin index, stands for all bins of its layer.
+@ref Acts::Experimental::GbtsGeometry cuts the layers into their eta bins, keeps the connected bin pairs that are
 geometrically compatible with the allowed @f$z_0@f$ range and drops the ones a
 layer does not have. The result is a **bin group** list — one inner bin
 together with all outer bins it may connect to — which serves as the graph
