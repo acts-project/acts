@@ -11,6 +11,7 @@
 #include "Acts/Utilities/Result.hpp"
 
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -362,6 +363,25 @@ BOOST_AUTO_TEST_CASE(ImplicitResultConversions) {
   forwarded = true;
   BOOST_REQUIRE(forwarded.ok());
   BOOST_CHECK(forwarded.value());
+}
+
+BOOST_AUTO_TEST_CASE(OptionalErrorInput) {
+  auto validate = [](std::optional<std::error_code> error) -> Result<void> {
+    return error;
+  };
+  const std::error_code error = MyError::Failure;
+  BOOST_CHECK(validate(std::nullopt).ok());
+  BOOST_CHECK(!validate(std::error_code{}).ok());
+  auto result = validate(error);
+  BOOST_REQUIRE(!result.ok());
+  BOOST_CHECK_EQUAL(result.error(), error);
+  result = std::optional<std::error_code>{};
+  BOOST_REQUIRE(result.ok());
+  result = std::optional{MyError::Failure};
+  BOOST_REQUIRE(!result.ok());
+  BOOST_CHECK_EQUAL(result.error(), error);
+  result = std::nullopt;
+  BOOST_CHECK(result.ok());
 }
 
 BOOST_AUTO_TEST_CASE(IdenticalValueAndErrorTypes) {

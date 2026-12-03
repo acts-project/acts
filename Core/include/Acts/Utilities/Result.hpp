@@ -14,6 +14,7 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <system_error>
 #include <type_traits>
@@ -346,6 +347,13 @@ template <typename E>
 class [[nodiscard]] Result<void, E> : public detail::ResultOperations {
   friend class detail::ResultOperations;
 
+  static std::expected<void, E> fromOptional(std::optional<E> error) {
+    if (error) {
+      return std::expected<void, E>(std::unexpect, *std::move(error));
+    }
+    return {};
+  }
+
   explicit Result(std::expected<void, E>&& result)
       : m_expected(std::move(result)) {}
 
@@ -384,6 +392,27 @@ class [[nodiscard]] Result<void, E> : public detail::ResultOperations {
   Result(E2 error) noexcept  // NOLINT(google-explicit-constructor)
                              // ^ Conversion here is crucial for ergonomics
       : m_expected(std::unexpect, std::move(error)) {}
+
+  /// An empty optional denotes success, an engaged optional carries the error.
+  template <typename U>
+    requires std::constructible_from<std::optional<E>, std::optional<U>>
+  // NOLINTNEXTLINE(google-explicit-constructor)
+  Result(std::optional<U> error) noexcept
+      : m_expected(fromOptional(std::optional<E>(std::move(error)))) {}
+
+  // NOLINTNEXTLINE(google-explicit-constructor)
+  Result(std::nullopt_t) noexcept {}
+
+  template <typename U>
+  Result& operator=(std::optional<U> error) {
+    m_expected = fromOptional(std::optional<E>(std::move(error)));
+    return *this;
+  }
+
+  Result& operator=(std::nullopt_t) noexcept {
+    m_expected.emplace();
+    return *this;
+  }
 
   /// Assignment operator from an error.
   /// @tparam E2 The type of the actual error
