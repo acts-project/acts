@@ -421,35 +421,35 @@ BOOST_AUTO_TEST_CASE(ValueOrResult) {
   using Result = Result<int>;
 
   Result res = Result::success(5);
-  BOOST_CHECK_EQUAL(res.value_or(42), 5);
+  BOOST_CHECK_EQUAL(res.valueOr(42), 5);
 
   res = Result::failure(MyError::Failure);
-  BOOST_CHECK_EQUAL(res.value_or(42), 42);
+  BOOST_CHECK_EQUAL(res.valueOr(42), 42);
 
-  BOOST_CHECK_EQUAL(Result::success(5).value_or(42), 5);
-  BOOST_CHECK_EQUAL(Result::failure(MyError::Failure).value_or(42), 42);
+  BOOST_CHECK_EQUAL(Result::success(5).valueOr(42), 5);
+  BOOST_CHECK_EQUAL(Result::failure(MyError::Failure).valueOr(42), 42);
 
   int val = 25;
   const int cval = 30;
 
-  BOOST_CHECK_EQUAL(Result::success(5).value_or(val), 5);
-  BOOST_CHECK_EQUAL(Result::success(5).value_or(cval), 5);
-  BOOST_CHECK_EQUAL(Result::failure(MyError::Failure).value_or(val), 25);
-  BOOST_CHECK_EQUAL(Result::failure(MyError::Failure).value_or(cval), 30);
+  BOOST_CHECK_EQUAL(Result::success(5).valueOr(val), 5);
+  BOOST_CHECK_EQUAL(Result::success(5).valueOr(cval), 5);
+  BOOST_CHECK_EQUAL(Result::failure(MyError::Failure).valueOr(val), 25);
+  BOOST_CHECK_EQUAL(Result::failure(MyError::Failure).valueOr(cval), 30);
 
   res = Result::success(5);
 
-  BOOST_CHECK_EQUAL(res.value_or(val), 5);
-  BOOST_CHECK_EQUAL(&(res.value_or(val)), &res.value());
-  BOOST_CHECK_EQUAL(res.value_or(cval), 5);
-  BOOST_CHECK_EQUAL(&(res.value_or(cval)), &res.value());
+  BOOST_CHECK_EQUAL(res.valueOr(val), 5);
+  BOOST_CHECK_EQUAL(&(res.valueOr(val)), &res.value());
+  BOOST_CHECK_EQUAL(res.valueOr(cval), 5);
+  BOOST_CHECK_EQUAL(&(res.valueOr(cval)), &res.value());
 
   res = Result::failure(MyError::Failure);
 
-  BOOST_CHECK_EQUAL(res.value_or(val), 25);
-  BOOST_CHECK_EQUAL(res.value_or(cval), 30);
-  BOOST_CHECK_EQUAL(&(res.value_or(val)), &val);
-  BOOST_CHECK_EQUAL(&(res.value_or(cval)), &cval);
+  BOOST_CHECK_EQUAL(res.valueOr(val), 25);
+  BOOST_CHECK_EQUAL(res.valueOr(cval), 30);
+  BOOST_CHECK_EQUAL(&(res.valueOr(val)), &val);
+  BOOST_CHECK_EQUAL(&(res.valueOr(cval)), &cval);
 }
 
 BOOST_AUTO_TEST_CASE(TransformResult) {
@@ -482,28 +482,28 @@ BOOST_AUTO_TEST_CASE(AndThenResult) {
   auto f2 = [](int) -> Result2 { return Result2::failure(MyError::Failure); };
 
   Result1 res = Result1::success(5);
-  Result2 res2 = res.and_then(f1);
+  Result2 res2 = res.andThen(f1);
   BOOST_CHECK(res2.ok());
   BOOST_CHECK_EQUAL(*res2, "hello 5");
 
-  res2 = res.and_then(f2);
+  res2 = res.andThen(f2);
   BOOST_CHECK(!res2.ok());
 
   res = Result1::failure(MyError::Failure);
-  res2 = res.and_then(f1);
+  res2 = res.andThen(f1);
   BOOST_CHECK(!res2.ok());
 
-  res2 = res.and_then(f2);
+  res2 = res.andThen(f2);
   BOOST_CHECK(!res2.ok());
 
-  BOOST_CHECK(Result1::success(5).and_then(f1).ok());
-  BOOST_CHECK_EQUAL(Result1::success(5).and_then(f1).value(), "hello 5");
+  BOOST_CHECK(Result1::success(5).andThen(f1).ok());
+  BOOST_CHECK_EQUAL(Result1::success(5).andThen(f1).value(), "hello 5");
 
-  BOOST_CHECK(!Result1::success(5).and_then(f2).ok());
+  BOOST_CHECK(!Result1::success(5).andThen(f2).ok());
 
-  BOOST_CHECK(!Result1::failure(MyError::Failure).and_then(f1).ok());
+  BOOST_CHECK(!Result1::failure(MyError::Failure).andThen(f1).ok());
 
-  BOOST_CHECK(!Result1::failure(MyError::Failure).and_then(f2).ok());
+  BOOST_CHECK(!Result1::failure(MyError::Failure).andThen(f2).ok());
 }
 BOOST_AUTO_TEST_CASE(MonadicVoidResult) {
   using R = Acts::Result<void, int>;
@@ -512,13 +512,13 @@ BOOST_AUTO_TEST_CASE(MonadicVoidResult) {
     ++calls;
     return Acts::Result<int, int>::success(42);
   };
-  auto success = R::success().and_then(next).transform([&](int n) {
+  auto success = R::success().andThen(next).transform([&](int n) {
     BOOST_CHECK_EQUAL(n, 42);
     ++calls;
   });
   static_assert(std::same_as<decltype(success), R>);
   BOOST_CHECK(success.ok());
-  auto failure = R::failure(3).and_then(next).transform([](int) {});
+  auto failure = R::failure(3).andThen(next).transform([](int) {});
   BOOST_REQUIRE(!failure.ok());
   BOOST_CHECK_EQUAL(failure.error(), 3);
   BOOST_CHECK_EQUAL(calls, 2);
@@ -533,22 +533,22 @@ BOOST_AUTO_TEST_CASE(MonadicErrorHandling) {
     ++calls;
     return S::success(std::make_unique<int>(error));
   };
-  auto recovered = R::failure(7).or_else(recover);
+  auto recovered = R::failure(7).orElse(recover);
   BOOST_REQUIRE(recovered.ok());
   BOOST_CHECK_EQUAL(**recovered, 7);
-  auto forwarded = R::success(std::make_unique<int>(5)).or_else(recover);
+  auto forwarded = R::success(std::make_unique<int>(5)).orElse(recover);
   BOOST_REQUIRE(forwarded.ok());
   BOOST_CHECK_EQUAL(**forwarded, 5);
   BOOST_CHECK_EQUAL(calls, 1);
 
   auto mapped =
-      R::failure(9).transform_error([](int e) { return std::to_string(e); });
+      R::failure(9).transformError([](int e) { return std::to_string(e); });
   static_assert(std::same_as<decltype(mapped), S>);
   BOOST_REQUIRE(!mapped.ok());
   BOOST_CHECK_EQUAL(mapped.error(), "9");
   auto done = Acts::Result<void, int>::failure(1)
-                  .transform_error([](int) { return std::make_unique<int>(2); })
-                  .or_else([](std::unique_ptr<int> e) {
+                  .transformError([](int) { return std::make_unique<int>(2); })
+                  .orElse([](std::unique_ptr<int> e) {
                     BOOST_CHECK_EQUAL(*e, 2);
                     return Acts::Result<void>::success();
                   });

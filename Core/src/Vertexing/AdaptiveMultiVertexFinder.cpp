@@ -340,7 +340,7 @@ Result<bool> AdaptiveMultiVertexFinder::canPrepareVertexForFit(
 
   return addCompatibleTracksToVertex(allTracks, vtx, fitProblem,
                                      vertexingOptions)
-      .and_then([&] {
+      .andThen([&] {
         return canRecoverFromNoCompatibleTracks(allTracks, seedTracks, vtx,
                                                 currentConstraint, fitProblem,
                                                 vertexingOptions);

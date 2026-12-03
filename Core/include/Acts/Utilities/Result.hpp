@@ -91,7 +91,7 @@ class ResultOperations {
   /// Chain a callable returning an Acts::Result with the same error type.
   template <typename Self, typename F>
     requires(valueInvocable<Self, F>)
-  auto and_then(this Self&& self, F&& callable) {
+  auto andThen(this Self&& self, F&& callable) {
     return wrap(std::forward<Self>(self).m_expected.and_then(
         unwrapCallback(std::forward<F>(callable))));
   }
@@ -100,7 +100,7 @@ class ResultOperations {
   template <typename Self, typename F>
     requires std::invocable<F,
                             decltype(std::declval<Self>().m_expected.error())>
-  auto or_else(this Self&& self, F&& callable) {
+  auto orElse(this Self&& self, F&& callable) {
     return wrap(std::forward<Self>(self).m_expected.or_else(
         unwrapCallback(std::forward<F>(callable))));
   }
@@ -109,7 +109,7 @@ class ResultOperations {
   template <typename Self, typename F>
     requires std::invocable<F,
                             decltype(std::declval<Self>().m_expected.error())>
-  auto transform_error(this Self&& self, F&& callable) {
+  auto transformError(this Self&& self, F&& callable) {
     return wrap(std::forward<Self>(self).m_expected.transform_error(
         std::forward<F>(callable)));
   }
@@ -294,10 +294,10 @@ class [[nodiscard]] Result : public detail::ResultOperations {
   ///
   /// @param[in] v The default value to use if no valid value exists.
   /// @note This is the lvalue version.
-  /// @note This function always returns by value.
+  /// @note An lvalue fallback yields a reference, an rvalue fallback yields a value.
   /// @return Either the valid value, or the given substitute.
   template <typename U>
-  std::conditional_t<std::is_reference_v<U>, const T&, T> value_or(U&& v) const&
+  std::conditional_t<std::is_reference_v<U>, const T&, T> valueOr(U&& v) const&
     requires(std::same_as<std::decay_t<U>, T>)
   {
     if (ok()) {
@@ -316,7 +316,7 @@ class [[nodiscard]] Result : public detail::ResultOperations {
   /// @note This is the rvalue version which moves the value out.
   /// @note This function always returns by value.
   template <typename U>
-  T value_or(U&& v) &&
+  T valueOr(U&& v) &&
     requires(std::same_as<std::decay_t<U>, T>)
   {
     if (ok()) {
@@ -326,6 +326,36 @@ class [[nodiscard]] Result : public detail::ResultOperations {
     }
   }
   /// @endcond
+
+  /// @deprecated Use valueOr().
+  template <typename U>
+  [[deprecated("Use valueOr()")]] decltype(auto) value_or(U&& v) const&
+    requires(std::same_as<std::decay_t<U>, T>)
+  {
+    return valueOr(std::forward<U>(v));
+  }
+
+  /// @deprecated Use valueOr().
+  template <typename U>
+  [[deprecated("Use valueOr()")]] T value_or(U&& v) &&
+    requires(std::same_as<std::decay_t<U>, T>)
+  {
+    return std::move(*this).valueOr(std::forward<U>(v));
+  }
+
+  /// @deprecated Use andThen().
+  template <typename F>
+    requires std::invocable<F, const T&>
+  [[deprecated("Use andThen()")]] auto and_then(F&& callable) const& {
+    return andThen(std::forward<F>(callable));
+  }
+
+  /// @deprecated Use andThen().
+  template <typename F>
+    requires std::invocable<F, T&&>
+  [[deprecated("Use andThen()")]] auto and_then(F&& callable) && {
+    return std::move(*this).andThen(std::forward<F>(callable));
+  }
 
  private:
   std::expected<T, E> m_expected;
