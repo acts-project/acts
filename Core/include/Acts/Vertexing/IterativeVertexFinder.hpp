@@ -216,8 +216,8 @@ class IterativeVertexFinder final : public IVertexFinder {
   /// @param seedTracks Seeding tracks
   /// @param vertexingOptions Vertexing options
   ///
-  /// @return Vertex seed
-  Result<std::optional<Vertex>> getVertexSeed(
+  /// @return Spatial position of the last seed, or no position if seeding is exhausted
+  Result<std::optional<Vector3>> getSeedPosition(
       State& state, const std::vector<InputTrack>& seedTracks,
       const VertexingOptions& vertexingOptions) const;
 
@@ -259,13 +259,13 @@ class IterativeVertexFinder final : public IVertexFinder {
   /// @brief Function that fills vector with tracks compatible with seed vertex
   ///
   /// @param seedTracks List of all available tracks used for seeding
-  /// @param seedVertex Seed vertex
+  /// @param seedPosition Spatial position of the seed
   /// @param tracksToFitOut Tracks to fit
   /// @param tracksToFitSplitVertexOut Tracks to fit to split vertex
   /// @param vertexingOptions Vertexing options
   /// @param state The state object
   Result<void> fillTracksToFit(
-      const std::vector<InputTrack>& seedTracks, const Vertex& seedVertex,
+      const std::vector<InputTrack>& seedTracks, const Vector3& seedPosition,
       std::vector<InputTrack>& tracksToFitOut,
       std::vector<InputTrack>& tracksToFitSplitVertexOut,
       const VertexingOptions& vertexingOptions, State& state) const;
