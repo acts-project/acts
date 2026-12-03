@@ -55,7 +55,9 @@ if(ACTS_BUILD_DOCS)
 
     set(DOXYGEN_WHITE_PAPERS ${CMAKE_CURRENT_BINARY_DIR}/white_papers.md)
     set(_white_paper_catalog ${CMAKE_CURRENT_SOURCE_DIR}/white_papers.toml)
-    set(_white_paper_renderer ${CMAKE_CURRENT_SOURCE_DIR}/render_white_papers.py)
+    set(_white_paper_renderer
+        ${CMAKE_CURRENT_SOURCE_DIR}/render_white_papers.py
+    )
     add_custom_command(
         OUTPUT ${DOXYGEN_WHITE_PAPERS}
         COMMAND
