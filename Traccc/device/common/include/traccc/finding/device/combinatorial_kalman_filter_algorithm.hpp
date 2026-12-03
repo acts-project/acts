@@ -315,7 +315,14 @@ class combinatorial_kalman_filter_algorithm
   /// @param measurements_view All measurements in an event
   /// @param n_measurements The number of measurements
   /// @param seeds The seeds the pass started from
-  /// @param pass The result of the pass (its tip lengths may be replaced)
+  /// @param links The candidate links of the pass
+  /// @param tips The tip links of the pass (consumed)
+  /// @param tip_lengths The number of candidates per tip (consumed)
+  /// @param jacobians The Jacobian per link (MBF smoother only)
+  /// @param link_predicted The predicted parameters per link (MBF smoother
+  ///        only)
+  /// @param link_filtered The filtered parameters per link (MBF smoother
+  ///        only, consumed)
   /// @return A container of the found tracks
   ///
   edm::track_container<default_algebra>::buffer build_tracks_from_pass(
@@ -323,7 +330,12 @@ class combinatorial_kalman_filter_algorithm
       const edm::measurement_collection::const_view& measurements_view,
       unsigned int n_measurements,
       const bound_track_parameters_collection_types::const_view& seeds,
-      ckf_pass_result& pass) const;
+      const vecmem::data::vector_buffer<candidate_link>& links,
+      vecmem::data::vector_buffer<unsigned int>&& tips,
+      vecmem::data::vector_buffer<unsigned int>&& tip_lengths,
+      vecmem::data::vector_buffer<bound_matrix<default_algebra>>& jacobians,
+      bound_track_parameters_collection_types::buffer& link_predicted,
+      bound_track_parameters_collection_types::buffer&& link_filtered) const;
 
   /// Internal data type
   struct data;

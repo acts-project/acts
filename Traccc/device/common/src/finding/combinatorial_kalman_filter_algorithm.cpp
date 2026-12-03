@@ -478,12 +478,19 @@ auto combinatorial_kalman_filter_algorithm::build_tracks_from_pass(
     const edm::measurement_collection::const_view& measurements_view,
     const unsigned int n_measurements,
     const bound_track_parameters_collection_types::const_view& seeds,
-    ckf_pass_result& pass) const
+    const vecmem::data::vector_buffer<candidate_link>& links_buffer,
+    vecmem::data::vector_buffer<unsigned int>&& tips,
+    vecmem::data::vector_buffer<unsigned int>&& tip_lengths,
+    vecmem::data::vector_buffer<bound_matrix<default_algebra>>& jacobians,
+    bound_track_parameters_collection_types::buffer& link_predicted,
+    bound_track_parameters_collection_types::buffer&& link_filtered) const
     -> edm::track_container<default_algebra>::buffer {
-  vecmem::data::vector_buffer<candidate_link>& links_buffer = pass.links;
-  vecmem::data::vector_buffer<unsigned int>& tips_buffer = pass.tips;
-  vecmem::data::vector_buffer<unsigned int>& tip_length_buffer =
-      pass.tip_lengths;
+  // Take over the buffers that are only needed here
+  vecmem::data::vector_buffer<unsigned int> tips_buffer = std::move(tips);
+  vecmem::data::vector_buffer<unsigned int> tip_length_buffer =
+      std::move(tip_lengths);
+  bound_track_parameters_collection_types::buffer link_filtered_buffer =
+      std::move(link_filtered);
 
   // Get the number of tips
   unsigned int n_tips_total = 0u;
@@ -602,9 +609,9 @@ auto combinatorial_kalman_filter_algorithm::build_tracks_from_pass(
                          .tips_view = tips_buffer,
                          .tracks_view = {track_candidates_buffer},
                          .tip_to_output_map = tip_to_output_map,
-                         .jacobian_ptr = pass.jacobians.ptr(),
-                         .link_predicted_parameter_view = pass.link_predicted,
-                         .link_filtered_parameter_view = pass.link_filtered});
+                         .jacobian_ptr = jacobians.ptr(),
+                         .link_predicted_parameter_view = link_predicted,
+                         .link_filtered_parameter_view = link_filtered_buffer});
 
     // Track building reads the link, tip, and optional smoother buffers
     // of the pass.
@@ -795,7 +802,9 @@ auto combinatorial_kalman_filter_algorithm::operator()(
     meas_ranges_buffer = {};
 
     track_candidates_buffer = build_tracks_from_pass(
-        cfg, measurements_view, n_measurements, seeds, pass);
+        cfg, measurements_view, n_measurements, seeds, pass.links,
+        std::move(pass.tips), std::move(pass.tip_lengths), pass.jacobians,
+        pass.link_predicted, std::move(pass.link_filtered));
     smoothing_payload.payload.tracks = track_candidates_buffer;
   }
 
