@@ -66,7 +66,7 @@ class GbtsGraphBuilder {
     bool validateTriplets = true;
 
     /// Tau ratio scale of the `validateTriplets` high-pT check. The linking cut
-    /// comes from the layer pairs, see `GbtsLayerConnection`.
+    /// comes from the bin pairs, see `GbtsBinConnection`.
     float tauRatioCut = 0.007f;
 
     /// Tau ratio precut threshold.

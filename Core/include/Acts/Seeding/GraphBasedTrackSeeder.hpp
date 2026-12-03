@@ -195,7 +195,7 @@ class GraphBasedTrackSeeder {
 
   /// Smallest minimum seed level over the geometry's bin links
   std::uint8_t m_smallestMinSeedLevel =
-      GbtsLayerConnection::kSmallestMinSeedLevel;
+      GbtsBinConnection::kSmallestMinSeedLevel;
 
   std::unique_ptr<const Acts::Logger> m_logger =
       Acts::getDefaultLogger("Finder", Acts::Logging::Level::INFO);

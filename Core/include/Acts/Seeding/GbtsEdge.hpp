@@ -54,7 +54,7 @@ struct GbtsEdge final {
   /// phi1 + kappa * r1.
   std::array<float, 3> p{};
 
-  /// GbtsLayerConnection::tauRatioCutOuter of this doublet's layer pair,
+  /// GbtsBinConnection::tauRatioCutOuter of this doublet's bin pair,
   /// cached for the neighbour loop.
   float tauRatioCut{};
 };

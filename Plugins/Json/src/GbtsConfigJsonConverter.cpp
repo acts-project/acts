@@ -10,19 +10,57 @@
 
 #include "ActsPlugins/Json/detail/JsonIo.hpp"
 
+void Acts::Experimental::to_json(nlohmann::json& j, const GbtsLayerBin& bin) {
+  // all bins of a layer are written as its layer id alone
+  if (!bin.bin.has_value()) {
+    j = bin.layer;
+    return;
+  }
+  j["layerId"] = bin.layer;
+  j["bin"] = bin.bin.value();
+}
+
+void Acts::Experimental::from_json(const nlohmann::json& j, GbtsLayerBin& bin) {
+  // a layer id alone, or an entry without a bin, stands for all bins of the
+  // layer
+  if (j.is_number()) {
+    bin.layer = j.get<GbtsExperimentLayerId>();
+    bin.bin.reset();
+    return;
+  }
+  bin.layer = j.at("layerId").get<GbtsExperimentLayerId>();
+  if (j.contains("bin")) {
+    bin.bin = j.at("bin").get<std::uint32_t>();
+  }
+}
+
 void Acts::Experimental::to_json(nlohmann::json& j,
-                                 const GbtsLayerConnection& connection) {
+                                 const GbtsBinConnection& connection) {
   j["outer"] = connection.src;
   j["inner"] = connection.dst;
   j["minSeedLevel"] = connection.minSeedLevel;
 }
 
 void Acts::Experimental::from_json(const nlohmann::json& j,
-                                   GbtsLayerConnection& connection) {
-  connection.src = j.at("outer").get<GbtsExperimentLayerId>();
-  connection.dst = j.at("inner").get<GbtsExperimentLayerId>();
+                                   GbtsBinConnection& connection) {
+  connection.src = j.at("outer").get<GbtsLayerBin>();
+  connection.dst = j.at("inner").get<GbtsLayerBin>();
   connection.minSeedLevel =
-      j.value("minSeedLevel", GbtsLayerConnection{}.minSeedLevel);
+      j.value("minSeedLevel", GbtsBinConnection{}.minSeedLevel);
+}
+
+void Acts::Experimental::to_json(nlohmann::json& j,
+                                 const GbtsConnectionTable& table) {
+  j["etaBinWidth"] = table.etaBinWidth;
+  j["useLayerTilt"] = table.useLayerTilt;
+  j["connections"] = table.connections;
+}
+
+void Acts::Experimental::from_json(const nlohmann::json& j,
+                                   GbtsConnectionTable& table) {
+  table.etaBinWidth = j.at("etaBinWidth").get<float>();
+  table.useLayerTilt = j.at("useLayerTilt").get<bool>();
+  table.connections = j.at("connections").get<std::vector<GbtsBinConnection>>();
 }
 
 void Acts::Experimental::to_json(nlohmann::json& j,
@@ -64,18 +102,14 @@ Acts::Experimental::readGbtsLayers(const std::filesystem::path& path) {
       .get<std::vector<GbtsLayerConfig>>();
 }
 
-std::vector<Acts::Experimental::GbtsLayerConnection>
-Acts::Experimental::readGbtsConnections(const std::filesystem::path& path) {
-  return Acts::detail::readJsonFile(path)
-      .at("connections")
-      .get<std::vector<GbtsLayerConnection>>();
+Acts::Experimental::GbtsConnectionTable Acts::Experimental::readGbtsConnections(
+    const std::filesystem::path& path) {
+  return Acts::detail::readJsonFile(path).get<GbtsConnectionTable>();
 }
 
 void Acts::Experimental::writeGbtsConnections(
-    const std::filesystem::path& path,
-    const std::vector<GbtsLayerConnection>& connections) {
-  Acts::detail::writeJsonFile(
-      path, nlohmann::json{{"connections", connections}}, 4, 0);
+    const std::filesystem::path& path, const GbtsConnectionTable& table) {
+  Acts::detail::writeJsonFile(path, nlohmann::json(table), 4, 0);
 }
 
 Acts::Experimental::GbtsTauLookupTable
