@@ -36,12 +36,10 @@ GraphBasedTrackSeeder::DerivedConfig::DerivedConfig(const Config& config)
 
 GraphBasedTrackSeeder::GraphBasedTrackSeeder(
     const DerivedConfig& config, std::shared_ptr<GbtsGeometry> geometry,
-    std::unique_ptr<const Acts::Logger> logger,
-    std::shared_ptr<GbtsProfiler> profiler)
+    std::unique_ptr<const Acts::Logger> logger)
     : m_cfg(config),
       m_geometry(std::move(geometry)),
-      m_logger(std::move(logger)),
-      m_profiler(std::move(profiler)) {
+      m_logger(std::move(logger)) {
   if (m_cfg.useClusterWidthCuts && m_cfg.tauLookupTable.empty()) {
     throw std::invalid_argument(
         "GraphBasedTrackSeeder: the cluster width cuts need a tau lookup "
@@ -75,17 +73,15 @@ GbtsNodeStorage GraphBasedTrackSeeder::makeNodeStorage() const {
   config.phiSliceWidth = m_cfg.phiSliceWidth;
   config.phiIndexMargin = m_cfg.phiIndexMargin;
   config.tauLutBinWidth = m_cfg.tauLutBinWidth;
-  config.recordRejected = m_profiler != nullptr;
 
   return GbtsNodeStorage(config, m_geometry, m_cfg.tauLookupTable);
 }
 
-void GraphBasedTrackSeeder::createSeeds(const SpacePointContainer& spacePoints,
-                                        const GbtsRoiDescriptor& roi,
-                                        const GbtsGraphBuilder& graphBuilder,
-                                        const GbtsTrackingFilter& filter,
-                                        const Options& options,
-                                        SeedContainer& outputSeeds) const {
+void GraphBasedTrackSeeder::createSeeds(
+    const SpacePointContainer& spacePoints, const GbtsRoiDescriptor& roi,
+    const GbtsGraphBuilder& graphBuilder, const GbtsTrackingFilter& filter,
+    const Options& options, SeedContainer& outputSeeds,
+    GbtsProfiler::Event* const profile) const {
   GbtsNodeStorage nodeStorage = makeNodeStorage();
 
   const auto layerColumn = spacePoints.column<GbtsLayerIndex>("gbtsLayerIndex");
@@ -97,23 +93,21 @@ void GraphBasedTrackSeeder::createSeeds(const SpacePointContainer& spacePoints,
 
   nodeStorage.finalize();
 
-  createSeeds(nodeStorage, roi, graphBuilder, filter, options, outputSeeds);
+  createSeeds(nodeStorage, roi, graphBuilder, filter, options, outputSeeds,
+              nullptr, profile);
 }
 
 void GraphBasedTrackSeeder::createSeeds(
     GbtsNodeStorage& nodeStorage, const GbtsRoiDescriptor& roi,
     const GbtsGraphBuilder& graphBuilder, const GbtsTrackingFilter& filter,
     const Options& options, SeedContainer& outputSeeds,
-    std::vector<std::optional<GbtsSeedFit>>* outputFits) const {
+    std::vector<std::optional<GbtsSeedFit>>* outputFits,
+    GbtsProfiler::Event* const profile) const {
   ACTS_DEBUG("Loaded " << nodeStorage.numberOfNodes() << " graph nodes");
 
-  // filled locally and handed over at the end, so that concurrent calls do not
-  // share it
-  std::optional<GbtsProfiler::Event> profileEvent;
-  GbtsProfiler::Event* profile = nullptr;
-  if (m_profiler != nullptr) {
-    profile = &profileEvent.emplace();
-    profile->rejectedNodes = std::move(nodeStorage.m_rejectedNodes);
+  // the records refer to each other by index, so a reused record starts empty
+  if (profile != nullptr) {
+    *profile = {};
   }
 
   GbtsGraph graph =
@@ -143,10 +137,6 @@ void GraphBasedTrackSeeder::createSeeds(
     if (outputFits != nullptr) {
       outputFits->push_back(seed.fit);
     }
-  }
-
-  if (profile != nullptr) {
-    m_profiler->add(std::move(*profile));
   }
 }
 

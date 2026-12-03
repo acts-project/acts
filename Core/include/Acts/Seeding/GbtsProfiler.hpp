@@ -12,29 +12,25 @@
 #include "Acts/Seeding/GbtsProfilerTypes.hpp"
 
 #include <cstdint>
-#include <memory>
-#include <mutex>
 #include <string_view>
-#include <thread>
-#include <unordered_map>
 #include <vector>
 
 namespace Acts::Experimental {
 
-class GraphBasedTrackSeeder;
-
 /// Records what the GBTS cuts let through and what they reject, for studies of
 /// where seeds are lost.
 ///
-/// Handed to `GraphBasedTrackSeeder` at construction. Every `createSeeds` call
-/// then adds one `Event`, under the number the calling thread last gave
-/// `setEventNumber`, which the caller takes back out, read only, by that number
-/// or all at once. A space point is always identified by the index the caller
-/// inserted it with, so the records can be matched to truth afterwards.
+/// A caller that wants the records of a `GraphBasedTrackSeeder::createSeeds`
+/// call hands it an `Event` to fill. A space point is always identified by the
+/// index the caller inserted it with, so the records can be matched to truth
+/// afterwards.
 ///
 /// Each candidate is recorded once, at the first cut it fails, in the order the
 /// cuts are applied. A pair or triplet that is never formed, because it falls
 /// outside the phi window or the layer connections, does not appear at all.
+/// Neither does a space point the node storage rejects: `insert` tells the
+/// caller by returning no value, which a caller using the space point container
+/// overload of `createSeeds` does not see.
 ///
 /// What a record failed, or became of it, is a name from
 /// `GbtsProfilerTypes.hpp`, e.g. `GbtsDoubletCut::Curvature`, which also lists
@@ -42,21 +38,8 @@ class GraphBasedTrackSeeder;
 /// than spelled out strings, so that a misspelt name does not compile.
 ///
 /// One busy event records on the order of ten million rejections, so a caller
-/// processing many events should take each event out once it is done with it.
-class GbtsProfiler {
- public:
-  /// A rejected space point.
-  struct Node {
-    /// The space point.
-    SpacePointIndex spacePoint{};
-    /// The cut it failed, one of `GbtsNodeCut`.
-    std::string_view cut;
-    /// The value cut on, e.g. the cluster width.
-    float value{};
-    /// The threshold it failed.
-    float threshold{};
-  };
-
+/// processing many events should not keep them all.
+struct GbtsProfiler {
   /// An accepted doublet, i.e. a graph edge.
   struct Edge {
     /// The inner space point.
@@ -167,11 +150,6 @@ class GbtsProfiler {
 
   /// What one `createSeeds` call recorded.
   struct Event {
-    /// The number the thread that added it last gave `setEventNumber`, zero if
-    /// it gave none.
-    std::uint64_t eventNumber{};
-    /// Space points the node storage rejected.
-    std::vector<Node> rejectedNodes;
     /// Accepted doublets, in the order the graph builder made them.
     std::vector<Edge> edges;
     /// Rejected doublets.
@@ -188,34 +166,6 @@ class GbtsProfiler {
     /// Seed candidates, one per head with the outcome `Candidate`.
     std::vector<Candidate> candidates;
   };
-
-  /// Set the event number the calling thread's events are recorded under, until
-  /// it sets another. Call it before each `createSeeds` call, on the same
-  /// thread. Each thread keeps its own number, so that threads processing
-  /// different events can share a profiler. Thread safe.
-  /// @param eventNumber The event number
-  void setEventNumber(std::uint64_t eventNumber);
-
-  /// Take an event out. Thread safe.
-  /// @param eventNumber Event number it was recorded with
-  /// @return The event, or null if no event has that number. Of several with
-  ///         the same number, the one added first.
-  std::unique_ptr<const Event> take(std::uint64_t eventNumber);
-
-  /// Take every event out. Thread safe.
-  /// @return The events, in the order they were added
-  std::vector<std::unique_ptr<const Event>> takeAll();
-
- private:
-  friend class GraphBasedTrackSeeder;
-
-  /// Add an event under the calling thread's event number. Thread safe.
-  /// @param event The event to add
-  void add(Event&& event);
-
-  std::mutex m_mutex;
-  std::vector<Event> m_events;
-  std::unordered_map<std::thread::id, std::uint64_t> m_eventNumbers;
 };
 
 }  // namespace Acts::Experimental

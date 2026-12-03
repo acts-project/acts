@@ -13,15 +13,6 @@
 
 namespace Acts::Experimental {
 
-/// Node cuts, applied when a space point is inserted.
-namespace GbtsNodeCut {
-/// Pixel endcap cluster wider than `maxEndcapClusterWidth`.
-inline constexpr std::string_view EndcapClusterWidth = "EndcapClusterWidth";
-
-/// Every node cut.
-inline constexpr std::array all = {EndcapClusterWidth};
-}  // namespace GbtsNodeCut
-
 /// Doublet cuts, applied by `GbtsGraphBuilder` to the pairs in a phi window.
 namespace GbtsDoubletCut {
 /// The outer node has no outgoing link to cut its z0 against.

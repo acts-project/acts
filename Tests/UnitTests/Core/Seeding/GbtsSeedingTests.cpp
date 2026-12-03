@@ -40,9 +40,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -448,16 +446,15 @@ struct SeederSetup {
 ///              so an error, and a level above it cannot be asked for either
 /// @param levels chain length a seed needs, per connection
 /// @param linkField field filled into the bin links, nominal field without it
-/// @param profiler handed to the seeder, if not null
 /// @param sumRatioCutMax turns the sum of ratios linking cut on at this value
 /// @param postFitQOverPtFactor the seeder's post-fit q/pT factor
-SeederSetup makeSeeder(
-    const ToyDetector& detector, const bool calibrateStrips = true,
-    const bool quiet = false, const ConnectionLevels& levels = {},
-    const MagneticFieldProvider* linkField = nullptr,
-    std::shared_ptr<Experimental::GbtsProfiler> profiler = nullptr,
-    const std::optional<float> sumRatioCutMax = std::nullopt,
-    const float postFitQOverPtFactor = 0.f) {
+SeederSetup makeSeeder(const ToyDetector& detector,
+                       const bool calibrateStrips = true,
+                       const bool quiet = false,
+                       const ConnectionLevels& levels = {},
+                       const MagneticFieldProvider* linkField = nullptr,
+                       const std::optional<float> sumRatioCutMax = std::nullopt,
+                       const float postFitQOverPtFactor = 0.f) {
   auto geometry = makeGeometry(detector, levels);
   if (linkField != nullptr) {
     geometry->fillLinkFieldAndMaterial(
@@ -487,7 +484,7 @@ SeederSetup makeSeeder(
   return SeederSetup{
       .seeder = Experimental::GraphBasedTrackSeeder(
           Experimental::GraphBasedTrackSeeder::DerivedConfig(config), geometry,
-          makeLogger(), std::move(profiler)),
+          makeLogger()),
       .graphBuilder =
           Experimental::GbtsGraphBuilder(graphConfig, geometry, makeLogger()),
       .filter = Experimental::GbtsTrackingFilter(
@@ -1002,25 +999,19 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesThePrunedSeedsAlone) {
                 .byInnerLayer = {{detector.layers.front().id, 2}}}}) {
         const SpacePointContainer spacePoints =
             makeSpacePoints(detector, tracks);
-        const auto run =
-            [&](std::shared_ptr<Experimental::GbtsProfiler> profiler) {
-              const SeederSetup setup =
-                  makeSeeder(detector, true, /*quiet=*/true, levels,
-                             /*linkField=*/nullptr, std::move(profiler));
-              SeedContainer result;
-              result.assignSpacePointContainer(spacePoints);
-              setup.seeder.createSeeds(spacePoints, setup.roi,
-                                       setup.graphBuilder, setup.filter,
-                                       setup.options, result);
-              return formatSeeds(result);
-            };
+        const SeederSetup setup =
+            makeSeeder(detector, true, /*quiet=*/true, levels);
+        const auto run = [&](Experimental::GbtsProfiler::Event* profile) {
+          SeedContainer result;
+          result.assignSpacePointContainer(spacePoints);
+          setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
+                                   setup.filter, setup.options, result,
+                                   profile);
+          return formatSeeds(result);
+        };
 
-        auto profiler = std::make_shared<Experimental::GbtsProfiler>();
-        BOOST_CHECK_EQUAL(run(profiler), run(nullptr));
-
-        const auto events = profiler->takeAll();
-        BOOST_REQUIRE_EQUAL(events.size(), 1u);
-        const auto& event = *events.front();
+        Experimental::GbtsProfiler::Event event;
+        BOOST_CHECK_EQUAL(run(&event), run(nullptr));
 
         std::set<std::pair<SpacePointIndex, SpacePointIndex>> edges;
         for (const auto& edge : event.edges) {
@@ -1514,66 +1505,52 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
   const std::vector<Track> tracks = makeDenseTracks();
   const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
 
-  auto profiler = std::make_shared<Experimental::GbtsProfiler>();
-  const SeederSetup setup = makeSeeder(detector, true, false, /*levels=*/{},
-                                       /*linkField=*/nullptr, profiler);
-  profiler->setEventNumber(42);
+  const SeederSetup setup = makeSeeder(detector);
+  Experimental::GbtsProfiler::Event event;
 
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
   setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
-                           setup.filter, setup.options, seeds);
+                           setup.filter, setup.options, seeds, &event);
 
   BOOST_CHECK_EQUAL(formatSeeds(seeds),
                     formatSeeds(runSeeding(detector, spacePoints)));
 
-  BOOST_CHECK(profiler->take(41) == nullptr);
-  const std::unique_ptr<const Experimental::GbtsProfiler::Event> event =
-      profiler->take(42);
-  BOOST_REQUIRE(event != nullptr);
-  // a caller reads an event, down to the fields of its records
-  static_assert(
-      std::is_same_v<decltype((event->rejectedDoublets.front().value)),
-                     const float&>);
-  BOOST_CHECK(profiler->takeAll().empty());
-  BOOST_CHECK_EQUAL(event->eventNumber, 42u);
-
-  BOOST_CHECK(event->rejectedNodes.empty());
-  BOOST_CHECK(!event->rejectedDoublets.empty());
-  BOOST_CHECK(!event->rejectedTriplets.empty());
-  BOOST_CHECK(!event->links.empty());
+  BOOST_CHECK(!event.rejectedDoublets.empty());
+  BOOST_CHECK(!event.rejectedTriplets.empty());
+  BOOST_CHECK(!event.links.empty());
 
   // a doublet is either an edge or rejected, never both
   std::set<std::pair<SpacePointIndex, SpacePointIndex>> edges;
-  for (const auto& edge : event->edges) {
+  for (const auto& edge : event.edges) {
     BOOST_CHECK(edges.emplace(edge.inner, edge.outer).second);
   }
-  for (const auto& doublet : event->rejectedDoublets) {
+  for (const auto& doublet : event.rejectedDoublets) {
     BOOST_CHECK(!edges.contains({doublet.inner, doublet.outer}));
   }
   // a link joins two edges
-  for (const auto& link : event->links) {
+  for (const auto& link : event.links) {
     BOOST_CHECK(edges.contains({link.inner, link.middle}));
     BOOST_CHECK(edges.contains({link.middle, link.outer}));
   }
   // a rejected link's outer pair is an edge, and its inner pair one too unless
   // the graph dropped it afterwards for too short a chain
   std::set<std::pair<SpacePointIndex, SpacePointIndex>> droppedEdges;
-  for (const auto& doublet : event->rejectedDoublets) {
+  for (const auto& doublet : event.rejectedDoublets) {
     if (doublet.cut == Experimental::GbtsDoubletCut::ShortChain) {
       droppedEdges.emplace(doublet.inner, doublet.outer);
     }
   }
-  for (const auto& triplet : event->rejectedTriplets) {
+  for (const auto& triplet : event.rejectedTriplets) {
     BOOST_CHECK(edges.contains({triplet.inner, triplet.middle}) ||
                 droppedEdges.contains({triplet.inner, triplet.middle}));
     BOOST_CHECK(edges.contains({triplet.middle, triplet.outer}));
   }
 
   // every edge is the head of a path once
-  BOOST_REQUIRE_EQUAL(event->heads.size(), event->edges.size());
+  BOOST_REQUIRE_EQUAL(event.heads.size(), event.edges.size());
   std::size_t nCandidateHeads = 0;
-  for (const auto& head : event->heads) {
+  for (const auto& head : event.heads) {
     BOOST_CHECK(edges.contains({head.inner, head.outer}));
     if (head.outcome == Experimental::GbtsHeadOutcome::Candidate) {
       ++nCandidateHeads;
@@ -1582,7 +1559,7 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
 
   // a filter rejection's chain runs from the failed edge out to its head, edge
   // by edge
-  for (const auto& rejection : event->filterRejections) {
+  for (const auto& rejection : event.filterRejections) {
     const auto& chain = rejection.spacePoints;
     BOOST_REQUIRE_EQUAL(chain.size(), rejection.pathLength + 2u);
     BOOST_CHECK_EQUAL(chain[0], rejection.inner);
@@ -1596,11 +1573,11 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
 
   // the candidates are what the clone removal was given, and the output what
   // it kept
-  BOOST_CHECK_EQUAL(event->candidates.size(), nCandidateHeads);
+  BOOST_CHECK_EQUAL(event.candidates.size(), nCandidateHeads);
   std::size_t nOutput = 0;
   std::size_t nClones = 0;
   namespace Fate = Experimental::GbtsCandidateFate;
-  for (const auto& candidate : event->candidates) {
+  for (const auto& candidate : event.candidates) {
     nOutput += candidate.fate == Fate::Seed ? 1 : 0;
     if (candidate.fate == Fate::Clone) {
       ++nClones;
@@ -1611,13 +1588,13 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
 
   // a clone shares more than the threshold with better candidates, the one
   // it is a clone of among them; a kept candidate shares no more than that
-  for (const auto& candidate : event->candidates) {
+  for (const auto& candidate : event.candidates) {
     const float limit = candidate.shareThreshold * candidate.spacePoints.size();
     if (candidate.fate == Fate::Clone) {
       BOOST_CHECK_GT(candidate.nShared, limit);
       BOOST_REQUIRE_GE(candidate.sharedWith, 0);
       const auto& owner =
-          event->candidates.at(static_cast<std::size_t>(candidate.sharedWith));
+          event.candidates.at(static_cast<std::size_t>(candidate.sharedWith));
       BOOST_CHECK_LE(owner.quality, candidate.quality);
     } else {
       BOOST_CHECK_LE(candidate.nShared, limit);
@@ -1641,19 +1618,15 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheCutThatRejects) {
 
   const SpacePointContainer spacePoints =
       makeStripSpacePoints(detector, tracks, kWalk);
-  auto profiler = std::make_shared<Experimental::GbtsProfiler>();
   const SeederSetup setup =
       makeSeeder(detector, /*calibrateStrips=*/false, /*quiet=*/true,
-                 /*levels=*/{}, /*linkField=*/nullptr, profiler);
+                 /*levels=*/{});
+  Experimental::GbtsProfiler::Event event;
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
   setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
-                           setup.filter, setup.options, seeds);
+                           setup.filter, setup.options, seeds, &event);
   BOOST_CHECK_EQUAL(seeds.size(), 0u);
-
-  const auto events = profiler->takeAll();
-  BOOST_REQUIRE_EQUAL(events.size(), 1u);
-  const Experimental::GbtsProfiler::Event& event = *events.front();
 
   auto trackColumn = spacePoints.column<std::uint32_t>("trackId");
   const auto track = [&](const SpacePointIndex index) {
@@ -1704,36 +1677,46 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheCutThatRejects) {
   BOOST_CHECK(event.candidates.empty());
 }
 
-// Threads processing different events share a profiler without taking each
-// other's event numbers.
-BOOST_AUTO_TEST_CASE(ProfilerKeepsAnEventNumberPerThread) {
+// A call replaces what the record held, so that it can be reused, whichever
+// way the space points come in.
+BOOST_AUTO_TEST_CASE(ProfilerReplacesTheRecord) {
   const ToyDetector detector = barrelDetector();
-  const std::vector<Track> tracks = makeSparseTracks();
+  const std::vector<Track> tracks = makeDenseTracks();
   const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+  const SeederSetup setup = makeSeeder(detector);
 
-  auto profiler = std::make_shared<Experimental::GbtsProfiler>();
-  const SeederSetup setup = makeSeeder(detector, true, false, /*levels=*/{},
-                                       /*linkField=*/nullptr, profiler);
-  const auto runEvent = [&]() {
+  const auto sizes = [](const Experimental::GbtsProfiler::Event& event) {
+    return std::vector<std::size_t>{
+        event.edges.size(),      event.rejectedDoublets.size(),
+        event.links.size(),      event.rejectedTriplets.size(),
+        event.heads.size(),      event.filterRejections.size(),
+        event.candidates.size(),
+    };
+  };
+  Experimental::GbtsProfiler::Event event;
+  const auto run = [&]() {
     SeedContainer seeds;
     seeds.assignSpacePointContainer(spacePoints);
     setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
-                             setup.filter, setup.options, seeds);
+                             setup.filter, setup.options, seeds, &event);
+    return sizes(event);
   };
+  const std::vector<std::size_t> first = run();
+  BOOST_CHECK_GT(first.front(), 0u);
+  BOOST_TEST(run() == first, boost::test_tools::per_element());
 
-  profiler->setEventNumber(1);
-  std::thread other([&]() {
-    profiler->setEventNumber(2);
-    runEvent();
-  });
-  other.join();
-  runEvent();
-
-  // added last, so this is the first thread's number surviving the other's
-  const auto events = profiler->takeAll();
-  BOOST_REQUIRE_EQUAL(events.size(), 2u);
-  BOOST_CHECK_EQUAL(events[0]->eventNumber, 2u);
-  BOOST_CHECK_EQUAL(events[1]->eventNumber, 1u);
+  Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
+  storage.extend(
+      spacePoints,
+      spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex"),
+      spacePoints.column<float>("clusterWidth"),
+      spacePoints.column<float>("localPositionY"));
+  storage.finalize();
+  SeedContainer seeds;
+  seeds.assignSpacePointContainer(spacePoints);
+  setup.seeder.createSeeds(storage, setup.roi, setup.graphBuilder, setup.filter,
+                           setup.options, seeds, nullptr, &event);
+  BOOST_TEST(sizes(event) == first, boost::test_tools::per_element());
 }
 
 // Each list holds every name of its kind once, from the first to the last.
@@ -1747,8 +1730,6 @@ BOOST_AUTO_TEST_CASE(ProfilerListsTheLabelNames) {
     BOOST_CHECK_EQUAL(unique.size(), names.size());
   };
 
-  check(Experimental::GbtsNodeCut::all, "EndcapClusterWidth",
-        "EndcapClusterWidth");
   check(Experimental::GbtsDoubletCut::all, "IsolatedOuterNode", "ShortChain");
   check(Experimental::GbtsTripletCut::all, "TauRatio",
         "ValidationHighPtTauRatio");
@@ -1765,21 +1746,18 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheSumRatioCut) {
   const std::vector<Track> tracks = makeDenseTracks();
   const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
 
-  auto profiler = std::make_shared<Experimental::GbtsProfiler>();
   const SeederSetup setup =
       makeSeeder(detector, /*calibrateStrips=*/true, /*quiet=*/true,
-                 /*levels=*/{}, /*linkField=*/nullptr, profiler,
+                 /*levels=*/{}, /*linkField=*/nullptr,
                  /*sumRatioCutMax=*/0.f);
+  Experimental::GbtsProfiler::Event event;
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
   setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
-                           setup.filter, setup.options, seeds);
-
-  const auto events = profiler->takeAll();
-  BOOST_REQUIRE_EQUAL(events.size(), 1u);
+                           setup.filter, setup.options, seeds, &event);
 
   std::size_t nRejected = 0;
-  for (const auto& triplet : events.front()->rejectedTriplets) {
+  for (const auto& triplet : event.rejectedTriplets) {
     if (triplet.cut != Experimental::GbtsTripletCut::SumRatio) {
       continue;
     }
@@ -1799,21 +1777,17 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsThePostFitQOverPtCut) {
   const std::vector<Track> tracks = makeDenseTracks();
   const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
 
-  auto profiler = std::make_shared<Experimental::GbtsProfiler>();
   const SeederSetup setup =
       makeSeeder(detector, /*calibrateStrips=*/true, /*quiet=*/true,
-                 /*levels=*/{}, /*linkField=*/nullptr, profiler,
+                 /*levels=*/{}, /*linkField=*/nullptr,
                  /*sumRatioCutMax=*/std::nullopt,
                  /*postFitQOverPtFactor=*/1e12f);
+  Experimental::GbtsProfiler::Event event;
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
   setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
-                           setup.filter, setup.options, seeds);
+                           setup.filter, setup.options, seeds, &event);
   BOOST_CHECK_LT(seeds.size(), runSeeding(detector, spacePoints).size());
-
-  const auto events = profiler->takeAll();
-  BOOST_REQUIRE_EQUAL(events.size(), 1u);
-  const Experimental::GbtsProfiler::Event& event = *events.front();
 
   // the filter's largest |q/pT|, from the toy setup's 1 GeV minimum pT
   const float maxQOverPt =

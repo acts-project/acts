@@ -102,14 +102,11 @@ class GraphBasedTrackSeeder {
   /// @param config Configuration for the seed finder
   /// @param geometry GBTS geometry
   /// @param logger Logging instance
-  /// @param profiler Records what every cut accepts and rejects, one event per
-  ///                 `createSeeds` call, if not null. Costs time and memory.
   GraphBasedTrackSeeder(const DerivedConfig& config,
                         std::shared_ptr<GbtsGeometry> geometry,
                         std::unique_ptr<const Acts::Logger> logger =
                             Acts::getDefaultLogger("Finder",
-                                                   Acts::Logging::Level::INFO),
-                        std::shared_ptr<GbtsProfiler> profiler = nullptr);
+                                                   Acts::Logging::Level::INFO));
 
   /// Create an empty node storage matching this seeder's configuration.
   ///
@@ -129,11 +126,14 @@ class GraphBasedTrackSeeder {
   /// @param filter Tracking filter to be applied
   /// @param options Event based options such as magnetic field strength
   /// @param outputSeeds Container with generated seeds
+  /// @param profile Filled with what every cut accepts and rejects, replacing
+  ///                what it held, if not null. Costs time and memory.
   void createSeeds(const SpacePointContainer& spacePoints,
                    const GbtsRoiDescriptor& roi,
                    const GbtsGraphBuilder& graphBuilder,
                    const GbtsTrackingFilter& filter, const Options& options,
-                   SeedContainer& outputSeeds) const;
+                   SeedContainer& outputSeeds,
+                   GbtsProfiler::Event* profile = nullptr) const;
 
   /// Create seeds from a finalized node storage in a region of interest.
   /// @param nodeStorage Finalized graph node storage
@@ -143,11 +143,14 @@ class GraphBasedTrackSeeder {
   /// @param options Event based options such as magnetic field strength
   /// @param outputSeeds Container with generated seeds
   /// @param outputFits Fit of the tracking filter to each generated seed
+  /// @param profile Filled with what every cut accepts and rejects, replacing
+  ///                what it held, if not null. Costs time and memory.
   void createSeeds(
       GbtsNodeStorage& nodeStorage, const GbtsRoiDescriptor& roi,
       const GbtsGraphBuilder& graphBuilder, const GbtsTrackingFilter& filter,
       const Options& options, SeedContainer& outputSeeds,
-      std::vector<std::optional<GbtsSeedFit>>* outputFits = nullptr) const;
+      std::vector<std::optional<GbtsSeedFit>>* outputFits = nullptr,
+      GbtsProfiler::Event* profile = nullptr) const;
 
  private:
   /// candidate seed metadata produced by the GBTS algorithm.
@@ -194,8 +197,6 @@ class GraphBasedTrackSeeder {
 
   std::unique_ptr<const Acts::Logger> m_logger =
       Acts::getDefaultLogger("Finder", Acts::Logging::Level::INFO);
-
-  std::shared_ptr<GbtsProfiler> m_profiler;
 
   const Acts::Logger& logger() const { return *m_logger; }
 
