@@ -433,8 +433,8 @@ void Navigator::handleSurfaceReached(State& state, const Vector3& position,
 
   // handling portals in gen3 configuration
   if (m_geometryVersion == GeometryVersion::Gen3) {
-    const auto& candidate = state.navCandidate();
-    if (candidate.isPortalTarget() && &candidate.surface() == &surface) {
+    if (const auto& candidate = state.navCandidate();
+        candidate.isPortalTarget() && &candidate.surface() == &surface) {
       ACTS_VERBOSE(volInfo(state) << "Handling portal status.");
 
       // A portal merged across volumes extends beyond the face of this one,
