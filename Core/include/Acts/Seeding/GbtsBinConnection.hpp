@@ -10,25 +10,44 @@
 
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 
+#include <compare>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <vector>
 
 namespace Acts::Experimental {
 
-/// A pair of layers the seeder may build a graph edge between. Edges are made
-/// outside-in, so a hit on @c src is the outer end of the doublet and a hit on
-/// @c dst the inner one.
+/// One eta bin of a GBTS layer.
+struct GbtsLayerBin {
+  /// Id of the layer the bin belongs to.
+  GbtsExperimentLayerId layer{};
+  /// Index of the bin inside that layer, not in the global bin numbering. A
+  /// connection side without one stands for all bins of the layer.
+  std::optional<std::uint32_t> bin{};
+
+  /// Order two bins, by layer id and then bin index
+  /// @param lhs The first bin
+  /// @param rhs The second bin
+  /// @return The ordering of the two bins
+  friend auto operator<=>(const GbtsLayerBin& lhs,
+                          const GbtsLayerBin& rhs) = default;
+};
+
+/// A pair of eta bins the seeder may build a graph edge between. Edges are
+/// made outside-in, so a hit in @c src is the outer end of the doublet and a
+/// hit in @c dst the inner one.
 ///
 /// A triplet is cut at the larger of the tolerances its inner and outer pair
 /// carry for that role.
-struct GbtsLayerConnection {
+struct GbtsBinConnection {
   /// Smallest `minSeedLevel`: a seed has at least three space points
   static constexpr std::uint8_t kSmallestMinSeedLevel = 2;
 
-  /// Outer layer id.
-  GbtsExperimentLayerId src{};
-  /// Inner layer id.
-  GbtsExperimentLayerId dst{};
+  /// Outer bin.
+  GbtsLayerBin src{};
+  /// Inner bin.
+  GbtsLayerBin dst{};
   /// Largest |tau ratio| if this is the inner pair of a triplet.
   float tauRatioCutInner = 0.007f;
   /// Largest |tau ratio| if this is the outer pair of a triplet.
@@ -36,6 +55,17 @@ struct GbtsLayerConnection {
   /// Chain length, in edges, a seed candidate whose innermost edge joins this
   /// pair must reach: a triplet plus one confirmation by default.
   std::uint8_t minSeedLevel = 3;
+};
+
+/// The bin pairs of a connection table and how the layers were split into eta
+/// bins, which the seeding splits them by for the bins to match.
+struct GbtsConnectionTable {
+  /// Width of the eta bins the layers are split into.
+  float etaBinWidth = 0.2f;
+  /// Whether the eta bins are cut along the module tilt of inclined layers.
+  bool useLayerTilt = false;
+  /// The bin pairs.
+  std::vector<GbtsBinConnection> connections{};
 };
 
 /// Tau ratio tolerances for `assignAdaptiveTauRatioCuts`.
@@ -48,15 +78,15 @@ struct GbtsAdaptiveTauRatioCuts {
   float tauRatioCorrStrip = 0.03f;
 };
 
-/// Fill the tau ratio tolerances of the layer pairs. A pair is widened by
-/// `tauRatioCorr` if it skips a pixel barrel layer, or, as an outer pair, if it
-/// leaves the pixel barrel. A pair with a strip layer is widened by
+/// Fill the tau ratio tolerances of the bin pairs from their layers. A pair is
+/// widened by `tauRatioCorr` if it skips a pixel barrel layer, or, as an outer
+/// pair, if it leaves the pixel barrel. A pair with a strip layer is widened by
 /// `tauRatioCorrStrip` on top.
 ///
-/// @param connections The layer pairs, whose tolerances are overwritten
+/// @param connections The bin pairs, whose tolerances are overwritten
 /// @param layers The layers the geometry is built from
 /// @param cuts The tolerances to assign
-void assignAdaptiveTauRatioCuts(std::span<GbtsLayerConnection> connections,
+void assignAdaptiveTauRatioCuts(std::span<GbtsBinConnection> connections,
                                 std::span<const GbtsLayerDescription> layers,
                                 const GbtsAdaptiveTauRatioCuts& cuts = {});
 

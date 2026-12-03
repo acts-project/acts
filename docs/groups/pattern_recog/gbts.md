@@ -33,7 +33,7 @@ The workflow has four stages, each documented below:
 4. @ref gbts-extraction — follow the best fitted path from every edge through a
    Kalman-like filter and emit seeds.
 
-## Geometry and layer connections {#gbts-geometry}
+## Geometry and bin connections {#gbts-geometry}
 
 GBTS does not use the ACTS tracking geometry. It works on its own lightweight
 description: a flat list of `GbtsLayer` logical layers, each subdivided into
@@ -47,8 +47,8 @@ decodes it.
 
 A ring of inclined modules is described by its `slope` in @f$r@f$-@f$z@f$,
 along which its eta bins are cut. `ActsExamples::GraphBasedSeedingAlgorithm`
-takes the slope from the module planes of the tracking geometry when
-`useLayerTilt` is set.
+takes the slope from the module planes of the tracking geometry when the
+connection table's `useLayerTilt` is set.
 
 A pixel barrel layer carries one more field, `barrelOrder`: the position of the
 layer in the inside-out ordering of the pixel barrel. Every other layer keeps
@@ -60,18 +60,28 @@ them, because the constructor rejects a partial ordering.
 
 The cuts that were tuned on the pixel barrel read `barrelOrder` and nothing
 else: the two innermost-layer cuts of @ref gbts-graph ask how deep a layer sits.
-The @f$\tau@f$ ratio tolerance comes from the layer pairs instead, see below.
+The @f$\tau@f$ ratio tolerance comes from the bin pairs instead, see below.
 GBTS therefore runs on any layer numbering.
 
-Which layer pairs may be joined by an edge is a list of
-@ref Acts::Experimental::GbtsLayerConnection, each naming a source (outer) and a
-destination (inner) layer. @ref Acts::Experimental::GbtsGeometry combines the
-layer descriptions with those connections and precomputes, for every pair of
-connected layers, which *eta bin* pairs are geometrically compatible with the
-allowed @f$z_0@f$ range. The result is a **bin group** list — one inner bin
+Which *eta bin* pairs may be joined by an edge is a list of
+@ref Acts::Experimental::GbtsBinConnection, each naming a source (outer) and a
+destination (inner) @ref Acts::Experimental::GbtsLayerBin, a layer ID together
+with the index of the bin inside that layer, counted from the layer's first bin
+rather than in the global numbering. A side given as a layer ID alone, without
+a bin index, stands for all bins of its layer.
+@ref Acts::Experimental::GbtsGeometry cuts the layers into their eta bins, keeps the connected bin pairs that are
+geometrically compatible with the allowed @f$z_0@f$ range and drops the ones a
+layer does not have. The result is a **bin group** list — one inner bin
 together with all outer bins it may connect to — which serves as the graph
 builder's iteration schedule, ordered so that outer bins are processed before
 the inner bins that depend on them.
+
+The bins only mean something together with the layers, the eta bin width and
+the layer tilt they were cut with, so a connection table has to be used with the
+same ones it was trained on. The table carries its eta bin width and layer
+tilt, which the seeding takes from it.
+@ref Acts::Experimental::GbtsGeometry::etaBin gives the bin a hit falls into, as
+an index inside its layer.
 
 The binning it worked out is readable back off the geometry, so a consumer that
 runs the same algorithm elsewhere does not have to recompute or pre-generate it:
@@ -83,14 +93,21 @@ layers tile the numbering in order. This is what the GPU implementation is
 configured from.
 
 > [!note]
-> The connections are trained offline rather than written by hand.
-> @ref Acts::Experimental::GbtsLayerConnectionTool accumulates layer-pair
+> The bin connections are trained offline rather than written by hand.
+> @ref Acts::Experimental::GbtsBinConnectionTool accumulates bin-pair
 > statistics from simulated tracks; the
 > `Examples/Scripts/Python/gbts_layer_connection_training_itk.py` and
 > `gbts_layer_connection_training_odd.py` scripts drive it for the ITk and the
-> Open Data Detector. `ActsExamples::GraphBasedSeedingAlgorithm` reads the
-> resulting table, from a JSON file, and hands the pairs it
-> lists to the geometry.
+> Open Data Detector. The training cuts the layers into eta bins the way the
+> seeding does, and writes its `etaBinWidth` and `useLayerTilt` into the
+> table.
+> `ActsExamples::GraphBasedSeedingAlgorithm` reads the resulting table, from a
+> JSON file, and hands the pairs it lists to the geometry.
+> The Open Data Detector table kept in the repository,
+> `Examples/Configs/odd-gbts-connection-table.json`, connects whole layers and
+> is the default of `full_chain_odd.py` and of the physics performance
+> monitoring. A table trained with `gbts_layer_connection_training_odd.py` is
+> loaded with `--gbts-connection-table` instead.
 >
 > Each connection also carries `minSeedLevel`, the chain length a seed
 > candidate whose innermost edge is on it must reach; an entry of the table
@@ -149,7 +166,7 @@ to handle wrapping:
 
 ## Building the graph {#gbts-graph}
 
-The builder walks the bin groups from @ref gbts-geometry. For each inner bin it
+The builder walks the bin pairs from @ref gbts-geometry. For each inner bin it
 prepares one **sliding window** in @f$\phi@f$ per connected outer bin, whose
 half-width grows with the radial separation of the two bins — the further apart
 they are, the more a low-@f$p_T@f$ track can bend between them. It then loops
@@ -182,9 +199,9 @@ Immediately after creating an edge @f$(n_1, n_2)@f$, the builder scans the edges
 incoming to @f$n_2@f$ — that is, edges @f$(n_2, n_3)@f$ — and links the two
 whenever the implied triplet is consistent: the @f$\tau@f$ ratio, the @f$\phi@f$
 continuation and the curvature difference must all agree within tolerance. The
-@f$\tau@f$ ratio tolerance comes from the layer pairs: a triplet is held to
+@f$\tau@f$ ratio tolerance comes from the bin pairs: a triplet is held to
 the looser of `tauRatioCutInner` of its inner pair and `tauRatioCutOuter` of
-its outer pair, see @ref Acts::Experimental::GbtsLayerConnection.
+its outer pair, see @ref Acts::Experimental::GbtsBinConnection.
 @ref Acts::Experimental::assignAdaptiveTauRatioCuts fills them from the
 layers: wider for a pair that skips a pixel barrel layer or, as the outer
 pair, leaves the pixel barrel, and wider again for a pair with a strip layer.
@@ -297,12 +314,13 @@ The cuts that build and link the doublets live on
 
 | Option | Stage | Effect |
 | --- | --- | --- |
+| `useStripConnections` | @ref gbts-geometry | take the strip bin connections from the connector file instead of the pixel ones |
 | `minPt` | @ref gbts-graph | drives the curvature and @f$\phi@f$-window bounds |
 | `minDeltaRadius`, `maxAbsTau` | @ref gbts-graph | doublet acceptance |
 | `doubletFilterRZ` | @ref gbts-graph | luminous-region cuts on the doublet, against the geometry's `GbtsZ0Range` |
 | `cutDPhiMax`, `cutDCurvMax` | @ref gbts-graph | edge-to-edge linking tolerances |
 | `useSumRatioCut`, `sumRatioCutMax` | @ref gbts-graph | bound on the summed linking tolerances, against pairs marginal in all three |
-| `tauRatioCut` | @ref gbts-graph | @f$\tau@f$ scale of the `validateTriplets` high-pT check. The linking cut comes from @ref Acts::Experimental::GbtsLayerConnection |
+| `tauRatioCut` | @ref gbts-graph | @f$\tau@f$ scale of the `validateTriplets` high-pT check. The linking cut comes from @ref Acts::Experimental::GbtsBinConnection |
 | `validateTriplets`, `d0Max` | @ref gbts-graph | circle fit on pixel-barrel triplets |
 | `maxEdgesPerSP` | @ref gbts-graph | cap on the edge array per space point (30 by default); exceeding it costs efficiency |
 | `matchBeforeCreate`, `tauRatioPrecut`, `matchBeforeCreateMaxBarrelOrder` | @ref gbts-graph | require a compatible incoming edge before creating one, down to that depth in the pixel barrel |
@@ -319,7 +337,7 @@ The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackS
 | `useClusterWidthCuts`, `tauLookupTable` | @ref gbts-cluster-width | cluster-width based @f$\tau@f$ windows |
 | `maxEndcapClusterWidth`, `moduleHalfLengthY`, `moduleEdgeTolerance` | @ref gbts-cluster-width | cluster-width acceptance and module-edge handling |
 
-`useStripConnections`, which takes the strip layer connections from the
+`useStripConnections`, which takes the strip bin connections from the
 connector file instead of the pixel ones, is read where the file is loaded and
 so sits on `GraphBasedSeedingAlgorithm::Config` itself.
 
@@ -341,12 +359,12 @@ separately controls the chain-following filter of @ref gbts-extraction "seed ext
   holds - `GbtsNodeParams`, `GbtsNodeEdgeInfo`, `GbtsEtaBinInfo`, `GbtsEdge` -
   is internal and lives in `Acts/Seeding/detail/GbtsGraphTypes.hpp`.
 - Geometry: @ref Acts::Experimental::GbtsGeometry,
-  @ref Acts::Experimental::GbtsLayerConnection, the binning it hands back in
+  @ref Acts::Experimental::GbtsBinConnection, the binning it hands back in
   `Acts/Seeding/GbtsBinning.hpp`, and the internal `GbtsLayer`.
 - Chain following: @ref Acts::Experimental::GbtsTrackingFilter and its internal
   `GbtsEdgeState`.
 - Region of interest: @ref Acts::Experimental::GbtsRoiDescriptor.
-- Connection-table training: @ref Acts::Experimental::GbtsLayerConnectionTool.
+- Connection-table training: @ref Acts::Experimental::GbtsBinConnectionTool.
 - Examples integration: `ActsExamples::GraphBasedSeedingAlgorithm`, driven from
   `Examples/Scripts/Python/full_chain_itk_Gbts.py`.
 

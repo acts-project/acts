@@ -53,7 +53,7 @@ GraphBasedTrackSeeder::GraphBasedTrackSeeder(
     for (const GbtsBinLink& link : group.links) {
       if (link.minSeedLevel > m_cfg.maxChainLength) {
         throw std::invalid_argument(
-            "GraphBasedTrackSeeder: layer connection with a minimum seed level "
+            "GraphBasedTrackSeeder: bin connection with a minimum seed level "
             "above maxChainLength " +
             std::to_string(m_cfg.maxChainLength));
       }

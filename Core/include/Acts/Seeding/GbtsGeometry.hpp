@@ -9,8 +9,8 @@
 #pragma once
 
 #include "Acts/Definitions/Units.hpp"
+#include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsBinning.hpp"
-#include "Acts/Seeding/GbtsLayerConnection.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/detail/GbtsLayer.hpp"
 #include "Acts/Utilities/Logger.hpp"
@@ -41,12 +41,12 @@ class GbtsGeometry final {
  public:
   /// Constructor
   /// @param layerDescriptions Layer descriptions for the layers
-  /// @param layerConnections Pairs of layers the seeder may connect
+  /// @param binConnections Pairs of eta bins the seeder may connect
   /// @param etaBinWidth Width of the eta bins each layer is split into
   /// @param z0Range z0 range the bin table is built against
   /// @param logger Logging instance, only used during construction
   GbtsGeometry(std::span<const GbtsLayerDescription> layerDescriptions,
-               std::span<const GbtsLayerConnection> layerConnections,
+               std::span<const GbtsBinConnection> binConnections,
                float etaBinWidth, const GbtsZ0Range& z0Range = {},
                const Logger& logger = getDummyLogger());
 
@@ -66,6 +66,13 @@ class GbtsGeometry final {
   /// @param id Layer id, as the layer descriptions carry it
   /// @return The layer's index, or nullopt if this geometry has no such layer
   std::optional<GbtsLayerIndex> layerIndex(GbtsExperimentLayerId id) const;
+
+  /// Get the eta bin a point on a layer falls into
+  /// @param idx Index of the layer the point is on
+  /// @param z Global z
+  /// @param r Transverse radius
+  /// @return The index of the bin inside that layer
+  std::uint32_t etaBin(GbtsLayerIndex idx, float z, float r) const;
 
   /// Get the description a layer was built from
   /// @param idx Layer index

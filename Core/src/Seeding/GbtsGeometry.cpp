@@ -218,7 +218,7 @@ std::vector<GbtsLayerDescription> orderPixelBarrel(
 }
 }  // namespace
 
-void assignAdaptiveTauRatioCuts(std::span<GbtsLayerConnection> connections,
+void assignAdaptiveTauRatioCuts(std::span<GbtsBinConnection> connections,
                                 std::span<const GbtsLayerDescription> layers,
                                 const GbtsAdaptiveTauRatioCuts& cuts) {
   std::unordered_map<GbtsExperimentLayerId, const GbtsLayerDescription*> byId;
@@ -235,9 +235,9 @@ void assignAdaptiveTauRatioCuts(std::span<GbtsLayerConnection> connections,
     return it->second;
   };
 
-  for (GbtsLayerConnection& connection : connections) {
-    const GbtsLayerDescription* outer = find(connection.src);
-    const GbtsLayerDescription* inner = find(connection.dst);
+  for (GbtsBinConnection& connection : connections) {
+    const GbtsLayerDescription* outer = find(connection.src.layer);
+    const GbtsLayerDescription* inner = find(connection.dst.layer);
 
     const bool outerInBarrel = outer->barrelOrder >= 0;
     const bool innerInBarrel = inner->barrelOrder >= 0;
@@ -260,8 +260,8 @@ void assignAdaptiveTauRatioCuts(std::span<GbtsLayerConnection> connections,
 
 GbtsGeometry::GbtsGeometry(
     std::span<const GbtsLayerDescription> layerDescriptions,
-    std::span<const GbtsLayerConnection> layerConnections,
-    const float etaBinWidth, const GbtsZ0Range& z0Range, const Logger& logger)
+    std::span<const GbtsBinConnection> binConnections, const float etaBinWidth,
+    const GbtsZ0Range& z0Range, const Logger& logger)
     : m_etaBinWidth(etaBinWidth), m_z0Range(z0Range) {
   const float minZ0 = z0Range.min;
   const float maxZ0 = z0Range.max;
@@ -275,43 +275,56 @@ GbtsGeometry::GbtsGeometry(
     m_nEtaBins += pL.binning().numBins;
   }
 
-  // calculating bin tables in the connector...
   // calculate bin pairs for graph edge building
 
   std::vector<const detail::GbtsLayer*> binLayerMap;
   binLayerMap.resize(m_nEtaBins);
   std::optional<std::uint32_t> lastBin1;
 
-  for (const GbtsLayerConnection& connection : layerConnections) {
+  for (const GbtsBinConnection& connection : binConnections) {
     if (connection.tauRatioCutInner < 0.f ||
         connection.tauRatioCutOuter < 0.f) {
       throw std::invalid_argument(
-          "GbtsGeometry: layer connection with a negative tau ratio cut");
+          "GbtsGeometry: bin connection with a negative tau ratio cut");
     }
-    if (connection.minSeedLevel < GbtsLayerConnection::kSmallestMinSeedLevel) {
+    if (connection.minSeedLevel < GbtsBinConnection::kSmallestMinSeedLevel) {
       throw std::invalid_argument(
-          "GbtsGeometry: layer connection with a minimum seed level below " +
-          std::to_string(GbtsLayerConnection::kSmallestMinSeedLevel));
+          "GbtsGeometry: bin connection with a minimum seed level below " +
+          std::to_string(GbtsBinConnection::kSmallestMinSeedLevel));
     }
 
-    const detail::GbtsLayer* pL1 = layerById(connection.dst);  // n1
-    const detail::GbtsLayer* pL2 = layerById(connection.src);  // n2
+    const detail::GbtsLayer* pL1 = layerById(connection.dst.layer);  // n1
+    const detail::GbtsLayer* pL2 = layerById(connection.src.layer);  // n2
     if (pL1 == nullptr) {
-      ACTS_WARNING("Skipping invalid dst layer " << connection.dst);
+      ACTS_WARNING("Skipping invalid dst layer " << connection.dst.layer);
       continue;
     }
     if (pL2 == nullptr) {
-      ACTS_WARNING("Skipping invalid src layer " << connection.src);
+      ACTS_WARNING("Skipping invalid src layer " << connection.src.layer);
       continue;
     }
 
-    const std::uint32_t nSrcBins = pL2->binning().numBins;
-    const std::uint32_t nDstBins = pL1->binning().numBins;
+    // the bins of a side, all bins of its layer if it names none
+    const auto binRange = [](const std::optional<std::uint32_t>& bin,
+                             const detail::GbtsLayer& layer)
+        -> std::pair<std::uint32_t, std::uint32_t> {
+      if (bin.has_value()) {
+        return {bin.value(), bin.value() + 1};
+      }
+      return {0, layer.binning().numBins};
+    };
+    const auto [firstB1, endB1] = binRange(connection.dst.bin, *pL1);
+    const auto [firstB2, endB2] = binRange(connection.src.bin, *pL2);
+    if (endB1 > pL1->binning().numBins || endB2 > pL2->binning().numBins) {
+      ACTS_WARNING("Skipping connection of bin "
+                   << firstB2 << " of layer " << connection.src.layer
+                   << " to bin " << firstB1 << " of layer "
+                   << connection.dst.layer << ", which the layers do not have");
+      continue;
+    }
 
-    // loop over bins in Layer 1
-    for (std::uint32_t b1 = 0; b1 < nDstBins; ++b1) {
-      // loop over bins in Layer 2
-      for (std::uint32_t b2 = 0; b2 < nSrcBins; ++b2) {
+    for (std::uint32_t b1 = firstB1; b1 < endB1; ++b1) {
+      for (std::uint32_t b2 = firstB2; b2 < endB2; ++b2) {
         if (!pL1->checkCompatibility(*pL2, b1, b2, minZ0, maxZ0)) {
           continue;
         }
@@ -468,6 +481,12 @@ GbtsGeometry::GbtsGeometry(
       m_binGroups.push_back({bin1Idx, binLists.second});
     }
   }
+}
+
+std::uint32_t GbtsGeometry::etaBin(const GbtsLayerIndex idx, const float z,
+                                   const float r) const {
+  const detail::GbtsLayer& layer = layerByIndex(idx);
+  return layer.getEtaBin(z, r) - layer.binning().firstBin;
 }
 
 std::optional<GbtsLayerIndex> GbtsGeometry::layerIndex(
