@@ -66,7 +66,7 @@ struct CylindricalTrackingGeometry {
   /// Gen3 only: radial envelope of the layer volumes around the modules
   double gen3LayerEnvelopeR = 5. * Acts::UnitConstants::mm;
   /// Gen3 only: give the layer volumes their portals through
-  /// CylinderNavigationPolicy (as ODD, GenericDetector and ATLAS ITk do)
+  /// CylinderNavigationPolicy (as ODD, GenericDetector)
   /// instead of TryAllNavigationPolicy{.sensitives = false}
   bool gen3CylinderPortalPolicy = false;
   /// Gen3 only: add two endcaps of four disc layers (kDiscZ, kDiscRings) next
