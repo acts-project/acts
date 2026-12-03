@@ -338,22 +338,13 @@ Result<bool> AdaptiveMultiVertexFinder::canPrepareVertexForFit(
   fitProblem.candidates[&vtx] =
       VertexFitCandidate(currentConstraint, vtx.fullPosition());
 
-  // Add all compatible tracks to vertex
-  auto resComp =
-      addCompatibleTracksToVertex(allTracks, vtx, fitProblem, vertexingOptions);
-  if (!resComp.ok()) {
-    return Result<bool>::failure(resComp.error());
-  }
-
-  // Try to recover from cases where adding compatible track was not possible
-  auto resRec = canRecoverFromNoCompatibleTracks(allTracks, seedTracks, vtx,
-                                                 currentConstraint, fitProblem,
-                                                 vertexingOptions);
-  if (!resRec.ok()) {
-    return Result<bool>::failure(resRec.error());
-  }
-
-  return Result<bool>::success(*resRec);
+  return addCompatibleTracksToVertex(allTracks, vtx, fitProblem,
+                                     vertexingOptions)
+      .andThen([&] {
+        return canRecoverFromNoCompatibleTracks(allTracks, seedTracks, vtx,
+                                                currentConstraint, fitProblem,
+                                                vertexingOptions);
+      });
 }
 
 std::pair<int, bool> AdaptiveMultiVertexFinder::checkVertexAndCompatibleTracks(

@@ -218,7 +218,7 @@ async def pull(
                 repo = whp.repo
                 slug = whp.slug
 
-                image_path = Path(__file__).parent / "white_papers" / "figures"
+                image_path = Path(__file__).parent / "figures" / "white_papers"
                 assert image_path.is_dir(), image_path
 
                 title_page_file = image_path / f"{slug}.png"
@@ -308,12 +308,16 @@ async def pull(
 @app.command()
 def render(config_file: Path = Path(__file__).parent / "white_papers.toml"):
     config = Config(**toml.load(config_file))
-    docs_path = Path(__file__).parent / "white_papers"
+    docs_path = Path(__file__).parent / "old" / "white_papers"
     assert docs_path.is_dir(), docs_path
     index_target_file = docs_path / "index.md"
 
-    template_file = Path(__file__).parent / "white_paper_template.md.j2"
-    index_template_file = Path(__file__).parent / "white_paper_index_template.md.j2"
+    template_file = (
+        Path(__file__).parent / "white_papers" / "white_paper_template.md.j2"
+    )
+    index_template_file = (
+        Path(__file__).parent / "white_papers" / "white_paper_index_template.md.j2"
+    )
 
     tpl = Template(template_file.read_text())
     index_tpl = Template(index_template_file.read_text())
@@ -324,7 +328,9 @@ def render(config_file: Path = Path(__file__).parent / "white_papers.toml"):
     for whp in config.white_papers:
         assert whp.metadata is not None, "White paper meta data is missing"
         target_file = docs_path / f"{whp.slug}.md"
-        target_file.write_text(tpl.render(whp=whp, image_path="figures"))
+        target_file.write_text(
+            tpl.render(whp=whp, image_path="../../figures/white_papers")
+        )
         print("-", whp.metadata.title, "->", target_file)
 
 

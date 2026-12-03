@@ -52,16 +52,6 @@ class GraphBasedTrackSeeder {
     /// Longest chain of edges taken into account. Edges in longer chains take
     /// no part in the seed extraction.
     std::uint32_t maxChainLength = 15;
-    /// Chain length a seed candidate must reach: a triplet plus one
-    /// confirmation.
-    std::uint8_t minSeedLevel = 3;
-    /// optionally add 3 sp seeds within a certain eta range
-    ///
-    /// @note Matters most where there are few layers.
-    bool addTriplets = false;
-    /// the maximum allowed eta value in which
-    /// three spacepoint seeds are passed through
-    float maxAbsEtaAddTriplets = 1.5;
     /// Smallest seed size that is split into drop-out candidates.
     std::uint32_t minSplitSeedSize = 4;
     /// Largest seed size that is split.
@@ -203,9 +193,9 @@ class GraphBasedTrackSeeder {
 
   std::shared_ptr<const GbtsGeometry> m_geometry;
 
-  /// The level a chain needs to be a seed, for
-  /// `GbtsGraphBuilder::Config::pruneShortChains`.
-  std::uint32_t m_minEdgeLevel{};
+  /// Smallest minimum seed level over the geometry's bin links
+  std::uint8_t m_smallestMinSeedLevel =
+      GbtsBinConnection::kSmallestMinSeedLevel;
 
   std::unique_ptr<const Acts::Logger> m_logger =
       Acts::getDefaultLogger("Finder", Acts::Logging::Level::INFO);

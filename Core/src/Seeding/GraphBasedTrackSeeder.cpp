@@ -22,6 +22,7 @@
 #include <ranges>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -44,11 +45,22 @@ GraphBasedTrackSeeder::GraphBasedTrackSeeder(
         "table");
   }
 
-  // A seed's chain needs minSeedLevel edges, less what addTriplets may take
-  // off, and at least two, a seed having three space points.
-  const std::uint32_t allowance = m_cfg.addTriplets ? 1 : 0;
-  m_minEdgeLevel =
-      std::max<std::uint32_t>(m_cfg.minSeedLevel, allowance + 2) - allowance;
+  if (m_geometry->binGroups().empty()) {
+    return;
+  }
+  m_smallestMinSeedLevel = std::numeric_limits<std::uint8_t>::max();
+  for (const GbtsBinGroup& group : m_geometry->binGroups()) {
+    for (const GbtsBinLink& link : group.links) {
+      if (link.minSeedLevel > m_cfg.maxChainLength) {
+        throw std::invalid_argument(
+            "GraphBasedTrackSeeder: bin connection with a minimum seed level "
+            "above maxChainLength " +
+            std::to_string(m_cfg.maxChainLength));
+      }
+      m_smallestMinSeedLevel =
+          std::min(m_smallestMinSeedLevel, link.minSeedLevel);
+    }
+  }
 }
 
 GbtsNodeStorage GraphBasedTrackSeeder::makeNodeStorage() const {
@@ -91,8 +103,8 @@ void GraphBasedTrackSeeder::createSeeds(
     std::vector<std::optional<GbtsSeedFit>>* outputFits) const {
   ACTS_DEBUG("Loaded " << nodeStorage.numberOfNodes() << " graph nodes");
 
-  GbtsGraph graph = graphBuilder.buildTheGraph(
-      roi, nodeStorage, options.bFieldInZ, m_minEdgeLevel);
+  GbtsGraph graph =
+      graphBuilder.buildTheGraph(roi, nodeStorage, options.bFieldInZ);
 
   ACTS_DEBUG("Created graph with " << graph.edgeStorage.size() << " edges and "
                                    << graph.neighbours.size() << " edge links");
@@ -139,7 +151,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
   // Turn the fitted path of every head edge into a seed candidate.
   for (const auto& [rs, edges] :
        extractBestPathPerEdge(nodeView, graph, filter, outerHits)) {
-    const detail::GbtsEdge& head = graph.edgeStorage[edges.front()];
+    const GbtsEdge& head = graph.edgeStorage[edges.front()];
     const float seedAbsEta = std::abs(-std::log(head.p[0]));
 
     std::vector<SpacePointIndex> vN;
@@ -147,11 +159,6 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     vN.push_back(graph.edgeStorage[edges.back()].n1);
     for (const std::uint32_t e : edges | std::views::reverse) {
       vN.push_back(graph.edgeStorage[e].n2);
-    }
-
-    // a triplet is accepted if it makes it up to this point
-    if (vN.size() < 3) {
-      continue;
     }
 
     const auto origSeedSize = static_cast<std::uint32_t>(vN.size());
@@ -348,7 +355,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
     const detail::GbtsNodeView& nodeView, const GbtsGraph& graph,
     const GbtsTrackingFilter& filter,
     std::vector<std::uint8_t>& outerHits) const {
-  const std::vector<detail::GbtsEdge>& edgeStorage = graph.edgeStorage;
+  const std::vector<GbtsEdge>& edgeStorage = graph.edgeStorage;
   const auto nEdges = static_cast<std::uint32_t>(edgeStorage.size());
   const auto maxLength = static_cast<std::uint32_t>(m_cfg.maxChainLength);
 
@@ -404,7 +411,8 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
   // The complete path with the best score per space point is the candidate
   // of the edge.
   std::vector<FittedPath> candidates;
-  std::uint32_t minLength = 0;
+  // the shortest chain any root completes, which bounds the search
+  const std::uint32_t minLength = m_smallestMinSeedLevel;
   std::vector<std::uint32_t> path;
   std::vector<std::uint32_t> bestPath;
   float bestQuality = 0;
@@ -423,7 +431,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
           m_cfg.postFitCurvatureFactor > 0 &&
           std::abs(state.x[2]) * m_cfg.postFitCurvatureFactor >
               filter.m_cfg.maxCurvature;
-      if (!maxCurvatureCut && path.size() >= minLength &&
+      if (!maxCurvatureCut && path.size() >= edgeStorage[e].minSeedLevel &&
           quality < bestQuality) {
         bestQuality = quality;
         bestState = state;
@@ -466,7 +474,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
   constexpr std::uint32_t kMaxEdgesToRoot = 6;
 
   for (const std::uint32_t head : linkedEdges) {
-    const detail::GbtsEdge& headEdge = edgeStorage[head];
+    const GbtsEdge& headEdge = edgeStorage[head];
 
     // The hits further out belong to the seed made from that chain's inner
     // hits: a shorter chain through them is its clone, as if it had taken them,
@@ -476,14 +484,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
       continue;
     }
 
-    // `addTriplets` accepts a path one edge short at low eta
-    minLength = m_cfg.minSeedLevel;
-    if (m_cfg.addTriplets && minLength > 0 &&
-        std::abs(-std::log(headEdge.p[0])) <= m_cfg.maxAbsEtaAddTriplets) {
-      --minLength;
-    }
-
-    if (edgesToRoot[head] == 0 || edgesToRoot[head] < minLength) {
+    if (edgesToRoot[head] < minLength) {
       continue;
     }
 
