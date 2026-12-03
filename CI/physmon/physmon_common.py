@@ -16,6 +16,7 @@ PhysmonSetup = collections.namedtuple(
         "digiConfig",
         "geoSel",
         "gbtsLayerMap",
+        "gbtsConnectionTable",
         "outdir",
     ],
 )
@@ -47,6 +48,7 @@ def makeSetup() -> PhysmonSetup:
         digiConfig=srcdir / "Examples/Configs/odd-digi-smearing-config.json",
         geoSel=srcdir / "Examples/Configs/odd-seeding-config.json",
         gbtsLayerMap=srcdir / "Examples/Configs/odd-gbts-layer-map.json",
+        gbtsConnectionTable=srcdir / "Examples/Configs/odd-gbts-connection-table.json",
         field=field,
         bFieldInZ=bFieldInZ,
         outdir=Path(args.outdir),

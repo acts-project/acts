@@ -93,7 +93,7 @@ layers tile the numbering in order. This is what the GPU implementation is
 configured from.
 
 > [!note]
-> The connections are trained offline rather than written by hand.
+> The bin connections are trained offline rather than written by hand.
 > @ref Acts::Experimental::GbtsBinConnectionTool accumulates bin-pair
 > statistics from simulated tracks; the
 > `Examples/Scripts/Python/gbts_layer_connection_training_itk.py` and
@@ -103,13 +103,11 @@ configured from.
 > table.
 > `ActsExamples::GraphBasedSeedingAlgorithm` reads the resulting table, from a
 > JSON file, and hands the pairs it lists to the geometry.
-> No table is kept in the repository for the Open Data Detector. It is made
-> by running `gbts_layer_connection_training_odd.py` first, and
-> `full_chain_odd.py` loads it with `--gbts-connection-table`. The single muon
-> physics performance monitoring workflow trains it with the same script's
-> `runGbtsTrainingOdd` before its GBTS seeding. The fixed random seed of the
-> training gives the same table on every run and differs from the one of the
-> physmon samples, so the table is not trained on the events it is tested on.
+> The Open Data Detector table kept in the repository,
+> `Examples/Configs/odd-gbts-connection-table.json`, connects whole layers and
+> is the default of `full_chain_odd.py` and of the physics performance
+> monitoring. A table trained with `gbts_layer_connection_training_odd.py` is
+> loaded with `--gbts-connection-table` instead.
 >
 > Each connection also carries `minSeedLevel`, the chain length a seed
 > candidate whose innermost edge is on it must reach; an entry of the table
