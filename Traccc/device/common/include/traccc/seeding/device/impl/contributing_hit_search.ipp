@@ -20,15 +20,15 @@ namespace traccc::device {
 
 inline constexpr unsigned int hits_per_peak_cache = 32u;
 
-inline std::uint64_t wedge_hit_id_capacity(unsigned int n_wedges,
-                                           unsigned int n_spacepoints) {
+inline std::uint64_t wedge_hit_id_capacity(const unsigned int n_wedges,
+                                           const unsigned int n_spacepoints) {
   return static_cast<std::uint64_t>(n_wedges) * n_spacepoints;
 }
 
 template <typename view_t>
 TRACCC_HOST_DEVICE inline auto hit_buffer_slice(view_t& buffer,
-                                                std::size_t offset,
-                                                std::size_t size) {
+                                                const std::size_t offset,
+                                                const std::size_t size) {
   using size_type = typename view_t::size_type;
   assert(offset <= buffer.capacity() && size <= buffer.capacity() - offset);
   return std::remove_const_t<view_t>{static_cast<size_type>(size),
@@ -37,7 +37,7 @@ TRACCC_HOST_DEVICE inline auto hit_buffer_slice(view_t& buffer,
 
 template <typename view_t>
 TRACCC_HOST_DEVICE inline auto cached_hits_for_peak(view_t& cached_hits,
-                                                    global_index_t peak) {
+                                                    const global_index_t peak) {
   const auto offset = static_cast<std::size_t>(peak) * hits_per_peak_cache;
   return hit_buffer_slice(cached_hits, offset, hits_per_peak_cache);
 }
@@ -46,8 +46,8 @@ TRACCC_HOST_DEVICE inline auto cached_hits_for_peak(view_t& cached_hits,
 // false.
 template <typename subgroup_t>
 TRACCC_HOST_DEVICE inline unsigned int collect_wedge_hits(
-    global_index_t peak, const subgroup_t& subgroup, unsigned int n_cols,
-    unsigned int n_rows,
+    const global_index_t peak, const subgroup_t& subgroup,
+    const unsigned int n_cols, const unsigned int n_rows,
     const vecmem::data::jagged_vector_view<const global_index_t>&
         peak_bins_view,
     const vecmem::data::vector_view<const scalar>& edges_x_view,

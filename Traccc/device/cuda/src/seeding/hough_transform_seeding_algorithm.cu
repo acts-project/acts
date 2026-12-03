@@ -139,7 +139,8 @@ struct hough_subgroup {
   __device__ unsigned int id() const { return threadIdx.x / width; }
   __device__ unsigned int lane_id() const { return threadIdx.x % width; }
 
-  __device__ device::subgroup_hit_count rank_and_count(bool matches) const {
+  __device__ device::subgroup_hit_count rank_and_count(
+      const bool matches) const {
     const unsigned int votes = __ballot_sync(0xffffffffu, matches);
     const unsigned int earlier_lanes = (1u << lane_id()) - 1u;
     return {static_cast<unsigned int>(__popc(votes & earlier_lanes)),
@@ -158,15 +159,16 @@ __global__ void build_wedge_hit_lists(
     vecmem::data::vector_view<device::global_index_t> wedge_hit_ids) {
   constexpr unsigned int subgroups = wedge_list_threads / hough_subgroup::width;
   __shared__ unsigned int subgroup_counts[subgroups];
-  vecmem::data::vector_view<unsigned int> subgroup_counts_view(
-      subgroups, subgroup_counts);
+  vecmem::data::vector_view<unsigned int> subgroup_counts_view(subgroups,
+                                                               subgroup_counts);
   device::build_wedge_hit_lists<wedge_list_threads>(
-      blockIdx.x, hough_subgroup{}, barrier{}, subgroup_counts_view, wedge_masks,
-      wedge_hit_counts, wedge_hit_ids);
+      blockIdx.x, hough_subgroup{}, barrier{}, subgroup_counts_view,
+      wedge_masks, wedge_hit_counts, wedge_hit_ids);
 }
 
 __global__ void count_contributing_hits(
-    unsigned int n_cols, unsigned int n_rows, unsigned int n_peaks,
+    const unsigned int n_cols, const unsigned int n_rows,
+    const unsigned int n_peaks,
     const vecmem::data::jagged_vector_view<const device::global_index_t>
         peak_bins,
     const vecmem::data::vector_view<const scalar> edges_x,
@@ -174,21 +176,23 @@ __global__ void count_contributing_hits(
     const vecmem::data::vector_view<const scalar> radius,
     const vecmem::data::vector_view<const scalar> phi,
     const vecmem::data::vector_view<const scalar> bfield_z,
-    const vecmem::data::vector_view<const device::global_index_t> wedge_hit_counts,
+    const vecmem::data::vector_view<const device::global_index_t>
+        wedge_hit_counts,
     const vecmem::data::vector_view<const device::global_index_t> wedge_hit_ids,
     vecmem::data::vector_view<device::global_index_t> cached_hits,
     const vecmem::data::vector_view<const unsigned int> nn_outcome,
     vecmem::data::vector_view<unsigned int> counts) {
   const hough_subgroup subgroup;
   const unsigned int peak = blockIdx.x * peaks_per_block + subgroup.id();
-  device::count_contributing_hits(
-      peak, subgroup, n_cols, n_rows, n_peaks, peak_bins, edges_x, edges_y,
-      radius, phi, bfield_z, wedge_hit_counts, wedge_hit_ids, cached_hits,
-      nn_outcome, counts);
+  device::count_contributing_hits(peak, subgroup, n_cols, n_rows, n_peaks,
+                                  peak_bins, edges_x, edges_y, radius, phi,
+                                  bfield_z, wedge_hit_counts, wedge_hit_ids,
+                                  cached_hits, nn_outcome, counts);
 }
 
 __global__ void find_contributing_hits(
-    unsigned int n_cols, unsigned int n_rows, unsigned int n_peaks,
+    const unsigned int n_cols, const unsigned int n_rows,
+    const unsigned int n_peaks,
     const vecmem::data::jagged_vector_view<const device::global_index_t>
         peak_bins,
     const vecmem::data::vector_view<const scalar> edges_x,
@@ -196,16 +200,17 @@ __global__ void find_contributing_hits(
     const vecmem::data::vector_view<const scalar> radius,
     const vecmem::data::vector_view<const scalar> phi,
     const vecmem::data::vector_view<const scalar> bfield_z,
-    const vecmem::data::vector_view<const device::global_index_t> wedge_hit_counts,
+    const vecmem::data::vector_view<const device::global_index_t>
+        wedge_hit_counts,
     const vecmem::data::vector_view<const device::global_index_t> wedge_hit_ids,
     const vecmem::data::vector_view<const device::global_index_t> cached_hits,
     vecmem::data::jagged_vector_view<device::global_index_t> hits_view) {
   const hough_subgroup subgroup;
   const unsigned int peak = blockIdx.x * peaks_per_block + subgroup.id();
-  device::find_contributing_hits(
-      peak, subgroup, n_cols, n_rows, n_peaks, peak_bins, edges_x, edges_y,
-      radius, phi, bfield_z, wedge_hit_counts, wedge_hit_ids, cached_hits,
-      hits_view);
+  device::find_contributing_hits(peak, subgroup, n_cols, n_rows, n_peaks,
+                                 peak_bins, edges_x, edges_y, radius, phi,
+                                 bfield_z, wedge_hit_counts, wedge_hit_ids,
+                                 cached_hits, hits_view);
 }
 
 __global__ void compute_cottheta_matrix(
@@ -370,9 +375,10 @@ void hough_transform_seeding_algorithm::evaluate_nn_kernel(
 }
 
 unsigned int hough_transform_seeding_algorithm::contributing_hits_scratch_size(
-    unsigned int n_spacepoints, unsigned int n_peaks) const {
+    const unsigned int n_spacepoints, const unsigned int n_peaks) const {
   const unsigned int n_wedges = m_config.n_wedges;
-  if (n_wedges == 0u || n_wedges > 64u || n_spacepoints == 0u || n_peaks == 0u) {
+  if (n_wedges == 0u || n_wedges > 64u || n_spacepoints == 0u ||
+      n_peaks == 0u) {
     return 0u;
   }
   const std::uint64_t wedge_ids =
@@ -389,9 +395,8 @@ unsigned int hough_transform_seeding_algorithm::contributing_hits_scratch_size(
 void hough_transform_seeding_algorithm::count_contributing_hits_kernel(
     const count_contributing_hits_payload& payload) const {
   const auto cuda_stream = details::get_stream(stream());
-  kernels::build_wedge_hit_lists<<<payload.config.n_wedges,
-                                   kernels::wedge_list_threads, 0,
-                                   cuda_stream>>>(
+  kernels::build_wedge_hit_lists<<<
+      payload.config.n_wedges, kernels::wedge_list_threads, 0, cuda_stream>>>(
       payload.spacepoint_wedge_association, payload.wedge_hit_counts,
       payload.wedge_hit_ids);
   TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());

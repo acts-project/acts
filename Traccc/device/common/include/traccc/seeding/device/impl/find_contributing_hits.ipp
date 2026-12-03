@@ -15,8 +15,9 @@ namespace traccc::device {
 
 template <typename subgroup_t>
 TRACCC_HOST_DEVICE inline void find_contributing_hits(
-    global_index_t peak, const subgroup_t& subgroup, unsigned int n_cols,
-    unsigned int n_rows, unsigned int n_peaks,
+    const global_index_t peak, const subgroup_t& subgroup,
+    const unsigned int n_cols, const unsigned int n_rows,
+    const unsigned int n_peaks,
     const vecmem::data::jagged_vector_view<const global_index_t>&
         peak_bins_view,
     const vecmem::data::vector_view<const scalar>& edges_x_view,

@@ -34,7 +34,8 @@ struct subgroup_hit_count {
 template <unsigned int block_size, typename subgroup_t,
           concepts::barrier barrier_t>
 TRACCC_HOST_DEVICE inline void build_wedge_hit_lists(
-    unsigned int wedge, const subgroup_t& subgroup, const barrier_t& barrier,
+    const unsigned int wedge, const subgroup_t& subgroup,
+    const barrier_t& barrier,
     vecmem::data::vector_view<unsigned int>& subgroup_counts_view,
     const vecmem::data::vector_view<const unsigned long long>& wedge_masks_view,
     vecmem::data::vector_view<global_index_t>& wedge_hit_counts_view,
