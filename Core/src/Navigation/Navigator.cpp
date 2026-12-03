@@ -376,7 +376,8 @@ bool Navigator::checkStagedTargetValid(State& state, const Vector3& position,
     return false;
   }
 
-  if (m_geometryVersion == GeometryVersion::Gen3 &&
+  if (state.options.portalBacktracking &&
+      m_geometryVersion == GeometryVersion::Gen3 &&
       checkVolumeExit(state, position, direction)) {
     ACTS_VERBOSE(volInfo(state) << "Left the volume, target is not valid.");
     return false;
@@ -426,24 +427,21 @@ void Navigator::handleSurfaceReached(State& state, const Vector3& position,
   }
 
   state.currentSurface = &surface;
-  // Actors handle the surface, so the step does not count for the exit check
-  const bool exitCheckHadPrevious = state.exitCheckHasPrevious;
-  state.exitCheckHasPrevious = false;
 
   ACTS_VERBOSE(volInfo(state)
                << "Current surface: " << state.currentSurface->geometryId());
 
   // handling portals in gen3 configuration
   if (m_geometryVersion == GeometryVersion::Gen3) {
-    if (state.navCandidate().isPortalTarget() &&
-        &state.navCandidate().surface() == &surface) {
+    const auto& candidate = state.navCandidate();
+    if (candidate.isPortalTarget() && &candidate.surface() == &surface) {
       ACTS_VERBOSE(volInfo(state) << "Handling portal status.");
 
       // A portal merged across volumes extends beyond the face of this one,
       // and the step onto it can have left the volume before. Actors have not
       // seen the portal yet, so there is still a way back.
-      state.exitCheckHasPrevious = exitCheckHadPrevious;
-      if (checkVolumeExit(state, position, direction)) {
+      if (state.options.portalBacktracking &&
+          checkVolumeExit(state, position, direction)) {
         ACTS_VERBOSE(volInfo(state)
                      << "Left the volume before reaching the portal.");
         state.currentSurface = nullptr;
@@ -451,7 +449,7 @@ void Navigator::handleSurfaceReached(State& state, const Vector3& position,
       }
 
       // Switch to the next volume using the portal
-      const Portal* portal = &state.navCandidate().portal();
+      const Portal* portal = &candidate.portal();
       state.currentSurface = &portal->surface();
       auto res =
           portal->resolveVolume(state.options.geoContext, position, direction);
@@ -502,6 +500,9 @@ void Navigator::handleSurfaceReached(State& state, const Vector3& position,
                      << "No more volume to progress to, stopping navigation.");
         state.navigationBreak = true;
       }
+    } else if (state.options.portalBacktracking) {
+      // Actors can move the track at a surface before the next step.
+      state.exitCheckHasPrevious = false;
     }
     return;
   }
@@ -629,7 +630,7 @@ NavigationTarget Navigator::getNextTargetGen3(State& state,
     return NavigationTarget::None();
   }
 
-  {
+  if (state.options.portalBacktracking) {
     using enum State::Backtrack;
     if (state.backtrack == eActive) {
       // The portal was dropped before the propagation got onto it
@@ -679,22 +680,20 @@ NavigationTarget Navigator::getNextTargetGen3(State& state,
                << "Current candidate index is " << state.stream.currentIndex()
                << " of " << state.stream.candidates().size());
 
-  while (state.stream.isValid() &&
-         !detail::checkPathLength(state.navCandidate().pathLength(),
-                                  state.options.nearLimit,
-                                  state.navCandidatesFarLimit, logger())) {
-    ACTS_VERBOSE(volInfo(state) << "Skip candidate " << state.navCandidate());
+  while (state.stream.isValid()) {
+    const auto& candidate = state.navCandidate();
+    if (detail::checkPathLength(candidate.pathLength(), state.options.nearLimit,
+                                state.navCandidatesFarLimit, logger())) {
+      ACTS_VERBOSE(volInfo(state)
+                   << "Target set to next candidate " << candidate);
+      return candidate;
+    }
+    ACTS_VERBOSE(volInfo(state) << "Skip candidate " << candidate);
     state.stream.switchToNextCandidate();
   }
 
-  if (state.stream.isValid()) {
-    ACTS_VERBOSE(volInfo(state)
-                 << "Target set to next candidate " << state.navCandidate());
-    return state.navCandidate();
-  } else {
-    ACTS_VERBOSE(volInfo(state) << "Candidate targets exhausted. Renavigate.");
-    return NavigationTarget::None();
-  }
+  ACTS_VERBOSE(volInfo(state) << "Candidate targets exhausted. Renavigate.");
+  return NavigationTarget::None();
 }
 
 NavigationTarget Navigator::tryGetNextTarget(State& state,
@@ -782,11 +781,12 @@ void Navigator::createPolicyState(State& state, const TrackingVolume& volume,
                                   const Vector3& direction) const {
   const INavigationPolicy& policy = *volume.navigationPolicy();
 
-  state.backtrack = State::Backtrack::eIdle;
-  state.exitCheckPolicy =
-      state.options.portalBacktracking ? policy.volumeExitPolicy() : nullptr;
-  state.exitCheckHasPrevious = true;
-  state.exitCheckPosition = position;
+  if (state.options.portalBacktracking) {
+    state.backtrack = State::Backtrack::eIdle;
+    state.exitCheckPolicy = policy.volumeExitPolicy();
+    state.exitCheckHasPrevious = true;
+    state.exitCheckPosition = position;
+  }
 
   // Statelessness is probed once at construction and fixed thereafter, so it is
   // the single source of truth for whether this volume's policy carries a

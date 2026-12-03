@@ -268,9 +268,11 @@ class Navigator final {
 
       stream.reset();
 
-      exitCheckPolicy = nullptr;
-      exitCheckHasPrevious = false;
-      backtrack = Backtrack::eIdle;
+      if (options.portalBacktracking) {
+        exitCheckPolicy = nullptr;
+        exitCheckHasPrevious = false;
+        backtrack = Backtrack::eIdle;
+      }
     }
 
     /// Reset navigation state for renavigating within the same navigation run
@@ -492,12 +494,12 @@ class Navigator final {
   /// @param position The current position
   /// @param direction The current direction
   /// @return True if the last step left the volume
+  /// @pre Portal backtracking is enabled for this navigation state.
   /// @note Always inlined: the call costs about as much as the common case
   ACTS_ALWAYS_INLINE bool checkVolumeExit(State& state, const Vector3& position,
                                           const Vector3& direction) const {
     // Runs on every step, so settle the common case right here
-    if (!state.options.portalBacktracking ||
-        state.backtrack != State::Backtrack::eIdle ||
+    if (state.backtrack != State::Backtrack::eIdle ||
         state.currentVolume == nullptr ||
         (state.exitCheckHasPrevious && position == state.exitCheckPosition)) {
       return false;
