@@ -295,7 +295,7 @@ class combinatorial_kalman_filter_algorithm
   /// @param measurements_view All measurements in an event
   /// @param n_measurements The number of measurements
   /// @param meas_ranges_buffer The measurement ranges per surface
-  /// @param in_params The input parameters, one per seed (consumed)
+  /// @param in_params The input parameters, one per seed
   /// @param n_seeds The number of input parameters
   /// @return The links, tips and smoother buffers of the pass
   ///
@@ -316,13 +316,11 @@ class combinatorial_kalman_filter_algorithm
   /// @param n_measurements The number of measurements
   /// @param seeds The seeds the pass started from
   /// @param links The candidate links of the pass
-  /// @param tips The tip links of the pass (consumed)
-  /// @param tip_lengths The number of candidates per tip (consumed)
-  /// @param jacobians The Jacobian per link (MBF smoother only)
-  /// @param link_predicted The predicted parameters per link (MBF smoother
-  ///        only)
-  /// @param link_filtered The filtered parameters per link (MBF smoother
-  ///        only, consumed)
+  /// @param tips The tip links of the pass
+  /// @param tip_lengths The number of candidates per tip
+  /// @param jacobians The Jacobian per link
+  /// @param link_predicted The predicted parameters per link
+  /// @param link_filtered The filtered parameters per link
   /// @return A container of the found tracks
   ///
   edm::track_container<default_algebra>::buffer build_tracks_from_pass(
