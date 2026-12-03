@@ -693,10 +693,19 @@ struct MaterialFixture {
 
   /// Run the CKF once and return the container holding the single found track
   TrackContainer find(bool recordMaterialStates) {
+    return find(recordMaterialStates, startParameters, false);
+  }
+
+  /// Run the CKF once from the given parameters and return the container
+  /// holding the single found track
+  TrackContainer find(bool recordMaterialStates,
+                      const BoundTrackParameters& parameters,
+                      bool skipPrePropagationUpdate) {
     auto options = CombinatorialKalmanFilterOptions(
         geoCtx, magCtx, calCtx, getExtensions(),
         PropagatorPlainOptions(geoCtx, magCtx));
     options.recordMaterialStates = recordMaterialStates;
+    options.skipPrePropagationUpdate = skipPrePropagationUpdate;
 
     TestSourceLinkAccessor slAccessor;
     slAccessor.container = &sourceLinks;
@@ -706,7 +715,7 @@ struct MaterialFixture {
             &trackStateCreator);
 
     TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
-    auto res = ckf.findTracks(startParameters, options, tc);
+    auto res = ckf.findTracks(parameters, options, tc);
     BOOST_REQUIRE(res.ok());
     BOOST_REQUIRE_EQUAL(tc.size(), 1u);
     return tc;
@@ -894,6 +903,39 @@ BOOST_AUTO_TEST_CASE(MaterialStatesSkippedSmoothingAgrees) {
 
   check(GainMatrixSmoother());
   check(MbfSmoother());
+}
+
+// A track which starts from a filtered state must leave the start surface with
+// the same material effects as the track the state belongs to
+BOOST_AUTO_TEST_CASE(SkippedStartSurfaceKeepsMaterial) {
+  MaterialFixture f;
+  auto tcFull = f.find(false);
+
+  std::vector<TrackContainer::TrackStateProxy> full;
+  for (auto state : tcFull.getTrack(0).trackStatesReversed()) {
+    full.push_back(state);
+  }
+  std::ranges::reverse(full);
+  BOOST_REQUIRE_EQUAL(full.size(), MaterialTelescope::nSensitive);
+  BOOST_REQUIRE(full.front().referenceSurface().hasMaterial());
+
+  const BoundTrackParameters parameters(
+      full.front().referenceSurface().getSharedPtr(), full.front().filtered(),
+      full.front().filteredCovariance(), pion);
+  auto tcRest = f.find(false, parameters, true);
+
+  std::vector<TrackContainer::TrackStateProxy> rest;
+  for (auto state : tcRest.getTrack(0).trackStatesReversed()) {
+    rest.push_back(state);
+  }
+  std::ranges::reverse(rest);
+  BOOST_REQUIRE_EQUAL(rest.size(), full.size() - 1);
+
+  for (std::size_t i = 0; i < rest.size(); ++i) {
+    CHECK_CLOSE_ABS(rest[i].predicted(), full[i + 1].predicted(), 1e-8);
+    CHECK_CLOSE_ABS(rest[i].predictedCovariance(),
+                    full[i + 1].predictedCovariance(), 1e-8);
+  }
 }
 
 // With bremsstrahlung recovery, every state carries the transport jacobian of

@@ -106,8 +106,9 @@ struct CombinatorialKalmanFilterOptions {
   /// Whether to consider energy loss.
   bool energyLoss = true;
 
-  /// Skip the pre propagation call. This effectively skips the first surface
-  /// @note This is useful if the first surface should not be considered in a second reverse pass
+  /// Skip the filter step on the start surface. The material effects of leaving
+  /// the start surface are still applied.
+  /// @note This is useful if the start parameters hold the measurement on the start surface, e.g. in a second reverse pass
   bool skipPrePropagationUpdate = false;
 
   /// Whether to record track states on material-only (non-sensitive) surfaces.
@@ -258,7 +259,7 @@ class CombinatorialKalmanFilter {
     /// Whether to consider energy loss.
     bool energyLoss = true;
 
-    /// Skip the pre propagation call. This effectively skips the first surface
+    /// Skip the filter step on the start surface
     bool skipPrePropagationUpdate = false;
 
     /// @see CombinatorialKalmanFilterOptions::recordMaterialStates
@@ -325,7 +326,7 @@ class CombinatorialKalmanFilter {
       if (state.stage == PropagatorStage::prePropagation &&
           skipPrePropagationUpdate) {
         ACTS_VERBOSE("Skip pre-propagation update (first surface)");
-        return Result<void>::success();
+        return leaveStartSurface(state, stepper, navigator);
       }
       if (state.stage == PropagatorStage::postPropagation) {
         ACTS_VERBOSE("Skip post-propagation action");
@@ -952,6 +953,29 @@ class CombinatorialKalmanFilter {
                    << ", nHoles = " << currentBranch.nHoles());
 
       result.collectedTracks.push_back(currentBranch);
+    }
+
+    /// Apply the material effects of leaving the start surface if the filter
+    /// step on it is skipped
+    template <typename propagator_state_t, typename stepper_t,
+              typename navigator_t>
+    Result<void> leaveStartSurface(propagator_state_t& state,
+                                   const stepper_t& stepper,
+                                   const navigator_t& navigator) const {
+      const Surface* surface = navigator.currentSurface(state.navigation);
+      if (surface == nullptr || !surface->hasMaterial()) {
+        return Result<void>::success();
+      }
+
+      const MaterialUpdateMode updateMode = detail::determineMaterialUpdateMode(
+          state, navigator, MaterialUpdateMode::PostUpdate);
+      if constexpr (!IsMultiStepper) {
+        return performMaterialInteraction(state, stepper, *surface, updateMode);
+      } else {
+        // The previous pass applied the full bremsstrahlung of this surface
+        return detail::Gsf::applyMultipleScattering(state, stepper, *surface,
+                                                    updateMode, logger());
+      }
     }
 
     template <typename propagator_state_t, typename stepper_t>
