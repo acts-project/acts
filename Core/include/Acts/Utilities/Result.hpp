@@ -327,6 +327,8 @@ class [[nodiscard]] Result : public detail::ResultOperations {
   }
   /// @endcond
 
+  /// @param v The fallback value to use on failure.
+  /// @return The stored value or the fallback.
   /// @deprecated Use valueOr().
   template <typename U>
   [[deprecated("Use valueOr()")]] decltype(auto) value_or(U&& v) const&
@@ -335,6 +337,8 @@ class [[nodiscard]] Result : public detail::ResultOperations {
     return valueOr(std::forward<U>(v));
   }
 
+  /// @param v The fallback value to use on failure.
+  /// @return The stored value or the fallback.
   /// @deprecated Use valueOr().
   template <typename U>
   [[deprecated("Use valueOr()")]] T value_or(U&& v) &&
@@ -343,6 +347,8 @@ class [[nodiscard]] Result : public detail::ResultOperations {
     return std::move(*this).valueOr(std::forward<U>(v));
   }
 
+  /// @param callable Function returning a result with the same error type.
+  /// @return The callback result on success, or the original error.
   /// @deprecated Use andThen().
   template <typename F>
     requires std::invocable<F, const T&>
@@ -350,6 +356,8 @@ class [[nodiscard]] Result : public detail::ResultOperations {
     return andThen(std::forward<F>(callable));
   }
 
+  /// @param callable Function returning a result with the same error type.
+  /// @return The callback result on success, or the original error.
   /// @deprecated Use andThen().
   template <typename F>
     requires std::invocable<F, T&&>
@@ -423,23 +431,32 @@ class [[nodiscard]] Result<void, E> : public detail::ResultOperations {
                              // ^ Conversion here is crucial for ergonomics
       : m_expected(std::unexpect, std::move(error)) {}
 
-  /// An empty optional denotes success, an engaged optional carries the error.
+  /// Construct from an optional error.
+  /// @param error The error to store, or an empty optional for success.
   template <typename U>
     requires std::constructible_from<std::optional<E>, std::optional<U>>
   // NOLINTNEXTLINE(google-explicit-constructor)
   Result(std::optional<U> error) noexcept
       : m_expected(fromOptional(std::optional<E>(std::move(error)))) {}
 
+  /// Construct a successful void result.
+  /// @param tag The empty optional tag.
   // NOLINTNEXTLINE(google-explicit-constructor)
-  Result(std::nullopt_t) noexcept {}
+  Result([[maybe_unused]] std::nullopt_t tag) noexcept {}
 
+  /// Assign from an optional error.
+  /// @param error The error to store, or an empty optional for success.
+  /// @return This result after assignment.
   template <typename U>
   Result& operator=(std::optional<U> error) {
     m_expected = fromOptional(std::optional<E>(std::move(error)));
     return *this;
   }
 
-  Result& operator=(std::nullopt_t) noexcept {
+  /// Reset to success.
+  /// @param tag The empty optional tag.
+  /// @return This result after assignment.
+  Result& operator=([[maybe_unused]] std::nullopt_t tag) noexcept {
     m_expected.emplace();
     return *this;
   }
