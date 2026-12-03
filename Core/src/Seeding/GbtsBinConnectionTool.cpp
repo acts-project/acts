@@ -154,12 +154,12 @@ std::optional<GbtsLayerBin> GbtsBinConnectionTool::mirroredBin(
   // a mirrored layer has its bins in the opposite eta order
   const std::uint32_t numBins = m_geometry->layerBinning(*layerIndex).numBins;
   if (m_geometry->layerBinning(*mirrorIndex).numBins != numBins ||
-      bin.bin >= numBins) {
+      bin.bin.value() >= numBins) {
     return std::nullopt;
   }
 
   return GbtsLayerBin{.layer = mirrorLayerId.value(),
-                      .bin = numBins - 1 - bin.bin};
+                      .bin = numBins - 1 - bin.bin.value()};
 }
 
 }  // namespace Acts::Experimental

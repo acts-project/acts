@@ -304,37 +304,50 @@ GbtsGeometry::GbtsGeometry(
       continue;
     }
 
-    const std::uint32_t b1 = connection.dst.bin;
-    const std::uint32_t b2 = connection.src.bin;
-    if (b1 >= pL1->binning().numBins || b2 >= pL2->binning().numBins) {
+    // the bins of a side, all bins of its layer if it names none
+    const auto binRange = [](const std::optional<std::uint32_t>& bin,
+                             const detail::GbtsLayer& layer)
+        -> std::pair<std::uint32_t, std::uint32_t> {
+      if (bin.has_value()) {
+        return {bin.value(), bin.value() + 1};
+      }
+      return {0, layer.binning().numBins};
+    };
+    const auto [firstB1, endB1] = binRange(connection.dst.bin, *pL1);
+    const auto [firstB2, endB2] = binRange(connection.src.bin, *pL2);
+    if (endB1 > pL1->binning().numBins || endB2 > pL2->binning().numBins) {
       ACTS_WARNING("Skipping connection of bin "
-                   << b2 << " of layer " << connection.src.layer << " to bin "
-                   << b1 << " of layer " << connection.dst.layer
-                   << ", which the layers do not have");
+                   << firstB2 << " of layer " << connection.src.layer
+                   << " to bin " << firstB1 << " of layer "
+                   << connection.dst.layer << ", which the layers do not have");
       continue;
     }
 
-    if (!pL1->checkCompatibility(*pL2, b1, b2, minZ0, maxZ0)) {
-      continue;
-    }
+    for (std::uint32_t b1 = firstB1; b1 < endB1; ++b1) {
+      for (std::uint32_t b2 = firstB2; b2 < endB2; ++b2) {
+        if (!pL1->checkCompatibility(*pL2, b1, b2, minZ0, maxZ0)) {
+          continue;
+        }
 
-    const std::uint32_t bin1Idx = pL1->binning().firstBin + b1;
-    const std::uint32_t bin2Idx = pL2->binning().firstBin + b2;
+        const std::uint32_t bin1Idx = pL1->binning().firstBin + b1;
+        const std::uint32_t bin2Idx = pL2->binning().firstBin + b2;
 
-    binLayerMap[bin1Idx] = pL1;
-    binLayerMap[bin2Idx] = pL2;
+        binLayerMap[bin1Idx] = pL1;
+        binLayerMap[bin2Idx] = pL2;
 
-    const GbtsBinLink link{bin2Idx, connection.tauRatioCutInner,
-                           connection.tauRatioCutOuter,
-                           connection.minSeedLevel};
+        const GbtsBinLink link{bin2Idx, connection.tauRatioCutInner,
+                               connection.tauRatioCutOuter,
+                               connection.minSeedLevel};
 
-    if (bin1Idx != lastBin1) {
-      // adding a new group
-      m_binGroups.push_back({bin1Idx, {link}});
-      lastBin1 = bin1Idx;
-    } else {
-      // extend the last group
-      m_binGroups.back().links.push_back(link);
+        if (bin1Idx != lastBin1) {
+          // adding a new group
+          m_binGroups.push_back({bin1Idx, {link}});
+          lastBin1 = bin1Idx;
+        } else {
+          // extend the last group
+          m_binGroups.back().links.push_back(link);
+        }
+      }
     }
   }
   // find stages of eta-bin pairs using the graph ablation algorithm

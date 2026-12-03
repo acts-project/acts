@@ -12,6 +12,7 @@
 
 #include <compare>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -21,8 +22,9 @@ namespace Acts::Experimental {
 struct GbtsLayerBin {
   /// Id of the layer the bin belongs to.
   GbtsExperimentLayerId layer{};
-  /// Index of the bin inside that layer, not in the global bin numbering.
-  std::uint32_t bin{};
+  /// Index of the bin inside that layer, not in the global bin numbering. A
+  /// connection side without one stands for all bins of the layer.
+  std::optional<std::uint32_t> bin{};
 
   /// Order two bins, by layer id and then bin index
   /// @param lhs The first bin

@@ -662,6 +662,62 @@ BOOST_AUTO_TEST_CASE(BinConnectionsJoinOnlyTheirBins) {
   }
 }
 
+// A connection side without a bin stands for all bins of its layer, so it has
+// to give the bin groups of the same connection with every bin listed.
+BOOST_AUTO_TEST_CASE(BinConnectionWithoutBinJoinsAllBins) {
+  const std::vector<Experimental::GbtsLayerDescription> layers =
+      makeLayerDescriptions(barrelDetector());
+  const Experimental::GbtsGeometry bins(
+      layers, std::span<const Experimental::GbtsBinConnection>{}, kEtaBinWidth);
+  const std::uint32_t numInnerBins =
+      bins.layerBinning(bins.layerIndex(80000).value()).numBins;
+  const std::uint32_t numOuterBins =
+      bins.layerBinning(bins.layerIndex(81000).value()).numBins;
+  const std::uint32_t innerBin = numInnerBins / 2;
+
+  std::vector<Experimental::GbtsBinConnection> allListed;
+  std::vector<Experimental::GbtsBinConnection> outerListed;
+  for (std::uint32_t dstBin = 0; dstBin < numInnerBins; ++dstBin) {
+    for (std::uint32_t srcBin = 0; srcBin < numOuterBins; ++srcBin) {
+      allListed.push_back({.src = {.layer = 81000, .bin = srcBin},
+                           .dst = {.layer = 80000, .bin = dstBin}});
+      if (dstBin == innerBin) {
+        outerListed.push_back({.src = {.layer = 81000, .bin = srcBin},
+                               .dst = {.layer = 80000, .bin = dstBin}});
+      }
+    }
+  }
+  const std::vector<Experimental::GbtsBinConnection> layersOnly = {
+      {.src = {.layer = 81000}, .dst = {.layer = 80000}}};
+  const std::vector<Experimental::GbtsBinConnection> outerLayerOnly = {
+      {.src = {.layer = 81000}, .dst = {.layer = 80000, .bin = innerBin}}};
+
+  const auto checkSameGroups =
+      [&](std::span<const Experimental::GbtsBinConnection> listed,
+          std::span<const Experimental::GbtsBinConnection> withoutBin) {
+        const Experimental::GbtsGeometry expected(layers, listed, kEtaBinWidth);
+        const Experimental::GbtsGeometry actual(layers, withoutBin,
+                                                kEtaBinWidth);
+        BOOST_REQUIRE(!expected.binGroups().empty());
+        BOOST_REQUIRE_EQUAL(actual.binGroups().size(),
+                            expected.binGroups().size());
+        for (std::size_t i = 0; i < expected.binGroups().size(); ++i) {
+          const Experimental::GbtsBinGroup& expectedGroup =
+              expected.binGroups()[i];
+          const Experimental::GbtsBinGroup& actualGroup = actual.binGroups()[i];
+          BOOST_CHECK_EQUAL(actualGroup.bin, expectedGroup.bin);
+          BOOST_REQUIRE_EQUAL(actualGroup.links.size(),
+                              expectedGroup.links.size());
+          for (std::size_t j = 0; j < expectedGroup.links.size(); ++j) {
+            BOOST_CHECK_EQUAL(actualGroup.links[j].bin,
+                              expectedGroup.links[j].bin);
+          }
+        }
+      };
+  checkSameGroups(allListed, layersOnly);
+  checkSameGroups(outerListed, outerLayerOnly);
+}
+
 // Filling the node storage from a caller's own EDM has to give the same seeds
 // as the overload that fills it from a space point container.
 BOOST_AUTO_TEST_CASE(SeedsFromCallerFilledNodeStorage) {

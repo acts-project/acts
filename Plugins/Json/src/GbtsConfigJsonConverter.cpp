@@ -12,12 +12,17 @@
 
 void Acts::Experimental::to_json(nlohmann::json& j, const GbtsLayerBin& bin) {
   j["layerId"] = bin.layer;
-  j["bin"] = bin.bin;
+  if (bin.bin.has_value()) {
+    j["bin"] = bin.bin.value();
+  }
 }
 
 void Acts::Experimental::from_json(const nlohmann::json& j, GbtsLayerBin& bin) {
   bin.layer = j.at("layerId").get<GbtsExperimentLayerId>();
-  bin.bin = j.at("bin").get<std::uint32_t>();
+  // without a bin the entry stands for all bins of the layer
+  if (j.contains("bin")) {
+    bin.bin = j.at("bin").get<std::uint32_t>();
+  }
 }
 
 void Acts::Experimental::to_json(nlohmann::json& j,
