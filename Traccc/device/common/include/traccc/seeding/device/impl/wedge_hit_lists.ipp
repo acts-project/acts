@@ -29,7 +29,8 @@ struct subgroup_hit_count {
 ///
 /// The backend supplies full subgroups, indexed in the block by id() and
 /// within the subgroup by lane_id(). Every lane calls rank_and_count(), which
-/// returns the number of matching earlier lanes and the total matches.
+/// returns the lane's rank among matches and the total match count. The rank
+/// is used only by matching lanes.
 /// subgroup_counts has one shared slot per subgroup.
 template <unsigned int block_size, typename subgroup_t,
           concepts::barrier barrier_t>
