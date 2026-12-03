@@ -45,8 +45,9 @@ class ZScanVertexFinder final : public IVertexSeeder {
     FsmwMode1dFinder mode1dFinder;
 
     /// Use reference-relative track impact parameters when the reference has
-    /// nonzero x variance. Applies to seed(), including calls from AMVF and IVF.
-    /// Direct calls to the deprecated ZScan find() use the legacy per-call flag.
+    /// nonzero x variance. Applies to seed(), including calls from AMVF and
+    /// IVF. Direct calls to the deprecated ZScan find() use the legacy per-call
+    /// flag.
     bool useReferenceForImpactParameters = true;
     /// Flag to disable all weights, set all weights to 1
     bool disableAllWeights = false;
@@ -96,7 +97,12 @@ class ZScanVertexFinder final : public IVertexSeeder {
       const VertexSeedingOptions& options,
       IVertexFinder::State& state) const override;
 
-  /// @copydoc IVertexSeeder::find
+  /// @brief Find a seed using the legacy per-call impact-parameter flag.
+  /// @param tracks Input track collection.
+  /// @param options Legacy vertexing options.
+  /// @param state State created by makeState().
+  /// @return Seed candidates represented as vertices, or a seeding error.
+  /// @deprecated Call seed() with VertexSeedingOptions.
   [[deprecated("Call seed() with VertexSeedingOptions")]]
   Result<std::vector<Vertex>> find(const std::vector<InputTrack>& tracks,
                                    const VertexingOptions& options,

@@ -193,7 +193,8 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
       Config cfg, std::unique_ptr<const Logger> logger = getDefaultLogger(
                       "AdaptiveMultiVertexFinder", Logging::INFO))
       : m_cfg(std::move(cfg)),
-        m_seeder(std::dynamic_pointer_cast<const IVertexSeeder>(m_cfg.seedFinder)),
+        m_seeder(
+            std::dynamic_pointer_cast<const IVertexSeeder>(m_cfg.seedFinder)),
         m_logger(std::move(logger)) {
     if (!m_cfg.extractParameters.connected()) {
       throw std::invalid_argument(
