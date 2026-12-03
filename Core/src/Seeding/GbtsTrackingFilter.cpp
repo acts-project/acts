@@ -21,6 +21,17 @@
 
 namespace {
 
+/// Highland angle squared times p^2 for radiation lengths crossed, path length
+/// included; no material does not scatter
+float scatteringTimesP2(const float radLen) {
+  if (radLen <= 0) {
+    return 0.f;
+  }
+  const float highland =
+      0.0136f * Acts::UnitConstants::GeV * (1 + 0.038f * std::log(radLen));
+  return highland * highland * radLen;
+}
+
 /// Jacobian of a circle step in (edgeFrameY, sin(phi), q/pT), end by start:
 /// the elements that are neither 0 nor 1. Y in the names is edgeFrameY.
 struct CircleJacobian {
@@ -92,52 +103,31 @@ namespace Acts::Experimental {
 GbtsTrackingFilter::GbtsTrackingFilter(
     const Config& config, const std::shared_ptr<const GbtsGeometry>& geometry,
     std::unique_ptr<const Logger> logger)
-    : m_cfg(config), m_geometry(geometry), m_logger(std::move(logger)) {
-  const float highland = 0.0136f * Acts::UnitConstants::GeV *
-                         (1 + 0.038f * std::log(m_cfg.radLen));
-  m_scattering = highland * highland * m_cfg.radLen;
-  if (!m_cfg.fieldGrid.empty()) {
-    if (m_cfg.fieldGridNBinsZ == 0 ||
-        m_cfg.fieldGrid.size() % m_cfg.fieldGridNBinsZ != 0 ||
-        m_cfg.fieldGridStep <= 0) {
-      throw std::invalid_argument(
-          "GbtsTrackingFilter: the field grid does not match its size");
-    }
-    m_fieldGridNBinsR = static_cast<std::int64_t>(m_cfg.fieldGrid.size() /
-                                                  m_cfg.fieldGridNBinsZ);
-    m_invFieldGridStep = 1 / m_cfg.fieldGridStep;
-  }
-}
+    : m_cfg(config), m_geometry(geometry), m_logger(std::move(logger)) {}
 
 bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
                                 const GbtsEdge& edge,
                                 detail::GbtsEdgeState& state,
-                                const float bFieldInZ,
                                 const float maxInvPt) const {
   // scattering at the outer node, prediction to the inner node, chi2 cuts and
   // score, Kalman update, then the q/pT and z0 cuts
   const detail::GbtsNodeProxy innerNode = nodeView[edge.n1];
   const detail::GbtsNodeProxy outerNode = nodeView[edge.n2];
 
-  // Highland scattering widens the direction in both planes; cot(theta) moves
-  // by dtheta / sin^2(theta)
+  // Highland scattering widens the direction in both planes
   const float cotTheta2 = state.longitudinal[1] * state.longitudinal[1];
   const float invSin2Theta = 1 + cotTheta2;
-  // squared path over thickness: 1 / sin^2 barrel, 1 / cos^2 endcap
-  const float pathOverThickness2 =
-      getLayerType(outerNode.layer()) == GbtsLayerType::Barrel
-          ? invSin2Theta
-          : invSin2Theta / cotTheta2;
-  // until q/pT is measured, scatter like the softest track that passes the cut
+  // while var(q/pT) > maxInvPt^2, scatter like the softest track kept
   float invPt = std::abs(state.transverse[2]);
   if (state.transverseCov[5] > maxInvPt * maxInvPt) {
     invPt = std::max(invPt, maxInvPt);
   }
   const float scatteringVar =
-      m_scattering * invPt * invPt * std::sqrt(pathOverThickness2);
-  // the state holds sin(phi), which moves by cos(phi) dphi
+      scatteringTimesP2(edge.link->radLen) * invPt * invPt;
   const float sinPhiStart = state.transverse[1];
   const float cosPhiStart2 = 1 - sinPhiStart * sinPhiStart;
+  // var(sin(phi)) += cos^2(phi) var(phi),
+  // var(cot(theta)) += var(phi) / sin^2(theta)
   state.transverseCov[3] += scatteringVar * cosPhiStart2;
   state.longitudinalCov[2] += scatteringVar * invSin2Theta;
 
@@ -149,16 +139,14 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   const float measuredZ = innerNode.z();
   const float edgeFrameStep = edgeFrameX - state.edgeFrameX;
 
-  // with a grid, the bending field averaged over the two nodes of the step
-  float stepField = bFieldInZ;
-  if (m_fieldGridNBinsR != 0) {
-    stepField = 0.5f * (bendingField(innerNode, state.longitudinal[1]) +
-                        bendingField(outerNode, state.longitudinal[1]));
-  }
+  // bending field of the edge's bin link, Bz - cot(theta) * Br
+  const float stepField = edge.link->magneticField[0] -
+                          state.longitudinal[1] * edge.link->magneticField[1];
+  // q/pT * B
   const float stepCurvature = state.transverse[2] * stepField;
 
-  // on the circle sin(phi) grows linearly with edgeFrameX; a track turning past
-  // 90 degrees to the head edge before the end of the step is rejected
+  // sin(phi1) = sin(phi0) + q/pT * B * dx'; a track turning past 90 degrees to
+  // the head edge is rejected
   const float dSinPhidQOverPt = stepField * edgeFrameStep;
   const float sinPhiEnd = sinPhiStart + state.transverse[2] * dSinPhidQOverPt;
   if (std::abs(sinPhiEnd) >= 1) {
@@ -169,10 +157,11 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   // edgeFrameY moves along the mean direction, also for a straight line
   const float tanMeanPhi =
       (sinPhiStart + sinPhiEnd) / (cosPhiStart + cosPhiEnd);
+  // (y' + dx' * tan(phi_mean), sin(phi1), q/pT)
   const std::array<float, 3> predictedTransverse = {
       state.transverse[0] + edgeFrameStep * tanMeanPhi, sinPhiEnd,
       state.transverse[2]};
-  // Jacobian of the step, for the covariance: dphi = dsin(phi) / cos(phi)
+  // Jacobian of the step
   const float halfStepSec2 =
       0.5f * edgeFrameStep * (1 + tanMeanPhi * tanMeanPhi);
   const std::array<float, 6> predictedTransverseCov = transportCovariance(
@@ -189,9 +178,12 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
       chord * (1 + chord * chord * stepCurvature * stepCurvature * (1.f / 24));
   const float arcStep = std::copysign(arc, radius - state.radius);
 
+  // (z + cot(theta) * s, cot(theta))
   const std::array<float, 2> predictedLongitudinal = {
       state.longitudinal[0] + state.longitudinal[1] * arcStep,
       state.longitudinal[1]};
+  // var(z) + 2 s cov(z, cot(theta)) + s^2 var(cot(theta)),
+  // cov(z, cot(theta)) + s var(cot(theta)), var(cot(theta))
   const std::array<float, 3> predictedLongitudinalCov = {
       state.longitudinalCov[0] + 2 * state.longitudinalCov[1] * arcStep +
           arcStep * arcStep * state.longitudinalCov[2],
@@ -229,6 +221,7 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
     const auto [directionX, directionY] =
         state.edgeFrame.transformToGlobal(cosPhiEnd, sinPhiEnd);
     const float rCosPsi = nodeX * directionX + nodeY * directionY;
+    // sigmaZ * cot(theta) * r
     const float sigmaZTimesRCosPsi = sigmaZ * state.longitudinal[1] * radius;
     rCosPsi2 = rCosPsi * rCosPsi;
     scaledVarZ = sigmaZTimesRCosPsi * sigmaZTimesRCosPsi;
@@ -263,6 +256,7 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   for (std::uint32_t i = 0; i < 3; ++i) {
     state.transverse[i] = predictedTransverse[i] + gainY[i] * residualY;
   }
+  // |sin(phi)| >= 1 or |q/pT| > maxInvPt
   if (std::abs(state.transverse[1]) >= 1 ||
       std::abs(state.transverse[2]) > maxInvPt) {
     return false;
@@ -271,6 +265,7 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
     state.longitudinal[i] = predictedLongitudinal[i] + gainZ[i] * residualZ;
   }
 
+  // z - r * cot(theta)
   const float z0 = state.longitudinal[0] - radius * state.longitudinal[1];
   const GbtsZ0Range& z0Range = m_geometry->z0Range();
   if (z0 < z0Range.min || z0 > z0Range.max) {
@@ -294,21 +289,6 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   state.edgeFrameX = edgeFrameX;
   state.radius = radius;
   return true;
-}
-
-float GbtsTrackingFilter::bendingField(const detail::GbtsNodeProxy& node,
-                                       const float cotTheta) const {
-  const auto nBinsZ = static_cast<std::int64_t>(m_cfg.fieldGridNBinsZ);
-  const std::int64_t idxBinsR =
-      std::min(static_cast<std::int64_t>(node.r() * m_invFieldGridStep),
-               m_fieldGridNBinsR - 1);
-  const std::int64_t idxBinsZ = std::min(
-      static_cast<std::int64_t>(std::abs(node.z()) * m_invFieldGridStep),
-      nBinsZ - 1);
-  const std::array<float, 2>& bzBr =
-      m_cfg.fieldGrid[idxBinsR * nBinsZ + idxBinsZ];
-  // Br changes sign with z
-  return bzBr[0] - (node.z() < 0 ? -cotTheta : cotTheta) * bzBr[1];
 }
 
 GbtsLayerType GbtsTrackingFilter::getLayerType(

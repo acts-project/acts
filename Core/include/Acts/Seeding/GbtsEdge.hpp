@@ -9,6 +9,7 @@
 #pragma once
 
 #include "Acts/EventData/Types.hpp"
+#include "Acts/Seeding/GbtsBinning.hpp"
 
 #include <array>
 #include <cstdint>
@@ -49,6 +50,9 @@ struct GbtsEdge final {
 
   /// The level a chain needs that has this edge innermost.
   std::uint8_t minSeedLevel{};
+
+  /// The bin link the edge was made in, for its field and material.
+  const GbtsBinLink* link{};
 
   /// Fit parameters: exp(-eta), the curvature proxy kappa and
   /// phi1 + kappa * r1.

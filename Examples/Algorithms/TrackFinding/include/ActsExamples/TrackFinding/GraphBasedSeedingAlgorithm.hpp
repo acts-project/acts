@@ -26,7 +26,6 @@
 #include "ActsExamples/Framework/DataHandle.hpp"
 #include "ActsExamples/Framework/IAlgorithm.hpp"
 
-#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -50,7 +49,8 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
     /// seeds
     std::string outputSeeds;
 
-    /// Field of the tracking filter's grid; without it `bFieldInZ` everywhere.
+    /// Field filled into the bin links; without it they keep the table's or
+    /// the `GbtsBinConnection` default.
     std::shared_ptr<const Acts::MagneticFieldProvider> magneticField;
 
     /// Output free track parameters of the seeds (optional), zero for a seed
@@ -60,11 +60,10 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
     /// Magnetic field in z direction
     float bFieldInZ = 2 * Acts::UnitConstants::T;
 
-    /// Extent of the field grid in r and |z|.
-    float fieldGridMaxR = 1200 * Acts::UnitConstants::mm;
-    float fieldGridMaxZ = 3600 * Acts::UnitConstants::mm;
-    /// Number of azimuths each bin of the field grid is averaged over.
-    std::uint32_t fieldGridNPhi = 8;
+    /// Fill the field (with `magneticField`) and the material (from
+    /// `trackingGeometry`) of every bin link, over the table's; otherwise
+    /// they keep the table's, or the `GbtsBinConnection` defaults
+    bool fillLinkFieldAndMaterial = true;
 
     /// keeps or disregards strip layers during parsing
     bool useStripConnections = false;
@@ -157,11 +156,6 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
 
   WriteDataHandle<std::vector<Acts::FreeVector>> m_outputFreeParameters{
       this, "OutputFreeParameters"};
-
-  /// Fill the field grid of the tracking filter from `magneticField`.
-  /// @param filterConfig Configuration of the tracking filter
-  void fillFieldGrid(
-      Acts::Experimental::GbtsTrackingFilter::Config &filterConfig) const;
 
   /// Resolve the GBTS layer index for a space point, or nullopt if it is not
   /// part of the GBTS geometry.

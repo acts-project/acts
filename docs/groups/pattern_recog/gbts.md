@@ -103,6 +103,14 @@ configured from.
 > table.
 > `ActsExamples::GraphBasedSeedingAlgorithm` reads the resulting table, from a
 > JSON file, and hands the pairs it lists to the geometry.
+> The training also writes each pair's field (`magneticField`, @f$B_z@f$ and
+> @f$B_r@f$ in tesla), from its field map, and radiation lengths (`radLen`),
+> from the tracking geometry, for the tracking filter
+> (`Acts::Experimental::fillBinConnectionFieldAndMaterial`). The seeding fills
+> every bin link the same way when it is set up
+> (`GbtsBinPair::fillLinkFieldAndMaterial`), over the table's values; with
+> `fillLinkFieldAndMaterial` off the links keep the table's values, or the
+> `GbtsBinConnection` defaults where the table has none.
 > The Open Data Detector table kept in the repository,
 > `Examples/Configs/odd-gbts-connection-table.json`, connects whole layers and
 > is the default of `full_chain_odd.py` and of the physics performance
@@ -268,10 +276,13 @@ threshold (`maxDChi2Y`, `maxDChi2Z`).
 The third variable of the circle is @f$q/p_T@f$, so a step bends with
 @f$q/p_T@f$ times the field, and the multiple scattering and the minimum
 @f$p_T@f$ cut read the momentum directly. With a field map that field is the local bending
-field @f$B_z - \cot\theta\,B_r@f$ at the two nodes of the step, so one
+field @f$B_z - \cot\theta\,B_r@f$ of the bin link the edge of the step was
+made in, averaged along lines from its inner to its outer eta bin, so one
 @f$q/p_T@f$ describes the chain also where the field drops at the ends of a
-solenoid; otherwise it is the nominal field everywhere. Without a field the
-steps are straight lines.
+solenoid; otherwise it is the table's field of the link, 2 T by default.
+Without a field the steps are straight lines. Likewise a step scatters with the
+radiation lengths crossed along its bin link, taken from the tracking
+geometry's material, or the table's `radLen`, 0.025 by default.
 
 Every accepted hit adds a fixed reward `addHit` to the branch score, minus its
 two @f$\chi^2@f$ increments weighted by `weightY` and `weightZ`. The score
@@ -352,9 +363,7 @@ separately controls the chain-following filter of @ref gbts-extraction "seed ext
 | `sigmaY`, `sigmaZ` | measurement resolution across the head edge (edgeFrameY) and along @f$z@f$ (@f$r@f$ in an endcap) |
 | `maxDChi2Y`, `maxDChi2Z` | per-step @f$\chi^2@f$ ceilings; a branch exceeding either is dropped |
 | `addHit`, `weightY`, `weightZ` | the reward and the two @f$\chi^2@f$ weights in the branch score |
-| `radLen` | material per layer behind the multiple-scattering inflation, from the momentum of the state and the field, added before each extrapolation |
 | `minPtFraction` | softest track kept, as a fraction of the graph builder's `minPt`: a state with larger @f$\lvert q/p_T\rvert@f$ is dropped after each update, with @f$z_0@f$ against the geometry's `GbtsZ0Range` |
-| `fieldGrid`, `fieldGridStep`, `fieldGridNBinsZ` | @f$B_z@f$ and @f$B_r@f$ on a grid in @f$(r, \lvert z\rvert)@f$ for steps bent by the local field; empty: the nominal field everywhere |
 
 ## Implementation pointers {#gbts-implementation}
 

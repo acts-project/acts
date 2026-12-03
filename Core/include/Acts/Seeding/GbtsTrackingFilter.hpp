@@ -32,9 +32,6 @@ class GbtsTrackingFilter final {
  public:
   /// Configuration for the tracking filter.
   struct Config {
-    /// Material of a layer at normal incidence, in radiation lengths.
-    float radLen = 0.025;
-
     /// Measurement uncertainty of a pixel node in edgeFrameY.
     float sigmaY = 0.08 * Acts::UnitConstants::mm;
     /// Measurement uncertainty of a pixel node in z (barrel) or r (endcap).
@@ -59,27 +56,14 @@ class GbtsTrackingFilter final {
     /// Softest track kept, as a fraction of `GbtsGraphBuilder::Config::minPt`.
     float minPtFraction = 0.5f;
     /// Initial variance of (y' (edgeFrameY), sin(phi), q/pT):
-    /// - y' (edgeFrameY): 0.25 mm^2, from the ATLAS FTF filter
-    /// - sin(phi): 0.001, from the ATLAS FTF filter
-    /// - q/pT: 55.6 (e/GeV)^2, from a scan on ttbar (2e-5 mm^-2 in curvature
-    ///   at 2 T)
-    std::array<float, 3> initialVarianceTransverse = {
-        0.25f * Acts::UnitConstants::mm2, 0.001f,
-        55.6f * Acts::UnitConstants::e * Acts::UnitConstants::e /
-            (Acts::UnitConstants::GeV * Acts::UnitConstants::GeV)};
+    /// - y' (edgeFrameY): 0.25 mm^2
+    /// - sin(phi): 0.001
+    /// - q/pT: 55.6 (e/GeV)^2
+    std::array<float, 3> initialVarianceTransverse = {0.25f, 0.001f, 55.6f};
     /// Initial variance of (z, cot(theta)):
-    /// - z: 1.5 mm^2, from the ATLAS FTF filter
-    /// - cot(theta): 0.001, from the ATLAS FTF filter
-    std::array<float, 2> initialVarianceLongitudinal = {
-        1.5f * Acts::UnitConstants::mm2, 0.001f};
-
-    /// (Bz, Br) on bins in (r, |z|), at idxBinsR * fieldGridNBinsZ + idxBinsZ.
-    /// Empty: `bFieldInZ` everywhere.
-    std::vector<std::array<float, 2>> fieldGrid;
-    /// Bin size of `fieldGrid` in r and |z|.
-    float fieldGridStep = 20 * Acts::UnitConstants::mm;
-    /// Number of bins of `fieldGrid` along |z|.
-    std::uint32_t fieldGridNBinsZ = 0;
+    /// - z: 1.5 mm^2
+    /// - cot(theta): 0.001
+    std::array<float, 2> initialVarianceLongitudinal = {1.5f, 0.001f};
   };
 
   /// @param config Configuration for seed finder
@@ -97,12 +81,6 @@ class GbtsTrackingFilter final {
   /// Configuration for the tracking filter.
   Config m_cfg{};
 
-  /// Highland angle squared times p^2 at normal incidence.
-  float m_scattering{};
-  /// Inverse bin size and number of bins along r of `fieldGrid`.
-  float m_invFieldGridStep{};
-  std::int64_t m_fieldGridNBinsR{};
-
   /// GBTS geometry for layer information
   std::shared_ptr<const GbtsGeometry> m_geometry;
 
@@ -117,22 +95,15 @@ class GbtsTrackingFilter final {
   /// @param nodeView View of the node positions and layers
   /// @param edge Edge whose inner node is added
   /// @param state State at the outer node of the edge
-  /// @param bFieldInZ Field along z, used without a field grid
   /// @param maxInvPt Largest |q/pT| kept
   /// @return False if the node is rejected
   bool update(const detail::GbtsNodeView& nodeView, const GbtsEdge& edge,
-              detail::GbtsEdgeState& state, float bFieldInZ,
-              float maxInvPt) const;
+              detail::GbtsEdgeState& state, float maxInvPt) const;
 
   /// Get layer type from layer index
   /// @param layerIndex Layer index
   /// @return Layer type
   GbtsLayerType getLayerType(GbtsLayerIndex layerIndex) const;
-
-  /// @param node The node
-  /// @param cotTheta cot(theta) of the track
-  /// @return Bz - cot(theta) sign(z) Br from `fieldGrid`
-  float bendingField(const detail::GbtsNodeProxy& node, float cotTheta) const;
 };
 
 }  // namespace Acts::Experimental
