@@ -45,7 +45,7 @@ class LegacyVertexSeeder final : public IVertexSeeder {
 
 const Vertex& VertexSeedingOptions::referenceOrOrigin() const {
   static const Vertex origin;
-  return reference ? *reference : origin;
+  return reference != nullptr ? *reference : origin;
 }
 
 VertexSeedingOptions detail::seedingOptions(const VertexingOptions& options) {

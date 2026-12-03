@@ -43,6 +43,10 @@ class IVertexSeeder : public IVertexFinder {
       const std::vector<InputTrack>& tracks,
       const VertexSeedingOptions& options, State& state) const = 0;
 
+  /// @param tracks Input track collection.
+  /// @param options Legacy finder options used to construct the seeding inputs.
+  /// @param state State created by this seeder's makeState().
+  /// @return Ordered seed candidates, possibly empty, or a seeding error.
   /// @deprecated Call seed() with VertexSeedingOptions.
   [[deprecated("Call seed() with VertexSeedingOptions")]]
   Result<std::vector<Vertex>> find(const std::vector<InputTrack>& tracks,
