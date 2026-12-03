@@ -12,6 +12,7 @@
 #include "Acts/EventData/SeedContainer.hpp"
 #include "Acts/EventData/SpacePointContainer.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
+#include "Acts/Seeding/GbtsEdge.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsGraphBuilder.hpp"
 #include "Acts/Seeding/GbtsRoiDescriptor.hpp"
@@ -898,7 +899,7 @@ BOOST_AUTO_TEST_CASE(EdgesKeepEveryInnerNeighbour) {
   // layer 2 (index 1)
   std::optional<std::uint32_t> outer;
   for (std::uint32_t e = 0; e < nEdges; ++e) {
-    const auto& edge = graph.edgeStorage[e];
+    const Experimental::GbtsEdge& edge = graph.edgeStorage[e];
     if (storage.spacePointIndex(edge.n1) == 0 &&
         storage.spacePointIndex(edge.n2) == 1) {
       outer = e;
