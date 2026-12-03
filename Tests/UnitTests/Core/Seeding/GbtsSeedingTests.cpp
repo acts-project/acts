@@ -149,6 +149,42 @@ struct ConnectionLevels {
   std::map<Experimental::GbtsExperimentLayerId, std::uint8_t> byInnerLayer;
 };
 
+/// Filled by the experiment, not by GBTS: the tau ratio tolerances of the layer
+/// pairs, wider for a pair that skips a layer with a barrel depth or, as the
+/// outer pair,
+/// leaves those layers, and wider again for a pair with a strip layer.
+void assignToyTauRatioCuts(
+    std::vector<Experimental::GbtsLayerConnection>& connections,
+    const std::vector<Experimental::GbtsLayerDescription>& layers) {
+  constexpr float kTauRatioCut = 0.007f;
+  constexpr float kTauRatioCorr = 0.006f;
+  constexpr float kTauRatioCorrStrip = 0.03f;
+
+  const auto find = [&](const Experimental::GbtsExperimentLayerId id) {
+    return std::ranges::find(layers, id,
+                             &Experimental::GbtsLayerDescription::id);
+  };
+  for (Experimental::GbtsLayerConnection& connection : connections) {
+    const auto outer = find(connection.src);
+    const auto inner = find(connection.dst);
+
+    const bool skipsLayer = outer->barrelDepth.has_value() &&
+                            inner->barrelDepth.has_value() &&
+                            *outer->barrelDepth != *inner->barrelDepth + 1;
+    const bool leaves =
+        inner->barrelDepth.has_value() && !outer->barrelDepth.has_value();
+    const float strip = outer->technology == GbtsLayerTechnology::Strip ||
+                                inner->technology == GbtsLayerTechnology::Strip
+                            ? kTauRatioCorrStrip
+                            : 0.f;
+
+    connection.tauRatioCutInner =
+        kTauRatioCut + (skipsLayer ? kTauRatioCorr : 0.f) + strip;
+    connection.tauRatioCutOuter =
+        kTauRatioCut + (skipsLayer || leaves ? kTauRatioCorr : 0.f) + strip;
+  }
+}
+
 std::shared_ptr<Experimental::GbtsGeometry> makeGeometry(
     const ToyDetector& detector, const ConnectionLevels& levels = {}) {
   std::vector<Experimental::GbtsLayerDescription> layers;
@@ -164,6 +200,8 @@ std::shared_ptr<Experimental::GbtsGeometry> makeGeometry(
     layers.push_back(layer);
   }
 
+  Experimental::assignPixelBarrelDepth(layers);
+
   std::vector<Experimental::GbtsLayerConnection> connections;
   connections.reserve(detector.links.size());
   for (const auto& [src, dst] : detector.links) {
@@ -174,7 +212,7 @@ std::shared_ptr<Experimental::GbtsGeometry> makeGeometry(
                                                ? level->second
                                                : levels.level});
   }
-  Experimental::assignAdaptiveTauRatioCuts(connections, layers);
+  assignToyTauRatioCuts(connections, layers);
 
   const Experimental::GbtsZ0Range z0Range{.min = -kBarrelHalfZ,
                                           .max = kBarrelHalfZ};
@@ -887,7 +925,7 @@ BOOST_AUTO_TEST_CASE(SeedLevelOfTheInnermostConnection) {
     // the z0 histogram cut on the now innermost layer asks for a third edge
     Experimental::GbtsGraphBuilder::Config graphConfig =
         setup.graphBuilder.config();
-    graphConfig.z0HistogramMaxBarrelOrder = -1;
+    graphConfig.z0HistogramMaxDepth = -1;
     const Experimental::GbtsGraphBuilder graphBuilder(
         graphConfig, makeGeometry(detector, levels), getDummyLogger().clone());
     SeedContainer seeds;
@@ -1043,9 +1081,32 @@ BOOST_AUTO_TEST_CASE(StripLayersNeedTheirPairResolved) {
   BOOST_CHECK_EQUAL(seed(kWalk, true), tracks.size());
 }
 
-BOOST_AUTO_TEST_CASE(AdaptiveTauRatioCuts) {
-  using Experimental::GbtsLayerConnection;
+BOOST_AUTO_TEST_CASE(EndcapLayerCannotHaveABarrelDepth) {
+  const auto layer = [](Experimental::GbtsExperimentLayerId id,
+                        GbtsLayerType type,
+                        std::optional<std::uint32_t> barrelDepth) {
+    Experimental::GbtsLayerDescription description;
+    description.id = id;
+    description.type = type;
+    description.refCoord = 100.f;
+    description.minBound = 10.f;
+    description.maxBound = 100.f;
+    description.barrelDepth = barrelDepth;
+    return description;
+  };
 
+  const std::vector<Experimental::GbtsLayerConnection> connections;
+  const auto geometry = [&](const std::optional<std::uint32_t> barrelDepth) {
+    const std::vector<Experimental::GbtsLayerDescription> layers = {
+        layer(1, GbtsLayerType::Endcap, barrelDepth)};
+    return Experimental::GbtsGeometry(layers, connections, kEtaBinWidth);
+  };
+
+  BOOST_CHECK_THROW(geometry(0u), std::invalid_argument);
+  BOOST_CHECK_NO_THROW(geometry(std::nullopt));
+}
+
+BOOST_AUTO_TEST_CASE(AssignPixelBarrelDepthCountsInsideOut) {
   const auto layer = [](Experimental::GbtsExperimentLayerId id,
                         GbtsLayerType type, GbtsLayerTechnology technology,
                         float refCoord) {
@@ -1056,37 +1117,28 @@ BOOST_AUTO_TEST_CASE(AdaptiveTauRatioCuts) {
     description.refCoord = refCoord;
     return description;
   };
-  // listed out of radial order, so the barrel order has to be derived
-  const std::vector<Experimental::GbtsLayerDescription> layers = {
-      layer(2, GbtsLayerType::Barrel, GbtsLayerTechnology::Pixel, 100.f),
-      layer(1, GbtsLayerType::Barrel, GbtsLayerTechnology::Pixel, 50.f),
-      layer(3, GbtsLayerType::Barrel, GbtsLayerTechnology::Pixel, 150.f),
-      layer(4, GbtsLayerType::Endcap, GbtsLayerTechnology::Pixel, 400.f),
-      layer(5, GbtsLayerType::Barrel, GbtsLayerTechnology::Strip, 400.f),
-  };
 
-  std::vector<GbtsLayerConnection> connections = {
-      {.src = 2, .dst = 1},  // adjacent
-      {.src = 3, .dst = 1},  // skips a layer
-      {.src = 4, .dst = 3},  // leaves the barrel
-      {.src = 4, .dst = 4},  // off the barrel
-      {.src = 5, .dst = 3},  // leaves the barrel onto a strip
-  };
-  const Experimental::GbtsAdaptiveTauRatioCuts cuts;
-  Experimental::assignAdaptiveTauRatioCuts(connections, layers, cuts);
+  // out of order, with a radius tie, a strip barrel layer and an endcap
+  std::vector<Experimental::GbtsLayerDescription> layers = {
+      layer(4, GbtsLayerType::Barrel, GbtsLayerTechnology::Pixel, 100.f),
+      layer(9, GbtsLayerType::Barrel, GbtsLayerTechnology::Strip, 10.f),
+      layer(3, GbtsLayerType::Barrel, GbtsLayerTechnology::Pixel, 30.f),
+      layer(2, GbtsLayerType::Barrel, GbtsLayerTechnology::Pixel, 30.f),
+      layer(7, GbtsLayerType::Endcap, GbtsLayerTechnology::Pixel, 5.f),
+      layer(1, GbtsLayerType::Barrel, GbtsLayerTechnology::Pixel, 20.f)};
+  Experimental::assignPixelBarrelDepth(layers);
 
-  const float base = cuts.tauRatioCut;
-  const float corr = cuts.tauRatioCorr;
-  const float strip = cuts.tauRatioCorrStrip;
-  const std::vector<std::pair<float, float>> expected = {
-      {base, base}, {base + corr, base + corr},          {base, base + corr},
-      {base, base}, {base + strip, base + corr + strip},
+  const auto depthOf = [&](Experimental::GbtsExperimentLayerId id) {
+    return std::ranges::find(layers, id,
+                             &Experimental::GbtsLayerDescription::id)
+        ->barrelDepth;
   };
-  for (std::size_t i = 0; i < connections.size(); ++i) {
-    BOOST_CHECK_CLOSE(connections[i].tauRatioCutInner, expected[i].first, 1e-4);
-    BOOST_CHECK_CLOSE(connections[i].tauRatioCutOuter, expected[i].second,
-                      1e-4);
-  }
+  BOOST_CHECK(depthOf(1) == 0u);
+  BOOST_CHECK(depthOf(2) == 1u);
+  BOOST_CHECK(depthOf(3) == 2u);
+  BOOST_CHECK(depthOf(4) == 3u);
+  BOOST_CHECK(!depthOf(9).has_value());
+  BOOST_CHECK(!depthOf(7).has_value());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
