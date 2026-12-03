@@ -273,8 +273,6 @@ class combinatorial_kalman_filter_algorithm
   struct ckf_pass_result {
     /// The candidate links of all steps
     vecmem::data::vector_buffer<candidate_link> links;
-    /// The capacity of the link buffer at the end of the pass
-    unsigned int link_buffer_capacity = 0u;
     /// The tip links
     vecmem::data::vector_buffer<unsigned int> tips;
     /// The number of candidates per tip

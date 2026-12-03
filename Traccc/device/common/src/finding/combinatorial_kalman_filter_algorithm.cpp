@@ -466,7 +466,6 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
                << "%)");
 
   return {.links = std::move(links_buffer),
-          .link_buffer_capacity = link_buffer_capacity,
           .tips = std::move(tips_buffer),
           .tip_lengths = std::move(tip_length_buffer),
           .jacobians = std::move(jacobian_buffer),
