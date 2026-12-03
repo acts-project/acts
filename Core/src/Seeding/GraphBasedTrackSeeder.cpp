@@ -156,9 +156,8 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
   // profiling: a seed candidate and what became of it
   const auto recordCandidate =
       [&](const std::vector<SpacePointIndex>& nodes, const float quality,
-          const std::string_view fate, const std::uint32_t nShared = 0,
-          const float shareThreshold = 0.f,
-          const std::int32_t sharedWith = -1) {
+          const std::string_view fate, const std::uint32_t nShared,
+          const std::int32_t sharedWith) {
         auto& candidate = profile->candidates.emplace_back();
         std::ranges::transform(nodes, std::back_inserter(candidate.spacePoints),
                                [&](const SpacePointIndex node) {
@@ -167,7 +166,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
         candidate.quality = quality;
         candidate.fate = fate;
         candidate.nShared = nShared;
-        candidate.shareThreshold = shareThreshold;
+        candidate.shareThreshold = m_cfg.hitShareThreshold;
         candidate.sharedWith = sharedWith;
       };
 
@@ -305,21 +304,18 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
   vOutputSeeds.reserve(vSeedCandidates.size());
 
   if (profile != nullptr) {
-    // the candidates go in in the order of vSeedCandidates, after the ones
-    // with too few space points; a track id is one past the position in
-    // vArgSort
-    const auto first = static_cast<std::int32_t>(profile->candidates.size());
+    // the candidates go in in the order of vSeedCandidates; a track id is one
+    // past the position in vArgSort
     for (std::size_t k = 0; k < vSeedCandidates.size(); ++k) {
       const SeedCandidateProperties& seed = vSeedCandidates[k];
       const auto [nShared, owner] = shared[k];
       const std::int32_t sharedWith =
-          owner == 0
-              ? -1
-              : first + static_cast<std::int32_t>(vArgSort[owner - 1].second);
+          owner == 0 ? -1
+                     : static_cast<std::int32_t>(vArgSort[owner - 1].second);
       namespace Fate = GbtsCandidateFate;
       recordCandidate(seed.nodes, seed.seedQuality,
                       seed.isClone ? Fate::Clone : Fate::Seed, nShared,
-                      m_cfg.hitShareThreshold, sharedWith);
+                      sharedWith);
     }
   }
 

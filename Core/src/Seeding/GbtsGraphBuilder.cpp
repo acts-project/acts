@@ -638,7 +638,11 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
             const float curvCut = ftau < m_cfg.curvatureSplitAbsTau
                                       ? curvatureCutLowEta
                                       : curvatureCutHighEta;
-            rejectDoublet(n1Idx, n2Idx, DoubletCut::Curvature, curv, curvCut);
+            // the last cut left: a cut added to passesDoubletCuts alone would
+            // end up here under the wrong name
+            assert(!(std::abs(curv) <= curvCut));
+            rejectDoublet(n1Idx, n2Idx, DoubletCut::Curvature, std::abs(curv),
+                          curvCut);
           };
 
       // The tau range a doublet from n1 can pass the cuts below with: n1's own
@@ -990,7 +994,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
               if (dcurv < -m_cfg.cutDCurvMax || dcurv > m_cfg.cutDCurvMax) {
                 if constexpr (doProfile) {
                   rejectTriplet(n1Idx, n2Idx, pS->n2,
-                                TripletCut::DeltaCurvature, dcurv,
+                                TripletCut::DeltaCurvature, std::abs(dcurv),
                                 m_cfg.cutDCurvMax);
                 }
                 continue;

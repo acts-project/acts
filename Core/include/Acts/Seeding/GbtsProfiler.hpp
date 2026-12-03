@@ -56,7 +56,7 @@ struct GbtsProfiler {
     SpacePointIndex outer{};
     /// The cut it failed, one of `GbtsDoubletCut`.
     std::string_view cut;
-    /// The value cut on, e.g. the curvature for the `Curvature` cut.
+    /// The value cut on, e.g. |curvature| for the `Curvature` cut.
     float value{};
     /// The threshold it failed, zero for a cut without one.
     float threshold{};
@@ -140,7 +140,7 @@ struct GbtsProfiler {
     /// Its space points that better candidates own; it is a clone when
     /// more than `shareThreshold` of `spacePoints` are.
     std::uint32_t nShared{};
-    /// `hitShareThreshold`, zero for a candidate the clone removal never saw.
+    /// `hitShareThreshold`.
     float shareThreshold{};
     /// The candidate, by its index in `Event::candidates`, that owns most of
     /// its shared space points (the better one on a tie), -1 if it shares

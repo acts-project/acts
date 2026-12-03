@@ -1528,6 +1528,15 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
   for (const auto& doublet : event.rejectedDoublets) {
     BOOST_CHECK(!edges.contains({doublet.inner, doublet.outer}));
   }
+  // the curvature is cut on by size, and recorded so
+  std::size_t nCurvature = 0;
+  for (const auto& doublet : event.rejectedDoublets) {
+    if (doublet.cut == Experimental::GbtsDoubletCut::Curvature) {
+      BOOST_CHECK_GT(doublet.value, doublet.threshold);
+      ++nCurvature;
+    }
+  }
+  BOOST_CHECK_GT(nCurvature, 0u);
   // a link joins two edges
   for (const auto& link : event.links) {
     BOOST_CHECK(edges.contains({link.inner, link.middle}));
@@ -1763,6 +1772,37 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheSumRatioCut) {
     ++nRejected;
     BOOST_CHECK_GT(triplet.value, 0.f);
     BOOST_CHECK_EQUAL(triplet.threshold, 0.f);
+  }
+  BOOST_CHECK_GT(nRejected, 0u);
+}
+
+// The curvature difference is cut on by size, and recorded so, whatever its
+// sign. The default cut lets every toy triplet through, so a tight one.
+BOOST_AUTO_TEST_CASE(ProfilerRecordsTheDeltaCurvatureCut) {
+  const ToyDetector detector = barrelDetector();
+  const SpacePointContainer spacePoints =
+      makeSpacePoints(detector, makeDenseTracks());
+  const SeederSetup setup = makeSeeder(detector);
+
+  Experimental::GbtsGraphBuilder::Config graphConfig;
+  graphConfig.minPt = 1_GeV;
+  graphConfig.maxOuterRadius = detector.maxOuterRadius;
+  graphConfig.cutDCurvMax = 1e-9f;
+  const Experimental::GbtsGraphBuilder graphBuilder(
+      graphConfig, makeGeometry(detector, {}), getDummyLogger().clone());
+
+  Experimental::GbtsProfiler::Event event;
+  SeedContainer seeds;
+  seeds.assignSpacePointContainer(spacePoints);
+  setup.seeder.createSeeds(spacePoints, setup.roi, graphBuilder, setup.filter,
+                           setup.options, seeds, &event);
+
+  std::size_t nRejected = 0;
+  for (const auto& triplet : event.rejectedTriplets) {
+    if (triplet.cut == Experimental::GbtsTripletCut::DeltaCurvature) {
+      BOOST_CHECK_GT(triplet.value, triplet.threshold);
+      ++nRejected;
+    }
   }
   BOOST_CHECK_GT(nRejected, 0u);
 }
