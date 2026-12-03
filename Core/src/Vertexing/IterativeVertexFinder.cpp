@@ -40,7 +40,7 @@ ACTS_POP_IGNORE_DEPRECATED()
 Acts::IterativeVertexFinder::IterativeVertexFinder(
     Config cfg, std::unique_ptr<const Logger> logger)
     : m_cfg(std::move(cfg)),
-      m_seeder(dynamic_cast<const IVertexSeeder*>(m_cfg.seedFinder.get())),
+      m_seeder(std::dynamic_pointer_cast<const IVertexSeeder>(m_cfg.seedFinder)),
       m_logger(std::move(logger)) {
   if (!m_cfg.vertexFitter) {
     throw std::invalid_argument(

@@ -267,7 +267,7 @@ BOOST_AUTO_TEST_CASE(amvf_zscan_reference_policy) {
         scan->seed(tracks, {geoContext, magFieldContext, &beamSpot}, seedState);
     BOOST_REQUIRE(seeds.ok());
     BOOST_REQUIRE_EQUAL(seeds->size(), 1u);
-    seedZ[useReference] = seeds->front().position.z();
+    seedZ[useReference ? 1u : 0u] = seeds->front().position.z();
 
     for (bool constrainFit : {false, true}) {
       VertexingOptions options(geoContext, magFieldContext, beamSpot,

@@ -202,7 +202,7 @@ class IterativeVertexFinder final : public IVertexFinder {
   const Config m_cfg;
 
   /// Native seeder, or null for a legacy finder-only implementation.
-  const IVertexSeeder* m_seeder;
+  std::shared_ptr<const IVertexSeeder> m_seeder;
 
   /// Logging instance
   std::unique_ptr<const Logger> m_logger;

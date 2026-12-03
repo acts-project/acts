@@ -115,7 +115,7 @@ class ZScanVertexFinder final : public IVertexSeeder {
 
  private:
   Result<std::vector<VertexSeed>> seedImpl(
-      const std::vector<InputTrack>& tracks,
+      const std::vector<InputTrack>& trackVector,
       const VertexSeedingOptions& options,
       bool useReferenceForImpactParameters) const;
 
