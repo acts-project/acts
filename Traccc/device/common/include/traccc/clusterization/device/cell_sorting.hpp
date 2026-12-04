@@ -61,8 +61,8 @@ TRACCC_HOST_DEVICE inline void fill_cell_sort_keys(
   assert(cell.channel1() <= 0xFFFFu);
   keys.at(globalIndex) =
       (static_cast<cell_sort_key_t>(cell.module_index()) << 32u) |
-      (static_cast<cell_sort_key_t>(cell.channel1()) << 16u) |
-      static_cast<cell_sort_key_t>(cell.channel0());
+      (static_cast<cell_sort_key_t>(cell.channel1() & 0xFFFFu) << 16u) |
+      static_cast<cell_sort_key_t>(cell.channel0() & 0xFFFFu);
   indices.at(globalIndex) = globalIndex;
 }
 
