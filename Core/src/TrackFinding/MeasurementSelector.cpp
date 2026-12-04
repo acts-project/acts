@@ -23,7 +23,6 @@
 #include <numbers>
 #include <span>
 #include <stdexcept>
-#include <type_traits>
 
 #include <boost/math/distributions/chi_squared.hpp>
 
@@ -132,8 +131,9 @@ double MeasurementSelector::calculateChi2(
   return visit_measurement(
       calibratedSize,
       [&fullCalibrated, &fullCalibratedCovariance, &predicted,
-       &predictedCovariance, &projector]<std::size_t kMeasurementSize>(
-          std::integral_constant<std::size_t, kMeasurementSize>) -> double {
+       &predictedCovariance, &projector](auto N) -> double {
+        constexpr std::size_t kMeasurementSize = decltype(N)::value;
+
         typename TrackStateTraits<kMeasurementSize, true>::Calibrated
             calibrated{fullCalibrated};
 

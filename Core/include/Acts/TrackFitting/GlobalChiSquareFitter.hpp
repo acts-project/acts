@@ -407,11 +407,10 @@ void fillGx2fSystem(
 
       extendedSystem.ndf() += measDim;
 
-      visit_measurement(
-          measDim, [&]<std::size_t N>(std::integral_constant<std::size_t, N>) {
-            addMeasurementToGx2fSums<N>(extendedSystem, jacobianFromStart,
-                                        trackState, logger);
-          });
+      visit_measurement(measDim, [&](auto N) {
+        addMeasurementToGx2fSums<N>(extendedSystem, jacobianFromStart,
+                                    trackState, logger);
+      });
     }
 
     // Handle material

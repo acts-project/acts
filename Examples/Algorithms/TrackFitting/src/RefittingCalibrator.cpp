@@ -12,9 +12,6 @@
 #include "Acts/EventData/SourceLink.hpp"
 #include "Acts/Utilities/CalibrationContext.hpp"
 
-#include <cstddef>
-#include <type_traits>
-
 namespace ActsExamples {
 
 void RefittingCalibrator::calibrate(const Acts::GeometryContext& /*gctx*/,
@@ -28,15 +25,14 @@ void RefittingCalibrator::calibrate(const Acts::GeometryContext& /*gctx*/,
 
   // Here we construct a measurement by extracting the information available
   // in the state
-  Acts::visit_measurement(
-      sl.state.calibratedSize(),
-      [&]<std::size_t Size>(std::integral_constant<std::size_t, Size>) {
-        using namespace Acts;
+  Acts::visit_measurement(sl.state.calibratedSize(), [&](auto N) {
+    using namespace Acts;
+    constexpr int Size = decltype(N)::value;
 
-        trackState.allocateCalibrated(
-            sl.state.template calibrated<Size>().eval(),
-            sl.state.template calibratedCovariance<Size>().eval());
-      });
+    trackState.allocateCalibrated(
+        sl.state.template calibrated<Size>().eval(),
+        sl.state.template calibratedCovariance<Size>().eval());
+  });
 
   trackState.setProjectorSubspaceIndices(sl.state.projectorSubspaceIndices());
 }

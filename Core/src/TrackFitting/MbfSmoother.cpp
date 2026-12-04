@@ -11,9 +11,6 @@
 #include "Acts/EventData/AnyTrackStateProxy.hpp"
 #include "Acts/EventData/TrackParameterHelpers.hpp"
 
-#include <cstddef>
-#include <type_traits>
-
 namespace Acts {
 
 void MbfSmoother::calculateSmoothed(AnyMutableTrackStateProxy& ts,
