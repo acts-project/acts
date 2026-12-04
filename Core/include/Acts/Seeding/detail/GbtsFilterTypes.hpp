@@ -60,12 +60,13 @@ struct GbtsEdgeState final {
   std::array<float, 3> transverse{};
   /// (z, cot(theta))
   std::array<float, 2> longitudinal{};
-  /// Covariances as upper triangles by rows: 00, 01, 02, 11, 12, 22 and
-  /// 00, 01, 11
+  /// Covariance of `transverse`, upper triangle by rows: 00, 01, 02, 11, 12, 22
   std::array<float, 6> transverseCov{};
+  /// Covariance of `longitudinal`, upper triangle by rows: 00, 01, 11
   std::array<float, 3> longitudinalCov{};
-  /// Position of the state along the head edge and in r
+  /// Position of the state along the head edge
   float edgeFrameX{};
+  /// Radius of the state
   float radius{};
   /// Frame of the head edge
   GbtsEdgeFrame edgeFrame{};

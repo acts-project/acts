@@ -144,7 +144,7 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   // bending field of the edge's bin link, Bz - cot(theta) * Br
   const float stepField = edge.link->magneticField[0] -
                           state.longitudinal[1] * edge.link->magneticField[1];
-  // q/pT * B
+  // k = q/pT * B
   const float stepCurvature = state.transverse[2] * stepField;
 
   // sin(phi1) = sin(phi0) + q/pT * B * dx'; a track turning past 90 degrees to
