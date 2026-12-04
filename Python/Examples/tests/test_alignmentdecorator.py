@@ -76,7 +76,10 @@ def test_alignmentdecorator_gen_mode(capfd):
     gRot.axis = acts.Vector3(1.0, 0.0, 0.0)
     gRot.angle = 0.15
 
-    alignDecoConfig.iovGenerators = [((10, 20), gShift), ((50, 75), gRot)]
+    alignDecoConfig.iovGenerators = [
+        ((10, 20), {geoId0: gShift, geoId1: gShift}),
+        ((50, 75), {geoId0: gRot, geoId1: gRot}),
+    ]
     alignDecoConfig.garbageCollection = True
     alignDecoConfig.gcInterval = 20
 

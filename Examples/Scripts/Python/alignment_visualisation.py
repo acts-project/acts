@@ -12,8 +12,10 @@ def plotAlignImpacts(
     sigmas,
     formatDicts,
     fname="align_impacts",
+    scaleRot=True,
     title=None,
     xLim=None,
+    extraText=None,
 ):
     """
     "Impacts plot" style comparison of the alignment corrections.
@@ -36,13 +38,23 @@ def plotAlignImpacts(
     If truth is the INJECTED displacement, the expected correction is its
     opposite; pass -truth if you want to superimpose them.
     """
-    nParams = labels.shape[0]
+    nParams = len(labels)
     nSeries = len(formatDicts)
     assert centralValues.shape[0] == nSeries
     assert centralValues.shape[1] == nParams
     assert sigmas.shape[1] == nParams
     assert sigmas.shape[1] == nParams
 
+    # inputs are in mm / radians - rescale to um / mrad here
+    centralValues *= 1000.0
+    sigmas *= 1000.0
+
+    if scaleRot:
+        # scale up rots for visualisation
+        for ix in range(3, 6):
+            for index in range(int(centralValues.shape[1] / 6)):
+                centralValues[:, index * 6 + ix] *= 100
+                sigmas[:, index * 6 + ix] *= 100
     # ---- figure: height proportional to the number of rows
     height = max(4.5, 0.34 * nParams + 1.4)
     fig, ax = plt.subplots(figsize=(7.5, height))
@@ -69,8 +81,22 @@ def plotAlignImpacts(
     ax.set_yticks(yPos)
     ax.set_yticklabels(labels, fontsize=9)
     ax.set_ylim(yPos[-1] + 0.6, yPos[0] - 0.6)  # row 0 at the top
-    ax.set_xlabel("alignment correction [mm]")
+    ax.set_xlabel("Alignment correction [um / mrad]", fontsize=14)
     ax.grid(axis="x", ls=":", color="0.8", zorder=0)
+
+    ax.set_ylabel(
+        "Alignment parameter", fontsize=14
+    )  # ---- horizontal separators between modules (every 6 parameters)
+    for y in range(6, nParams, 6):
+        ax.axhline(
+            y + 0.5,
+            color="0.5",
+            linestyle="--",
+            linewidth=0.8,
+            alpha=0.4,
+            zorder=1,
+        )
+
     ax.set_axisbelow(True)
 
     if xLim is not None:
@@ -78,13 +104,67 @@ def plotAlignImpacts(
 
     if title:
         ax.set_title(title, fontsize=11)
-
-    ax.legend(loc="upper left", fontsize=8, framealpha=0.95)
-
-    fig.tight_layout()
+    ax.legend(
+        loc="lower left",
+        bbox_to_anchor=(0.54, 1.001),
+        ncol=2,
+        frameon=False,
+        fontsize=11,
+        framealpha=0.95,
+    )
+    if extraText is not None:
+        ax.text(
+            0.00,
+            1.01,
+            "\n".join(extraText),
+            transform=ax.transAxes,
+            fontsize=11,
+            ha="left",
+            verticalalignment="bottom",
+        )
+    if scaleRot:
+        ax.text(
+            0.02,
+            0.01,
+            "Rotations magnified by\nfactor 100",
+            transform=ax.transAxes,
+            fontsize=10,
+            ha="left",
+            fontweight="bold",
+            fontstyle="italic",
+            verticalalignment="bottom",
+        )
+    fig.subplots_adjust(top=0.88)
     fig.savefig(fname + ".png", dpi=150, bbox_inches="tight")
     fig.savefig(fname + ".pdf", bbox_inches="tight")
     return fig, ax
+
+
+# translate the Millepede-style 1-indexed doF
+# labels to descriptive strings, following
+# the (tx,ty,tz,rx,ry,rz) rigid body convention.
+# the (-indexed) elements of fixedModules
+# are assumed to be missing in the label list
+# and will be accounted for (e.g. if 0 and 2 are
+# marked as fixed,
+# the assigned numbers in the labels will be 1,3,4,...
+def telescopeDofLabels(numericalLabels, fixedModules=[]):
+    alphaNumLabels = []
+
+    moduleIds = []
+    nOffset = 0
+    for l in numericalLabels:
+        theId = int((l - 1) / 6)
+        if theId not in moduleIds:
+            currentID = theId + nOffset
+            if currentID in fixedModules:
+                nOffset += 1
+                currentID += 1
+            moduleIds += [theId]
+        subx = int((l - 1) % 6)
+        pars = ["tx", "ty", "tz", "rx", "ry", "rz"]
+        alphaNumLabels += [f"Module {currentID} {pars[subx]}"]
+    return alphaNumLabels
 
 
 if __name__ == "__main__":

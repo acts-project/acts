@@ -9,6 +9,7 @@
 #pragma once
 
 #include "Acts/Definitions/Algebra.hpp"
+#include "Acts/Geometry/GeometryIdentifier.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "ActsExamples/DetectorCommons/AlignmentContext.hpp"
 #include "ActsExamples/Framework/IContextDecorator.hpp"
@@ -17,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace ActsExamples {
@@ -48,6 +50,9 @@ class AlignmentDecorator : public IContextDecorator {
     eReco,  ///< only the reconstruction geometry
     eBoth,  ///< both, i.e. a misaligned but perfectly known detector
   };
+  using geoIdTransformUpdatorMap =
+      std::unordered_map<Acts::GeometryIdentifier,
+                         std::function<void(Acts::Transform3*)>>;
 
   /// Configuration struct
   struct Config {
@@ -73,7 +78,7 @@ class AlignmentDecorator : public IContextDecorator {
     std::size_t gcInterval =
         100u;  //!< The number of events to wait before garbage collection
 
-    std::vector<std::tuple<IOV, std::function<void(Acts::Transform3*)>>>
+    std::vector<std::tuple<IOV, geoIdTransformUpdatorMap>>
         iovGenerators;  //!< Generators for alignment data, each with a validity
                         //!< interval
   };
@@ -103,7 +108,7 @@ class AlignmentDecorator : public IContextDecorator {
                     //!< interval and a counter of events passed since last in
                     //!< use
 
-  std::vector<std::tuple<IOV, std::function<void(Acts::Transform3*)>>>
+  std::vector<std::tuple<IOV, geoIdTransformUpdatorMap>>
       m_iovGenerators;  //!< Generators for alignment data, each with a validity
                         //!< interval
 
