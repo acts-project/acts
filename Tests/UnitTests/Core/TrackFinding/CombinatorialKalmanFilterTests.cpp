@@ -462,20 +462,21 @@ BOOST_AUTO_TEST_CASE(FollowBranchesOneByOne) {
       f.ckf.findTrack(f.startParameters.front(), options, tc, tc.makeTrack());
   BOOST_REQUIRE(path.ok());
   // one measurement per surface is left for later
-  BOOST_CHECK_EQUAL(path->branches.size(), f.detector.numMeasurements);
+  BOOST_CHECK_EQUAL(path->pendingBranches.size(), f.detector.numMeasurements);
 
   while (true) {
     BOOST_REQUIRE(path.ok());
     if (path->track.has_value()) {
       tracks.push_back(*path->track);
     }
-    pending.insert(pending.end(), path->branches.begin(), path->branches.end());
+    pending.insert(pending.end(), path->pendingBranches.begin(),
+                   path->pendingBranches.end());
     if (pending.empty()) {
       break;
     }
     const auto branch = pending.back();
     pending.pop_back();
-    path = f.ckf.findTrack(branch, options, tc);
+    path = f.ckf.continueBranch(branch, options);
   }
 
   BOOST_REQUIRE_EQUAL(tracks.size(), all->size());

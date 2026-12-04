@@ -161,12 +161,16 @@ struct CombinatorialKalmanFilterPath {
   /// The branches the path left unexplored, ordered by surface along the path
   /// and with the best branch of each surface last. Their last state is
   /// filtered.
-  std::vector<TrackProxy> branches;
+  /// @note They share track states with the found track. Copy the track before
+  ///       modifying its states if a branch is continued later.
+  /// @note They stay in the track container, also if they are never continued
+  std::vector<TrackProxy> pendingBranches;
 };
 
 /// Result container for the combinatorial Kalman filter actor.
 ///
 /// @tparam track_container_t Type of the track container storing results
+/// @deprecated Not used by the CKF anymore
 template <typename track_container_t>
 struct [[deprecated("Not used by the CKF anymore")]]
 CombinatorialKalmanFilterResult {
@@ -244,6 +248,7 @@ class CombinatorialKalmanFilter {
       typename track_container_t::TrackStateContainerBackend;
   using TrackProxy = typename track_container_t::TrackProxy;
   using TrackStateProxy = typename track_container_t::TrackStateProxy;
+  using Path = CombinatorialKalmanFilterPath<track_container_t>;
 
   static constexpr bool IsMultiStepper =
       Concepts::MultiStepper<typename propagator_t::Stepper>;
@@ -264,6 +269,19 @@ class CombinatorialKalmanFilter {
   /// be sorted along the track.
   class Actor {
    public:
+    /// Empty stand-in for the single-component stepper.
+    struct NoBremState {};
+
+    /// Buffers reused across surfaces during the multi-component update
+    struct BremBuffers {
+      /// Component states of the last Kalman update
+      TemporaryStates temporaryStates;
+      /// Bethe-Heitler approximation components cache
+      std::vector<BetheHeitlerApprox::Component> betheHeitlerCache;
+      /// GsfComponent cache for the multi-component update
+      std::vector<GsfComponent> componentCache;
+    };
+
     /// State of the actor while it follows a path
     struct State {
       /// Fitted states that the actor has handled.
@@ -294,6 +312,10 @@ class CombinatorialKalmanFilter {
 
       /// Signed path limit of the loop protection
       double pathLimit = std::numeric_limits<double>::max();
+
+      /// Bremsstrahlung-only buffers
+      [[no_unique_address]] std::conditional_t<IsMultiStepper, BremBuffers,
+                                               NoBremState> brem;
     };
 
     using BranchStopperResult = CombinatorialKalmanFilterBranchStopperResult;
@@ -329,17 +351,7 @@ class CombinatorialKalmanFilter {
       ComponentMergeMethod mergeMethod = ComponentMergeMethod::eMaxWeight;
       /// The Bethe-Heitler approximation for bremsstrahlung energy loss
       const BetheHeitlerApprox* betheHeitlerApprox{nullptr};
-
-      /// Scratch buffers reused across surfaces during the multi-component
-      /// update. Owned by `findTracks` and wired in before propagation.
-      TemporaryStates* temporaryStates{nullptr};
-      /// Bethe-Heitler approximation components cache
-      std::vector<BetheHeitlerApprox::Component>* betheHeitlerCache{nullptr};
-      /// GsfComponent cache for the multi-component update
-      std::vector<GsfComponent>* componentCache{nullptr};
     };
-    /// Empty stand-in for the single-component stepper.
-    struct NoBremState {};
 
     /// Bremsstrahlung-only state, gated on the stepper type so it adds no
     /// storage in the single-component case.
@@ -736,25 +748,20 @@ class CombinatorialKalmanFilter {
 
       // The current branch comes last, since the forks copy it and since the
       // multi-component stepper continues with the last updated state
-      for (std::size_t i = newTrackStateList.size(); i-- > 0;) {
-        TrackProxy newBranch =
-            i > 0 ? currentBranch.container().makeTrack() : currentBranch;
-        if (i > 0) {
-          newBranch.copyFromShallow(currentBranch);
-        }
-        newBranch.tipIndex() = newTrackStateList[i];
+      for (std::size_t i = newTrackStateList.size() - 1; i > 0; --i) {
+        TrackProxy fork = currentBranch.container().makeTrack();
+        fork.copyFromShallow(currentBranch);
+        fork.tipIndex() = newTrackStateList[i];
 
-        const Result<void> updateRes = updateBranch(state, stepper, newBranch);
+        const Result<void> updateRes = updateBranch(state, stepper, fork);
         if (!updateRes.ok()) {
           return updateRes.error();
         }
-
-        if (i > 0) {
-          result.pendingBranches.push_back(newBranch);
-        }
+        result.pendingBranches.push_back(fork);
       }
 
-      return Result<void>::success();
+      currentBranch.tipIndex() = newTrackStateList.front();
+      return updateBranch(state, stepper, currentBranch);
     }
 
     /// Set the filtered state of a new track state at the tip of a branch and
@@ -907,8 +914,9 @@ class CombinatorialKalmanFilter {
         return Result<void>::success();
       } else {
         if (ACTS_CHECK_BIT(updateMode, MaterialUpdateMode::PostUpdate)) {
-          brem.betheHeitlerCache->clear();
-          brem.componentCache->clear();
+          BremBuffers& buffers = state.actor.brem;
+          buffers.betheHeitlerCache.clear();
+          buffers.componentCache.clear();
           std::size_t nInvalidBetheHeitler = 0;
           double maxPathXOverX0 = 0;
 
@@ -929,12 +937,12 @@ class CombinatorialKalmanFilter {
             detail::Gsf::applyBetheHeitler(
                 state.options.geoContext, surface, state.options.direction,
                 bound, cmp.weight(), *brem.betheHeitlerApprox,
-                *brem.betheHeitlerCache, brem.weightCutoff,
-                *brem.componentCache, nInvalidBetheHeitler, maxPathXOverX0,
+                buffers.betheHeitlerCache, brem.weightCutoff,
+                buffers.componentCache, nInvalidBetheHeitler, maxPathXOverX0,
                 logger());
           }
 
-          if (brem.componentCache->empty()) {
+          if (buffers.componentCache.empty()) {
             ACTS_WARNING(
                 "No components left after applying energy loss. "
                 "Is the weight cutoff "
@@ -947,14 +955,14 @@ class CombinatorialKalmanFilter {
           const auto finalCmpNumber =
               std::min(static_cast<std::size_t>(stepper.maxComponents),
                        brem.maxComponents);
-          extensions.mixtureReducer(*brem.componentCache, finalCmpNumber,
+          extensions.mixtureReducer(buffers.componentCache, finalCmpNumber,
                                     surface);
 
-          detail::Gsf::removeLowWeightComponents(*brem.componentCache,
+          detail::Gsf::removeLowWeightComponents(buffers.componentCache,
                                                  brem.weightCutoff);
 
           detail::Gsf::updateStepper(state, stepper, surface,
-                                     *brem.componentCache);
+                                     buffers.componentCache);
         }
 
         return detail::Gsf::applyMultipleScattering(state, stepper, surface,
@@ -976,7 +984,7 @@ class CombinatorialKalmanFilter {
 
         const auto& surface = trackState.referenceSurface();
 
-        auto& temporaryStates = *brem.temporaryStates;
+        TemporaryStates& temporaryStates = state.actor.brem.temporaryStates;
         temporaryStates.clear();
 
         for (auto cmp : stepper.componentIterable(state.stepping)) {
@@ -1076,7 +1084,8 @@ class CombinatorialKalmanFilter {
         // multi bound parameters on the track state and recover them here. This
         // would also behave better in case of branching.
         // TODO revisit this
-        detail::Gsf::updateStepper(state, stepper, *brem.temporaryStates,
+        detail::Gsf::updateStepper(state, stepper,
+                                   state.actor.brem.temporaryStates,
                                    brem.weightCutoff);
       }
     }
@@ -1091,9 +1100,6 @@ class CombinatorialKalmanFilter {
       IsMultiStepper, BremCombinatorialKalmanFilterOptions<track_container_t>,
       CombinatorialKalmanFilterOptions<track_container_t>>;
 
-  /// The result of @ref findTrack
-  using Path = CombinatorialKalmanFilterPath<track_container_t>;
-
   /// Follow the best branch on every surface and leave the others unexplored
   ///
   /// @param initialParameters The initial track parameters
@@ -1102,13 +1108,14 @@ class CombinatorialKalmanFilter {
   /// @param trackContainer Track container in which to store the results
   /// @param rootBranch The track to be used as the root branch
   ///
+  /// @note The maximum number of propagation steps limits this call only
+  ///
   /// @return The found track and the unexplored branches
   Result<Path> findTrack(const BoundTrackParameters& initialParameters,
                          const Options& tfOptions,
                          track_container_t& trackContainer,
                          TrackProxy rootBranch) const {
-    BremScratch scratch;
-    auto propState = makeState(tfOptions, trackContainer, scratch);
+    auto propState = makeState(tfOptions, trackContainer);
     const Result<void> res =
         startPath(propState, initialParameters, tfOptions, rootBranch);
     if (!res.ok()) {
@@ -1119,15 +1126,16 @@ class CombinatorialKalmanFilter {
 
   /// Continue one of the unexplored branches of an earlier path
   ///
-  /// @param branch The branch to continue
+  /// @param branch The branch to continue, which is extended in place
   /// @param tfOptions The options the branch was found with
-  /// @param trackContainer Track container which holds the branch
+  ///
+  /// @note Continue a branch only once
+  /// @note The maximum number of propagation steps limits this call only
   ///
   /// @return The found track and the new unexplored branches
-  Result<Path> findTrack(TrackProxy branch, const Options& tfOptions,
-                         track_container_t& trackContainer) const {
-    BremScratch scratch;
-    auto propState = makeState(tfOptions, trackContainer, scratch);
+  Result<Path> continueBranch(TrackProxy branch,
+                              const Options& tfOptions) const {
+    auto propState = makeState(tfOptions, branch.container());
     const Result<void> res = continuePath(propState, tfOptions, branch);
     if (!res.ok()) {
       return res.error();
@@ -1153,8 +1161,7 @@ class CombinatorialKalmanFilter {
   Result<std::vector<TrackProxy>> findTracks(
       const BoundTrackParameters& initialParameters, const Options& tfOptions,
       track_container_t& trackContainer, TrackProxy rootBranch) const {
-    BremScratch scratch;
-    auto propState = makeState(tfOptions, trackContainer, scratch);
+    auto propState = makeState(tfOptions, trackContainer);
     auto& pathState = propState.actor;
 
     std::vector<TrackProxy> tracks;
@@ -1199,20 +1206,9 @@ class CombinatorialKalmanFilter {
   }
 
  private:
-  /// Scratch buffers for the multi-component (bremsstrahlung) path. They must
-  /// outlive the propagation.
-  struct MultiStepperScratch {
-    TemporaryStates temporaryStates;
-    std::vector<BetheHeitlerApprox::Component> betheHeitlerCache;
-    std::vector<GsfComponent> componentCache;
-  };
-  struct NoScratch {};
-  using BremScratch =
-      std::conditional_t<IsMultiStepper, MultiStepperScratch, NoScratch>;
-
   /// Make the propagator state, which can follow several paths in turn
-  auto makeState(const Options& tfOptions, track_container_t& trackContainer,
-                 [[maybe_unused]] BremScratch& scratch) const {
+  auto makeState(const Options& tfOptions,
+                 track_container_t& trackContainer) const {
     // The actor stops the propagation itself, including at the path limit
     using PropagatorOptions = typename propagator_t::template Options<Actor>;
     PropagatorOptions propOptions(tfOptions.geoContext,
@@ -1243,10 +1239,6 @@ class CombinatorialKalmanFilter {
       combKalmanActor.brem.mergeMethod = tfOptions.mergeMethod;
       combKalmanActor.brem.betheHeitlerApprox =
           tfOptions.betheHeitlerApprox.get();
-
-      combKalmanActor.brem.temporaryStates = &scratch.temporaryStates;
-      combKalmanActor.brem.betheHeitlerCache = &scratch.betheHeitlerCache;
-      combKalmanActor.brem.componentCache = &scratch.componentCache;
     }
 
     auto propState = m_propagator.makeState(propOptions);
@@ -1328,14 +1320,6 @@ class CombinatorialKalmanFilter {
       return propagationResult.error();
     }
 
-    // Check if track finding finished properly
-    if (!propState.actor.finished) {
-      ACTS_DEBUG("CombinatorialKalmanFilter failed: "
-                 << "Propagation reached max steps with the parameters: "
-                 << parameters.parameters().transpose());
-      return CombinatorialKalmanFilterError::PropagationReachesMaxSteps;
-    }
-
     return Result<void>::success();
   }
 
@@ -1345,7 +1329,7 @@ class CombinatorialKalmanFilter {
     if (pathState.keepTrack) {
       path.track = pathState.currentBranch;
     }
-    path.branches = std::move(pathState.pendingBranches);
+    path.pendingBranches = std::move(pathState.pendingBranches);
     return path;
   }
 };
