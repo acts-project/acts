@@ -19,34 +19,6 @@
 
 namespace Acts::Experimental::detail::v2 {
 
-/// Temporary
-inline double
-LocalBeamspot::varianceAlong(const AxisDirection dir, const double slope) const {
-  assert(dir == AxisDirection::AxisX || dir == AxisDirection::AxisY);
-  return variance[toUnderlying(dir)] + square(slope) * variance.z();
-}
-inline double
-LocalBeamspot::pullSq(const LinearFit2D& line) const {
-  return square(line(position.z()) - position.y()) /
-         (line.variance(position.z()) + varianceAlong(AxisDirection::AxisY, line.slope));
-}
-inline std::pair<double, double>
-LocalBeamspot::pairWindow(const SpacePoint2D& hit, const double z,
-                          const double maxSigma, const double nSigma) const {
-  /// The line through the two hits extrapolates the second one by t to the beam spot
-  const double t{(position.z() - hit.z) / (z - hit.z)};
-  auto halfWidth = [&](const double slope) {
-    const double sigmaSq {hit.driftR ? hit.sigmaSq + square(*hit.driftR) 
-                                     : hit.sigmaSq};
-    return nSigma * std::sqrt(sigmaSq * square(1. - t) + square(maxSigma * t) +
-                              varianceAlong(AxisDirection::AxisY, slope)) / std::abs(t);
-  };
-  const double slope{std::abs((position.y() - hit.y) / (position.z() - hit.z))};
-  return {hit.y + (position.y() - hit.y) / t,
-          halfWidth(slope + 2. * halfWidth(slope) / std::abs(z - hit.z))};
-}
-//////
-
 /// Convert an angle to degrees (for printouts)
 constexpr double inDeg(double angle) {
   return angle / UnitConstants::degree;
