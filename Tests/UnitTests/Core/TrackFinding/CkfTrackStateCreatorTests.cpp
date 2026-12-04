@@ -109,20 +109,19 @@ struct TestCreator final
     calibrated.push_back(measurement.id);
     return CalibratedTestMeasurement{
         Vector<1>{measurement.value},
-        SquareMatrix<1>{SquareMatrix<1>::Constant(measurement.variance)}};
+        SquareMatrix<1>{SquareMatrix<1>::Constant(
+            selectionVariance.value_or(measurement.variance))}};
   }
 
-  CalibratedTestMeasurement calibrateForSelection(
-      const State& state, const TestMeasurement& measurement) const {
-    CalibratedTestMeasurement result = calibrate(state, measurement);
-    if (selectionVariance.has_value()) {
-      result.cov(0, 0) = *selectionVariance;
-    }
-    return result;
+  void fillCalibrated(const State& state, const TestMeasurement& measurement,
+                      TrackContainer::TrackStateProxy trackState) const {
+    Base::fillCalibrated(state, measurement, trackState);
+    trackState.template calibratedCovariance<1>()(0, 0) = measurement.variance;
   }
 
-  Base::Cuts selectionCuts(const State& state, std::size_t dimension) const {
-    return surfaceCuts.value_or(Base::selectionCuts(state, dimension));
+  Base::Cuts selectionCuts(const State& state, const Surface& surface,
+                           std::size_t dimension) const {
+    return surfaceCuts.value_or(Base::selectionCuts(state, surface, dimension));
   }
 
   bool isMeasurementExpected(const State& /*state*/) const {

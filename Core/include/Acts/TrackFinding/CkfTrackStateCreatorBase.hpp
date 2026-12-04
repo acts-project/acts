@@ -68,7 +68,7 @@ struct CkfTrackStateCreatorConfig {
 /// All measurements on a surface have to share the same subspace.
 ///
 /// and may override `isMeasurementExpected`, `selectionCuts`,
-/// `calibrateForSelection`, `calculatePredictedChi2` and `selectMeasurements`.
+/// `fillCalibrated`, `calculatePredictedChi2` and `selectMeasurements`.
 ///
 /// @tparam derived_t the concrete creator, see CRTP
 /// @tparam track_container_t the track container used by the track finder
@@ -178,7 +178,7 @@ class CkfTrackStateCreatorBase {
   /// @return true, i.e. a missing measurement is a hole
   bool isMeasurementExpected(const State& /*state*/) const { return true; }
 
-  /// The selection cuts on the current surface.
+  /// The selection cuts on a surface.
   ///
   /// Override this e.g. for cuts which depend on the detector region or the
   /// track direction.
@@ -186,27 +186,32 @@ class CkfTrackStateCreatorBase {
   /// @param dimension the measurement dimension on the surface
   ///
   /// @return the cuts from the configuration
-  Cuts selectionCuts(const State& /*state*/, std::size_t dimension) const {
+  Cuts selectionCuts(const State& /*state*/, const Surface& /*surface*/,
+                     std::size_t dimension) const {
     return {m_chi2CutMeasurement[dimension], m_chi2CutOutlier[dimension],
             m_cfg.maxBranchesPerSurface};
   }
 
-  /// The calibrated measurement the selection computes the chi2 from.
+  /// Write the calibrated measurement into the track state of a selected
+  /// measurement.
   ///
   /// Override this if the final calibration is too expensive to run on every
-  /// measurement, or to select with an inflated covariance. The track state is
-  /// always filled from `calibrate`.
+  /// measurement, or if it needs the track state. The selection always uses
+  /// `calibrate`.
   ///
   /// @tparam measurement_t whatever the creator calls a measurement
   ///
   /// @param state the state of the current surface
-  /// @param measurement the measurement to calibrate
-  ///
-  /// @return the result of `calibrate`
+  /// @param measurement the selected measurement
+  /// @param trackState the track state to write to, with the predicted
+  ///        parameters and the source link
   template <typename measurement_t>
-  decltype(auto) calibrateForSelection(const State& state,
-                                       const measurement_t& measurement) const {
-    return derived().calibrate(state, measurement);
+  void fillCalibrated(
+      const State& state, const measurement_t& measurement,
+      typename track_container_t::TrackStateProxy trackState) const {
+    detail::fillTrackStateCalibrated(
+        derived().calibrate(state, measurement),
+        derived().subspaceIndices(state, measurement), trackState);
   }
 
   /// Local chi2 contribution the selection cuts on.
@@ -267,13 +272,14 @@ class CkfTrackStateCreatorBase {
 
     const auto& first = *std::ranges::begin(range);
     const auto& subspaceIndices = derived().subspaceIndices(state, first);
-    const Cuts cuts = derived().selectionCuts(state, subspaceIndices.size());
+    const Cuts cuts =
+        derived().selectionCuts(state, state.surface(), subspaceIndices.size());
     if (cuts.maxBranches == 0) {
       return CombinatorialKalmanFilterError::MeasurementSelectionFailed;
     }
 
     using Calibrated =
-        std::decay_t<decltype(derived().calibrateForSelection(state, first))>;
+        std::decay_t<decltype(derived().calibrate(state, first))>;
 
     std::optional<typename Candidates<range_t>::value_type> outlier;
     const auto select = [&](auto dimension) {
@@ -286,7 +292,7 @@ class CkfTrackStateCreatorBase {
 
       for (const auto& measurement : range) {
         const double chi2 = derived().template calculatePredictedChi2<kSize>(
-            derived().calibrateForSelection(state, measurement), predicted,
+            derived().calibrate(state, measurement), predicted,
             predictedCovariance);
 
         // A diverging prediction can give a non-finite chi2. Check this first,
@@ -371,9 +377,7 @@ class CkfTrackStateCreatorBase {
     trackState.setReferenceSurface(state.surface().getSharedPtr());
     trackState.setUncalibratedSourceLink(
         derived().sourceLink(state, candidate.measurement));
-    detail::fillTrackStateCalibrated(
-        derived().calibrate(state, candidate.measurement),
-        derived().subspaceIndices(state, candidate.measurement), trackState);
+    derived().fillCalibrated(state, candidate.measurement, trackState);
 
     auto typeFlags = trackState.typeFlags();
     typeFlags.setHasParameters();
