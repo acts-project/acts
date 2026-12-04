@@ -11,6 +11,7 @@
 
 #include <bitset>
 #include <cstddef>
+#include <limits>
 
 namespace traccc::device {
 
@@ -63,6 +64,20 @@ auto hough_transform_seeding_algorithm::operator()(
   copy()(vecmem::get_data(m_config.shift_map), shift_map,
          vecmem::copy::type::host_to_device)
       ->wait();
+
+  const auto wedge_ids_size = wedge_hit_id_capacity(n_slices, n_spacepoints);
+  const auto wedge_scratch_size = n_slices + wedge_ids_size;
+  if (n_slices == 0u || n_slices > 64u || n_cols == 0u || n_rows == 0u ||
+      n_spacepoints == 0u ||
+      wedge_scratch_size > std::numeric_limits<unsigned int>::max()) {
+    return {};
+  }
+  vecmem::data::vector_buffer<global_index_t> wedge_scratch(
+      static_cast<unsigned int>(wedge_scratch_size), mr().main);
+  vecmem::data::vector_view<global_index_t>& wedge_scratch_view = wedge_scratch;
+  auto wedge_hit_counts = hit_buffer_slice(wedge_scratch_view, 0u, n_slices);
+  auto wedge_hit_ids =
+      hit_buffer_slice(wedge_scratch_view, n_slices, wedge_ids_size);
 
   // ---------------------------------------------------
   // Fill plane edges
@@ -118,7 +133,8 @@ auto hough_transform_seeding_algorithm::operator()(
   fill_hough_plane_kernel({m_config, n_spacepoints,
                            spacepoint_wedge_association, spacepoint_detector_id,
                            spacepoint_r, spacepoint_phi, spacepoint_bfield_z,
-                           edges_x, edges_y, houghplane_bins});
+                           edges_x, edges_y, houghplane_bins, wedge_hit_counts,
+                           wedge_hit_ids});
 
   // ---------------------------------------------------
   // COUNT BITS
@@ -157,17 +173,7 @@ auto hough_transform_seeding_algorithm::operator()(
   }
   vecmem::data::vector_buffer<global_index_t> hit_scratch(scratch_size,
                                                           mr().main);
-  vecmem::data::vector_view<global_index_t>& hit_scratch_view = hit_scratch;
-
-  // Scratch stores wedge counts, then fixed-stride hit lists, then peak caches.
-  const auto wedge_ids_size = wedge_hit_id_capacity(n_slices, n_spacepoints);
-  const auto cached_hits_size =
-      static_cast<std::size_t>(total_maxima) * hits_per_peak_cache;
-  auto wedge_hit_counts = hit_buffer_slice(hit_scratch_view, 0u, n_slices);
-  auto wedge_hit_ids =
-      hit_buffer_slice(hit_scratch_view, n_slices, wedge_ids_size);
-  auto cached_hits = hit_buffer_slice(
-      hit_scratch_view, n_slices + wedge_ids_size, cached_hits_size);
+  vecmem::data::vector_view<global_index_t>& cached_hits = hit_scratch;
 
   vecmem::data::jagged_vector_buffer<global_index_t> maxima_global_index(
       maxima_sizes_host, mr().main, mr().host,
