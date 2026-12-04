@@ -246,8 +246,6 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("useClusterWidthCuts: " << cfg1.useClusterWidthCuts);
   ACTS_DEBUG("hitShareThreshold: " << cfg1.hitShareThreshold);
   ACTS_DEBUG("maxEndcapClusterWidth: " << cfg1.maxEndcapClusterWidth);
-  ACTS_DEBUG("maxSeedSplitEta: " << cfg1.maxSeedSplitEta);
-  ACTS_DEBUG("maxInvRadDiff: " << cfg1.maxInvRadDiff);
   ACTS_DEBUG("maxChainLength: " << cfg1.maxChainLength);
   ACTS_DEBUG("=====GbtsGraphBuilder=====");
   const auto &cfg2 = m_cfg.graphConfig;
