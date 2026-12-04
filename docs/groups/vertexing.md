@@ -11,5 +11,6 @@ whether ZScan calculates track impact parameters relative to that reference.
 Set @ref Acts::VertexingOptions::fitConstraint to supply an external position
 and covariance prior for the fit. The prior can differ from the seeding
 reference. For a seed-derived prior with @ref Acts::AdaptiveMultiVertexFinder,
-enable @ref Acts::VertexingOptions::useSeedPrior and leave the external prior
-empty.
+enable @ref Acts::AdaptiveMultiVertexFinder::Config::useSeedPrior when
+constructing the finder. Each call then uses the covariance supplied by each
+seed and requires an empty external prior.

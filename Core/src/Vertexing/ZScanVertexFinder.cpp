@@ -31,7 +31,7 @@ Acts::Result<std::vector<Acts::VertexSeed>> Acts::ZScanVertexFinder::seed(
 Acts::Result<std::vector<Acts::Vertex>> Acts::ZScanVertexFinder::find(
     const std::vector<InputTrack>& tracks, const VertexingOptions& options,
     IVertexFinder::State& /*state*/) const {
-  if (options.fitConstraint || options.useSeedPrior) {
+  if (options.fitConstraint) {
     return VertexingError::InvalidInput;
   }
   ACTS_PUSH_IGNORE_DEPRECATED()
