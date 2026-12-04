@@ -146,6 +146,7 @@ ProcessCode RefittingAlgorithm::execute(const AlgorithmContext& ctx) const {
         perigeeSurface.get(),
         Acts::PropagatorPlainOptions(ctx.recoGeoContext, ctx.magFieldContext),
         true};
+    options.directNavigation = m_cfg.directNavigation;
 
     Acts::BoundTrackParameters initialParams(initialSurface, track.parameters(),
                                              track.covariance(),
@@ -188,7 +189,7 @@ ProcessCode RefittingAlgorithm::execute(const AlgorithmContext& ctx) const {
                  << initialParams.fourPosition(ctx.recoGeoContext).transpose()
                  << " -> " << initialParams.direction().transpose());
 
-    ACTS_DEBUG("Invoke direct fitter for track " << itrack);
+    ACTS_DEBUG("Invoke fitter for track " << itrack);
     auto result = (*m_cfg.fit)(trackSourceLinks, initialParams, options,
                                calibrator, surfSequence, tracks);
 
