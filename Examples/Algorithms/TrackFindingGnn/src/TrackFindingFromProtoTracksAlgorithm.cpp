@@ -16,7 +16,9 @@
 #include "ActsExamples/Framework/AlgorithmContext.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <ranges>
+#include <span>
 
 #include <boost/accumulators/accumulators.hpp>
 #include <boost/accumulators/statistics.hpp>
@@ -67,6 +69,11 @@ class CustomTrackStateCreator final
     return Acts::SourceLink{measurement};
   }
 
+  std::span<const std::uint8_t> subspaceIndices(
+      const State& /*state*/, const IndexSourceLink& measurement) const {
+    return measurements->getMeasurement(measurement.index()).subspaceIndices();
+  }
+
   ConstVariableBoundMeasurementProxy calibrate(
       const State& /*state*/, const IndexSourceLink& measurement) const {
     return measurements->getMeasurement(measurement.index());
@@ -90,6 +97,11 @@ TrackFindingFromProtoTracksAlgorithm::TrackFindingFromProtoTracksAlgorithm(
 ProcessCode TrackFindingFromProtoTracksAlgorithm::execute(
     const AlgorithmContext& ctx) const {
   const auto& measurements = m_inputMeasurements(ctx);
+  if (!haveSameSubspacePerSurface(measurements,
+                                  measurements.orderedIndices())) {
+    ACTS_ERROR("Measurements on the same surface have different subspaces");
+    return ProcessCode::ABORT;
+  }
   const auto& protoTracks = m_inputProtoTracks(ctx);
   const auto& initialParameters = m_inputInitialTrackParameters(ctx);
 

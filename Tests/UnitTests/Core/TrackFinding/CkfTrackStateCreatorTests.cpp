@@ -56,24 +56,15 @@ struct TestMeasurement {
   std::size_t id{};
 };
 
-/// The calibrated form of a @ref TestMeasurement, i.e. about the smallest
-/// thing satisfying @c Acts::detail::CalibratedMeasurementConcept. Its dimension is known at
-/// compile time, so the creator never dispatches on it at runtime.
+/// The calibrated form of a @ref TestMeasurement, with the dimension known at
+/// compile time
 struct CalibratedTestMeasurement {
   Vector<1> params;
   SquareMatrix<1> cov;
-  std::array<std::uint8_t, 1> indices{eBoundLoc0};
 
-  static constexpr std::size_t size() { return 1; }
-  const std::array<std::uint8_t, 1>& subspaceIndices() const { return indices; }
   const Vector<1>& parameters() const { return params; }
   const SquareMatrix<1>& covariance() const { return cov; }
 };
-
-static_assert(
-    Acts::detail::StaticCalibratedMeasurementConcept<CalibratedTestMeasurement>,
-    "The test measurement should be usable without a runtime "
-    "dispatch on its dimension");
 
 /// Minimal creator over a flat list of `TestMeasurement`.
 struct TestCreator final
@@ -92,7 +83,6 @@ struct TestCreator final
   std::optional<double> selectionVariance;
   bool measurementExpected = true;
 
-  mutable std::size_t nSelectMeasurements{0};
   /// Ids of the measurements which were calibrated, in order. Note that a
   /// selected measurement is calibrated twice by default, once to get its
   /// chi2 and once to fill the track state.
@@ -107,13 +97,17 @@ struct TestCreator final
     return SourceLink{measurement.id};
   }
 
+  std::array<std::uint8_t, 1> subspaceIndices(
+      const State& /*state*/, const TestMeasurement& /*measurement*/) const {
+    return {eBoundLoc0};
+  }
+
   CalibratedTestMeasurement calibrate(
       const State& /*state*/, const TestMeasurement& measurement) const {
     calibrated.push_back(measurement.id);
     return CalibratedTestMeasurement{
         Vector<1>{measurement.value},
-        SquareMatrix<1>{SquareMatrix<1>::Constant(measurement.variance)},
-        {static_cast<std::uint8_t>(eBoundLoc0)}};
+        SquareMatrix<1>{SquareMatrix<1>::Constant(measurement.variance)}};
   }
 
   CalibratedTestMeasurement calibrateForSelection(
@@ -132,8 +126,6 @@ struct TestCreator final
   template <typename range_t, typename candidates_t>
   Result<void> selectMeasurements(const State& state, range_t&& range,
                                   candidates_t& candidates) const {
-    ++nSelectMeasurements;
-
     if (selectionError.has_value()) {
       return *selectionError;
     }
@@ -148,42 +140,45 @@ struct TestCreator final
   }
 };
 
-/// A calibrated measurement of dimension 1 or 2 with unit covariance
-struct MixedMeasurement {
+/// A calibrated measurement with unit covariance whose dimension is only known
+/// at runtime. The storage has the maximum size, because the runtime dispatch
+/// instantiates every dimension.
+struct DynamicMeasurement {
   std::size_t dimension{};
-  std::array<double, 2> values{};
-  std::array<double, 4> variances{1., 0., 0., 1.};
-  std::array<std::uint8_t, 2> indices{eBoundLoc0, eBoundLoc1};
+  BoundVector values = BoundVector::Zero();
+  BoundMatrix variances = BoundMatrix::Identity();
 
-  std::size_t size() const { return dimension; }
-  std::span<const std::uint8_t> subspaceIndices() const {
-    return {indices.data(), dimension};
+  auto parameters() const {
+    return values.head(static_cast<Eigen::Index>(dimension));
   }
-  Eigen::Map<const Eigen::VectorXd> parameters() const {
-    return {values.data(), static_cast<Eigen::Index>(dimension)};
-  }
-  Eigen::Map<const Eigen::MatrixXd> covariance() const {
-    return {variances.data(), static_cast<Eigen::Index>(dimension),
-            static_cast<Eigen::Index>(dimension)};
+  auto covariance() const {
+    return variances.topLeftCorner(static_cast<Eigen::Index>(dimension),
+                                   static_cast<Eigen::Index>(dimension));
   }
 };
 
-/// Creator for measurements of different dimension on the same surface
-struct MixedCreator final
-    : public CkfTrackStateCreatorBase<MixedCreator, TrackContainer> {
+/// Creator for @ref DynamicMeasurement
+struct DynamicCreator final
+    : public CkfTrackStateCreatorBase<DynamicCreator, TrackContainer> {
   using CkfTrackStateCreatorBase::CkfTrackStateCreatorBase;
 
-  std::vector<MixedMeasurement> measurements;
+  std::vector<DynamicMeasurement> measurements;
 
   auto measurementRange(const State& /*state*/) const {
     return std::ranges::subrange(measurements.begin(), measurements.end());
   }
   SourceLink sourceLink(const State& /*state*/,
-                        const MixedMeasurement& measurement) const {
+                        const DynamicMeasurement& measurement) const {
     return SourceLink{measurement.dimension};
   }
-  MixedMeasurement calibrate(const State& /*state*/,
-                             const MixedMeasurement& measurement) const {
+  std::span<const std::uint8_t> subspaceIndices(
+      const State& /*state*/, const DynamicMeasurement& measurement) const {
+    static constexpr std::array<std::uint8_t, 2> indices{eBoundLoc0,
+                                                         eBoundLoc1};
+    return {indices.data(), measurement.dimension};
+  }
+  DynamicMeasurement calibrate(const State& /*state*/,
+                               const DynamicMeasurement& measurement) const {
     return measurement;
   }
 };
@@ -258,17 +253,16 @@ struct Fixture {
 
 BOOST_AUTO_TEST_SUITE(TrackFindingSuite)
 
-/// A surface without measurements must not even run the selection.
-/// Otherwise an ordinary hole could turn into a selection error.
+/// A surface without measurements is a hole and never a selection error, even
+/// if the configuration allows no branch.
 BOOST_AUTO_TEST_CASE(NoMeasurementsCreatesNothing) {
-  Fixture f(1u, 10., 100.);
+  Fixture f(0u, 10., 100.);
 
   auto result = f.run();
 
   BOOST_REQUIRE(result.ok());
   BOOST_CHECK(result->empty());
   BOOST_CHECK_EQUAL(f.trajectory.size(), 0u);
-  BOOST_CHECK_EQUAL(f.creator.nSelectMeasurements, 0u);
 }
 
 /// If no measurement is expected, a surface without a selected one must not
@@ -323,28 +317,27 @@ BOOST_AUTO_TEST_CASE(NonFiniteChi2IsRejected) {
   }
 }
 
-/// With a chi2 cut per dimension, the candidate which passes is not always the
-/// one with the smallest chi2.
-BOOST_AUTO_TEST_CASE(PassingCandidateIsNotTheOneWithMinimumChi2) {
+/// The chi2 cut depends on the measurement dimension.
+BOOST_AUTO_TEST_CASE(Chi2CutPerDimension) {
   Fixture f(1u, 15., 25.);
+
   // the cut is 15 in 1D and about 18.3 in 2D
-  MixedCreator creator({.chi2CutOffMeasurement = 15.,
-                        .chi2CutOffOutlier = 25.,
-                        .chi2CutPerDimension = true});
+  const double value = std::sqrt(35.);  // chi2 = 17.5
+  for (const std::size_t dimension : {1u, 2u}) {
+    for (const bool perDimension : {true, false}) {
+      DynamicCreator creator({.chi2CutOffMeasurement = 15.,
+                              .chi2CutOffOutlier = 25.,
+                              .chi2CutPerDimension = perDimension});
+      creator.measurements = {{dimension, value * BoundVector::Unit(0)}};
+      const auto result = creator.createTrackStates(f.arguments(), *f.logger);
 
-  // chi2 = 17.5 in 2D passes, chi2 = 16 in 1D does not
-  const MixedMeasurement passing{2u, {std::sqrt(35.), 0.}};
-  const MixedMeasurement failing{1u, {std::sqrt(32.), 0.}};
-  for (const auto& measurements :
-       {std::vector{passing, failing}, std::vector{failing, passing}}) {
-    creator.measurements = measurements;
-    const auto result = creator.createTrackStates(f.arguments(), *f.logger);
-
-    BOOST_REQUIRE(result.ok());
-    BOOST_REQUIRE_EQUAL(result->size(), 1u);
-    const auto trackState = f.trajectory.getTrackState(result->front());
-    BOOST_CHECK(!trackState.typeFlags().isOutlier());
-    BOOST_CHECK_EQUAL(trackState.calibratedSize(), 2u);
+      BOOST_REQUIRE(result.ok());
+      BOOST_REQUIRE_EQUAL(result->size(), 1u);
+      const auto trackState = f.trajectory.getTrackState(result->front());
+      BOOST_CHECK_EQUAL(trackState.typeFlags().isOutlier(),
+                        !(perDimension && dimension == 2u));
+      BOOST_CHECK_EQUAL(trackState.calibratedSize(), dimension);
+    }
   }
 }
 

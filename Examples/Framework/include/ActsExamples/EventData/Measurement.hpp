@@ -597,4 +597,12 @@ class MeasurementSubset
   MeasurementContainer::OrderedIndices m_orderedIndices;
 };
 
+/// Check that all measurements on a surface measure the same bound parameters
+/// @param measurements The measurement container
+/// @param orderedIndices The measurements to check, sorted by surface
+/// @return True if no surface has measurements with different subspace indices
+bool haveSameSubspacePerSurface(
+    const MeasurementContainer& measurements,
+    const MeasurementContainer::OrderedIndices& orderedIndices);
+
 }  // namespace ActsExamples

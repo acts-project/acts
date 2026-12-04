@@ -8,7 +8,9 @@
 
 #pragma once
 
+#include "Acts/Definitions/Algebra.hpp"
 #include "Acts/EventData/BoundTrackParameters.hpp"
+#include "Acts/EventData/SubspaceHelpers.hpp"
 #include "Acts/EventData/TrackStatePropMask.hpp"
 #include "Acts/EventData/Types.hpp"
 #include "Acts/Surfaces/Surface.hpp"
@@ -27,6 +29,7 @@
 #include <functional>
 #include <optional>
 #include <ranges>
+#include <type_traits>
 
 namespace Acts {
 
@@ -58,8 +61,12 @@ struct CkfTrackStateCreatorConfig {
 /// The derived class has to provide
 /// - `measurementRange(state)`: the measurements on `state.surface()`
 /// - `sourceLink(state, measurement)`: the uncalibrated source link
+/// - `subspaceIndices(state, measurement)`: the bound parameters which are
+///   measured on the surface, as a sized range
 /// - `calibrate(state, measurement)`: the calibrated measurement, with
-///   `size()`, `subspaceIndices()`, `parameters()` and `covariance()`
+///   `parameters()` and `covariance()` as Eigen types
+///
+/// All measurements on a surface have to share the same subspace.
 ///
 /// and may override `isMeasurementExpected`, `calibrateForSelection`,
 /// `calculatePredictedChi2` and `selectMeasurements`.
@@ -138,14 +145,10 @@ class CkfTrackStateCreatorBase {
         Candidate<std::ranges::range_value_t<decltype(range)>>>
         candidates;
 
-    // An ordinary surface without measurements must not turn into a selection
-    // error.
-    if (!std::ranges::empty(range)) {
-      if (Result<void> selection =
-              derived().selectMeasurements(state, range, candidates);
-          !selection.ok()) {
-        return selection.error();
-      }
+    if (Result<void> selection =
+            derived().selectMeasurements(state, range, candidates);
+        !selection.ok()) {
+      return selection.error();
     }
 
     if (candidates.empty() && !derived().isMeasurementExpected(state)) {
@@ -189,19 +192,26 @@ class CkfTrackStateCreatorBase {
   /// Override this e.g. for a non Gaussian measurement model.
   ///
   /// @tparam calibrated_t the calibrated measurement type
+  /// @tparam kSize the measurement dimension
   ///
-  /// @param state the state of the current surface
   /// @param calibrated the calibrated measurement
+  /// @param predicted the predicted parameters in the measurement subspace
+  /// @param predictedCovariance the covariance of @p predicted
   ///
   /// @return the local chi2 contribution
-  template <typename calibrated_t>
-  double calculatePredictedChi2(const State& state,
-                                const calibrated_t& calibrated) const {
-    const BoundTrackParameters& predicted = state.boundParameters();
-    assert(predicted.covariance().has_value() &&
-           "Track state creation requires a predicted covariance");
-    return detail::predictedChi2(calibrated, predicted.parameters(),
-                                 *predicted.covariance());
+  template <typename calibrated_t, int kSize>
+  double calculatePredictedChi2(
+      const calibrated_t& calibrated,
+      const Eigen::Matrix<double, kSize, 1>& predicted,
+      const Eigen::Matrix<double, kSize, kSize>& predictedCovariance) const {
+    const Eigen::Matrix<double, kSize, 1> residuals =
+        calibrated.parameters().template head<kSize>() - predicted;
+    return (residuals.transpose() *
+            (calibrated.covariance().template topLeftCorner<kSize, kSize>() +
+             predictedCovariance)
+                .inverse() *
+            residuals)
+        .eval()(0, 0);
   }
 
   /// Pick the measurements which are to become track states on this surface.
@@ -210,8 +220,6 @@ class CkfTrackStateCreatorBase {
   /// cut, ordered by chi2 and up to the maximum number of branches. If there
   /// are none, it selects the best one which satisfies the outlier cut as an
   /// outlier. An override can call this with a part of the range.
-  ///
-  /// @note This is only called when the surface has measurements.
   ///
   /// @tparam range_t the measurement range type
   /// @tparam candidates_t a vector of `Candidate`
@@ -226,31 +234,56 @@ class CkfTrackStateCreatorBase {
                                   candidates_t& candidates) const {
     const Logger& logger = state.logger;
 
+    // A surface without measurements must not turn into a selection error
+    if (std::ranges::empty(range)) {
+      return Result<void>::success();
+    }
     if (m_cfg.maxBranchesPerSurface == 0) {
       return CombinatorialKalmanFilterError::MeasurementSelectionFailed;
     }
 
+    const BoundTrackParameters& parameters = state.boundParameters();
+    assert(parameters.covariance().has_value() &&
+           "Track state creation requires a predicted covariance");
+
+    const auto& first = *std::ranges::begin(range);
+    const auto& subspaceIndices = derived().subspaceIndices(state, first);
+    using Calibrated =
+        std::decay_t<decltype(derived().calibrateForSelection(state, first))>;
+
     std::optional<typename candidates_t::value_type> outlier;
-    for (const auto& measurement : range) {
-      const auto& calibrated =
-          derived().calibrateForSelection(state, measurement);
-      const std::size_t size = calibrated.size();
-      const double chi2 = derived().calculatePredictedChi2(state, calibrated);
+    const auto select = [&](auto dimension) {
+      constexpr std::size_t kSize = decltype(dimension)::value;
+      const FixedBoundSubspaceHelper<kSize> subspace(subspaceIndices);
+      const Vector<kSize> predicted =
+          subspace.projectVector(parameters.parameters());
+      const SquareMatrix<kSize> predictedCovariance =
+          subspace.projectMatrix(*parameters.covariance());
+      const double chi2CutMeasurement = m_chi2CutMeasurement[kSize];
+      const double chi2CutOutlier = m_chi2CutOutlier[kSize];
 
-      // A diverging prediction can give a non-finite chi2. Check this first,
-      // because a comparison with NaN raises an FPE.
-      if (!std::isfinite(chi2)) {
-        ACTS_VERBOSE("Reject measurement with non-finite chi2 " << chi2);
-        continue;
-      }
+      for (const auto& measurement : range) {
+        const double chi2 = derived().calculatePredictedChi2(
+            derived().calibrateForSelection(state, measurement), predicted,
+            predictedCovariance);
 
-      if (chi2 < m_chi2CutMeasurement[size]) {
-        candidates.push_back({measurement, chi2, false});
-      } else if (candidates.empty() && chi2 < m_chi2CutOutlier[size] &&
-                 (!outlier.has_value() || chi2 < outlier->chi2)) {
-        outlier = {measurement, chi2, true};
+        // A diverging prediction can give a non-finite chi2. Check this first,
+        // because a comparison with NaN raises an FPE.
+        if (!std::isfinite(chi2)) {
+          ACTS_VERBOSE("Reject measurement with non-finite chi2 " << chi2);
+          continue;
+        }
+
+        if (chi2 < chi2CutMeasurement) {
+          candidates.push_back({measurement, chi2, false});
+        } else if (candidates.empty() && chi2 < chi2CutOutlier &&
+                   (!outlier.has_value() || chi2 < outlier->chi2)) {
+          outlier = {measurement, chi2, true};
+        }
       }
-    }
+    };
+    detail::visitMeasurementDimension<Calibrated>(subspaceIndices.size(),
+                                                  select);
 
     if (candidates.empty() && outlier.has_value()) {
       candidates.push_back(*outlier);
@@ -318,7 +351,8 @@ class CkfTrackStateCreatorBase {
     trackState.setUncalibratedSourceLink(
         derived().sourceLink(state, candidate.measurement));
     detail::fillTrackStateCalibrated(
-        derived().calibrate(state, candidate.measurement), trackState);
+        derived().calibrate(state, candidate.measurement),
+        derived().subspaceIndices(state, candidate.measurement), trackState);
 
     auto typeFlags = trackState.typeFlags();
     typeFlags.setHasParameters();

@@ -94,7 +94,6 @@ void addTrackFinding(py::module& mex) {
 
     py::class_<Acts::CkfTrackStateCreatorConfig>(mex,
                                                  "CkfTrackStateCreatorConfig")
-        .def(py::init<>())
         .def(py::init([](double chi2CutOffMeasurement, double chi2CutOffOutlier,
                          std::size_t maxBranchesPerSurface,
                          bool chi2CutPerDimension) {

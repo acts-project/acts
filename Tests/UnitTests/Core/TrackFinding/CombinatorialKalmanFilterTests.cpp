@@ -239,54 +239,35 @@ struct Fixture {
   }
 };
 
+/// The bound parameters measured by a @ref TestSourceLink
+std::span<const BoundIndices> subspaceIndicesOf(
+    const TestSourceLink& sourceLink) {
+  const auto end = std::ranges::find(sourceLink.indices, eBoundSize);
+  return {sourceLink.indices.begin(), end};
+}
+
 /// A calibrated measurement reading straight out of a @ref TestSourceLink,
 /// which stores its values inline in a 2d buffer. Its dimension is only known
-/// at runtime, i.e. this exercises the dynamically sized side of
-/// @c Acts::detail::CalibratedMeasurementConcept.
+/// at runtime.
 class CalibratedTestSourceLink {
  public:
   explicit CalibratedTestSourceLink(const TestSourceLink& sourceLink)
-      : m_sourceLink(&sourceLink) {
-    for (const BoundIndices index : sourceLink.indices) {
-      if (index == eBoundSize) {
-        break;
-      }
-      m_indices[m_size] = static_cast<std::uint8_t>(index);
-      ++m_size;
-    }
-    if (m_size == 0) {
-      throw std::runtime_error(
-          "Tried to extract measurement from invalid TestSourceLink");
-    }
-  }
-
-  std::size_t size() const { return m_size; }
-
-  std::span<const std::uint8_t> subspaceIndices() const {
-    return {m_indices.data(), m_size};
-  }
+      : m_sourceLink(&sourceLink),
+        m_size(
+            static_cast<Eigen::Index>(subspaceIndicesOf(sourceLink).size())) {}
 
   Eigen::Map<const Eigen::VectorXd> parameters() const {
-    return {m_sourceLink->parameters.data(), static_cast<Eigen::Index>(m_size)};
+    return {m_sourceLink->parameters.data(), m_size};
   }
 
   Eigen::Map<const Eigen::MatrixXd> covariance() const {
-    return {m_sourceLink->covariance.data(), static_cast<Eigen::Index>(m_size),
-            static_cast<Eigen::Index>(m_size)};
+    return {m_sourceLink->covariance.data(), m_size, m_size};
   }
 
  private:
   const TestSourceLink* m_sourceLink{};
-  std::size_t m_size{0};
-  std::array<std::uint8_t, 2> m_indices{};
+  Eigen::Index m_size{};
 };
-
-static_assert(
-    Acts::detail::CalibratedMeasurementConcept<CalibratedTestSourceLink> &&
-        !Acts::detail::StaticCalibratedMeasurementConcept<
-            CalibratedTestSourceLink>,
-    "The calibrated test source link should exercise the runtime "
-    "dispatch on the measurement dimension");
 
 /// Creator for the test source links
 struct TestTrackStateCreator final
@@ -311,6 +292,11 @@ struct TestTrackStateCreator final
   SourceLink sourceLink(const State& /*state*/,
                         const TestSourceLink& measurement) const {
     return SourceLink{measurement};
+  }
+
+  std::span<const BoundIndices> subspaceIndices(
+      const State& /*state*/, const TestSourceLink& measurement) const {
+    return subspaceIndicesOf(measurement);
   }
 
   CalibratedTestSourceLink calibrate(const State& /*state*/,

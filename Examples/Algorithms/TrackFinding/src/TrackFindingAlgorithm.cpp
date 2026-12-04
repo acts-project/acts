@@ -44,11 +44,13 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <ostream>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -90,6 +92,11 @@ class CustomTrackStateCreator final
   Acts::SourceLink sourceLink(const State& /*state*/,
                               const IndexSourceLink& measurement) const {
     return Acts::SourceLink{measurement};
+  }
+
+  std::span<const std::uint8_t> subspaceIndices(
+      const State& /*state*/, const IndexSourceLink& measurement) const {
+    return measurements->getMeasurement(measurement.index()).subspaceIndices();
   }
 
   ConstVariableBoundMeasurementProxy calibrate(
@@ -355,6 +362,11 @@ TrackFindingAlgorithm::TrackFindingAlgorithm(
 ProcessCode TrackFindingAlgorithm::execute(const AlgorithmContext& ctx) const {
   // Read input data
   const auto& measurements = m_inputMeasurements(ctx);
+  if (!haveSameSubspacePerSurface(measurements.container(),
+                                  measurements.orderedIndices())) {
+    ACTS_ERROR("Measurements on the same surface have different subspaces");
+    return ProcessCode::ABORT;
+  }
   const TrackParametersContainer* initialParameters = nullptr;
   const SeedContainer* seeds = nullptr;
 
