@@ -127,51 +127,49 @@ SpacePoint2D makeSpacePoint2D(const SpacePoint_t& spacePoint);
 double pullSq2D(const LinearFit2D& line, 
                 const SpacePoint2D& hit);
 
-/// Beamspot of the event: it is described as a cilinder with its sizes (radius, 
-/// half-length) are widened by possible deviations of a straight line of the muon
-/// hits to the interaction point due to scattering or "inner detector effects",
-/// without accounting for the main bending field. Ideally, truth muon hits in the
-/// first layers of the muon system are always compatible with a straight line to
-/// the beamspot.
+/// Beamspot of the event: a Gaussian around its axis, whose sizes include the
+/// inner detector effects (scattering, secondary magnetic fields, ...) but not 
+/// the main bending field. Ideally, truth muon hits in the first layers of the
+/// muon system are always compatible with a straight line to the beamspot.
 struct BeamspotInfo {
   /// Beamspot position
   Vector3 position{Vector3::Zero()};
   /// Beamspot direction (unit)
   Vector3 direction{Vector3::UnitZ()};
-  /// Beamspot radius
-  double radius{70 * UnitConstants::mm};
-  /// Beamspot (half-)length
-  double length{175 * UnitConstants::mm};
+  /// Beamspot sigma across the beam axis (with the "inner detector effects")
+  double radius{70. * UnitConstants::mm};
+  /// Beamspot sigma along the beam axis (with the "inner detector effects")
+  double length{175. * UnitConstants::mm};
 };
 
 /// The beam spot as a straw of drift radius 0 in the local frame of a bucket, set
 /// up for a line of given slopes so that it can be used as a straw measurement:
-///  - the wire lies in the plane z = z_bs of the bucket (the beam spot's local
-///    depth), through the beam spot, along the direction in which a line of these
-///    slopes, moved parallel to itself in the non-bending local axis, keeps its
-///    distance from the wire (its point of closest approach moves along the wire);
-///  - covariance()[nonBending], along the apparent wire: the half-length squared,
-///    from BeamspotInfo::length lengthened by the displacement along the beam
-///    caused by the main bending field (bendingDeviation), mapped into this
-///    plane: in the barrel the apparent wire is the beam axis itself (length^2 + 
-///    bendingDeviation^2); in the endcap it is radial, and a displacement along
-///    the beam moves the line radially by its slope;
-///  - covariance()[bending], across the apparent wire: BeamspotInfo::radius squared
-///    seen by the line at this depth (azimuthal in the endcap, along the non-
-///    bending direction in the barrel), stored divided by the slope factor that 
-///    measuredVariance applies to a straw (radius^2 in the barrel and in the endcap).
+///  - the wire lies in the bucket's plane at the beam spot's local z, through the
+///    beam spot, along the direction in which the line moves when it is moved
+///    parallel to itself along the beam: the beam axis itself in the barrel, the
+///    radial direction in the endcap;
+///  - the beam spot is a Gaussian of sigma BeamspotInfo::radius across the beam
+///    axis and BeamspotInfo::length along it, seen in this plane along the line;
+///  - covariance()[bending], across the wire: the beam spot's radius squared;
+///  - covariance()[nonBending], along the wire: not measured; as for a tube along
+///    its wire, the half-length squared within which the line may pass: the beam
+///    spot's spread along the wire taken at extentNSigma, with the largest
+///    displacement along the beam caused by the main bending field
+///    (bendingDeviation) added in quadrature.
 class BeamspotStraw {
  public:
   ///  @param beamSpot: The physical beam spot, in the global frame
   ///  @param toLocal: The transform from the global frame to the local frame
-  ///  @param bendingDeviation: The displacement along the beam of a straight line
-  ///                           from the bucket caused by the main bending field
-  ///  @param slopes: The slopes (tanAlpha, tanBeta) of the line tested against 
-  ///                 the beam spot
+  ///  @param bendingDeviation: The largest displacement along the beam of a straight
+  ///                           line from the bucket caused by the main bending field
+  ///  @param slopes: The slopes (tanAlpha, tanBeta) of the line the straw is built for
+  ///  @param extentNSigma: The number of standard deviations of the beam spot's
+  ///                       spread along the wire that make its hard half-length.
   BeamspotStraw(const BeamspotInfo& beamSpot, 
                 const Transform3& toLocal,
                 const double bendingDeviation, 
-                const Vector2& slopes);
+                const Vector2& slopes,
+                const double extentNSigma);
   /// The CompositeSpacePoint interface
   const Vector3& localPosition() const { return m_position; }
   const Vector3& sensorDirection() const { return m_direction; }
@@ -185,7 +183,41 @@ class BeamspotStraw {
   /// Measured across the apparent wire only; along it, its extent
   bool measuresLoc0() const { return false; }
   bool measuresLoc1() const { return true; }
+  /// Whether a line known only in the bending plane (its x free) passes within the
+  /// beam spot: within its half-length along the wire (changed with the line's own
+  /// bending slope) and lineNSigma of the beam spot's radius and of the line's
+  /// uncertainty in quadrature across it.
+  ///  @param line: The line, in the local frame of the bucket
+  ///  @param lineNSigma: The number of standard deviations accepted across the wire
+  bool isCrossedBy(const LinearFit2D& line,
+                   const double lineNSigma) const;
+  /// The window of the second hits of a pair: for a first hit, the range in y, in the
+  /// layer at depth z, where a second hit must lie for the line through the two to pass
+  /// within the beam spot.
+  ///  @param hit: The first hit of the pair
+  ///  @param z: The depth of the layer of the second hits
+  ///  @param maxSigma: The largest sigma in y of the hits of that layer (the second
+  ///                   hit's own uncertainty is not known yet)
+  ///  @param lineNSigma: The number of standard deviations accepted across the wire,
+  ///                     for the beam spot's radius and the line's uncertainty together
+  ///  @return: The centre and the half-width of the window in y
+  std::pair<double, double> pairWindow(const SpacePoint2D& hit,
+                                       const double z,
+                                       const double maxSigma,
+                                       const double lineNSigma) const;
  private:
+  /// The half-width in y, at the beam spot's depth, within which a line known only in
+  /// the bending plane (its x free) passes within the beam spot:
+  ///  - along the wire, a bound: the half-length projected on y; in the endcap it
+  ///    changes with the magnitude of the line's bending slope, compared with the one
+  ///    the straw is built for;
+  ///  - across the wire, Gaussian: the beam spot's radius and the line's uncertainty
+  ///    at that depth, in quadrature, taken at lineNSigma.
+  ///  @param line: The line, in the bending plane of the bucket
+  ///  @param lineNSigma: The number of standard deviations accepted across the wire
+  ///  @return: The half-width in y
+  double bendingHalfWidth(const LinearFit2D& line,
+                          const double lineNSigma) const;
   /// The beam spot, in the local frame of the bucket
   Vector3 m_position{Vector3::Zero()};
   /// The apparent wire, in the plane of the bucket
@@ -194,8 +226,15 @@ class BeamspotStraw {
   Vector3 m_toNext{Vector3::UnitY()};
   Vector3 m_normal{Vector3::UnitZ()};
   /// Along the apparent wire (half-length squared), across it, time
-  std::array<double, 3> m_covariance{};
+  std::array<double, 3> m_covariance{filledArray<double, 3>(0.)};
+  /// The slopes of the line this straw was built for.
+  Vector2 m_slopes{Vector2::Zero()};
+  /// How much the half-width in y grows per unit bending slope (the beam spot's
+  /// half-length along the beam times the axis' depth component: about the
+  /// half-length in the endcap, 0 in the barrel)
+  double m_widthPerSlope{0.};
 };
+static_assert(CompositeSpacePoint<BeamspotStraw>);
 
 /// Result of a weighted least-squares straight-line fit in 3D, in the local frame
 /// of a bucket: the intercepts and slopes of the line at z = 0, (x0, y0, tanAlpha,

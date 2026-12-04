@@ -135,33 +135,95 @@ inline
 BeamspotStraw::BeamspotStraw(const BeamspotInfo& beamSpot,
                              const Transform3& toLocal,
                              const double bendingDeviation,
-                             const Vector2& slopes)
-    : m_position{toLocal * beamSpot.position} {
+                             const Vector2& slopes,
+                             const double extentNSigma)
+    : m_position{toLocal * beamSpot.position}, 
+      m_slopes{slopes} {
   using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
   /// The beam axis in the local frame
   const Vector3 axis{(toLocal.linear() * beamSpot.direction).normalized()};
-  /// The apparent wire: moving the line parallel to itself along it keeps 
-  /// its distance from the axis (a line parallel to the axis, which never 
-  /// occurs for a muon, keeps the axis' own)
-  Vector2 wire{axis.head<2>() - axis.z() * slopes};
-  if (wire.norm() < s_epsilon) {
-    wire = axis.head<2>().norm() > s_epsilon ? Vector2{axis.head<2>()} 
-                                             : Vector2::UnitX();
+  /// The shift of the line in this plane per unit move along the beam (the same as
+  /// moving it back along itself until its z is unchanged): its direction is the
+  /// apparent wire, its norm scales the extents along the beam into this plane
+  /// (a line parallel to the axis, which never occurs for a muon, takes the axis')
+  Vector2 beamShift{axis.head<2>() - axis.z() * slopes};
+  if (beamShift.norm() < s_epsilon) {
+    beamShift = axis.head<2>().norm() > s_epsilon ? Vector2{axis.head<2>()} 
+                                                  : Vector2::UnitX();
   }
-  const Vector2 along{wire.normalized()};
-  m_direction = Vector3{along.x(), along.y(), 0.};
+  /// The apparent wire's unit direction, in the plane, and across it
+  const Vector2 wireDir{beamShift.normalized()};
+  m_direction = Vector3{wireDir.x(), wireDir.y(), 0.};
   m_toNext = m_normal.cross(m_direction);
-  /// Along: the length and the displacement along the beam, seen in this plane
+  /// The beam spot seen in this plane along the line: a Gaussian of covariance
+  /// radius^2 (1 + s s^T - u u^T) + length^2 u u^T (s the slopes, u the shift)
+  const double radiusSq{square(beamSpot.radius)};
+  const double slopeAlongWire{wireDir.dot(slopes)};
+  /// Along the wire: the radius (all of it in the endcap, times tanBeta in 
+  /// the barrel) and the length
+  const double alongVariance{
+      radiusSq * (1. + square(slopeAlongWire) - beamShift.squaredNorm()) +
+      square(beamSpot.length) * beamShift.squaredNorm()};
+  /// Along: nSigma of the beam spot and the largest bending displacement, a bound
   m_covariance[toUnderlying(ResIdx::nonBending)] =
-      (square(beamSpot.length) + square(bendingDeviation)) * wire.squaredNorm();
-  /// Across: the radius seen in this plane (the distance from the axis per
-  /// shift across the apparent wire is |(axis x line)_xy| / |axis x line|),
-  /// divided by the factor that measuredVariance applies to a straw.
-  const Vector3 normal{axis.cross(Vector3{slopes.x(), slopes.y(), 1.})};
-  const double kSq{normal.head<2>().squaredNorm() / normal.squaredNorm()};
-  const double slopeAcross{m_toNext.head<2>().dot(slopes)};
-  m_covariance[toUnderlying(ResIdx::bending)] =
-      square(beamSpot.radius) / (kSq * (1. + square(slopeAcross)));
+      square(extentNSigma) * alongVariance + 
+      square(bendingDeviation) * beamShift.squaredNorm();
+  m_widthPerSlope = std::abs(axis.z()) *
+      std::hypot(extentNSigma * beamSpot.length, bendingDeviation);
+  /// Across: the across variance divided by the slope factor of measuredVariance, 
+  /// i.e. the radius
+  m_covariance[toUnderlying(ResIdx::bending)] = radiusSq;
+}
+
+inline bool
+BeamspotStraw::isCrossedBy(const LinearFit2D& line, 
+                           const double lineNSigma) const {
+  return std::abs(line(m_position.z()) - m_position.y()) <= 
+            bendingHalfWidth(line, lineNSigma);
+}
+
+inline std::pair<double, double>
+BeamspotStraw::pairWindow(const SpacePoint2D& hit, 
+                          const double z,
+                          const double maxSigma, 
+                          const double lineNSigma) const {
+  /// The line from the beam spot through the hit, with the uncertainty at the beam
+  /// spot's depth of the line through the two hits
+  const double t{(m_position.z() - hit.z) / (z - hit.z)};
+  LinearFit2D toHit{};
+  toHit.point = Vector2{m_position.z(), m_position.y()};
+  toHit.slope = (hit.y - m_position.y()) / (hit.z - m_position.z());
+  toHit.varIntercept = hit.discVariance() * square(1. - t) + square(maxSigma * t);
+  /// The half-width for that line; it changes with the slope by m_widthPerSlope: the
+  /// slopes of the lines through the hit that pass within it (depth > growth for a muon)
+  const double halfWidth{bendingHalfWidth(toHit, lineNSigma)};
+  const double depth{std::abs(m_position.z() - hit.z)};
+  const double growth{std::copysign(m_widthPerSlope, toHit.slope)};
+  const double slopeLow{toHit.slope - halfWidth / (depth + growth)};
+  const double slopeHigh{toHit.slope + halfWidth / std::max(depth - growth, s_epsilon)};
+  /// The window of the second hit: the y of those lines at its depth
+  const double yLow{hit.y + slopeLow * (z - hit.z)};
+  const double yHigh{hit.y + slopeHigh * (z - hit.z)};
+  return {0.5 * (yLow + yHigh), 0.5 * std::abs(yHigh - yLow)};
+}
+
+inline double
+BeamspotStraw::bendingHalfWidth(const LinearFit2D& line, 
+                                const double lineNSigma) const {
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  const double halfLengthSq{m_covariance[toUnderlying(ResIdx::nonBending)]};
+  const double radiusSq{m_covariance[toUnderlying(ResIdx::bending)]};
+  /// Along the wire, a bound: the half-length projected on y, changed with the slope
+  const double alongBound{
+    std::sqrt(halfLengthSq) * std::abs(m_direction.y()) +
+    m_widthPerSlope * (std::abs(line.slope) - std::abs(m_slopes.y()))};
+  /// Across the wire, Gaussian: the radius in this plane (times the straw's slope
+  /// factor) projected on y, with the line's uncertainty
+  const double slopeAcrossWire{m_toNext.head<2>().dot(m_slopes)};
+  const double acrossVariance{radiusSq * (1. + square(slopeAcrossWire))};
+  return alongBound + lineNSigma * 
+    std::sqrt(acrossVariance * square(m_toNext.y()) +
+              line.variance(m_position.z()));
 }
 
 inline Vector3 
