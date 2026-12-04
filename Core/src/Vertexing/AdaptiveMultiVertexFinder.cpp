@@ -11,7 +11,6 @@
 #include "Acts/Utilities/AlgebraHelpers.hpp"
 #include "Acts/Vertexing/IVertexFinder.hpp"
 #include "Acts/Vertexing/VertexingError.hpp"
-#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
 
 #include <algorithm>
 
@@ -27,7 +26,7 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::find(
   }
 
   State& state = anyState.template as<State>();
-  IVertexFinder::State& seedFinderState = state.seedFinderState;
+  IVertexSeeder::State& seedFinderState = state.seedFinderState;
   VertexFitProblem fitProblem;
   VertexFitter::Cache fitCache(*m_cfg.bField, vertexingOptions.magFieldContext);
 
@@ -162,34 +161,33 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::find(
 Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::doSeeding(
     const std::vector<InputTrack>& trackVector, Vertex& currentConstraint,
     const VertexingOptions& vertexingOptions,
-    IVertexFinder::State& seedFinderState,
+    IVertexSeeder::State& seedFinderState,
     const std::vector<InputTrack>& removedSeedTracks) const {
   m_cfg.seedFinder->setTracksToRemove(seedFinderState, removedSeedTracks);
 
   // Run seed finder
-  auto seedResult =
-      m_seeder != nullptr
-          ? m_seeder
-                ->seed(trackVector, detail::seedingOptions(vertexingOptions),
-                       seedFinderState)
-                .transform(detail::seedVertices)
-          : m_cfg.seedFinder->find(trackVector, vertexingOptions,
-                                   seedFinderState);
+  auto seedResult = m_cfg.seedFinder->seed(
+      trackVector,
+      {vertexingOptions.geoContext, vertexingOptions.magFieldContext,
+       &vertexingOptions.constraint},
+      seedFinderState);
 
   if (!seedResult.ok()) {
     return seedResult.error();
   }
-  auto& seedVector = *seedResult;
+  ACTS_DEBUG("Found " << seedResult->size() << " seeds");
 
-  ACTS_DEBUG("Found " << seedVector.size() << " seeds");
-
-  for (auto& seedVertex : seedVector) {
-    // Update constraints according to seed vertex
+  std::vector<Vertex> vertices;
+  vertices.reserve(seedResult->size());
+  for (const auto& seed : *seedResult) {
+    auto& vertex = vertices.emplace_back(seed.position);
+    if (seed.covariance.has_value()) {
+      vertex.setFullCovariance(*seed.covariance);
+    }
     setConstraintAfterSeeding(currentConstraint,
-                              vertexingOptions.useConstraintInFit, seedVertex);
+                              vertexingOptions.useConstraintInFit, vertex);
   }
-
-  return std::move(seedVector);
+  return vertices;
 }
 
 void AdaptiveMultiVertexFinder::setConstraintAfterSeeding(
