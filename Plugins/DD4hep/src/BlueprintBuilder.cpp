@@ -204,9 +204,16 @@ std::shared_ptr<Acts::StaticBlueprintNode> DD4hepBackend::makeBeampipe() const {
 }
 
 Acts::Volume DD4hepBackend::passiveVolume(const Element& element) const {
-  auto volume = ActsPlugins::TGeoSurfaceConverter::cylinderVolume(
-      *element.placement().ptr()->GetVolume(),
-      element.nominal().worldTransformation(), m_cfg.lengthScale);
+  // An assembly has no shape of its own: it is described by the cylinder
+  // enclosing its daughters.
+  const TGeoVolume& tgVolume = *element.placement().ptr()->GetVolume();
+  const TGeoMatrix& tgMatrix = element.nominal().worldTransformation();
+  auto volume =
+      tgVolume.IsAssembly()
+          ? ActsPlugins::TGeoSurfaceConverter::enclosingCylinderVolume(
+                tgVolume, tgMatrix, m_cfg.lengthScale)
+          : ActsPlugins::TGeoSurfaceConverter::cylinderVolume(
+                *tgVolume.GetShape(), tgMatrix, m_cfg.lengthScale);
   if (!volume.has_value()) {
     ACTS_ERROR("Element '" << element.name()
                            << "' shape could not be converted to either a "

@@ -15,6 +15,7 @@
 #include "Acts/Geometry/Volume.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "ActsPlugins/Root/BlueprintBuilder.hpp"
+#include "ActsPlugins/Root/TGeoSurfaceConverter.hpp"
 #include "ActsTests/CommonHelpers/FloatComparisons.hpp"
 
 #include <stdexcept>
@@ -150,6 +151,11 @@ BOOST_AUTO_TEST_CASE(TGeoBlueprintBuilderPassiveElement) {
   BOOST_REQUIRE(offAxisElement.has_value());
   BOOST_CHECK_THROW(builder.makePassiveElement(*offAxisElement),
                     std::runtime_error);
+
+  // The enclosing cylinder is only defined for assemblies.
+  BOOST_CHECK_THROW(TGeoSurfaceConverter::enclosingCylinderVolume(
+                        *gGeoManager->GetVolume("Box"), TGeoIdentity{}),
+                    std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -151,24 +151,25 @@ struct TGeoSurfaceConverter {
       const TGeoShape& tgShape, const TGeoMatrix& tgMatrix,
       double scalor = 10.) noexcept(false);
 
-  /// Convert a TGeoVolume into a cylindrical volume around the z axis
+  /// Build the cylindrical volume enclosing all daughters of a TGeo assembly
   ///
-  /// A volume with a shape of its own is converted like its shape, see the
-  /// overload above. An assembly (e.g. a set of support rings) has no shape of
-  /// its own: it becomes the cylindrical volume enclosing all its daughters,
-  /// each converted the same way (nested assemblies included). The daughters
-  /// have to lie on the z axis, because the enclosing volume is a cylinder
-  /// around it.
+  /// An assembly (e.g. a set of support rings) has no shape of its own, so it
+  /// cannot be converted like a single shape. Instead, each daughter is
+  /// converted with @ref cylinderVolume (nested assemblies recursively with
+  /// this function), and the result is the cylinder around the z axis that
+  /// encloses all of them, including any gaps between the daughters. The
+  /// daughters therefore have to lie on the z axis.
   ///
-  /// @param tgVolume The TGeoVolume
-  /// @param tgMatrix The matrix representing the global transform of the volume
+  /// @param tgAssembly The TGeoVolume, which has to be an assembly
+  /// @param tgMatrix The global transform of the assembly
   /// @param scalor The unit scalor between TGeo and Acts
-  /// @return The volume, or std::nullopt if the shape, or the shape of any
-  ///         daughter of an assembly, is neither tube- nor disc-like, if a
-  ///         daughter is not centred on and aligned with the z axis, or if an
-  ///         assembly has no daughters
-  static std::optional<Acts::Volume> cylinderVolume(
-      const TGeoVolume& tgVolume, const TGeoMatrix& tgMatrix,
+  /// @return The enclosing volume, or std::nullopt if the assembly has no
+  ///         daughters, if the shape of any daughter is neither tube- nor
+  ///         disc-like, or if a daughter is not centred on and aligned with
+  ///         the z axis
+  /// @throws std::invalid_argument if @p tgAssembly is not an assembly
+  static std::optional<Acts::Volume> enclosingCylinderVolume(
+      const TGeoVolume& tgAssembly, const TGeoMatrix& tgMatrix,
       double scalor = 10.) noexcept(false);
 
   /// Translate TGeo degree [0, 360) to radian

@@ -596,13 +596,16 @@ std::optional<Acts::Volume> ActsPlugins::TGeoSurfaceConverter::cylinderVolume(
           discBounds->rMin(), discBounds->rMax(), discThickness / 2.0));
 }
 
-std::optional<Acts::Volume> ActsPlugins::TGeoSurfaceConverter::cylinderVolume(
-    const TGeoVolume& tgVolume, const TGeoMatrix& tgMatrix,
+std::optional<Acts::Volume>
+ActsPlugins::TGeoSurfaceConverter::enclosingCylinderVolume(
+    const TGeoVolume& tgAssembly, const TGeoMatrix& tgMatrix,
     double scalor) noexcept(false) {
-  if (!tgVolume.IsAssembly()) {
-    return cylinderVolume(*tgVolume.GetShape(), tgMatrix, scalor);
+  if (!tgAssembly.IsAssembly()) {
+    throw std::invalid_argument("enclosingCylinderVolume: TGeoVolume '" +
+                                std::string(tgAssembly.GetName()) +
+                                "' is not an assembly");
   }
-  if (tgVolume.GetNdaughters() == 0) {
+  if (tgAssembly.GetNdaughters() == 0) {
     return std::nullopt;
   }
 
@@ -612,12 +615,16 @@ std::optional<Acts::Volume> ActsPlugins::TGeoSurfaceConverter::cylinderVolume(
   double rMax = 0.;
   double zMin = std::numeric_limits<double>::max();
   double zMax = std::numeric_limits<double>::lowest();
-  for (int i = 0; i < tgVolume.GetNdaughters(); ++i) {
-    const TGeoNode* daughter = tgVolume.GetNode(i);
+  for (int i = 0; i < tgAssembly.GetNdaughters(); ++i) {
+    const TGeoNode* daughter = tgAssembly.GetNode(i);
+    const TGeoVolume& daughterVolume = *daughter->GetVolume();
     TGeoHMatrix daughterMatrix(tgMatrix);
     daughterMatrix.Multiply(daughter->GetMatrix());
     const auto volume =
-        cylinderVolume(*daughter->GetVolume(), daughterMatrix, scalor);
+        daughterVolume.IsAssembly()
+            ? enclosingCylinderVolume(daughterVolume, daughterMatrix, scalor)
+            : cylinderVolume(*daughterVolume.GetShape(), daughterMatrix,
+                             scalor);
     if (!volume.has_value()) {
       return std::nullopt;
     }
