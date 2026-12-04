@@ -139,6 +139,7 @@ struct hough_subgroup {
   __device__ constexpr unsigned int size() const { return width; }
   __device__ unsigned int id() const { return threadIdx.x / width; }
   __device__ unsigned int lane_id() const { return threadIdx.x % width; }
+  __device__ void sync() const { __syncwarp(0xffffffffu); };
 
   __device__ device::subgroup_hit_count rank_and_count(
       const bool matches) const {

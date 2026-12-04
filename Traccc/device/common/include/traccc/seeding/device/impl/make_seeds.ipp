@@ -19,7 +19,7 @@ namespace traccc::device {
 TRACCC_HOST_DEVICE
 inline void sort_hits(const vecmem::device_vector<const scalar>& values,
                       vecmem::device_vector<global_index_t>& row) {
-  const unsigned int n = row.size();
+  const unsigned int n = row.capacity();
 
   for (unsigned int i = 1; i < n; ++i) {
     const unsigned int index = row[i];

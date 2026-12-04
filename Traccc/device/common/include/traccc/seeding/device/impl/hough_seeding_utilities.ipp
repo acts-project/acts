@@ -20,11 +20,6 @@
 #include "vecmem/containers/jagged_device_vector.hpp"
 #include "vecmem/memory/device_atomic_ref.hpp"
 
-#include <cassert>
-#include <cmath>
-#include <numbers>
-#include <utility>
-
 namespace traccc::device {
 
 TRACCC_HOST_DEVICE
