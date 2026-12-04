@@ -202,6 +202,12 @@ class BoundParametrization {
       // materializing the diagonal Jacobian.
       const double theta = detail::radian_pos(parameters[kTheta]);
       if (theta == 0. || theta == std::numbers::pi) {
+        // Preserve an axial state already expressed in its canonical basis.
+        constexpr double pi = std::numbers::pi;
+        if ((parameters[kTheta] == 0. || parameters[kTheta] == pi) &&
+            parameters[kPhi] >= -pi && parameters[kPhi] < pi) {
+          return Result<void>::success();
+        }
         return Result<void>::failure(
             BoundParametrizationError::UndefinedCanonicalization);
       }
@@ -233,8 +239,7 @@ class BoundParametrization {
       // A finite difference implies finite inputs: a nonfinite operand always
       // yields a nonfinite result.
       assertFinite(result);
-      result[kPhi] = detail::radian_sym(result[kPhi]);
-      result[kTheta] = detail::radian_sym(result[kTheta]);
+      detail::wrapPhiThetaResidual(result[kPhi], result[kTheta]);
       return result;
     }
 
@@ -526,7 +531,9 @@ class BoundParametrization {
   /// @param covariance Covariance in the original coordinate basis
   /// @return Canonical coordinates and transformed covariance
   /// @pre Input coordinates and covariance are finite (asserted).
-  /// @note Propagates @ref BoundParametrizationError::UndefinedCanonicalization for an undefined derivative.
+  /// @note At an already-canonical pole the stored coordinates and covariance
+  /// are preserved. A noncanonical input at a pole returns
+  /// @ref BoundParametrizationError::UndefinedCanonicalization.
   template <typename Derived, typename Covariance>
   Result<std::pair<BoundVector, BoundMatrix>> canonicalize(
       const Eigen::MatrixBase<Derived>& parameters,
@@ -545,7 +552,7 @@ class BoundParametrization {
   /// @param parameters Bound coordinates, canonicalized on success
   /// @param covariance Covariance in the original coordinate basis,
   ///        transformed into the canonical basis on success
-  /// @return Success or @ref BoundParametrizationError::UndefinedCanonicalization exactly at a pole
+  /// @return Success or @ref BoundParametrizationError::UndefinedCanonicalization for noncanonical coordinates at a pole
   /// @pre Input coordinates and covariance are finite (asserted).
   template <typename Derived, typename Covariance>
   Result<void> canonicalizeInPlace(

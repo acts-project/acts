@@ -164,8 +164,6 @@ BOOST_AUTO_TEST_CASE(PolesAndInvalidInputs) {
       BoundParametrizationError::SingularDirection);
   checkError(chart.canonicalizationJacobian(values),
              BoundParametrizationError::UndefinedCanonicalization);
-  checkError(chart.canonicalize(values, BoundMatrix::Identity()),
-             BoundParametrizationError::UndefinedCanonicalization);
   values[eBoundDir1] = std::numbers::pi;
   checkError(chart.canonicalizationJacobian(values),
              BoundParametrizationError::UndefinedCanonicalization);
@@ -182,6 +180,38 @@ BOOST_AUTO_TEST_CASE(PolesAndInvalidInputs) {
   values[eBoundDir0] = 0.;
   values[eBoundQOverP] = std::numeric_limits<double>::infinity();
   BOOST_CHECK(!chart.isValid(values, false));
+}
+
+BOOST_AUTO_TEST_CASE(AxialCovarianceCanonicalization) {
+  constexpr double pi = std::numbers::pi;
+  BoundMatrix cov = BoundMatrix::Identity();
+  cov(eBoundDir1, eBoundLoc0) = cov(eBoundLoc0, eBoundDir1) = 0.25;
+  for (double theta : {0., pi}) {
+    for (double phi : {-pi, 0.7}) {
+      const BoundVector original(1., 2., phi, theta, 0.1, 4.);
+      BoundVector parameters = original;
+      BoundMatrix covariance = cov;
+      BOOST_REQUIRE(chart.canonicalizeInPlace(parameters, covariance).ok());
+      BOOST_CHECK_EQUAL(parameters, original);
+      BOOST_CHECK_EQUAL(covariance, cov);
+      const auto copy = chart.canonicalize(original, cov);
+      BOOST_REQUIRE(copy.ok());
+      BOOST_CHECK_EQUAL(copy->first, original);
+      BOOST_CHECK_EQUAL(copy->second, cov);
+    }
+  }
+  for (const Vector2& angles :
+       {Vector2(0., 2. * pi), Vector2(0., -pi), Vector2(pi, 0.)}) {
+    const BoundVector original(1., 2., angles[0], angles[1], 0.1, 4.);
+    BoundVector parameters = original;
+    BoundMatrix covariance = cov;
+    const auto result = chart.canonicalizeInPlace(parameters, covariance);
+    BOOST_REQUIRE(!result.ok());
+    BOOST_CHECK(result.error() ==
+                BoundParametrizationError::UndefinedCanonicalization);
+    BOOST_CHECK_EQUAL(parameters, original);
+    BOOST_CHECK_EQUAL(covariance, cov);
+  }
 }
 
 BOOST_AUTO_TEST_CASE(PeriodicResidualAndCovarianceBasis) {

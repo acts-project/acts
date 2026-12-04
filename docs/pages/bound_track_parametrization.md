@@ -43,3 +43,9 @@ when the transverse fraction @f$\sin\theta@f$ is at or below the configured thre
 When folding angles back into their canonical ranges, use the
 @ref Acts::BoundParametrization::canonicalizationJacobian "canonicalization Jacobian"
 to express the covariance in the new basis.
+
+At an exact pole with already-canonical angles, state-and-covariance
+canonicalization preserves the stored basis, including all covariance cross
+terms. The canonicalization Jacobian is still undefined there. If the input
+angles require wrapping or folding onto a pole, covariance canonicalization
+returns @ref Acts::BoundParametrizationError::UndefinedCanonicalization.
