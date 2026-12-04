@@ -210,6 +210,25 @@ class combinatorial_kalman_filter_algorithm
       const measurement_selector::config& calib_cfg,
       const device::build_tracks_payload& payload) const override;
 
+  /// Launch the @c prepare_inward_pass kernel
+  ///
+  /// @param n_threads The number of threads to launch the kernel with
+  /// @param payload The payload for the kernel
+  ///
+  void prepare_inward_pass_kernel(
+      unsigned int n_threads,
+      const device::prepare_inward_pass_payload& payload) const override;
+
+  /// Launch the @c join_inward_tracks kernel
+  ///
+  /// @param n_threads The number of threads to launch the kernel with
+  /// @param calib_cfg The measurement selector calibration configuration
+  /// @param payload The payload for the kernel
+  ///
+  void join_inward_tracks_kernel(
+      unsigned int n_threads, const measurement_selector::config& calib_cfg,
+      const device::join_inward_tracks_payload& payload) const override;
+
   move_only_any create_device_detector(
       const detector_buffer& det) const override;
 

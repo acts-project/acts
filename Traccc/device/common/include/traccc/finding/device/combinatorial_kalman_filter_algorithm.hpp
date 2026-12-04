@@ -19,6 +19,7 @@
 #include "traccc/finding/device/find_tracks_payload.hpp"
 #include "traccc/finding/device/gather_best_tips_per_measurement.hpp"
 #include "traccc/finding/device/gather_measurement_votes.hpp"
+#include "traccc/finding/device/inward_pass.hpp"
 #include "traccc/finding/device/progressive_kalman_filter.hpp"
 #include "traccc/finding/device/propagate_to_next_surface.hpp"
 #include "traccc/finding/device/remove_duplicates.hpp"
@@ -41,6 +42,7 @@
 
 // VecMem include(s).
 #include <vecmem/containers/data/vector_buffer.hpp>
+#include <vecmem/containers/vector.hpp>
 
 // System include(s).
 #include <memory>
@@ -262,12 +264,153 @@ class combinatorial_kalman_filter_algorithm
       const measurement_selector::config& calib_cfg,
       const device::build_tracks_payload& payload) const = 0;
 
+  /// Launch the @c prepare_inward_pass kernel
+  ///
+  /// @param n_threads The number of threads to launch the kernel with
+  /// @param payload The payload for the kernel
+  ///
+  virtual void prepare_inward_pass_kernel(
+      unsigned int n_threads,
+      const device::prepare_inward_pass_payload& payload) const = 0;
+
+  /// Launch the @c join_inward_tracks kernel
+  ///
+  /// @param n_threads The number of threads to launch the kernel with
+  /// @param calib_cfg The measurement selector calibration configuration
+  /// @param payload The payload for the kernel
+  ///
+  virtual void join_inward_tracks_kernel(
+      unsigned int n_threads, const measurement_selector::config& calib_cfg,
+      const device::join_inward_tracks_payload& payload) const = 0;
+
   virtual move_only_any create_device_detector(
       const detector_buffer& det) const = 0;
 
   /// @}
 
  private:
+  /// The buffers left by one pass of the CKF step loop, which the track
+  /// building reads
+  struct ckf_pass_result {
+    /// The candidate links of all steps
+    vecmem::data::vector_buffer<candidate_link> links;
+    /// The tip links
+    vecmem::data::vector_buffer<unsigned int> tips;
+    /// The number of candidates per tip
+    vecmem::data::vector_buffer<unsigned int> tip_lengths;
+    /// The Jacobian per link (MBF smoother only)
+    vecmem::data::vector_buffer<bound_matrix<default_algebra>> jacobians;
+    /// The predicted parameters per link (MBF smoother only)
+    bound_track_parameters_collection_types::buffer link_predicted;
+    /// The filtered parameters per link (MBF smoother only)
+    bound_track_parameters_collection_types::buffer link_filtered;
+  };
+
+  /// The tracks built from a CKF pass, with the optional outputs of the
+  /// track building
+  struct built_tracks {
+    /// The tracks
+    edm::track_container<default_algebra>::buffer tracks;
+    /// The number of states per track
+    vecmem::vector<unsigned int> sizes;
+    /// The link index of every track state (if requested)
+    vecmem::data::vector_buffer<unsigned int> state_links;
+    /// The track index per seed (passes from start links only)
+    vecmem::data::vector_buffer<unsigned int> seed_to_track;
+    /// The MBF adjoint vector per track at its start link (passes from start
+    /// links only)
+    vecmem::data::vector_buffer<bound_vector<default_algebra>>
+        start_small_lambda;
+    /// The MBF adjoint matrix per track at its start link (passes from start
+    /// links only)
+    vecmem::data::vector_buffer<bound_matrix<default_algebra>> start_big_lambda;
+  };
+
+  /// Run the CKF step loop (find, condense, remove duplicates, propagate)
+  /// from a set of input parameters
+  ///
+  /// @param cfg The track finding configuration
+  /// @param det The detector object
+  /// @param device_detector The device detector object
+  /// @param bfield The magnetic field object
+  /// @param measurements_view All measurements in an event
+  /// @param n_measurements The number of measurements
+  /// @param meas_ranges_buffer The measurement ranges per surface
+  /// @param in_params The input parameters, one per seed
+  /// @param n_seeds The number of input parameters
+  /// @param start_tracks If set, start from a link without measurement on the
+  ///        first state of each of these tracks and navigate backward (inward
+  ///        pass of the two-way track finding); @c in_params is filled with
+  ///        the smoothed parameters of those states
+  /// @return The links, tips and smoother buffers of the pass
+  ///
+  ckf_pass_result run_ckf_pass(
+      const finding_config& cfg, const detector_buffer& det,
+      const move_only_any& device_detector, const magnetic_field& bfield,
+      const edm::measurement_collection::const_view& measurements_view,
+      unsigned int n_measurements,
+      const vecmem::data::vector_buffer<unsigned int>& meas_ranges_buffer,
+      bound_track_parameters_collection_types::buffer&& in_params,
+      unsigned int n_seeds,
+      const edm::track_container<default_algebra>::const_view* start_tracks =
+          nullptr) const;
+
+  /// Build the tracks from the tips of a CKF pass, after the optional
+  /// pruning of tracks sharing measurements
+  ///
+  /// @param cfg The track finding configuration
+  /// @param measurements_view All measurements in an event
+  /// @param n_measurements The number of measurements
+  /// @param seeds The seeds the pass started from
+  /// @param n_seeds The number of seeds
+  /// @param links The candidate links of the pass
+  /// @param tips The tip links of the pass
+  /// @param tip_lengths The number of candidates per tip
+  /// @param jacobians The Jacobian per link
+  /// @param link_predicted The predicted parameters per link
+  /// @param link_filtered The filtered parameters per link
+  /// @param record_state_links Record the link index of every track state
+  /// @param from_start_links The pass started from links without measurement
+  /// @return The found tracks and the optional outputs
+  ///
+  built_tracks build_tracks_from_pass(
+      const finding_config& cfg,
+      const edm::measurement_collection::const_view& measurements_view,
+      unsigned int n_measurements,
+      const bound_track_parameters_collection_types::const_view& seeds,
+      unsigned int n_seeds,
+      const vecmem::data::vector_buffer<candidate_link>& links,
+      vecmem::data::vector_buffer<unsigned int>&& tips,
+      vecmem::data::vector_buffer<unsigned int>&& tip_lengths,
+      vecmem::data::vector_buffer<bound_matrix<default_algebra>>& jacobians,
+      bound_track_parameters_collection_types::buffer& link_predicted,
+      bound_track_parameters_collection_types::buffer&& link_filtered,
+      bool record_state_links, bool from_start_links) const;
+
+  /// Run the inward pass of the two-way track finding from the tracks of the
+  /// outward pass, and join the two segments of every track
+  ///
+  /// @param cfg The track finding configuration
+  /// @param det The detector object
+  /// @param device_detector The device detector object
+  /// @param bfield The magnetic field object
+  /// @param measurements_view All measurements in an event
+  /// @param n_measurements The number of measurements
+  /// @param meas_ranges_buffer The measurement ranges per surface
+  /// @param seeds The seeds of the outward pass
+  /// @param outward_pass The links and smoother buffers of the outward pass
+  /// @param outward The tracks of the outward pass, with their state links
+  /// @return The joined tracks
+  ///
+  edm::track_container<default_algebra>::buffer run_inward_pass(
+      const finding_config& cfg, const detector_buffer& det,
+      const move_only_any& device_detector, const magnetic_field& bfield,
+      const edm::measurement_collection::const_view& measurements_view,
+      unsigned int n_measurements,
+      const vecmem::data::vector_buffer<unsigned int>& meas_ranges_buffer,
+      const bound_track_parameters_collection_types::const_view& seeds,
+      const ckf_pass_result& outward_pass, built_tracks& outward) const;
+
   /// Internal data type
   struct data;
   /// Pointer to internal data
