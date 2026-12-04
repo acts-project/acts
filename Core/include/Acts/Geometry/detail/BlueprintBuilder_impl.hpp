@@ -15,8 +15,12 @@
 
 #include "Acts/Geometry/BlueprintBuilder.hpp"
 #include "Acts/Geometry/CylinderVolumeBounds.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/TrackingVolume.hpp"
 #include "Acts/Utilities/FunctionComposition.hpp"
+
+#include <cmath>
+#include <stdexcept>
 
 namespace Acts {
 
@@ -701,13 +705,44 @@ BlueprintBuilder<BackendT>::barrelEndcap() const
 template <detail::BlueprintBackend BackendT>
 std::shared_ptr<StaticBlueprintNode>
 BlueprintBuilder<BackendT>::makePassiveElement(
-    const Element& element, const std::string& volumeName) const
+    const Element& element, const std::string& volumeName,
+    const ExtentEnvelope& envelope) const
   requires(detail::HasPassiveVolume<BackendT>)
 {
   const std::string name =
       volumeName.empty() ? m_backend.nameOf(element) : volumeName;
+  Volume volume = m_backend.passiveVolume(element);
+
+  if (envelope != ExtentEnvelope::Zero()) {
+    // The backend only reports the nominal placement
+    const auto gctx = GeometryContext::dangerouslyDefaultConstruct();
+    const Vector3 center = volume.center(gctx);
+    const auto* bounds =
+        dynamic_cast<const CylinderVolumeBounds*>(&volume.volumeBounds());
+    const double zAxis = volume.localToGlobalTransform(gctx).rotation()(2, 2);
+    if (bounds == nullptr || std::abs(std::abs(zAxis) - 1.) > 1e-9) {
+      throw std::invalid_argument(
+          "makePassiveElement: an envelope needs a cylindrical volume aligned "
+          "with the z axis, '" +
+          name + "' is not");
+    }
+    const auto [zNeg, zPos] = envelope[AxisDirection::AxisZ];
+    const auto [rNeg, rPos] = envelope[AxisDirection::AxisR];
+    const double halfZ = bounds->get(CylinderVolumeBounds::eHalfLengthZ);
+    const double zMin = center.z() - halfZ - zNeg;
+    const double zMax = center.z() + halfZ + zPos;
+    // A full cylinder looks the same when flipped, so only the position is
+    // kept. The bounds throw if the envelope leaves nothing of the volume.
+    volume = Volume(
+        Transform3{Translation3(center.x(), center.y(), 0.5 * (zMin + zMax))},
+        std::make_shared<CylinderVolumeBounds>(
+            bounds->get(CylinderVolumeBounds::eMinR) - rNeg,
+            bounds->get(CylinderVolumeBounds::eMaxR) + rPos,
+            0.5 * (zMax - zMin)));
+  }
+
   return std::make_shared<StaticBlueprintNode>(
-      std::make_unique<TrackingVolume>(m_backend.passiveVolume(element), name));
+      std::make_unique<TrackingVolume>(volume, name));
 }
 
 template <detail::BlueprintBackend BackendT>

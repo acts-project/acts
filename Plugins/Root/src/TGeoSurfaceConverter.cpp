@@ -10,6 +10,7 @@
 
 #include "Acts/Definitions/Tolerance.hpp"
 #include "Acts/Geometry/CylinderVolumeBounds.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Surfaces/AnnulusBounds.hpp"
 #include "Acts/Surfaces/ConvexPolygonBounds.hpp"
 #include "Acts/Surfaces/CylinderBounds.hpp"
@@ -28,7 +29,9 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -46,12 +49,24 @@
 #include "TGeoBoolNode.h"
 #include "TGeoCompositeShape.h"
 #include "TGeoMatrix.h"
+#include "TGeoNode.h"
 #include "TGeoShape.h"
 #include "TGeoTrd1.h"
 #include "TGeoTrd2.h"
 #include "TGeoTube.h"
+#include "TGeoVolume.h"
 
 using namespace Acts;
+
+namespace {
+
+/// Whether a TGeo tube segment spans a full turn. TGeo keeps phi2 > phi1, so
+/// this is checked on the raw angles, before they are wrapped.
+bool isFullTurn(const TGeoTubeSeg& tubeSeg) {
+  return tubeSeg.GetPhi2() - tubeSeg.GetPhi1() >= 360. - 1e-9;
+}
+
+}  // namespace
 
 std::tuple<std::shared_ptr<const CylinderBounds>, const Transform3, double>
 ActsPlugins::TGeoSurfaceConverter::cylinderComponents(
@@ -95,9 +110,10 @@ ActsPlugins::TGeoSurfaceConverter::cylinderComponents(
       transform = TGeoPrimitivesHelper::makeTransform(ax, ay, az, t);
       double halfPhi = std::numbers::pi;
       double avgPhi = 0.;
-      // Check if it's a segment
+      // Check if it's a segment; one spanning a full turn (e.g. from 180 to
+      // 540 degrees) is a full tube, its wrapped ends would coincide
       auto tubeSeg = dynamic_cast<const TGeoTubeSeg*>(tube);
-      if (tubeSeg != nullptr) {
+      if (tubeSeg != nullptr && !isFullTurn(*tubeSeg)) {
         double phi1 = toRadian(tubeSeg->GetPhi1());
         double phi2 = toRadian(tubeSeg->GetPhi2());
         if (std::abs(phi2 - phi1) < std::numbers::pi * (1. - s_epsilon)) {
@@ -252,9 +268,10 @@ ActsPlugins::TGeoSurfaceConverter::discComponents(
       double halfZ = tube->GetDz() * scalor;
       double halfPhi = std::numbers::pi;
       double avgPhi = 0.;
-      // Check if it's a segment
+      // Check if it's a segment; one spanning a full turn (e.g. from 180 to
+      // 540 degrees) is a full tube, its wrapped ends would coincide
       auto tubeSeg = dynamic_cast<const TGeoTubeSeg*>(tube);
-      if (tubeSeg != nullptr) {
+      if (tubeSeg != nullptr && !isFullTurn(*tubeSeg)) {
         double phi1 = toRadian(tubeSeg->GetPhi1());
         double phi2 = toRadian(tubeSeg->GetPhi2());
         if (std::abs(phi2 - phi1) < 2 * std::numbers::pi * (1. - s_epsilon)) {
@@ -281,8 +298,10 @@ ActsPlugins::TGeoSurfaceConverter::lineComponents(
     const TGeoShape& tgShape, const Double_t* rotation,
     const Double_t* translation, double scalor) noexcept(false) {
   auto tube = dynamic_cast<const TGeoTube*>(&tgShape);
-  // A straw is a full tube, segments are not converted
-  if (tube == nullptr || dynamic_cast<const TGeoTubeSeg*>(tube) != nullptr) {
+  // A straw is a full tube; segments are not converted, unless they span a
+  // full turn
+  const auto* tubeSeg = dynamic_cast<const TGeoTubeSeg*>(tube);
+  if (tube == nullptr || (tubeSeg != nullptr && !isFullTurn(*tubeSeg))) {
     return {nullptr, Transform3::Identity(), 0.};
   }
 
@@ -588,4 +607,59 @@ std::optional<Acts::Volume> ActsPlugins::TGeoSurfaceConverter::cylinderVolume(
       discTransform,
       std::make_shared<Acts::CylinderVolumeBounds>(
           discBounds->rMin(), discBounds->rMax(), discThickness / 2.0));
+}
+
+std::optional<Acts::Volume>
+ActsPlugins::TGeoSurfaceConverter::enclosingCylinderVolume(
+    const TGeoVolume& tgAssembly, const TGeoMatrix& tgMatrix,
+    double scalor) noexcept(false) {
+  if (!tgAssembly.IsAssembly()) {
+    throw std::invalid_argument("enclosingCylinderVolume: TGeoVolume '" +
+                                std::string(tgAssembly.GetName()) +
+                                "' is not an assembly");
+  }
+  if (tgAssembly.GetNdaughters() == 0) {
+    return std::nullopt;
+  }
+
+  // The daughter volumes only carry their nominal placement
+  const auto gctx = Acts::GeometryContext::dangerouslyDefaultConstruct();
+  double rMin = std::numeric_limits<double>::max();
+  double rMax = 0.;
+  double zMin = std::numeric_limits<double>::max();
+  double zMax = std::numeric_limits<double>::lowest();
+  for (int i = 0; i < tgAssembly.GetNdaughters(); ++i) {
+    const TGeoNode* daughter = tgAssembly.GetNode(i);
+    const TGeoVolume& daughterVolume = *daughter->GetVolume();
+    TGeoHMatrix daughterMatrix(tgMatrix);
+    daughterMatrix.Multiply(daughter->GetMatrix());
+    const auto volume =
+        daughterVolume.IsAssembly()
+            ? enclosingCylinderVolume(daughterVolume, daughterMatrix, scalor)
+            : cylinderVolume(*daughterVolume.GetShape(), daughterMatrix,
+                             scalor);
+    if (!volume.has_value()) {
+      return std::nullopt;
+    }
+    const Acts::Transform3& transform = volume->localToGlobalTransform(gctx);
+    const Acts::Vector3 center = transform.translation();
+    const bool onAxis =
+        std::abs(std::abs(transform.rotation()(2, 2)) - 1.) <=
+            Acts::s_onSurfaceTolerance &&
+        std::hypot(center.x(), center.y()) <= Acts::s_onSurfaceTolerance;
+    const auto* bounds = dynamic_cast<const Acts::CylinderVolumeBounds*>(
+        &volume->volumeBounds());
+    if (!onAxis || bounds == nullptr) {
+      return std::nullopt;
+    }
+    const double halfZ = bounds->get(Acts::CylinderVolumeBounds::eHalfLengthZ);
+    rMin = std::min(rMin, bounds->get(Acts::CylinderVolumeBounds::eMinR));
+    rMax = std::max(rMax, bounds->get(Acts::CylinderVolumeBounds::eMaxR));
+    zMin = std::min(zMin, center.z() - halfZ);
+    zMax = std::max(zMax, center.z() + halfZ);
+  }
+  return Acts::Volume(
+      Acts::Transform3{Acts::Translation3(0., 0., 0.5 * (zMin + zMax))},
+      std::make_shared<Acts::CylinderVolumeBounds>(rMin, rMax,
+                                                   0.5 * (zMax - zMin)));
 }

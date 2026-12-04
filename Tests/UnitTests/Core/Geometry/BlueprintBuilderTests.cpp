@@ -13,6 +13,7 @@
 #include "Acts/Geometry/BlueprintOptions.hpp"
 #include "Acts/Geometry/ContainerBlueprintNode.hpp"
 #include "Acts/Geometry/CylinderVolumeBounds.hpp"
+#include "Acts/Geometry/Extent.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/LayerBlueprintNode.hpp"
 #include "Acts/Geometry/StaticBlueprintNode.hpp"
@@ -23,6 +24,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -225,6 +227,40 @@ BOOST_AUTO_TEST_CASE(PassiveElement) {
   // An explicit name overrides the element's own name.
   auto named = builder.makePassiveElement(100, "Support");
   BOOST_CHECK_EQUAL(named->name(), "Support");
+}
+
+BOOST_AUTO_TEST_CASE(PassiveElementEnvelope) {
+  BlueprintBuilder<PassiveStubBackend> builder{PassiveStubBackend::Config{}};
+  auto gctx = GeometryContext::dangerouslyDefaultConstruct();
+
+  // The stub volume is r = [100, 101], z = [90, 110]. Grow it by 1 inwards and
+  // 2 outwards in r, cut 3 at the negative z end and grow it by 4 at the
+  // positive one.
+  const auto envelope = ExtentEnvelope{}
+                            .set(AxisDirection::AxisR, {1., 2.})
+                            .set(AxisDirection::AxisZ, {-3., 4.});
+  auto node = builder.makePassiveElement(100, "", envelope);
+  BOOST_CHECK_EQUAL(node->name(), "passive100");
+  const Volume& volume = node->build(BlueprintOptions{}, gctx);
+  const auto* bounds =
+      dynamic_cast<const CylinderVolumeBounds*>(&volume.volumeBounds());
+  BOOST_REQUIRE(bounds != nullptr);
+  BOOST_CHECK_EQUAL(bounds->get(CylinderVolumeBounds::eMinR), 99.);
+  BOOST_CHECK_EQUAL(bounds->get(CylinderVolumeBounds::eMaxR), 103.);
+  // z = [93, 114]
+  BOOST_CHECK_EQUAL(bounds->get(CylinderVolumeBounds::eHalfLengthZ), 10.5);
+  BOOST_CHECK_EQUAL(volume.localToGlobalTransform(gctx).translation().z(),
+                    103.5);
+
+  // An envelope that leaves nothing of the volume is rejected.
+  BOOST_CHECK_THROW(
+      builder.makePassiveElement(
+          100, "", ExtentEnvelope{}.set(AxisDirection::AxisZ, {-10., -10.})),
+      std::invalid_argument);
+  BOOST_CHECK_THROW(
+      builder.makePassiveElement(
+          100, "", ExtentEnvelope{}.set(AxisDirection::AxisR, {101., 0.})),
+      std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

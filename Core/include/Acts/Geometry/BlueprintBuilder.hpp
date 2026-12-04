@@ -1194,9 +1194,21 @@ class BlueprintBuilder {
   /// @param volumeName Name of the created volume. Defaults to the element's
   ///                   own name; pass an explicit, unique name if the
   ///                   element's name is shared by several instances.
+  /// @param envelope   Envelope applied in r and z to the volume reported by
+  ///                   the backend, which has to be cylindrical and aligned
+  ///                   with the z axis unless the envelope is zero. Negative
+  ///                   values cut the volume, e.g. where the element reaches
+  ///                   into a neighbouring volume. Other axes are ignored.
+  ///                   With a non-zero envelope the volume becomes a full,
+  ///                   unrotated cylinder (passive volumes of the DD4hep and
+  ///                   TGeo backends are full cylinders anyway).
   /// @return Shared pointer to the created @ref StaticBlueprintNode.
+  /// @throws std::invalid_argument if a non-zero envelope is given for a
+  ///         volume that is not cylindrical or not aligned with the z axis,
+  ///         or if the envelope leaves nothing of the volume
   std::shared_ptr<StaticBlueprintNode> makePassiveElement(
-      const Element& element, const std::string& volumeName = "") const
+      const Element& element, const std::string& volumeName = "",
+      const ExtentEnvelope& envelope = ExtentEnvelope::Zero()) const
     requires(detail::HasPassiveVolume<Backend>);
 
   /// @brief Create a static blueprint node for a synthetic
