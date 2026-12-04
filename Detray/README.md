@@ -66,7 +66,7 @@ The following cmake options are available and can also be specified explicitly f
 | DETRAY_GENERATE_PYTHON_STUBS  | Generate Python stub files for Python bindings | OFF |
 | DETRAY_CUSTOM_SCALARTYPE | Floating point precision | float |
 | DETRAY_GENERATE_METADATA | Deprecated: The shipped metadata headers are always generated. Add external metadata configurations to DETRAY_SUPPORTED_DETECTORS instead | empty |
-| DETRAY_SUPPORTED_DETECTORS | Detector types to build (separated by semicolon): shipped detectors as `<name>_detector` (`default`, `odd`, `telescope`, `toy`, `wire_chamber`) or metadata configurations of external detectors as `/path/to/<name>_detector.py:configure`. The tests and tools add all shipped detectors | default_detector |
+| DETRAY_SUPPORTED_DETECTORS | Detector types to build (separated by semicolon): shipped detectors as `<name>_detector` (`odd`, `toy`, `telescope`, `wire_chamber`, `default`) or metadata configurations of external detectors as `/path/to/<name>_detector.py:configure`. The tests and tools add all shipped detectors | default_detector |
 | DETRAY_EIGEN_PLUGIN | Build Eigen math plugin | OFF |
 | DETRAY_FASTOR_PLUGIN | Build Fastor math plugin | OFF |
 | DETRAY_SMATRIX_PLUGIN | Build ROOT/SMatrix math plugin | OFF |
