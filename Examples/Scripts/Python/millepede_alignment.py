@@ -310,7 +310,7 @@ def main():
         res_MillepedeII,
         injectionForPlots,
         fixLayers,
-        xLim=(-0.2, 0.2),
+        xLim=(-200, 200),
         extraText=[
             f"ACTS Telescope detector,  {args.events} tracks",
             "Alignment with three fixed layers",

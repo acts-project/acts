@@ -462,7 +462,7 @@ def main():
         res_MPII_constraints,
         constraints + constraintsStep1,
         injectionForPlots,
-        xLim=(-0.2, 0.2),
+        xLim=(-200, 200),
         fname="AlignmentWithConstraints",
         extraText=[
             f"ACTS Telescope detector, {args.events} tracks",
@@ -473,7 +473,7 @@ def main():
         res_MPII_softMode,
         constraintsStep1,
         injectionForPlots,
-        xLim=(-0.2, 0.2),
+        xLim=(-200, 200),
         fname="AlignmentWithSoftMode",
         extraText=[
             f"ACTS Telescope detector, {args.events} tracks",
