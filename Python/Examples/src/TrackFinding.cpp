@@ -92,13 +92,12 @@ void addTrackFinding(py::module& mex) {
                std::shared_ptr<Alg::TrackFinderFunction>>(
         alg, "TrackFinderFunction");
 
-    py::class_<ActsExamples::TrackStateSelectionCuts>(mex,
-                                                      "TrackStateSelectionCuts")
+    py::class_<Acts::CkfTrackStateSelectionCuts>(mex, "TrackStateSelectionCuts")
         .def(py::init<>())
         .def(py::init([](double chi2CutOffMeasurement, double chi2CutOffOutlier,
                          std::size_t maxBranchesPerSurface,
                          bool chi2CutPerDimension) {
-               return ActsExamples::TrackStateSelectionCuts{
+               return Acts::CkfTrackStateSelectionCuts{
                    chi2CutOffMeasurement, chi2CutOffOutlier,
                    maxBranchesPerSurface, chi2CutPerDimension};
              }),
@@ -106,18 +105,14 @@ void addTrackFinding(py::module& mex) {
              py::arg("chi2CutOffOutlier") = 25.,
              py::arg("maxBranchesPerSurface") = 1,
              py::arg("chi2CutPerDimension") = false)
-        .def_readwrite(
-            "chi2CutOffMeasurement",
-            &ActsExamples::TrackStateSelectionCuts::chi2CutOffMeasurement)
-        .def_readwrite(
-            "chi2CutOffOutlier",
-            &ActsExamples::TrackStateSelectionCuts::chi2CutOffOutlier)
-        .def_readwrite(
-            "maxBranchesPerSurface",
-            &ActsExamples::TrackStateSelectionCuts::maxBranchesPerSurface)
-        .def_readwrite(
-            "chi2CutPerDimension",
-            &ActsExamples::TrackStateSelectionCuts::chi2CutPerDimension);
+        .def_readwrite("chi2CutOffMeasurement",
+                       &Acts::CkfTrackStateSelectionCuts::chi2CutOffMeasurement)
+        .def_readwrite("chi2CutOffOutlier",
+                       &Acts::CkfTrackStateSelectionCuts::chi2CutOffOutlier)
+        .def_readwrite("maxBranchesPerSurface",
+                       &Acts::CkfTrackStateSelectionCuts::maxBranchesPerSurface)
+        .def_readwrite("chi2CutPerDimension",
+                       &Acts::CkfTrackStateSelectionCuts::chi2CutPerDimension);
 
     ACTS_PYTHON_STRUCT(
         c, inputMeasurements, inputInitialTrackParameters, inputSeeds,

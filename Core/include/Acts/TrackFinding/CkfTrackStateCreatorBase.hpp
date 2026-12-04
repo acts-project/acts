@@ -16,11 +16,15 @@
 #include "Acts/EventData/Types.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Surfaces/Surface.hpp"
+#include "Acts/TrackFinding/CombinatorialKalmanFilterError.hpp"
 #include "Acts/TrackFinding/CombinatorialKalmanFilterExtensions.hpp"
+#include "Acts/TrackFinding/MeasurementSelector.hpp"
 #include "Acts/Utilities/CalibrationContext.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <concepts>
@@ -214,15 +218,32 @@ struct CkfTrackStateCandidate {
   bool isOutlier{false};
 };
 
+/// Cuts applied when extending a track onto a surface.
+struct CkfTrackStateSelectionCuts {
+  /// Maximum local chi2 contribution to accept a measurement
+  double chi2CutOffMeasurement = 15;
+  /// Maximum local chi2 contribution to accept an outlier. Below the
+  /// measurement cut this has no effect, since a compatible measurement is
+  /// always preferred over an outlier.
+  double chi2CutOffOutlier = 25;
+  /// Maximum number of branches created on a single surface
+  std::size_t maxBranchesPerSurface = 1;
+  /// If true, the chi2 cuts are the cuts for one-dimensional measurements. A
+  /// measurement of dimension D uses the chi2 value with the same p-value for D
+  /// degrees of freedom, see @ref MeasurementSelectorCuts.
+  bool chi2CutPerDimension = false;
+};
+
 /// CRTP base for the creation of track states in the combinatorial Kalman
 /// filter.
 ///
-/// The derived class selects on whatever it calls a measurement, and only the
-/// selected ones are materialized as track states, so measurements never have
-/// to pass through the track EDM just to be selected on.
+/// The selection runs on whatever the derived class calls a measurement, and
+/// only the selected ones are materialized as track states, so measurements
+/// never have to pass through the track EDM just to be selected on.
 ///
-/// This class only provides the mechanism, i.e. correctly populating the track
-/// EDM. The derived class has to provide
+/// The default selection cuts on the local chi2 with respect to the predicted
+/// parameters, see @ref CkfTrackStateSelectionCuts. The derived class has to
+/// provide
 /// - `measurementRange(state)`: the measurements associated to
 ///   `state.surface()`
 /// - `sourceLink(state, measurement)`: the uncalibrated source link
@@ -234,7 +255,7 @@ struct CkfTrackStateCandidate {
 /// @note This is expected to be connected to
 ///       @ref CombinatorialKalmanFilterExtensions::createTrackStates.
 /// @note The API is not stable yet and is expected to grow further
-///       customization points, in particular for hole creation.
+///       customization points.
 ///
 /// @tparam derived_t the concrete creator, see CRTP
 /// @tparam track_container_t the track container used by the track finder
@@ -266,6 +287,23 @@ class CkfTrackStateCreatorBase {
   using Arguments =
       CkfTypes::TrackStateCreatorArguments<TrackStateContainerBackend>;
 
+  /// Construct with the default selection cuts
+  CkfTrackStateCreatorBase() { setCuts({}); }
+
+  /// Set the cuts of the default selection
+  /// @param cuts the selection cuts
+  void setCuts(const CkfTrackStateSelectionCuts& cuts) {
+    m_cuts = cuts;
+    m_chi2CutMeasurement = detail::chi2CutPerDimension(
+        cuts.chi2CutOffMeasurement, cuts.chi2CutPerDimension);
+    m_chi2CutOutlier = detail::chi2CutPerDimension(cuts.chi2CutOffOutlier,
+                                                   cuts.chi2CutPerDimension);
+  }
+
+  /// The cuts of the default selection
+  /// @return the selection cuts
+  const CkfTrackStateSelectionCuts& cuts() const { return m_cuts; }
+
   /// Extend the trajectory onto the surface of the predicted state.
   ///
   /// This is the function to connect to
@@ -278,12 +316,11 @@ class CkfTrackStateCreatorBase {
   /// @return the indices of the newly created track states, in the order the
   ///         selection produced them, or an error. An empty list means that no
   ///         compatible measurement was found and the caller is expected to
-  ///         create a hole.
+  ///         create a hole. If no measurement is expected either, the error is
+  ///         @ref CombinatorialKalmanFilterError::NoMeasurementExpected.
   TrackStatesResult createTrackStates(const Arguments& args,
                                       const Logger& logger) const {
     State state(args, logger);
-
-    CkfTypes::BranchVector<TrackIndexType> trackStates;
 
     auto range = derived().measurementRange(state);
     // Bail out before the selection is consulted, so that an ordinary surface
@@ -291,7 +328,7 @@ class CkfTrackStateCreatorBase {
     if (std::ranges::empty(range)) {
       ACTS_VERBOSE("No measurements on surface "
                    << state.surface().geometryId());
-      return trackStates;
+      return noTrackStates(state);
     }
 
     using Measurement = std::ranges::range_value_t<decltype(range)>;
@@ -302,7 +339,11 @@ class CkfTrackStateCreatorBase {
         !selection.ok()) {
       return selection.error();
     }
+    if (candidates.empty()) {
+      return noTrackStates(state);
+    }
 
+    CkfTypes::BranchVector<TrackIndexType> trackStates;
     trackStates.reserve(candidates.size());
     for (const CkfTrackStateCandidate<Measurement>& candidate : candidates) {
       trackStates.push_back(derived().createTrackState(state, candidate));
@@ -310,17 +351,81 @@ class CkfTrackStateCreatorBase {
     return trackStates;
   }
 
+  /// Whether a measurement is expected on this surface if the selection keeps
+  /// none, e.g. false for a dead module or a prediction outside of the active
+  /// area.
+  ///
+  /// @param state the state of the current surface
+  ///
+  /// @return true, i.e. a missing measurement is a hole
+  bool isMeasurementExpected(const State& state) const {
+    static_cast<void>(state);
+
+    return true;
+  }
+
+  /// Whether @ref preselectMeasurement should be consulted on this surface.
+  ///
+  /// @param state the state of the current surface
+  ///
+  /// @return false, i.e. no preselection
+  bool hasMeasurementPreselection(const State& state) const {
+    static_cast<void>(state);
+
+    return false;
+  }
+
+  /// Cheap filter applied before any measurement is calibrated.
+  ///
+  /// @note If this rejects every measurement on the surface it is ignored and
+  ///       all measurements are considered.
+  ///
+  /// @tparam measurement_t whatever the creator calls a measurement
+  ///
+  /// @param state the state of the current surface
+  /// @param measurement the measurement to check
+  ///
+  /// @return true, i.e. accept everything
+  template <typename measurement_t>
+  bool preselectMeasurement(const State& state,
+                            const measurement_t& measurement) const {
+    static_cast<void>(state);
+    static_cast<void>(measurement);
+
+    return true;
+  }
+
+  /// The calibrated measurement the selection computes the chi2 from.
+  ///
+  /// Override this to select on something else than the final calibration,
+  /// e.g. because that is too expensive to run on every measurement, or to
+  /// select with an inflated covariance. The track state is always filled from
+  /// `calibrate`.
+  ///
+  /// @tparam measurement_t whatever the creator calls a measurement
+  ///
+  /// @param state the state of the current surface
+  /// @param measurement the measurement to calibrate
+  ///
+  /// @return the result of `calibrate`
+  template <typename measurement_t>
+  decltype(auto) calibrateForSelection(const State& state,
+                                       const measurement_t& measurement) const {
+    return derived().calibrate(state, measurement);
+  }
+
   /// Pick the measurements which are to become track states on this surface.
   ///
   /// This is the main customization point. Implementations append to
   /// @p candidates in the order the track states are to be created in, which
   /// for the combinatorial Kalman filter should be the most compatible one
-  /// first. An empty result means that the caller creates a hole.
+  /// first. An empty result means that no track state is created.
   ///
-  /// The default selects the measurement with the smallest chi2, without a
-  /// cut, as a measurement and not as an outlier. This is the default of
-  /// @ref MeasurementSelector. A measurement with a non-finite chi2 is never
-  /// selected, so if all of them have one, the caller creates a hole.
+  /// The default selects the measurements which satisfy the chi2 measurement
+  /// cut, up to the maximum number of branches. If there are none, the best one
+  /// is selected as an outlier if it satisfies the outlier cut. Measurements
+  /// and outliers are never mixed. A measurement with a non-finite chi2 is
+  /// never selected.
   ///
   /// @note This is only called when the surface has measurements.
   ///
@@ -331,22 +436,97 @@ class CkfTrackStateCreatorBase {
   /// @param range the measurements on the current surface
   /// @param candidates the buffer to append the selected measurements to
   ///
-  /// @return always success
+  /// @return success, or an error if the cuts allow no branch at all
   template <typename range_t, typename candidates_t>
   Result<void> selectMeasurements(const State& state, range_t&& range,
                                   candidates_t& candidates) const {
-    double minChi2 = std::numeric_limits<double>::infinity();
-    for (const auto& measurement : range) {
-      const double chi2 = derived().calculatePredictedChi2(
-          state, derived().calibrate(state, measurement));
-      // check finiteness first, because a comparison with NaN raises an FPE
-      if (!std::isfinite(chi2) || chi2 >= minChi2) {
+    const Logger& logger = state.logger;
+
+    if (m_cuts.maxBranchesPerSurface == 0ul) {
+      return CombinatorialKalmanFilterError::MeasurementSelectionFailed;
+    }
+
+    if (derived().hasMeasurementPreselection(state)) {
+      for (const auto& measurement : range) {
+        if (derived().preselectMeasurement(state, measurement)) {
+          candidates.push_back({measurement, 0., false});
+        }
+      }
+    }
+    // If the preselection is inactive, or rejected every measurement on this
+    // surface, fall back to considering all of them.
+    if (candidates.empty()) {
+      for (const auto& measurement : range) {
+        candidates.push_back({measurement, 0., false});
+      }
+    }
+
+    // Compute the chi2 of every candidate and sort those which do not satisfy
+    // the chi2 cut to the back. When done `passedCandidates` is the number of
+    // candidates at the front which do satisfy it.
+    double minChi2 = std::numeric_limits<double>::max();
+    std::size_t minIndex = std::numeric_limits<std::size_t>::max();
+    std::size_t minSize = 0ul;
+    std::size_t passedCandidates = 0ul;
+    for (std::size_t i = 0ul; i < candidates.size(); ++i) {
+      const auto& calibrated =
+          derived().calibrateForSelection(state, candidates[i].measurement);
+      const std::size_t size = calibrated.size();
+      const double chi2 = derived().calculatePredictedChi2(state, calibrated);
+      candidates[i].chi2 = chi2;
+
+      // A diverging prediction can give a non-finite chi2. Every comparison
+      // with NaN is false, so such a candidate would pass the cut without
+      // becoming the minimum, and would break the sort below.
+      if (!std::isfinite(chi2)) {
+        ACTS_VERBOSE("Non-finite chi2 " << chi2
+                                        << ", rejecting measurement candidate");
         continue;
       }
-      minChi2 = chi2;
-      candidates.clear();
-      candidates.push_back({measurement, chi2, false});
+
+      if (chi2 < minChi2) {
+        minChi2 = chi2;
+        minIndex = i;
+        minSize = size;
+      }
+
+      if (chi2 >= m_chi2CutMeasurement[size]) {
+        continue;
+      }
+
+      if (passedCandidates != i) {
+        std::swap(candidates[passedCandidates], candidates[i]);
+      }
+      ++passedCandidates;
     }
+
+    if (passedCandidates == 0ul) {
+      // minIndex stays unset if every candidate is rejected above. It is valid
+      // otherwise, because no candidate was moved.
+      if (minIndex < candidates.size() && minChi2 < m_chi2CutOutlier[minSize]) {
+        ACTS_VERBOSE(
+            "No measurement candidate. Create an outlier measurement chi2="
+            << minChi2);
+        candidates[minIndex].isOutlier = true;
+        candidates.front() = candidates[minIndex];
+        candidates.erase(candidates.begin() + 1, candidates.end());
+      } else {
+        ACTS_VERBOSE("No measurement candidate. Create none chi2=" << minChi2);
+        candidates.clear();
+      }
+      return Result<void>::success();
+    }
+
+    std::sort(candidates.begin(), candidates.begin() + passedCandidates,
+              [](const auto& a, const auto& b) { return a.chi2 < b.chi2; });
+
+    ACTS_VERBOSE("Number of selected measurements: "
+                 << passedCandidates
+                 << ", max: " << m_cuts.maxBranchesPerSurface);
+
+    candidates.erase(candidates.begin() + std::min(m_cuts.maxBranchesPerSurface,
+                                                   passedCandidates),
+                     candidates.end());
     return Result<void>::success();
   }
 
@@ -389,9 +569,6 @@ class CkfTrackStateCreatorBase {
   }
 
   /// Write the calibrated measurement into a selected track state.
-  ///
-  /// Override this together with the selection to calibrate lazily, i.e. to
-  /// select on something cheaper than the full calibration.
   ///
   /// @tparam measurement_t whatever the creator calls a measurement
   ///
@@ -513,6 +690,22 @@ class CkfTrackStateCreatorBase {
                 .inverse() *
             residuals)
         .eval()(0, 0);
+  }
+
+ private:
+  /// Chi2 cut for each measurement dimension, index 0 is not used
+  using Chi2CutPerDimension = std::array<double, kMeasurementSizeMax + 1>;
+
+  CkfTrackStateSelectionCuts m_cuts;
+  Chi2CutPerDimension m_chi2CutMeasurement{};
+  Chi2CutPerDimension m_chi2CutOutlier{};
+
+  /// The result for a surface without a selected measurement.
+  TrackStatesResult noTrackStates(const State& state) const {
+    if (!derived().isMeasurementExpected(state)) {
+      return CombinatorialKalmanFilterError::NoMeasurementExpected;
+    }
+    return CkfTypes::BranchVector<TrackIndexType>{};
   }
 };
 

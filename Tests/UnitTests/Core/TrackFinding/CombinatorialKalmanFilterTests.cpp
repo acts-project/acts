@@ -288,8 +288,7 @@ static_assert(
     "The calibrated test source link should exercise the runtime "
     "dispatch on the measurement dimension");
 
-/// The same thing built on @ref CkfTrackStateCreatorBase, i.e. without pushing
-/// every measurement through the track EDM first.
+/// Creator for the test source links
 struct TestTrackStateCreator final
     : public CkfTrackStateCreatorBase<TestTrackStateCreator, TrackContainer> {
   using Base = CkfTrackStateCreatorBase<TestTrackStateCreator, TrackContainer>;
@@ -297,10 +296,14 @@ struct TestTrackStateCreator final
 
   const Fixture::TestSourceLinkContainer* container = nullptr;
 
-  /// Cuts the selection below applies
-  std::size_t numMeasurements = 1;
-  double chi2Measurement = std::numeric_limits<double>::max();
-  double chi2Outlier = std::numeric_limits<double>::max();
+  TestTrackStateCreator() { setNumMeasurements(1); }
+
+  /// Select the best measurements without a chi2 cut
+  void setNumMeasurements(std::size_t numMeasurements) {
+    setCuts({.chi2CutOffMeasurement = std::numeric_limits<double>::max(),
+             .chi2CutOffOutlier = std::numeric_limits<double>::max(),
+             .maxBranchesPerSurface = numMeasurements});
+  }
 
   auto measurementRange(const State& state) const {
     assert(container != nullptr);
@@ -316,49 +319,6 @@ struct TestTrackStateCreator final
   CalibratedTestSourceLink calibrate(const State& /*state*/,
                                      const TestSourceLink& measurement) const {
     return CalibratedTestSourceLink{measurement};
-  }
-
-  /// Same policy as the legacy creator, but selecting on the measurements
-  /// directly instead of on temporary track states.
-  template <typename range_t, typename candidates_t>
-  Result<void> selectMeasurements(const State& state, range_t&& range,
-                                  candidates_t& candidates) const {
-    for (const TestSourceLink& measurement : range) {
-      candidates.push_back(
-          {measurement,
-           calculatePredictedChi2(state, calibrate(state, measurement)),
-           false});
-    }
-
-    const auto best = std::ranges::min_element(
-        candidates, {}, [](const auto& candidate) { return candidate.chi2; });
-    if (best == candidates.end()) {
-      return Result<void>::success();
-    }
-
-    const bool isOutlier = best->chi2 >= chi2Measurement;
-    if (isOutlier && best->chi2 >= chi2Outlier) {
-      candidates.clear();
-      return Result<void>::success();
-    }
-    if (isOutlier || numMeasurements == 1) {
-      const auto selected = *best;
-      candidates.clear();
-      candidates.push_back({selected.measurement, selected.chi2, isOutlier});
-      return Result<void>::success();
-    }
-
-    candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
-                                    [this](const auto& candidate) {
-                                      return candidate.chi2 >= chi2Measurement;
-                                    }),
-                     candidates.end());
-    std::ranges::sort(candidates, {},
-                      [](const auto& candidate) { return candidate.chi2; });
-    candidates.erase(
-        candidates.begin() + std::min(numMeasurements, candidates.size()),
-        candidates.end());
-    return Result<void>::success();
   }
 };
 
@@ -439,7 +399,7 @@ BOOST_AUTO_TEST_CASE(PathLengthGrowsAfterBranchSwitch) {
 
   TestTrackStateCreator trackStateCreator;
   trackStateCreator.container = &f.sourceLinks;
-  trackStateCreator.numMeasurements = 2;
+  trackStateCreator.setNumMeasurements(2);
 
   options.extensions.createTrackStates
       .template connect<&TestTrackStateCreator::createTrackStates>(

@@ -20,7 +20,6 @@
 #include "ActsExamples/EventData/Trajectories.hpp"
 #include "ActsExamples/Framework/IAlgorithm.hpp"
 #include "ActsExamples/Framework/WhiteBoard.hpp"
-#include "ActsExamples/TrackFinding/Chi2CkfTrackStateCreatorBase.hpp"
 #include "ActsExamples/TrackFinding/TrackFindingAlgorithm.hpp"
 
 #include <string>
@@ -50,7 +49,7 @@ class TrackFindingFromProtoTracksAlgorithm final : public IAlgorithm {
     std::string outputTracks;
 
     /// Cuts applied when extending a track onto a surface
-    TrackStateSelectionCuts trackStateSelection;
+    Acts::CkfTrackStateSelectionCuts trackStateSelection;
 
     /// CKF function
     std::shared_ptr<TrackFindingAlgorithm::TrackFinderFunction> findTracks;

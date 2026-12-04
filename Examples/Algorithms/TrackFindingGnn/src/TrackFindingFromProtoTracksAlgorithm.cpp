@@ -9,11 +9,11 @@
 #include "ActsExamples/TrackFindingGnn/TrackFindingFromProtoTracksAlgorithm.hpp"
 
 #include "Acts/EventData/ProxyAccessor.hpp"
+#include "Acts/TrackFinding/CkfTrackStateCreatorBase.hpp"
 #include "ActsExamples/EventData/GeometryContainers.hpp"
 #include "ActsExamples/EventData/IndexSourceLink.hpp"
 #include "ActsExamples/EventData/Measurement.hpp"
 #include "ActsExamples/Framework/AlgorithmContext.hpp"
-#include "ActsExamples/TrackFinding/Chi2CkfTrackStateCreatorBase.hpp"
 
 #include <algorithm>
 #include <ranges>
@@ -31,8 +31,8 @@ using namespace ActsExamples;
 /// falling back to all measurements on surfaces the proto track does not
 /// touch.
 class CustomTrackStateCreator final
-    : public ActsExamples::Chi2CkfTrackStateCreatorBase<
-          CustomTrackStateCreator> {
+    : public Acts::CkfTrackStateCreatorBase<CustomTrackStateCreator,
+                                            ActsExamples::TrackContainer> {
  public:
   using Container = GeometryIdMultiset<IndexSourceLink>;
 
@@ -59,6 +59,11 @@ class CustomTrackStateCreator final
                            << " source-links from collection on "
                            << state.surface().geometryId());
     return std::ranges::subrange(begin, end);
+  }
+
+  Acts::SourceLink sourceLink(const State& /*state*/,
+                              const IndexSourceLink& measurement) const {
+    return Acts::SourceLink{measurement};
   }
 
   ConstVariableBoundMeasurementProxy calibrate(

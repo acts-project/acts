@@ -26,6 +26,7 @@
 #include "Acts/Propagator/SympyStepper.hpp"
 #include "Acts/Surfaces/PerigeeSurface.hpp"
 #include "Acts/Surfaces/Surface.hpp"
+#include "Acts/TrackFinding/CkfTrackStateCreatorBase.hpp"
 #include "Acts/TrackFinding/SeedDeduplicator.hpp"
 #include "Acts/TrackFitting/BetheHeitlerApprox.hpp"
 #include "Acts/TrackFitting/GainMatrixUpdater.hpp"
@@ -39,7 +40,6 @@
 #include "ActsExamples/EventData/Track.hpp"
 #include "ActsExamples/Framework/AlgorithmContext.hpp"
 #include "ActsExamples/Framework/ProcessCode.hpp"
-#include "ActsExamples/TrackFinding/Chi2CkfTrackStateCreatorBase.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -59,7 +59,8 @@ namespace {
 /// Creates track states for the measurements on a surface, restricted to the
 /// current seed when `stayOnSeed` is set.
 class CustomTrackStateCreator final
-    : public Chi2CkfTrackStateCreatorBase<CustomTrackStateCreator> {
+    : public Acts::CkfTrackStateCreatorBase<CustomTrackStateCreator,
+                                            TrackContainer> {
  public:
   const MeasurementSubset* measurements = nullptr;
 
@@ -82,6 +83,11 @@ class CustomTrackStateCreator final
     auto [begin, end] = measurements->orderedIndices().equal_range(
         state.surface().geometryId());
     return std::ranges::subrange(begin, end);
+  }
+
+  Acts::SourceLink sourceLink(const State& /*state*/,
+                              const IndexSourceLink& measurement) const {
+    return Acts::SourceLink{measurement};
   }
 
   ConstVariableBoundMeasurementProxy calibrate(

@@ -11,6 +11,7 @@
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Definitions/TrackParametrization.hpp"
 #include "Acts/EventData/BoundTrackParameters.hpp"
+#include "Acts/EventData/SourceLink.hpp"
 #include "Acts/EventData/TrackContainer.hpp"
 #include "Acts/EventData/VectorMultiTrajectory.hpp"
 #include "Acts/EventData/VectorTrackContainer.hpp"
@@ -20,6 +21,8 @@
 #include "Acts/Surfaces/Surface.hpp"
 #include "Acts/TrackFinding/CkfTrackStateCreatorBase.hpp"
 #include "Acts/TrackFinding/CombinatorialKalmanFilterError.hpp"
+#include "Acts/TrackFinding/MeasurementSelector.hpp"
+#include "Acts/TrackFinding/TrackStateCreator.hpp"
 #include "Acts/Utilities/CalibrationContext.hpp"
 #include "Acts/Utilities/Holders.hpp"
 #include "Acts/Utilities/Logger.hpp"
@@ -27,10 +30,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
 #include <ranges>
+#include <span>
+#include <utility>
 #include <vector>
 
 using namespace Acts;
@@ -79,12 +85,11 @@ struct TestCreator final
   /// Only measurements with these ids pass the preselection
   std::vector<std::size_t> preselected;
 
-  /// Cuts the selection below applies
-  std::size_t numMeasurements = 1;
-  double chi2Measurement = std::numeric_limits<double>::max();
-  double chi2Outlier = std::numeric_limits<double>::max();
   /// If set, the selection fails with this error
   std::optional<CombinatorialKalmanFilterError> selectionError;
+  /// If set, the selection uses this variance instead of the calibrated one
+  std::optional<double> selectionVariance;
+  bool measurementExpected = true;
 
   mutable std::size_t nSelectMeasurements{0};
   /// Ids of the measurements which were calibrated, in order. Note that a
@@ -119,9 +124,19 @@ struct TestCreator final
         {static_cast<std::uint8_t>(eBoundLoc0)}};
   }
 
-  /// The chi2 policy the shipped creators use: nothing below the measurement
-  /// cut means a single outlier if it is below the outlier cut, otherwise
-  /// nothing at all; measurements and outliers are never mixed.
+  CalibratedTestMeasurement calibrateForSelection(
+      const State& state, const TestMeasurement& measurement) const {
+    CalibratedTestMeasurement result = calibrate(state, measurement);
+    if (selectionVariance.has_value()) {
+      result.cov(0, 0) = *selectionVariance;
+    }
+    return result;
+  }
+
+  bool isMeasurementExpected(const State& /*state*/) const {
+    return measurementExpected;
+  }
+
   template <typename range_t, typename candidates_t>
   Result<void> selectMeasurements(const State& state, range_t&& range,
                                   candidates_t& candidates) const {
@@ -130,79 +145,70 @@ struct TestCreator final
     if (selectionError.has_value()) {
       return *selectionError;
     }
-    if (numMeasurements == 0) {
-      return CombinatorialKalmanFilterError::MeasurementSelectionFailed;
-    }
-
-    if (hasMeasurementPreselection(state)) {
-      for (const TestMeasurement& measurement : range) {
-        if (preselectMeasurement(state, measurement)) {
-          candidates.push_back({measurement, 0., false});
-        }
-      }
-    }
-    if (candidates.empty()) {
-      for (const TestMeasurement& measurement : range) {
-        candidates.push_back({measurement, 0., false});
-      }
-    }
-
-    for (auto& candidate : candidates) {
-      candidate.chi2 = calculatePredictedChi2(
-          state, calibrate(state, candidate.measurement));
-    }
-
-    const auto best = std::ranges::min_element(
-        candidates, {}, [](const auto& candidate) { return candidate.chi2; });
-    const bool isOutlier = best->chi2 >= chi2Measurement;
-    if (isOutlier) {
-      const auto selected = *best;
-      candidates.clear();
-      if (selected.chi2 < chi2Outlier) {
-        candidates.push_back({selected.measurement, selected.chi2, true});
-      }
-      return Result<void>::success();
-    }
-
-    candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
-                                    [this](const auto& candidate) {
-                                      return candidate.chi2 >= chi2Measurement;
-                                    }),
-                     candidates.end());
-    std::ranges::sort(candidates, {},
-                      [](const auto& candidate) { return candidate.chi2; });
-    candidates.erase(
-        candidates.begin() + std::min(numMeasurements, candidates.size()),
-        candidates.end());
-    return Result<void>::success();
+    return Base::selectMeasurements(state, range, candidates);
   }
 };
 
-/// Creator with only the required customization points, so it uses the
-/// default selection of the base.
-struct DefaultSelectionCreator final
-    : public CkfTrackStateCreatorBase<DefaultSelectionCreator, TrackContainer> {
-  using Base =
-      CkfTrackStateCreatorBase<DefaultSelectionCreator, TrackContainer>;
-  using State = typename Base::State;
+/// A calibrated measurement of dimension 1 or 2 with unit covariance
+struct MixedMeasurement {
+  std::size_t dimension{};
+  std::array<double, 2> values{};
+  std::array<double, 4> variances{1., 0., 0., 1.};
+  std::array<std::uint8_t, 2> indices{eBoundLoc0, eBoundLoc1};
 
-  std::vector<TestMeasurement> measurements;
+  std::size_t size() const { return dimension; }
+  std::span<const std::uint8_t> subspaceIndices() const {
+    return {indices.data(), dimension};
+  }
+  Eigen::Map<const Eigen::VectorXd> parameters() const {
+    return {values.data(), static_cast<Eigen::Index>(dimension)};
+  }
+  Eigen::Map<const Eigen::MatrixXd> covariance() const {
+    return {variances.data(), static_cast<Eigen::Index>(dimension),
+            static_cast<Eigen::Index>(dimension)};
+  }
+};
+
+/// Creator for measurements of different dimension on the same surface
+struct MixedCreator final
+    : public CkfTrackStateCreatorBase<MixedCreator, TrackContainer> {
+  std::vector<MixedMeasurement> measurements;
 
   auto measurementRange(const State& /*state*/) const {
     return std::ranges::subrange(measurements.begin(), measurements.end());
   }
-
   SourceLink sourceLink(const State& /*state*/,
-                        const TestMeasurement& measurement) const {
-    return SourceLink{measurement.id};
+                        const MixedMeasurement& measurement) const {
+    return SourceLink{measurement.dimension};
+  }
+  MixedMeasurement calibrate(const State& /*state*/,
+                             const MixedMeasurement& measurement) const {
+    return measurement;
+  }
+};
+
+/// @ref TestMeasurement as the legacy @ref TrackStateCreator sees it, i.e.
+/// through source links and a calibrator which fills the track state.
+struct LegacyInput {
+  std::vector<SourceLink> sourceLinks;
+
+  std::pair<std::vector<SourceLink>::const_iterator,
+            std::vector<SourceLink>::const_iterator>
+  range(const Surface& /*surface*/) const {
+    return {sourceLinks.begin(), sourceLinks.end()};
   }
 
-  CalibratedTestMeasurement calibrate(
-      const State& /*state*/, const TestMeasurement& measurement) const {
-    return CalibratedTestMeasurement{
+  static void calibrate(const GeometryContext& /*gctx*/,
+                        const CalibrationContext& /*cctx*/,
+                        const SourceLink& sourceLink,
+                        VectorMultiTrajectory::TrackStateProxy trackState) {
+    const auto& measurement = sourceLink.get<TestMeasurement>();
+    trackState.allocateCalibrated(
         Vector<1>{measurement.value},
-        SquareMatrix<1>{SquareMatrix<1>::Constant(measurement.variance)},
-        {static_cast<std::uint8_t>(eBoundLoc0)}};
+        SquareMatrix<1>{SquareMatrix<1>::Constant(measurement.variance)});
+    trackState.setProjectorSubspaceIndices(
+        std::array<std::uint8_t, 1>{eBoundLoc0});
+    trackState.setUncalibratedSourceLink(SourceLink{measurement.id});
   }
 };
 
@@ -228,12 +234,10 @@ struct Fixture {
 
   void setCuts(std::size_t numMeasurements, double chi2Measurement,
                double chi2Outlier) {
-    creator.numMeasurements = numMeasurements;
-    creator.chi2Measurement = chi2Measurement;
-    creator.chi2Outlier = chi2Outlier;
+    creator.setCuts({.chi2CutOffMeasurement = chi2Measurement,
+                     .chi2CutOffOutlier = chi2Outlier,
+                     .maxBranchesPerSurface = numMeasurements});
   }
-
-  DefaultSelectionCreator defaultCreator;
 
   CkfTypes::TrackStateCreatorArguments<
       TrackContainer::TrackStateContainerBackend>
@@ -245,10 +249,6 @@ struct Fixture {
             .trajectory = trajectory};
   }
 
-  Result<CkfTypes::BranchVector<TrackIndexType>> runDefault() {
-    return defaultCreator.createTrackStates(arguments(), *logger);
-  }
-
   Result<CkfTypes::BranchVector<TrackIndexType>> run() {
     return creator.createTrackStates(arguments(), *logger);
   }
@@ -258,9 +258,8 @@ struct Fixture {
 
 BOOST_AUTO_TEST_SUITE(TrackFindingSuite)
 
-/// A surface without measurements must not even resolve the cuts. Otherwise
-/// surfaces which are not covered by the selector configuration would turn
-/// into hard errors instead of holes.
+/// A surface without measurements must not even run the selection.
+/// Otherwise an ordinary hole could turn into a selection error.
 BOOST_AUTO_TEST_CASE(NoMeasurementsCreatesNothing) {
   Fixture f;
   f.setCuts(1u, 10., 100.);
@@ -273,64 +272,154 @@ BOOST_AUTO_TEST_CASE(NoMeasurementsCreatesNothing) {
   BOOST_CHECK_EQUAL(f.creator.nSelectMeasurements, 0u);
 }
 
-/// Without its own selection, a creator takes the best measurement by chi2,
-/// without a cut, as a measurement.
-BOOST_AUTO_TEST_CASE(DefaultSelectionTakesBestMeasurement) {
+/// If no measurement is expected, a surface without a selected one must not
+/// count as a hole.
+BOOST_AUTO_TEST_CASE(NoMeasurementExpected) {
   Fixture f;
-  // chi2 = value^2 / 2 -> 50, 2, 8
-  f.defaultCreator.measurements = {{10., 1., 0u}, {-2., 1., 1u}, {4., 1., 2u}};
+  f.setCuts(1u, 5., 6.);
+  f.creator.measurementExpected = false;
 
-  auto result = f.runDefault();
+  // no measurement on the surface
+  auto result = f.run();
+  BOOST_REQUIRE(!result.ok());
+  BOOST_CHECK_EQUAL(result.error(),
+                    CombinatorialKalmanFilterError::NoMeasurementExpected);
+
+  // no compatible measurement
+  f.creator.measurements = {{4., 1., 0u}};
+  result = f.run();
+  BOOST_REQUIRE(!result.ok());
+  BOOST_CHECK_EQUAL(result.error(),
+                    CombinatorialKalmanFilterError::NoMeasurementExpected);
+
+  // a compatible measurement is used anyway
+  f.creator.measurements = {{1., 1., 0u}};
+  result = f.run();
+  BOOST_REQUIRE(result.ok());
+  BOOST_CHECK_EQUAL(result->size(), 1u);
+}
+
+/// A non-finite chi2 is never selected, neither as a measurement nor as an
+/// outlier, and does not get in the way of a finite one.
+BOOST_AUTO_TEST_CASE(NonFiniteChi2IsRejected) {
+  constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+
+  Fixture f;
+  f.setCuts(1u, 15., std::numeric_limits<double>::infinity());
+  f.creator.measurements = {{nan, 1., 0u}};
+  auto result = f.run();
+  BOOST_REQUIRE(result.ok());
+  BOOST_CHECK(result->empty());
+
+  // chi2 = 2 is a measurement, chi2 = 18 an outlier
+  f.setCuts(1u, 15., 25.);
+  for (const double value : {2., 6.}) {
+    f.creator.measurements = {{nan, 1., 0u}, {value, 1., 1u}};
+    result = f.run();
+    BOOST_REQUIRE(result.ok());
+    BOOST_REQUIRE_EQUAL(result->size(), 1u);
+    const auto trackState = f.trajectory.getTrackState(result->front());
+    BOOST_CHECK_EQUAL(trackState.typeFlags().isOutlier(), value == 6.);
+    BOOST_CHECK_CLOSE(trackState.chi2(), value * value / 2., 1e-9);
+  }
+}
+
+/// With a chi2 cut per dimension, the candidate which passes is not always the
+/// one with the smallest chi2.
+BOOST_AUTO_TEST_CASE(PassingCandidateIsNotTheOneWithMinimumChi2) {
+  Fixture f;
+  MixedCreator creator;
+  // the cut is 15 in 1D and about 18.3 in 2D
+  creator.setCuts({.chi2CutOffMeasurement = 15.,
+                   .chi2CutOffOutlier = 25.,
+                   .chi2CutPerDimension = true});
+
+  // chi2 = 17.5 in 2D passes, chi2 = 16 in 1D does not
+  const MixedMeasurement passing{2u, {std::sqrt(35.), 0.}};
+  const MixedMeasurement failing{1u, {std::sqrt(32.), 0.}};
+  for (const auto& measurements :
+       {std::vector{passing, failing}, std::vector{failing, passing}}) {
+    creator.measurements = measurements;
+    const auto result = creator.createTrackStates(f.arguments(), *f.logger);
+
+    BOOST_REQUIRE(result.ok());
+    BOOST_REQUIRE_EQUAL(result->size(), 1u);
+    const auto trackState = f.trajectory.getTrackState(result->front());
+    BOOST_CHECK(!trackState.typeFlags().isOutlier());
+    BOOST_CHECK_EQUAL(trackState.calibratedSize(), 2u);
+  }
+}
+
+/// The selection can use another calibration than the track state.
+BOOST_AUTO_TEST_CASE(SelectionUsesItsOwnCalibration) {
+  Fixture f;
+  // chi2 = 8 with the final calibration, 16 / 10 = 1.6 in the selection
+  f.creator.measurements = {{4., 1., 0u}};
+  f.creator.selectionVariance = 9.;
+  f.setCuts(1u, 5., 5.);
+
+  auto result = f.run();
 
   BOOST_REQUIRE(result.ok());
   BOOST_REQUIRE_EQUAL(result->size(), 1u);
-
   const auto trackState = f.trajectory.getTrackState(result->front());
-  BOOST_CHECK(trackState.typeFlags().isMeasurement());
   BOOST_CHECK(!trackState.typeFlags().isOutlier());
-  BOOST_CHECK_CLOSE(trackState.chi2(), 2., 1e-9);
-  BOOST_CHECK_EQUAL(trackState.getUncalibratedSourceLink().get<std::size_t>(),
-                    1u);
-  BOOST_CHECK_EQUAL(f.trajectory.size(), 1u);
+  BOOST_CHECK_EQUAL(trackState.effectiveCalibratedCovariance()(0, 0), 1.);
 }
 
-/// The default has no chi2 cut, so even a far measurement is selected.
-BOOST_AUTO_TEST_CASE(DefaultSelectionHasNoCut) {
-  Fixture f;
-  f.defaultCreator.measurements = {{1e3, 1., 0u}};
+/// The legacy creator with the @ref MeasurementSelector creates the same track
+/// states.
+BOOST_AUTO_TEST_CASE(SameTrackStatesAsLegacyCreator) {
+  const std::vector<std::vector<TestMeasurement>> surfaces = {
+      {},
+      // measurements only, more than allowed, and in a mixed order
+      {{3., 1., 0u}, {1., 2., 1u}, {2., 1., 2u}, {1.5, 1., 3u}},
+      // measurements next to incompatible ones
+      {{9., 1., 0u}, {1., 1., 1u}, {5., 1., 2u}},
+      // an outlier
+      {{8., 1., 0u}, {6., 1., 1u}},
+      // a hole
+      {{20., 1., 0u}, {30., 1., 1u}}};
 
-  auto result = f.runDefault();
+  for (const auto& measurements : surfaces) {
+    Fixture f;
+    f.setCuts(2u, 10., 50.);
+    f.creator.measurements = measurements;
 
-  BOOST_REQUIRE(result.ok());
-  BOOST_REQUIRE_EQUAL(result->size(), 1u);
-  BOOST_CHECK(
-      !f.trajectory.getTrackState(result->front()).typeFlags().isOutlier());
-}
+    LegacyInput input;
+    for (const TestMeasurement& measurement : measurements) {
+      input.sourceLinks.emplace_back(measurement);
+    }
+    const MeasurementSelector selector{
+        MeasurementSelectorCuts{.chi2CutOff = {10.},
+                                .numMeasurementsCutOff = {2u},
+                                .chi2CutOffOutlier = {50.}}};
+    TrackStateCreator<std::vector<SourceLink>::const_iterator, TrackContainer>
+        legacy;
+    legacy.sourceLinkAccessor.connect<&LegacyInput::range>(&input);
+    legacy.calibrator.connect<&LegacyInput::calibrate>();
+    legacy.measurementSelector
+        .connect<&MeasurementSelector::select<VectorMultiTrajectory>>(
+            &selector);
 
-/// A non-finite chi2 is never selected. If no chi2 is finite, the caller
-/// creates a hole.
-BOOST_AUTO_TEST_CASE(DefaultSelectionRejectsNonFiniteChi2) {
-  Fixture f;
-  const double nan = std::numeric_limits<double>::quiet_NaN();
-  f.defaultCreator.measurements = {{nan, 1., 0u}, {3., 1., 1u}};
+    const auto result = f.run();
+    const auto expected = legacy.createTrackStates(f.arguments(), *f.logger);
 
-  auto result = f.runDefault();
-
-  BOOST_REQUIRE(result.ok());
-  BOOST_REQUIRE_EQUAL(result->size(), 1u);
-  BOOST_CHECK_EQUAL(f.trajectory.getTrackState(result->front())
-                        .getUncalibratedSourceLink()
-                        .get<std::size_t>(),
-                    1u);
-
-  Fixture g;
-  g.defaultCreator.measurements = {{nan, 1., 0u}};
-
-  auto none = g.runDefault();
-
-  BOOST_REQUIRE(none.ok());
-  BOOST_CHECK(none->empty());
-  BOOST_CHECK_EQUAL(g.trajectory.size(), 0u);
+    BOOST_REQUIRE(result.ok());
+    BOOST_REQUIRE(expected.ok());
+    BOOST_REQUIRE_EQUAL(result->size(), expected->size());
+    for (std::size_t i = 0; i < result->size(); ++i) {
+      const auto a = f.trajectory.getTrackState(result->at(i));
+      const auto b = f.trajectory.getTrackState(expected->at(i));
+      BOOST_CHECK_EQUAL(a.getUncalibratedSourceLink().get<std::size_t>(),
+                        b.getUncalibratedSourceLink().get<std::size_t>());
+      BOOST_CHECK_EQUAL(a.typeFlags().isOutlier(), b.typeFlags().isOutlier());
+      BOOST_CHECK_EQUAL(a.chi2(), b.chi2());
+      BOOST_CHECK_EQUAL(a.pathLength(), b.pathLength());
+      BOOST_CHECK_EQUAL(a.predicted(), b.predicted());
+      BOOST_CHECK_EQUAL(a.effectiveCalibrated(), b.effectiveCalibrated());
+    }
+  }
 }
 
 /// A selection which cannot make up its mind must abort the track finding
