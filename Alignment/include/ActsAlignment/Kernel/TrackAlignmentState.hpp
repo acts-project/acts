@@ -81,4 +81,13 @@ struct TrackAlignmentState {
 /// The measurement covariance must be invertible.
 void finaliseTrackAlignState(TrackAlignmentState& alignState);
 
+namespace detail {
+/// @deprecated Use @ref ActsAlignment::TrackAlignmentState instead.
+using TrackAlignmentState
+    [[deprecated("Use ActsAlignment::TrackAlignmentState")]] =
+        ActsAlignment::TrackAlignmentState;
+
+using ActsAlignment::finaliseTrackAlignState;
+}  // namespace detail
+
 }  // namespace ActsAlignment

@@ -75,7 +75,7 @@ Acts::AlignmentToBoundMatrix alignmentToBoundDerivative(
 /// full-pivot LU solve) is instantiated once in the Acts alignment library
 /// rather than for every @c Alignment<fitter_t> specialization.
 void solveAlignmentParameters(
-    const std::vector<TrackAlignmentState>& trackAlignmentStates,
+    const std::vector<ActsAlignment::TrackAlignmentState>& trackAlignmentStates,
     AlignmentResult& alignResult, const Acts::Logger& logger);
 
 ///
@@ -107,7 +107,7 @@ void solveAlignmentParameters(
 /// @return The track alignment state containing fundamental alignment
 /// ingredients
 template <typename traj_t>
-TrackAlignmentState trackAlignmentState(
+ActsAlignment::TrackAlignmentState trackAlignmentState(
     const Acts::GeometryContext& gctx, const traj_t& multiTraj,
     Acts::TrackIndexType entryIndex,
     const std::pair<Acts::DynamicMatrix,
@@ -118,7 +118,7 @@ TrackAlignmentState trackAlignmentState(
     const AlignmentMask& alignMask,
     const AlignmentHierarchy* hierarchy = nullptr) {
   // Construct an alignment state
-  TrackAlignmentState alignState;
+  ActsAlignment::TrackAlignmentState alignState;
 
   // Remember the index within the trajectory and whether it's alignable
   std::vector<std::pair<Acts::TrackIndexType, bool>> measurementStates;

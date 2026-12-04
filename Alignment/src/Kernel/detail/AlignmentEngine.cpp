@@ -57,7 +57,7 @@ void resetAlignmentDerivative(Acts::AlignmentToBoundMatrix& alignToBound,
 }
 
 void solveAlignmentParameters(
-    const std::vector<TrackAlignmentState>& trackAlignmentStates,
+    const std::vector<ActsAlignment::TrackAlignmentState>& trackAlignmentStates,
     AlignmentResult& alignResult, const Acts::Logger& logger) {
   // The total alignment degree of freedom
   alignResult.alignmentDof =
