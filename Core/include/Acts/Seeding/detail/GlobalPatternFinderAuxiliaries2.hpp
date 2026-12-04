@@ -225,14 +225,14 @@ class BeamspotStraw {
   /// Across the apparent wire, in the plane, and the plane's normal
   Vector3 m_toNext{Vector3::UnitY()};
   Vector3 m_normal{Vector3::UnitZ()};
+  /// The beam axis in the local frame
+  Vector3 m_axis{Vector3::UnitZ()};
   /// Along the apparent wire (half-length squared), across it, time
   std::array<double, 3> m_covariance{filledArray<double, 3>(0.)};
   /// The slopes of the line this straw was built for.
   Vector2 m_slopes{Vector2::Zero()};
-  /// How much the half-width in y grows per unit bending slope (the beam spot's
-  /// half-length along the beam times the axis' depth component: about the
-  /// half-length in the endcap, 0 in the barrel)
-  double m_widthPerSlope{0.};
+  /// The beam spot's half-length along it (including the bending deviation)
+  double m_beamHalfLength{0.};
 };
 static_assert(CompositeSpacePoint<BeamspotStraw>);
 
