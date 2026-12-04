@@ -21,7 +21,7 @@ Acts::Result<Acts::Vertex> fitVertex(
     const Acts::VertexingOptions& options, Acts::MagneticFieldQuery& field) {
   // Retain the reference-based initial linearization point independently of
   // the seed used to select tracks and of the external fit prior.
-  Acts::VertexFitInput input{tracks, options.reference().fullPosition(),
+  Acts::VertexFitInput input{tracks, options.seedingReference().fullPosition(),
                              options.externalFitConstraint()};
   return fitter.fit(input, options.geoContext, field);
 }
@@ -77,6 +77,9 @@ auto Acts::IterativeVertexFinder::find(
     const std::vector<InputTrack>& trackVector,
     const VertexingOptions& vertexingOptions,
     IVertexFinder::State& anyState) const -> Result<std::vector<Vertex>> {
+  if (vertexingOptions.useSeedPrior) {
+    return VertexingError::InvalidInput;
+  }
   auto& state = anyState.as<State>();
   // Original tracks
   const std::vector<InputTrack>& origTracks = trackVector;

@@ -29,8 +29,8 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
  public:
   /// Configuration struct
   struct Config {
-    // GCC diagnoses initializing useSeedConstraint, and both GCC and Clang
-    // diagnose copying it in the defaulted move constructor.
+    // GCC diagnoses implicit initialization of the deprecated
+    // useSeedConstraint.
     ACTS_PUSH_IGNORE_DEPRECATED()
     /// @brief Config constructor
     ///
@@ -47,7 +47,9 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
           seedFinder(std::shared_ptr<const IVertexSeeder>(std::move(sfinder))),
           ipEstimator(std::move(ipEst)),
           bField{std::move(bIn)} {}
+    ACTS_POP_IGNORE_DEPRECATED()
 
+    ACTS_PUSH_IGNORE_DEPRECATED()
     /// @brief Config constructor
     ///
     /// @param fitter The vertex fitter
@@ -63,7 +65,9 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
           seedFinder(std::move(sfinder)),
           ipEstimator(std::move(ipEst)),
           bField{std::move(bIn)} {}
+    ACTS_POP_IGNORE_DEPRECATED()
 
+    ACTS_PUSH_IGNORE_DEPRECATED()
     /// Move constructor
     /// @param other is the other adaptive multi vertex finder
     Config(Config&& other) noexcept = default;
@@ -148,9 +152,9 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
     /// Maximum vertex contamination value
     double maximumVertexContamination = 0.5;
 
-    /// Use the seed as the prior when VertexingOptions::useConstraintInFit is
-    /// enabled. This mode cannot be combined with an explicit fitConstraint.
-    /// @deprecated Select the AMVF prior per call with VertexingOptions::useSeedPrior.
+    /// Use the seed as the prior when @ref VertexingOptions::useConstraintInFit is
+    /// enabled. This mode cannot be combined with an explicit @ref VertexingOptions::fitConstraint.
+    /// @deprecated Select the AMVF prior per call with @ref VertexingOptions::useSeedPrior.
     [[deprecated(
         "Set VertexingOptions::useSeedPrior for a seed-derived prior")]]
     bool useSeedConstraint = true;
@@ -258,11 +262,9 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
 
   bool usesLegacySeedPrior(const VertexingOptions& options) const;
 
-  /// @brief Calls the seed finder and sets constraints on the found seed
-  /// vertex if desired
+  /// @brief Calls the seed finder
   ///
   /// @param trackVector All tracks to be used for seeding
-  /// @param currentConstraint Vertex constraint
   /// @param vertexingOptions Vertexing options
   /// @param seedFinderState The seed finder state
   /// @param removedSeedTracks Seed track that have been removed
@@ -270,7 +272,7 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
   ///
   /// @return The seed vertex
   Result<std::vector<Vertex>> doSeeding(
-      const std::vector<InputTrack>& trackVector, Vertex& currentConstraint,
+      const std::vector<InputTrack>& trackVector,
       const VertexingOptions& vertexingOptions,
       IVertexFinder::State& seedFinderState,
       const std::vector<InputTrack>& removedSeedTracks) const;

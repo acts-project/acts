@@ -30,6 +30,7 @@
 #include "Acts/Vertexing/IterativeVertexFinder.hpp"
 #include "Acts/Vertexing/TrackAtVertex.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
+#include "Acts/Vertexing/VertexingError.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
 #include "Acts/Vertexing/ZScanVertexFinder.hpp"
 #include "ActsTests/CommonHelpers/FloatComparisons.hpp"
@@ -691,6 +692,19 @@ BOOST_AUTO_TEST_CASE(iterative_finder_test_athena_reference) {
   beamSpot.setFullCovariance(fullCovariance);
   VertexingOptions vertexingOptions(geoContext, magFieldContext);
   vertexingOptions.seedReference = beamSpot;
+  vertexingOptions.useSeedPrior = true;
+  auto invalid = finder.find(inputTracks, vertexingOptions, state);
+  BOOST_REQUIRE(!invalid.ok());
+  BOOST_CHECK(invalid.error() == VertexingError::InvalidInput);
+  BOOST_CHECK(recordingSeeder->references.empty());
+
+  vertexingOptions.useSeedPrior = false;
+  vertexingOptions.fitConstraint = beamSpot;
+  vertexingOptions.fitConstraint->fullCovariance()(eTime, eTime) = 0.;
+  auto singularPrior = finder.find(inputTracks, vertexingOptions, state);
+  BOOST_REQUIRE(!singularPrior.ok());
+  BOOST_CHECK(singularPrior.error() == VertexingError::InvalidInput);
+
   vertexingOptions.fitConstraint = beamSpot;
 
   // find vertices

@@ -28,21 +28,21 @@ namespace Acts {
 /// options.seedReference = beamSpot;
 /// auto vertices = finder.find(tracks, options, state);
 /// @endcode
-/// To also constrain the fitted positions, set @c options.fitConstraint to the
+/// To also constrain the fitted positions, set @ref fitConstraint to the
 /// desired vertex prior. This can differ from the seeding reference and can be
 /// changed or cleared for each call. A position prior pulls the fitted vertex
 /// towards that position; it does not impose a flight-direction constraint.
 ///
-/// Legacy callers may continue to set @c constraint and @c useConstraintInFit
+/// Legacy callers may continue to set @ref constraint and @ref useConstraintInFit
 /// or use the constraint-taking constructors. The seed reference defaults to
-/// @c constraint. An explicit @c fitConstraint takes precedence over the
-/// external prior selected by @c useConstraintInFit. For AMVF, that flag and
-/// AdaptiveMultiVertexFinder::Config::useSeedConstraint together request a
+/// @ref constraint. An explicit @ref fitConstraint takes precedence over the
+/// external prior selected by @ref useConstraintInFit. For AMVF, that flag and
+/// @ref AdaptiveMultiVertexFinder::Config::useSeedConstraint together request a
 /// seed-derived prior, which cannot be combined with an explicit external
-/// prior. To migrate that mode, set @c seedReference and @c useSeedPrior.
+/// prior. To migrate that mode, set @ref seedReference and @ref useSeedPrior.
 ///
-/// AdaptiveMultiVertexFitter uses only the contexts from these options; its
-/// constraints are specified per candidate in VertexFitProblem.
+/// @ref AdaptiveMultiVertexFitter uses only the contexts from these options; its
+/// constraints are specified per candidate in @ref VertexFitProblem.
 struct VertexingOptions {
   /// Default constructor is deleted
   VertexingOptions() = delete;
@@ -71,8 +71,8 @@ struct VertexingOptions {
   /// @param useConstr Boolean indicating whether vertex constraint should be used during the vertex fit
   /// @deprecated Construct with the two contexts, then set the seeding and fit inputs.
   [[deprecated(
-      "Use the two-context constructor and set seedReference and the desired "
-      "fit prior")]]
+      "Set seedReference for seeding. For a constrained fit, set useSeedPrior "
+      "with the default AMVF configuration, otherwise set fitConstraint")]]
   VertexingOptions(const GeometryContext& gctx,
                    const MagneticFieldContext& mctx, const Vertex& constr,
                    const bool useConstr = true)
@@ -93,8 +93,8 @@ struct VertexingOptions {
   /// @param constr Vertex constraint, or nullopt for an unconstrained fit
   /// @deprecated Construct with the two contexts, then set the seeding and fit inputs.
   [[deprecated(
-      "Use the two-context constructor and set seedReference and the desired "
-      "fit prior")]]
+      "Set seedReference for seeding. For a constrained fit, set useSeedPrior "
+      "with the default AMVF configuration, otherwise set fitConstraint")]]
   VertexingOptions(const GeometryContext& gctx,
                    const MagneticFieldContext& mctx,
                    const std::optional<Vertex>& constr)
@@ -115,37 +115,39 @@ struct VertexingOptions {
   /// Context object for the magnetic field
   std::reference_wrapper<const MagneticFieldContext> magFieldContext;
   /// Shared reference and prior used by the constraint-taking constructors.
-  /// seedReference and fitConstraint override their respective inputs.
-  /// @deprecated Set seedReference and the desired fit prior independently.
+  /// @ref seedReference and @ref fitConstraint override their respective inputs.
+  /// @deprecated Set @ref seedReference and the desired fit prior independently.
   [[deprecated(
       "Use seedReference and the desired fit prior")]] Vertex constraint;
   /// Boolean indicating whether we use the constraint information during
   /// the vertex fit. If set to true, the covariance matrix of constraint must
   /// be invertible.
-  /// @deprecated Set fitConstraint for an external prior or useSeedPrior for AMVF.
+  /// @deprecated Set @ref fitConstraint for an external prior or @ref useSeedPrior for AMVF.
   [[deprecated(
       "Use fitConstraint for an external prior or useSeedPrior for AMVF")]]
   bool useConstraintInFit;
   /// Optional reference for seeding, including its uncertainty. When absent,
-  /// seeders use constraint. This is not an external fit prior.
+  /// seeders use @ref constraint. With @ref useSeedPrior, reference covariance carried
+  /// by the seed (such as beam-spot xy uncertainty) constrains the @ref AdaptiveMultiVertexFinder fit.
   std::optional<Vertex> seedReference;
   /// Optional external position and covariance prior for fitted vertices.
   /// Its covariance must satisfy the fitter's requirements. Seed-only finders
   /// reject this input. AMVF's internal numerical prior is configured
   /// independently and is not represented by this member.
   std::optional<Vertex> fitConstraint;
-  /// Request a seed-derived prior for AdaptiveMultiVertexFinder on this call.
-  /// Mutually exclusive with an external fit prior.
+  /// Request a seed-derived prior for @ref AdaptiveMultiVertexFinder on this call.
+  /// The seed must supply invertible covariance in the fitted dimensions.
+  /// Mutually exclusive with an external fit prior. @ref IterativeVertexFinder rejects this flag.
   bool useSeedPrior = false;
 
   /// @return The explicit seed reference, or the shared constraint as a fallback.
-  const Vertex& reference() const {
+  const Vertex& seedingReference() const {
     ACTS_PUSH_IGNORE_DEPRECATED()
     return seedReference ? *seedReference : constraint;
     ACTS_POP_IGNORE_DEPRECATED()
   }
 
-  /// @return True if an external fit constraint is set or useConstraintInFit is enabled.
+  /// @return True if an external fit constraint is set or @ref useConstraintInFit is enabled.
   bool hasFitConstraint() const {
     ACTS_PUSH_IGNORE_DEPRECATED()
     return fitConstraint.has_value() || useConstraintInFit;

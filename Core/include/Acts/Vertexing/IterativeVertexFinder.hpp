@@ -40,7 +40,8 @@ namespace Acts {
 ///   input track list to the finder at the very first iteration) is used
 ///   to retrieve a single vertex seed using the ZScanVertexFinder.
 /// 2. All tracks compatible with the current vertex seed are kept and used
-///   for fitting the single vertex.
+///   for fitting the single vertex. The fit starts at @ref VertexingOptions::seedingReference()
+///   (the origin by default), independently of the candidate and fit prior.
 /// 3.1 If the vertex is a 'good' vertex (i.e. meets requirements) and no
 ///   track reassignment after first fit is required, go to step 4. If vertex
 ///   is not a good vertex, remove all tracks in tracksToFit from seedTracks.

@@ -173,6 +173,9 @@ class AdaptiveMultiVertexFitter {
       Config cfg, std::unique_ptr<const Logger> logger = getDefaultLogger(
                       "AdaptiveMultiVertexFitter", Logging::INFO));
 
+  /// @return Whether the fit includes the time coordinate.
+  bool usesTime() const { return m_cfg.useTime; }
+
   /// Move constructor
   /// @param other The fitter to move from
   AdaptiveMultiVertexFitter(AdaptiveMultiVertexFitter&& other) noexcept =

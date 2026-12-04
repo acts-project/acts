@@ -94,7 +94,7 @@ Acts::Result<Acts::Vertex> Acts::FullBilloirVertexFitter::fit(
     const std::vector<InputTrack>& paramVector,
     const VertexingOptions& vertexingOptions, MagneticFieldQuery& field) const {
   return fitImpl(paramVector, vertexingOptions, field,
-                 vertexingOptions.reference().fullPosition());
+                 vertexingOptions.seedingReference().fullPosition());
 }
 
 Acts::Result<Acts::Vertex> Acts::FullBilloirVertexFitter::fitImpl(
@@ -102,9 +102,13 @@ Acts::Result<Acts::Vertex> Acts::FullBilloirVertexFitter::fitImpl(
     const VertexingOptions& vertexingOptions, MagneticFieldQuery& field,
     const Vector4& seedPosition) const {
   const auto fitConstraint = vertexingOptions.externalFitConstraint();
-  if (fitConstraint && fitConstraint->covariance().determinant() == 0.) {
-    throw std::invalid_argument(
-        "Vertex constraint covariance matrix must be invertible.");
+  std::optional<SquareMatrix4> priorPrecision;
+  if (fitConstraint) {
+    const auto decomposition = fitConstraint->fullCovariance().fullPivLu();
+    if (!decomposition.isInvertible()) {
+      return VertexingError::InvalidInput;
+    }
+    priorPrecision = decomposition.inverse();
   }
   unsigned int nTracks = paramVector.size();
   double chi2 = std::numeric_limits<double>::max();
@@ -243,10 +247,9 @@ Acts::Result<Acts::Vertex> Acts::FullBilloirVertexFitter::fitImpl(
       // For vertex constraint: T -> T + Cb^-1 (b - V0) where Cb is the
       // covariance matrix of the constraint, b is the constraint position, and
       // V0 is the vertex estimate (see Ref. (1)).
-      deltaVFac +=
-          fitConstraint->fullCovariance().inverse() * posInBilloirFrame;
+      deltaVFac += *priorPrecision * posInBilloirFrame;
       // For vertex constraint: A -> A + Cb^-1
-      invCovV += fitConstraint->fullCovariance().inverse();
+      invCovV += *priorPrecision;
     }
 
     // Covariance matrix of the 4D vertex position, see Ref. (3)
@@ -330,8 +333,7 @@ Acts::Result<Acts::Vertex> Acts::FullBilloirVertexFitter::fitImpl(
       Vector4 posInBilloirFrame = fitConstraint->fullPosition() - linPoint;
 
       newChi2 += (posInBilloirFrame.transpose())
-                     .dot(fitConstraint->fullCovariance().inverse() *
-                          posInBilloirFrame);
+                     .dot(*priorPrecision * posInBilloirFrame);
     }
 
     if (!std::isnormal(newChi2)) {
