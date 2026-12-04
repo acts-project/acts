@@ -93,7 +93,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_test) {
   std::shared_ptr<PerigeeSurface> perigeeSurface =
       Surface::makeShared<PerigeeSurface>(pos0);
 
-  VertexingOptions vertexingOptions(geoContext, magFieldContext);
+  VertexSeedingOptions options{geoContext, magFieldContext};
 
   using Finder1 = GridDensityVertexFinder;
   GaussianGridTrackDensity::Config gDensityConfig(100, mainGridSize,
@@ -158,12 +158,12 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_test) {
     inputTracks.emplace_back(&trk);
   }
 
-  auto res1 = finder1.find(inputTracks, vertexingOptions, state1);
+  auto res1 = finder1.seed(inputTracks, options, state1);
   if (!res1.ok()) {
     std::cout << res1.error().message() << std::endl;
   }
 
-  auto res2 = finder2.find(inputTracks, vertexingOptions, state2);
+  auto res2 = finder2.seed(inputTracks, options, state2);
   if (!res2.ok()) {
     std::cout << res2.error().message() << std::endl;
   }
@@ -171,7 +171,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_test) {
   double zResult1 = 0;
   if (res1.ok()) {
     BOOST_CHECK(!(*res1).empty());
-    Vector3 result1 = (*res1).back().position();
+    Vector3 result1 = (*res1).back().position.head<3>();
     if (debugMode) {
       std::cout << "Vertex position result 1: " << result1.transpose()
                 << std::endl;
@@ -183,7 +183,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_test) {
   double zResult2 = 0;
   if (res2.ok()) {
     BOOST_CHECK(!(*res2).empty());
-    Vector3 result2 = (*res2).back().position();
+    Vector3 result2 = (*res2).back().position.head<3>();
     if (debugMode) {
       std::cout << "Vertex position result 2: " << result2.transpose()
                 << std::endl;
@@ -209,7 +209,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
   std::shared_ptr<PerigeeSurface> perigeeSurface =
       Surface::makeShared<PerigeeSurface>(pos0);
 
-  VertexingOptions vertexingOptions(geoContext, magFieldContext);
+  VertexSeedingOptions options{geoContext, magFieldContext};
 
   using Finder1 = GridDensityVertexFinder;
   using GridDensity = GaussianGridTrackDensity;
@@ -283,13 +283,13 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
   double zResult1 = 0;
   double zResult2 = 0;
 
-  auto res1 = finder1.find(inputTracks, vertexingOptions, state1);
+  auto res1 = finder1.seed(inputTracks, options, state1);
   if (!res1.ok()) {
     std::cout << res1.error().message() << std::endl;
   }
   if (res1.ok()) {
     BOOST_CHECK(!(*res1).empty());
-    Vector3 result = (*res1).back().position();
+    Vector3 result = (*res1).back().position.head<3>();
     if (debugMode) {
       std::cout << "Vertex position after first fill 1: " << result.transpose()
                 << std::endl;
@@ -298,13 +298,13 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
     zResult1 = result[eZ];
   }
 
-  auto res2 = finder2.find(inputTracks, vertexingOptions, state2);
+  auto res2 = finder2.seed(inputTracks, options, state2);
   if (!res2.ok()) {
     std::cout << res2.error().message() << std::endl;
   }
   if (res2.ok()) {
     BOOST_CHECK(!(*res2).empty());
-    Vector3 result = (*res2).back().position();
+    Vector3 result = (*res2).back().position.head<3>();
     if (debugMode) {
       std::cout << "Vertex position after first fill 2: " << result.transpose()
                 << std::endl;
@@ -324,16 +324,16 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
     trkCount++;
   }
 
-  state1.as<Finder1::State>().tracksToRemove = removedTracks;
-  state2.as<Finder2::State>().tracksToRemove = removedTracks;
+  finder1.setTracksToRemove(state1, removedTracks);
+  finder2.setTracksToRemove(state2, removedTracks);
 
-  auto res3 = finder1.find(inputTracks, vertexingOptions, state1);
+  auto res3 = finder1.seed(inputTracks, options, state1);
   if (!res3.ok()) {
     std::cout << res3.error().message() << std::endl;
   }
   if (res3.ok()) {
     BOOST_CHECK(!(*res3).empty());
-    Vector3 result = (*res3).back().position();
+    Vector3 result = (*res3).back().position.head<3>();
     if (debugMode) {
       std::cout
           << "Vertex position after removing tracks near first density peak 1: "
@@ -343,13 +343,13 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_track_caching_test) {
     zResult1 = result[eZ];
   }
 
-  auto res4 = finder2.find(inputTracks, vertexingOptions, state2);
+  auto res4 = finder2.seed(inputTracks, options, state2);
   if (!res4.ok()) {
     std::cout << res4.error().message() << std::endl;
   }
   if (res4.ok()) {
     BOOST_CHECK(!(*res4).empty());
-    Vector3 result = (*res4).back().position();
+    Vector3 result = (*res4).back().position.head<3>();
     if (debugMode) {
       std::cout
           << "Vertex position after removing tracks near first density peak 2: "
@@ -378,10 +378,10 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_seed_width_test) {
   std::shared_ptr<PerigeeSurface> perigeeSurface =
       Surface::makeShared<PerigeeSurface>(pos0);
 
-  VertexingOptions vertexingOptions(geoContext, magFieldContext);
+  VertexSeedingOptions options{geoContext, magFieldContext};
   Vertex constraintVtx;
   constraintVtx.setCovariance(SquareMatrix3::Identity());
-  vertexingOptions.constraint = constraintVtx;
+  options.reference = &constraintVtx;
 
   using Finder1 = GridDensityVertexFinder;
   GaussianGridTrackDensity::Config gDensityConfig(100, mainGridSize,
@@ -447,7 +447,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_seed_width_test) {
   }
 
   // Test finder 1
-  auto res1 = finder1.find(inputTracks, vertexingOptions, state1);
+  auto res1 = finder1.seed(inputTracks, options, state1);
   if (!res1.ok()) {
     std::cout << res1.error().message() << std::endl;
   }
@@ -455,7 +455,8 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_seed_width_test) {
   double covZZ1 = 0;
   if (res1.ok()) {
     BOOST_CHECK(!(*res1).empty());
-    SquareMatrix3 cov = (*res1).back().covariance();
+    BOOST_REQUIRE((*res1).back().covariance.has_value());
+    SquareMatrix3 cov = (*res1).back().covariance->topLeftCorner<3, 3>();
     BOOST_CHECK_NE(constraintVtx.covariance(), cov);
     BOOST_CHECK_NE(cov(eZ, eZ), 0.);
     covZZ1 = cov(eZ, eZ);
@@ -465,7 +466,7 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_seed_width_test) {
   }
 
   // Test finder 2
-  auto res2 = finder2.find(inputTracks, vertexingOptions, state2);
+  auto res2 = finder2.seed(inputTracks, options, state2);
   if (!res2.ok()) {
     std::cout << res2.error().message() << std::endl;
   }
@@ -473,7 +474,8 @@ BOOST_AUTO_TEST_CASE(grid_density_vertex_finder_seed_width_test) {
   double covZZ2 = 0;
   if (res2.ok()) {
     BOOST_CHECK(!(*res2).empty());
-    SquareMatrix3 cov = (*res2).back().covariance();
+    BOOST_REQUIRE((*res2).back().covariance.has_value());
+    SquareMatrix3 cov = (*res2).back().covariance->topLeftCorner<3, 3>();
     BOOST_CHECK_NE(constraintVtx.covariance(), cov);
     BOOST_CHECK_NE(cov(eZ, eZ), 0.);
     covZZ2 = cov(eZ, eZ);
