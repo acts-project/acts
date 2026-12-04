@@ -201,7 +201,7 @@ BoundToFreeMatrix LineSurface::boundToFreeJacobian(
 
   // For the derivative of global position with bound angles, refer the
   // following white paper:
-  // https://acts.readthedocs.io/en/latest/white_papers/line-surface-jacobian.html
+  // https://acts-project.github.io/white_paper_line_surface_jacobian.html
 
   BoundToFreeMatrix jacToGlobal =
       Surface::boundToFreeJacobian(gctx, position, direction);
