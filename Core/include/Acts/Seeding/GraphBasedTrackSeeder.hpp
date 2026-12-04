@@ -51,10 +51,13 @@ class GraphBasedTrackSeeder {
     /// Longest chain of edges taken into account. Edges in longer chains take
     /// no part in the seed extraction.
     std::uint32_t maxChainLength = 15;
-    /// Longest chain, in edges, a seed is made from, the counterpart of
-    /// `GbtsBinConnection::minSeedLevel`. A longer chain is seeded from its
-    /// inner hits only. No limit from `maxChainLength` on.
-    std::uint32_t maxSeedLevel = 6;
+    /// Number of edges of a chain a seed is searched from, inwards to the root
+    /// of the chain. No limit by default.
+    std::uint32_t maxHeadsPerChain = std::numeric_limits<std::uint32_t>::max();
+    /// Whether these are the outermost edges of the chain, which keeps the
+    /// seeds long, or the innermost ones that can make a seed, which is faster
+    /// but leaves the outer hits of a long chain out.
+    bool headsFromOutside = true;
     /// Threshold for hit sharing between seeds.
     float hitShareThreshold = 0.49;
     /// Reject a complete chain whose fitted |curvature| times this factor
