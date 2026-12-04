@@ -177,8 +177,8 @@ struct DynamicCreator final
   }
   std::span<const std::uint8_t> subspaceIndices(
       const State& /*state*/, const DynamicMeasurement& measurement) const {
-    static constexpr std::array<std::uint8_t, 2> indices{eBoundLoc0,
-                                                         eBoundLoc1};
+    static constexpr std::array<std::uint8_t, eBoundSize> indices{0, 1, 2,
+                                                                  3, 4, 5};
     return {indices.data(), measurement.dimension};
   }
   DynamicMeasurement calibrate(const State& /*state*/,

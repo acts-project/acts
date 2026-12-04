@@ -284,7 +284,8 @@ class CkfTrackStateCreatorBase {
     std::optional<typename Candidates<range_t>::value_type> outlier;
     const auto select = [&](auto dimension) {
       constexpr std::size_t kSize = decltype(dimension)::value;
-      const FixedBoundSubspaceHelper<kSize> subspace(subspaceIndices);
+      const FixedBoundSubspaceHelper<kSize> subspace(
+          detail::fixedSubspaceIndices<kSize>(subspaceIndices));
       const Vector<kSize> predicted =
           subspace.projectVector(parameters.parameters());
       const SquareMatrix<kSize> predictedCovariance =

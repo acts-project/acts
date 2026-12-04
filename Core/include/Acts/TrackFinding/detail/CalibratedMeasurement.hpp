@@ -9,9 +9,12 @@
 #pragma once
 
 #include "Acts/EventData/MeasurementHelpers.hpp"
+#include "Acts/EventData/Types.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <ranges>
 #include <type_traits>
 #include <utility>
 
@@ -36,6 +39,15 @@ void visitMeasurementDimension(std::size_t size, lambda_t&& lambda) {
   }
 }
 
+/// Copy @p indices, which must have @p kSize elements, to a fixed size array
+template <std::size_t kSize, typename indices_t>
+SubspaceIndices<kSize> fixedSubspaceIndices(const indices_t& indices) {
+  assert(indices.size() == kSize && "Subspace does not match the dimension");
+  SubspaceIndices<kSize> result{};
+  std::ranges::copy_n(std::ranges::begin(indices), kSize, result.begin());
+  return result;
+}
+
 /// Write a calibrated measurement into a track state.
 /// @param measurement the calibrated measurement
 /// @param subspaceIndices the bound parameters the measurement constrains
@@ -53,8 +65,9 @@ void fillTrackStateCalibrated(const measurement_t& measurement,
             measurement.covariance()
                 .template topLeftCorner<kSize, kSize>()
                 .eval());
+        trackState.setProjectorSubspaceIndices(
+            fixedSubspaceIndices<kSize>(subspaceIndices));
       });
-  trackState.setProjectorSubspaceIndices(subspaceIndices);
 }
 
 }  // namespace Acts::detail
