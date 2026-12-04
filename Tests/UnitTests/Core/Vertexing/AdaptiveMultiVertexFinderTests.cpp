@@ -18,6 +18,7 @@
 #include "Acts/Propagator/EigenStepper.hpp"
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Utilities/AnnealingUtility.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/AdaptiveGridDensityVertexFinder.hpp"
 #include "Acts/Vertexing/AdaptiveMultiVertexFinder.hpp"
@@ -26,11 +27,13 @@
 #include "Acts/Vertexing/GridDensityVertexFinder.hpp"
 #include "Acts/Vertexing/HelicalTrackLinearizer.hpp"
 #include "Acts/Vertexing/IVertexFinder.hpp"
+#include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/ImpactPointEstimator.hpp"
 #include "Acts/Vertexing/TrackAtVertex.hpp"
 #include "Acts/Vertexing/TrackDensityVertexFinder.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
+#include "Acts/Vertexing/ZScanVertexFinder.hpp"
 #include "ActsTests/CommonHelpers/FloatComparisons.hpp"
 
 #include <array>
@@ -39,6 +42,7 @@
 #include <iostream>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <tuple>
@@ -224,6 +228,59 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_test) {
     CHECK_CLOSE_OR_SMALL(recoVtx.tracks()[0].vertexCompatibility,
                          expVtx.trk1Comp, relTol, small);
   }
+}
+
+// Exercise the same ZScan instance through AMVF with both legacy flag values.
+BOOST_AUTO_TEST_CASE(amvf_zscan_reference_policy) {
+  auto field = std::make_shared<ConstantBField>(Vector3(0., 0., 2_T));
+  auto propagator = std::make_shared<Propagator>(EigenStepper<>(field));
+  ImpactPointEstimator estimator(
+      ImpactPointEstimator::Config(field, propagator));
+  Linearizer::Config linConfig;
+  linConfig.propagator = propagator;
+  Linearizer linearizer(linConfig);
+
+  AdaptiveMultiVertexFitter::Config fitConfig(estimator);
+  fitConfig.extractParameters.connect<&InputTrack::extractParameters>();
+  fitConfig.trackLinearizer.connect<&Linearizer::linearizeTrack>(&linearizer);
+  ZScanVertexFinder::Config scanConfig(estimator);
+  scanConfig.extractParameters.connect<&InputTrack::extractParameters>();
+  auto data = readTracksAndVertexCSV(toolString);
+  std::vector<InputTrack> tracks;
+  for (const auto& track : std::get<TracksData>(data)) {
+    tracks.emplace_back(&track);
+  }
+  const Vertex& beamSpot = std::get<BeamSpotData>(data);
+  std::array<double, 2> seedZ{};
+  for (bool useReference : {false, true}) {
+    scanConfig.useReferenceForImpactParameters = useReference;
+    auto scan = std::make_shared<ZScanVertexFinder>(scanConfig);
+    AdaptiveMultiVertexFinder::Config cfg(AdaptiveMultiVertexFitter(fitConfig),
+                                          scan, estimator, field);
+    cfg.extractParameters.connect<&InputTrack::extractParameters>();
+    cfg.maxIterations = 1;
+    cfg.useSeedConstraint = false;
+    AdaptiveMultiVertexFinder finder(std::move(cfg));
+
+    auto seedState = scan->makeState(magFieldContext);
+    auto seeds =
+        scan->seed(tracks, {geoContext, magFieldContext, &beamSpot}, seedState);
+    BOOST_REQUIRE(seeds.ok());
+    BOOST_REQUIRE_EQUAL(seeds->size(), 1u);
+    seedZ[useReference ? 1u : 0u] = seeds->front().position.z();
+
+    for (bool constrainFit : {false, true}) {
+      VertexingOptions options(geoContext, magFieldContext, beamSpot,
+                               constrainFit);
+      auto state = finder.makeState(magFieldContext);
+      auto result = finder.find(tracks, options, state);
+      BOOST_REQUIRE(result.ok());
+      BOOST_REQUIRE_EQUAL(result->size(), 1u);
+      CHECK_CLOSE_ABS(result->front().fullSeedPosition(),
+                      seeds->front().position, 1e-10);
+    }
+  }
+  BOOST_CHECK_NE(seedZ[0], seedZ[1]);
 }
 
 // Dummy user-defined InputTrackStub type
@@ -737,8 +794,10 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_removes_rejected_seed) {
 
   auto seedFinder = std::make_shared<FixedVertexSeedFinder>(std::move(seeds));
 
+  ACTS_PUSH_IGNORE_DEPRECATED()
   AdaptiveMultiVertexFinder::Config finderConfig(
       std::move(fitter), std::move(seedFinder), ipEst, bField);
+  ACTS_POP_IGNORE_DEPRECATED()
   finderConfig.extractParameters.connect<&InputTrack::extractParameters>();
   finderConfig.maxMergeVertexSignificance = 1e9;
   finderConfig.maxIterations = 1;
