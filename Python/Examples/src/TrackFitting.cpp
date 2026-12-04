@@ -7,6 +7,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Acts/EventData/detail/CorrectedTransformationFreeToBound.hpp"
+#include "Acts/Propagator/AdaptiveStepTolerance.hpp"
+#include "Acts/Propagator/StepperStatistics.hpp"
 #include "Acts/TrackFitting/BetheHeitlerApprox.hpp"
 #include "Acts/TrackFitting/GsfOptions.hpp"
 #include "Acts/Utilities/Logger.hpp"
@@ -43,8 +45,31 @@ void addTrackFitting(py::module& mex) {
                                 initialVarInflation, beamSpotConstraint);
 
   {
+    py::class_<AdaptiveStepToleranceConfig>(mex, "AdaptiveStepToleranceConfig")
+        .def(py::init<>())
+        .def_readwrite("enabled", &AdaptiveStepToleranceConfig::enabled)
+        .def_readwrite("uncertaintyFactor",
+                       &AdaptiveStepToleranceConfig::uncertaintyFactor)
+        .def_readwrite("maxStepTolerance",
+                       &AdaptiveStepToleranceConfig::maxStepTolerance)
+        .def_readwrite("rescaleStepSizeAccuracy",
+                       &AdaptiveStepToleranceConfig::rescaleStepSizeAccuracy)
+        .def_readwrite("lookaheadFraction",
+                       &AdaptiveStepToleranceConfig::lookaheadFraction);
+
+    py::class_<StepperStatistics>(mex, "StepperStatistics")
+        .def(py::init<>())
+        .def_readonly("nAttemptedSteps", &StepperStatistics::nAttemptedSteps)
+        .def_readonly("nRejectedSteps", &StepperStatistics::nRejectedSteps)
+        .def_readonly("nSuccessfulSteps", &StepperStatistics::nSuccessfulSteps)
+        .def_readonly("nReverseSteps", &StepperStatistics::nReverseSteps)
+        .def_readonly("pathLength", &StepperStatistics::pathLength)
+        .def_readonly("absolutePathLength",
+                      &StepperStatistics::absolutePathLength);
+
     py::class_<TrackFitterFunction, std::shared_ptr<TrackFitterFunction>>(
-        mex, "TrackFitterFunction");
+        mex, "TrackFitterFunction")
+        .def("stepperStatistics", &TrackFitterFunction::stepperStatistics);
 
     mex.def(
         "makeKalmanFitterFunction",
@@ -54,17 +79,22 @@ void addTrackFitting(py::module& mex) {
            double reverseFilteringMomThreshold,
            double reverseFilteringCovarianceScaling,
            const FreeToBoundCorrection& freeToBoundCorrection, double chi2Cut,
-           bool useJosephFormulation, Logging::Level level) {
+           bool useJosephFormulation, Logging::Level level,
+           const AdaptiveStepToleranceConfig& adaptiveStepTolerance,
+           const std::string& stepperType) {
           return makeKalmanFitterFunction(
               std::move(trackingGeometry), std::move(magneticField),
               multipleScattering, energyLoss, reverseFilteringMomThreshold,
               reverseFilteringCovarianceScaling, freeToBoundCorrection, chi2Cut,
-              useJosephFormulation, *getDefaultLogger("Kalman", level));
+              useJosephFormulation, *getDefaultLogger("Kalman", level),
+              adaptiveStepTolerance, stepperType);
         },
         "trackingGeometry"_a, "magneticField"_a, "multipleScattering"_a,
         "energyLoss"_a, "reverseFilteringMomThreshold"_a,
         "reverseFilteringCovarianceScaling"_a, "freeToBoundCorrection"_a,
-        "chi2Cut"_a, "useJosephFormulation"_a, "level"_a);
+        "chi2Cut"_a, "useJosephFormulation"_a, "level"_a,
+        "adaptiveStepTolerance"_a = AdaptiveStepToleranceConfig{},
+        "stepperType"_a = std::string("sympy"));
 
     mex.def(
         "makeKalmanReferenceTrajectoryFitterFunction",

@@ -16,6 +16,8 @@
 #include "Acts/Geometry/TrackingGeometry.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/MagneticField/MagneticFieldProvider.hpp"
+#include "Acts/Propagator/AdaptiveStepTolerance.hpp"
+#include "Acts/Propagator/StepperStatistics.hpp"
 #include "Acts/TrackFitting/BetheHeitlerApprox.hpp"
 #include "Acts/TrackFitting/GsfOptions.hpp"
 #include "Acts/Utilities/CalibrationContext.hpp"
@@ -68,6 +70,8 @@ class TrackFitterFunction {
                                        const RefittingCalibrator&,
                                        const std::vector<const Acts::Surface*>&,
                                        TrackContainer&) const = 0;
+
+  virtual Acts::StepperStatistics stepperStatistics() const { return {}; }
 };
 
 /// Makes a fitter function object for the Kalman Filter
@@ -83,7 +87,10 @@ std::shared_ptr<TrackFitterFunction> makeKalmanFitterFunction(
     double chi2Cut = std::numeric_limits<double>::infinity(),
     bool useJosephFormulation = false,
     const Acts::Logger& logger = *Acts::getDefaultLogger("Kalman",
-                                                         Acts::Logging::INFO));
+                                                         Acts::Logging::INFO),
+    const Acts::AdaptiveStepToleranceConfig& adaptiveStepTolerance =
+        Acts::AdaptiveStepToleranceConfig(),
+    const std::string& stepperType = "sympy");
 
 /// Makes a reference trajectory fitter function object using the Kalman Filter
 ///
