@@ -154,10 +154,16 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
 
     /// Use the seed as the prior when @ref VertexingOptions::useConstraintInFit is
     /// enabled. This mode cannot be combined with an explicit @ref VertexingOptions::fitConstraint.
-    /// @deprecated Select the AMVF prior per call with @ref VertexingOptions::useSeedPrior.
+    /// @deprecated Use @ref useSeedPrior to enable a seed-derived fit prior.
     [[deprecated(
-        "Set VertexingOptions::useSeedPrior for a seed-derived prior")]]
+        "Set AdaptiveMultiVertexFinder::Config::useSeedPrior for a "
+        "seed-derived prior")]]
     bool useSeedConstraint = true;
+
+    /// Use each seed's position and covariance as its fit prior. The covariance
+    /// must be invertible in the fitted dimensions. Mutually exclusive with
+    /// an external prior supplied via @ref VertexingOptions::fitConstraint.
+    bool useSeedPrior = false;
 
     /// Variances of the 4D vertex position before the vertex fit if no beamspot
     /// constraint is provided
@@ -280,11 +286,11 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
   /// @brief Sets constraint vertex after seeding
   ///
   /// @param currentConstraint Vertex constraint
-  /// @param options Per-call reference and fit constraint settings
+  /// @param seedPrior Whether the seed supplies the fit prior
+  /// @param externalPrior Whether an external prior was supplied
   /// @param seedVertex Seed vertex
-  void setConstraintAfterSeeding(Vertex& currentConstraint,
-                                 const VertexingOptions& options,
-                                 Vertex& seedVertex) const;
+  void setConstraintAfterSeeding(Vertex& currentConstraint, bool seedPrior,
+                                 bool externalPrior, Vertex& seedVertex) const;
 
   /// @brief Calculates the IP significance of a track to a given vertex
   ///

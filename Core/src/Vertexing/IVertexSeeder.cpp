@@ -30,14 +30,13 @@ VertexingOptions detail::legacySeedingOptions(const VertexingOptions& options) {
   legacy.constraint = options.seedingReference();
   ACTS_POP_IGNORE_DEPRECATED()
   legacy.fitConstraint.reset();
-  legacy.useSeedPrior = false;
   return legacy;
 }
 
 Result<std::vector<Vertex>> IVertexSeeder::find(
     const std::vector<InputTrack>& tracks, const VertexingOptions& options,
     State& state) const {
-  if (options.fitConstraint || options.useSeedPrior) {
+  if (options.fitConstraint) {
     return VertexingError::InvalidInput;
   }
   return seed(tracks, detail::seedingOptions(options), state)

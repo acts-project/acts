@@ -39,7 +39,8 @@ namespace Acts {
 /// external prior selected by @ref useConstraintInFit. For AMVF, that flag and
 /// @ref AdaptiveMultiVertexFinder::Config::useSeedConstraint together request a
 /// seed-derived prior, which cannot be combined with an explicit external
-/// prior. To migrate that mode, set @ref seedReference and @ref useSeedPrior.
+/// prior. To migrate that mode, supply @ref seedReference and enable
+/// @ref AdaptiveMultiVertexFinder::Config::useSeedPrior on the finder.
 ///
 /// @ref AdaptiveMultiVertexFitter uses only the contexts from these options; its
 /// constraints are specified per candidate in @ref VertexFitProblem.
@@ -71,8 +72,9 @@ struct VertexingOptions {
   /// @param useConstr Boolean indicating whether vertex constraint should be used during the vertex fit
   /// @deprecated Construct with the two contexts, then set the seeding and fit inputs.
   [[deprecated(
-      "Set seedReference for seeding. For a constrained fit, set useSeedPrior "
-      "with the default AMVF configuration, otherwise set fitConstraint")]]
+      "Set seedReference for seeding. For a constrained fit with the old AMVF "
+      "default, enable AdaptiveMultiVertexFinder::Config::useSeedPrior. "
+      "For an external prior, set fitConstraint")]]
   VertexingOptions(const GeometryContext& gctx,
                    const MagneticFieldContext& mctx, const Vertex& constr,
                    const bool useConstr = true)
@@ -93,8 +95,9 @@ struct VertexingOptions {
   /// @param constr Vertex constraint, or nullopt for an unconstrained fit
   /// @deprecated Construct with the two contexts, then set the seeding and fit inputs.
   [[deprecated(
-      "Set seedReference for seeding. For a constrained fit, set useSeedPrior "
-      "with the default AMVF configuration, otherwise set fitConstraint")]]
+      "Set seedReference for seeding. For a constrained fit with the old AMVF "
+      "default, enable AdaptiveMultiVertexFinder::Config::useSeedPrior. "
+      "For an external prior, set fitConstraint")]]
   VertexingOptions(const GeometryContext& gctx,
                    const MagneticFieldContext& mctx,
                    const std::optional<Vertex>& constr)
@@ -122,23 +125,23 @@ struct VertexingOptions {
   /// Boolean indicating whether we use the constraint information during
   /// the vertex fit. If set to true, the covariance matrix of constraint must
   /// be invertible.
-  /// @deprecated Set @ref fitConstraint for an external prior or @ref useSeedPrior for AMVF.
+  /// @deprecated Set @ref fitConstraint for an external prior or enable
+  /// @ref AdaptiveMultiVertexFinder::Config::useSeedPrior for a seed prior.
   [[deprecated(
-      "Use fitConstraint for an external prior or useSeedPrior for AMVF")]]
+      "Use fitConstraint for an external prior or AMVF Config::useSeedPrior "
+      "for a seed-derived prior")]]
   bool useConstraintInFit;
   /// Optional reference for seeding, including its uncertainty. When absent,
-  /// seeders use @ref constraint. With @ref useSeedPrior, reference covariance carried
-  /// by the seed (such as beam-spot xy uncertainty) constrains the @ref AdaptiveMultiVertexFinder fit.
+  /// seeders use @ref constraint. With
+  /// @ref AdaptiveMultiVertexFinder::Config::useSeedPrior enabled, reference
+  /// covariance carried by the seed (such as beam-spot xy uncertainty)
+  /// constrains the @ref AdaptiveMultiVertexFinder fit.
   std::optional<Vertex> seedReference;
   /// Optional external position and covariance prior for fitted vertices.
   /// Its covariance must satisfy the fitter's requirements. Seed-only finders
   /// reject this input. AMVF's internal numerical prior is configured
   /// independently and is not represented by this member.
   std::optional<Vertex> fitConstraint;
-  /// Request a seed-derived prior for @ref AdaptiveMultiVertexFinder on this call.
-  /// The seed must supply invertible covariance in the fitted dimensions.
-  /// Mutually exclusive with an external fit prior. @ref IterativeVertexFinder rejects this flag.
-  bool useSeedPrior = false;
 
   /// @return The explicit seed reference, or the shared constraint as a fallback.
   const Vertex& seedingReference() const {

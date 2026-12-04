@@ -126,7 +126,8 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_prior_modes) {
   fitterConfig.extractParameters.connect<&InputTrack::extractParameters>();
   fitterConfig.trackLinearizer.connect<&Linearizer::linearizeTrack>(
       &linearizer);
-  const auto makeFinder = [&](const auto& seeder, bool useTime) {
+  const auto makeFinder = [&](const auto& seeder, bool useTime,
+                              bool useSeedPrior) {
     fitterConfig.useTime = useTime;
     ACTS_PUSH_IGNORE_DEPRECATED()
     AdaptiveMultiVertexFinder::Config config(
@@ -136,9 +137,12 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_prior_modes) {
     config.addSingleTrackVertices = true;
     config.maxIterations = 1;
     config.useTime = useTime;
+    config.useSeedPrior = useSeedPrior;
     return AdaptiveMultiVertexFinder(std::move(config));
   };
-  auto finder = makeFinder(seedFinder, false);
+  auto finder = makeFinder(seedFinder, false, false);
+  auto constrainedFinder = makeFinder(seedFinder, false, true);
+  auto constrainedState = constrainedFinder.makeState(magFieldContext);
   auto surface = Surface::makeShared<PerigeeSurface>(Vector3::Zero());
   BoundMatrix covariance = BoundMatrix::Zero();
   covariance.diagonal() << 0.01_mm2, 0.01_mm2, 1e-4, 1e-4, 1e-6, 1.;
@@ -211,10 +215,9 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_prior_modes) {
     BOOST_CHECK_EQUAL(seedFinder->calls, callsBefore);
     options.fitConstraint = prior;
 
-    options.useSeedPrior = true;
-    state = finder.makeState(magFieldContext);
     callsBefore = seedFinder->calls;
-    auto conflict = finder.find(inputTracks, options, state);
+    auto conflict =
+        constrainedFinder.find(inputTracks, options, constrainedState);
     BOOST_REQUIRE(!conflict.ok());
     BOOST_CHECK(conflict.error() == VertexingError::InvalidInput);
     BOOST_CHECK_EQUAL(seedFinder->calls, callsBefore);
@@ -222,7 +225,8 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_prior_modes) {
 
   options.fitConstraint.reset();
   options.seedReference.reset();
-  auto seedConstrainedResult = finder.find(inputTracks, options, state);
+  auto seedConstrainedResult =
+      constrainedFinder.find(inputTracks, options, constrainedState);
   BOOST_REQUIRE(seedConstrainedResult.ok());
   BOOST_REQUIRE_EQUAL(seedConstrainedResult->size(), 1u);
   CHECK_CLOSE_ABS(seedConstrainedResult->front().position(), seed.position(),
@@ -230,9 +234,28 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_prior_modes) {
   BOOST_CHECK_GT(seedConstrainedResult->front().fitQuality().second,
                  freeResult->front().fitQuality().second);
 
+  // The default legacy config still selects a seed prior only on calls that
+  // enable its constraint. Compare both modes with the explicit API.
+  for (bool enableConstraint : {false, true}) {
+    ACTS_PUSH_IGNORE_DEPRECATED()
+    VertexingOptions legacy(geoContext, magFieldContext, reference,
+                            enableConstraint);
+    ACTS_POP_IGNORE_DEPRECATED()
+    auto legacyState = finder.makeState(magFieldContext);
+    auto result = finder.find(inputTracks, legacy, legacyState);
+    BOOST_REQUIRE(result.ok());
+    BOOST_REQUIRE_EQUAL(result->size(), 1u);
+    const Vertex& expected =
+        enableConstraint ? seedConstrainedResult->front() : freeResult->front();
+    CHECK_CLOSE_ABS(result->front().fullPosition(), expected.fullPosition(),
+                    1e-12);
+    CHECK_CLOSE_ABS(result->front().fullCovariance(), expected.fullCovariance(),
+                    1e-12);
+  }
+
   // Spatial covariance suffices for the fit above. A timed fit also needs
   // time uncertainty, and a seed with only a z width is singular even in 3D.
-  auto timedFinder = makeFinder(seedFinder, true);
+  auto timedFinder = makeFinder(seedFinder, true, true);
   auto timedState = timedFinder.makeState(magFieldContext);
   auto missingTime = timedFinder.find(inputTracks, options, timedState);
   BOOST_REQUIRE(!missingTime.ok());
@@ -242,7 +265,7 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_prior_modes) {
   zOnly.setCovariance(Vector3(0., 0., 1.).asDiagonal());
   auto zOnlyFinder = makeFinder(
       std::make_shared<FixedVertexSeedFinder>(std::vector<Vertex>{zOnly}),
-      false);
+      false, true);
   auto zOnlyState = zOnlyFinder.makeState(magFieldContext);
   auto missingXY = zOnlyFinder.find(inputTracks, options, zOnlyState);
   BOOST_REQUIRE(!missingXY.ok());
@@ -252,13 +275,12 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_prior_modes) {
   // the broad unconstrained initialization must not enable it.
   inputTracks.pop_back();
   state = finder.makeState(magFieldContext);
-  options.useSeedPrior = false;
   auto freeSingleTrack = finder.find(inputTracks, options, state);
   BOOST_REQUIRE(freeSingleTrack.ok());
   BOOST_CHECK(freeSingleTrack->empty());
-  state = finder.makeState(magFieldContext);
-  options.useSeedPrior = true;
-  auto seedSingleTrack = finder.find(inputTracks, options, state);
+  constrainedState = constrainedFinder.makeState(magFieldContext);
+  auto seedSingleTrack =
+      constrainedFinder.find(inputTracks, options, constrainedState);
   BOOST_REQUIRE(seedSingleTrack.ok());
   BOOST_CHECK_EQUAL(seedSingleTrack->size(), 1u);
 }
@@ -531,6 +553,7 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_usertype_test) {
       std::move(fitter), std::move(seedFinder), ipEstimator, bField);
   finderConfig.extractParameters.connect(extractParameters);
 
+  finderConfig.useSeedPrior = true;
   AdaptiveMultiVertexFinder finder(std::move(finderConfig));
   IVertexFinder::State state = finder.makeState(magFieldContext);
 
@@ -569,7 +592,6 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_usertype_test) {
 
   VertexingOptions vertexingOptions(geoContext, magFieldContext);
   vertexingOptions.seedReference = constraintVtx;
-  vertexingOptions.useSeedPrior = true;
 
   auto findResult = finder.find(userInputTracks, vertexingOptions, state);
 
@@ -680,6 +702,7 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_grid_seed_finder_test) {
       std::move(fitter), std::move(seedFinder), ipEst, bField);
   finderConfig.extractParameters.connect<&InputTrack::extractParameters>();
 
+  finderConfig.useSeedPrior = true;
   AdaptiveMultiVertexFinder finder(std::move(finderConfig));
   IVertexFinder::State state = finder.makeState(magFieldContext);
 
@@ -709,7 +732,6 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_grid_seed_finder_test) {
   Vertex bsConstr = std::get<BeamSpotData>(csvData);
   VertexingOptions vertexingOptions(geoContext, magFieldContext);
   vertexingOptions.seedReference = bsConstr;
-  vertexingOptions.useSeedPrior = true;
 
   auto t1 = std::chrono::system_clock::now();
   auto findResult = finder.find(inputTracks, vertexingOptions, state);
@@ -839,6 +861,7 @@ BOOST_AUTO_TEST_CASE(
       std::move(fitter), std::move(seedFinder), ipEst, bField);
   finderConfig.extractParameters.connect<&InputTrack::extractParameters>();
 
+  finderConfig.useSeedPrior = true;
   AdaptiveMultiVertexFinder finder(std::move(finderConfig));
   IVertexFinder::State state = finder.makeState(magFieldContext);
 
@@ -867,7 +890,6 @@ BOOST_AUTO_TEST_CASE(
   Vertex bsConstr = std::get<BeamSpotData>(csvData);
   VertexingOptions vertexingOptions(geoContext, magFieldContext);
   vertexingOptions.seedReference = bsConstr;
-  vertexingOptions.useSeedPrior = true;
 
   auto t1 = std::chrono::system_clock::now();
   auto findResult = finder.find(inputTracks, vertexingOptions, state);
@@ -982,6 +1004,7 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_removes_rejected_seed) {
   finderConfig.maxMergeVertexSignificance = 1e9;
   finderConfig.maxIterations = 1;
 
+  finderConfig.useSeedPrior = true;
   AdaptiveMultiVertexFinder finder(std::move(finderConfig));
   IVertexFinder::State state = finder.makeState(magFieldContext);
 
@@ -992,7 +1015,6 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_removes_rejected_seed) {
 
   VertexingOptions vertexingOptions(geoContext, magFieldContext);
   vertexingOptions.seedReference = std::get<BeamSpotData>(csvData);
-  vertexingOptions.useSeedPrior = true;
 
   auto findResult = finder.find(inputTracks, vertexingOptions, state);
 

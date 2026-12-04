@@ -692,13 +692,6 @@ BOOST_AUTO_TEST_CASE(iterative_finder_test_athena_reference) {
   beamSpot.setFullCovariance(fullCovariance);
   VertexingOptions vertexingOptions(geoContext, magFieldContext);
   vertexingOptions.seedReference = beamSpot;
-  vertexingOptions.useSeedPrior = true;
-  auto invalid = finder.find(inputTracks, vertexingOptions, state);
-  BOOST_REQUIRE(!invalid.ok());
-  BOOST_CHECK(invalid.error() == VertexingError::InvalidInput);
-  BOOST_CHECK(recordingSeeder->references.empty());
-
-  vertexingOptions.useSeedPrior = false;
   vertexingOptions.fitConstraint = beamSpot;
   vertexingOptions.fitConstraint->fullCovariance()(eTime, eTime) = 0.;
   auto singularPrior = finder.find(inputTracks, vertexingOptions, state);
