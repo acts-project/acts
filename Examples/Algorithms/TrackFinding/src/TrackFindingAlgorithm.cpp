@@ -106,9 +106,9 @@ class CustomTrackStateCreator final
     return measurements->getMeasurement(measurement.index());
   }
 
-  template <typename range_t, typename candidates_t>
-  Acts::Result<void> selectMeasurements(const State& state, range_t&& range,
-                                        candidates_t& candidates) const {
+  template <typename range_t>
+  Acts::Result<Candidates<range_t>> selectMeasurements(const State& state,
+                                                       range_t&& range) const {
     if (!m_seedIndices.empty()) {
       auto onSeed =
           range |
@@ -118,12 +118,10 @@ class CustomTrackStateCreator final
           });
       // only restrict the surfaces which the seed has a measurement on
       if (!std::ranges::empty(onSeed)) {
-        return CkfTrackStateCreatorBase::selectMeasurements(state, onSeed,
-                                                            candidates);
+        return CkfTrackStateCreatorBase::selectMeasurements(state, onSeed);
       }
     }
-    return CkfTrackStateCreatorBase::selectMeasurements(state, range,
-                                                        candidates);
+    return CkfTrackStateCreatorBase::selectMeasurements(state, range);
   }
 
  private:

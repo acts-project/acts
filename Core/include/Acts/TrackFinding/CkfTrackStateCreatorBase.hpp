@@ -26,7 +26,6 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
-#include <functional>
 #include <optional>
 #include <ranges>
 #include <type_traits>
@@ -83,12 +82,11 @@ class CkfTrackStateCreatorBase {
       typename track_container_t::TrackStateContainerBackend>;
 
   /// What the customization points know about the current surface
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
   struct State {
     /// The arguments from the CKF
-    Arguments arguments;
+    const Arguments& arguments;
     /// A logger for messages
-    std::reference_wrapper<const Logger> logger;
+    const Logger& logger;
 
     /// The predicted bound parameters on the surface
     /// @return the bound track parameters
@@ -114,9 +112,15 @@ class CkfTrackStateCreatorBase {
     bool isOutlier{false};
   };
 
+  /// The selected measurements of a measurement range
+  /// @tparam range_t the measurement range type
+  template <typename range_t>
+  using Candidates =
+      CkfTypes::BranchVector<Candidate<std::ranges::range_value_t<range_t>>>;
+
   /// Construct from a configuration
   /// @param config the configuration
-  explicit CkfTrackStateCreatorBase(const Config& config = {}) : m_cfg(config) {
+  explicit CkfTrackStateCreatorBase(const Config& config) : m_cfg(config) {
     if (config.chi2CutPerDimension) {
       m_chi2CutMeasurement =
           detail::chi2CutPerDimension(config.chi2CutOffMeasurement);
@@ -141,23 +145,18 @@ class CkfTrackStateCreatorBase {
     const State state{args, logger};
 
     auto range = derived().measurementRange(state);
-    CkfTypes::BranchVector<
-        Candidate<std::ranges::range_value_t<decltype(range)>>>
-        candidates;
-
-    if (Result<void> selection =
-            derived().selectMeasurements(state, range, candidates);
-        !selection.ok()) {
-      return selection.error();
+    const auto candidates = derived().selectMeasurements(state, range);
+    if (!candidates.ok()) {
+      return candidates.error();
     }
 
-    if (candidates.empty() && !derived().isMeasurementExpected(state)) {
+    if (candidates->empty() && !derived().isMeasurementExpected(state)) {
       return CombinatorialKalmanFilterError::NoMeasurementExpected;
     }
 
     CkfTypes::BranchVector<TrackIndexType> trackStates;
-    trackStates.reserve(candidates.size());
-    for (const auto& candidate : candidates) {
+    trackStates.reserve(candidates->size());
+    for (const auto& candidate : *candidates) {
       trackStates.push_back(createTrackState(state, candidate, trackStates));
     }
     return trackStates;
@@ -191,20 +190,19 @@ class CkfTrackStateCreatorBase {
   ///
   /// Override this e.g. for a non Gaussian measurement model.
   ///
-  /// @tparam calibrated_t the calibrated measurement type
   /// @tparam kSize the measurement dimension
+  /// @tparam calibrated_t the calibrated measurement type
   ///
   /// @param calibrated the calibrated measurement
   /// @param predicted the predicted parameters in the measurement subspace
   /// @param predictedCovariance the covariance of @p predicted
   ///
   /// @return the local chi2 contribution
-  template <typename calibrated_t, int kSize>
+  template <std::size_t kSize, typename calibrated_t>
   double calculatePredictedChi2(
-      const calibrated_t& calibrated,
-      const Eigen::Matrix<double, kSize, 1>& predicted,
-      const Eigen::Matrix<double, kSize, kSize>& predictedCovariance) const {
-    const Eigen::Matrix<double, kSize, 1> residuals =
+      const calibrated_t& calibrated, const Vector<kSize>& predicted,
+      const SquareMatrix<kSize>& predictedCovariance) const {
+    const Vector<kSize> residuals =
         calibrated.parameters().template head<kSize>() - predicted;
     return (residuals.transpose() *
             (calibrated.covariance().template topLeftCorner<kSize, kSize>() +
@@ -222,21 +220,22 @@ class CkfTrackStateCreatorBase {
   /// outlier. An override can call this with a part of the range.
   ///
   /// @tparam range_t the measurement range type
-  /// @tparam candidates_t a vector of `Candidate`
   ///
   /// @param state the state of the current surface
   /// @param range the measurements on the current surface
-  /// @param candidates the selected measurements, to append to
   ///
-  /// @return success, or an error if the configuration allows no branch at all
-  template <typename range_t, typename candidates_t>
-  Result<void> selectMeasurements(const State& state, range_t&& range,
-                                  candidates_t& candidates) const {
+  /// @return the selected measurements, or an error if the configuration allows
+  ///         no branch at all
+  template <typename range_t>
+  Result<Candidates<range_t>> selectMeasurements(const State& state,
+                                                 range_t&& range) const {
     const Logger& logger = state.logger;
+
+    Candidates<range_t> candidates;
 
     // A surface without measurements must not turn into a selection error
     if (std::ranges::empty(range)) {
-      return Result<void>::success();
+      return candidates;
     }
     if (m_cfg.maxBranchesPerSurface == 0) {
       return CombinatorialKalmanFilterError::MeasurementSelectionFailed;
@@ -251,7 +250,7 @@ class CkfTrackStateCreatorBase {
     using Calibrated =
         std::decay_t<decltype(derived().calibrateForSelection(state, first))>;
 
-    std::optional<typename candidates_t::value_type> outlier;
+    std::optional<typename Candidates<range_t>::value_type> outlier;
     const auto select = [&](auto dimension) {
       constexpr std::size_t kSize = decltype(dimension)::value;
       const FixedBoundSubspaceHelper<kSize> subspace(subspaceIndices);
@@ -263,7 +262,7 @@ class CkfTrackStateCreatorBase {
       const double chi2CutOutlier = m_chi2CutOutlier[kSize];
 
       for (const auto& measurement : range) {
-        const double chi2 = derived().calculatePredictedChi2(
+        const double chi2 = derived().template calculatePredictedChi2<kSize>(
             derived().calibrateForSelection(state, measurement), predicted,
             predictedCovariance);
 
@@ -297,7 +296,7 @@ class CkfTrackStateCreatorBase {
       candidates.erase(candidates.begin() + m_cfg.maxBranchesPerSurface,
                        candidates.end());
     }
-    return Result<void>::success();
+    return candidates;
   }
 
  private:

@@ -256,11 +256,11 @@ class CalibratedTestSourceLink {
         m_size(
             static_cast<Eigen::Index>(subspaceIndicesOf(sourceLink).size())) {}
 
-  Eigen::Map<const Eigen::VectorXd> parameters() const {
+  Eigen::Map<const DynamicVector> parameters() const {
     return {m_sourceLink->parameters.data(), m_size};
   }
 
-  Eigen::Map<const Eigen::MatrixXd> covariance() const {
+  Eigen::Map<const DynamicMatrix> covariance() const {
     return {m_sourceLink->covariance.data(), m_size, m_size};
   }
 

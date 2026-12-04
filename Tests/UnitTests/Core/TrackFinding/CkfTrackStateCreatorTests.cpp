@@ -123,9 +123,9 @@ struct TestCreator final
     return measurementExpected;
   }
 
-  template <typename range_t, typename candidates_t>
-  Result<void> selectMeasurements(const State& state, range_t&& range,
-                                  candidates_t& candidates) const {
+  template <typename range_t>
+  Result<Base::Candidates<range_t>> selectMeasurements(const State& state,
+                                                       range_t&& range) const {
     if (selectionError.has_value()) {
       return *selectionError;
     }
@@ -133,10 +133,9 @@ struct TestCreator final
       return Base::selectMeasurements(
           state, range | std::views::filter([this](const TestMeasurement& m) {
                    return m.id == *preselected;
-                 }),
-          candidates);
+                 }));
     }
-    return Base::selectMeasurements(state, range, candidates);
+    return Base::selectMeasurements(state, range);
   }
 };
 
