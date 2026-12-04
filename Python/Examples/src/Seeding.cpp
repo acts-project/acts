@@ -75,7 +75,7 @@ void addSeeding(py::module& mex) {
     using Config = Acts::Experimental::GraphBasedTrackSeeder::Config;
     auto c =
         py::class_<Config>(mex, "GraphBasedSeedingConfig").def(py::init<>());
-    ACTS_PYTHON_STRUCT(c, nMaxPhiSlice, postFitCurvatureFactor);
+    ACTS_PYTHON_STRUCT(c, nMaxPhiSlice, maxSeedLevel, postFitCurvatureFactor);
     patchKwargsConstructor(c);
   }
 

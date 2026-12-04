@@ -56,6 +56,12 @@ GraphBasedTrackSeeder::GraphBasedTrackSeeder(
             "above maxChainLength " +
             std::to_string(m_cfg.maxChainLength));
       }
+      if (link.minSeedLevel > m_cfg.maxSeedLevel) {
+        throw std::invalid_argument(
+            "GraphBasedTrackSeeder: bin connection with a minimum seed level "
+            "above maxSeedLevel " +
+            std::to_string(m_cfg.maxSeedLevel));
+      }
       m_smallestMinSeedLevel =
           std::min(m_smallestMinSeedLevel, link.minSeedLevel);
     }
@@ -378,18 +384,16 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
     path.pop_back();
   };
 
-  // Seeds come from a chain's inner hits: an edge further out than this heads
-  // no path, the edges inside it covering the same track at a fraction of the
-  // fits, which grow with the square of a chain's length.
-  constexpr std::uint32_t kMaxEdgesToRoot = 6;
-
+  // Seeds come from a chain's inner hits: an edge further out than
+  // `maxSeedLevel` heads no path, the edges inside it covering the same track
+  // at a fraction of the fits, which grow with the square of a chain's length.
   for (const std::uint32_t head : linkedEdges) {
     const GbtsEdge& headEdge = edgeStorage[head];
 
     // The hits further out belong to the seed made from that chain's inner
     // hits: a shorter chain through them is its clone, as if it had taken them,
     // and counted twice, as the chain itself would have taken its neighbours.
-    if (edgesToRoot[head] > kMaxEdgesToRoot) {
+    if (edgesToRoot[head] > m_cfg.maxSeedLevel) {
       outerHits[headEdge.n2] = 1;
       continue;
     }

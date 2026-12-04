@@ -250,13 +250,18 @@ belongs to a longer chain outwards elsewhere and does not continue the chain.
 
 ## Seed extraction {#gbts-extraction}
 
-Every edge yields at most one seed candidate: the best fitted path from it
+Every edge up to `maxSeedLevel` edges from a root yields at most one seed
+candidate: the best fitted path from it
 inwards to a root, each step going to an edge one level up, i.e. along the
 longest chain outwards of that root. The paths are found by a depth first
-search from every edge, fitted on the way by
+search from each of these edges, fitted on the way by
 @ref Acts::Experimental::GbtsTrackingFilter, and edges and branches that cannot
 reach a root far enough in are skipped. A path is complete when it has the
 `minSeedLevel` of the connection of its root edge.
+
+A chain longer than `maxSeedLevel` is seeded from its inner hits only. The outer
+hits beyond count twice as lost in the clone removal below, so that a shorter
+chain through them is dropped.
 
 The filter is a small Kalman filter over the chain. It carries a state of two
 independent parts — a quadratic in the bending plane and a linear @f$z@f$ versus
@@ -326,6 +331,7 @@ The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackS
 | --- | --- | --- |
 | `nMaxPhiSlice` | @ref gbts-nodes | sets the @f$\phi@f$ slice width, and with it the base sliding-window width the graph uses |
 | `maxChainLength` | @ref gbts-levels | longest chain of edges taken into account |
+| `maxSeedLevel` | @ref gbts-extraction | longest chain of edges a seed is made from; no limit from `maxChainLength` on |
 | `postFitCurvatureFactor` | @ref gbts-extraction | tighter curvature bound on the fitted chain, as a factor on the filter's `maxCurvature`; values below 1 does nothing |
 | `hitShareThreshold` | @ref gbts-extraction | fraction of shared hits above which a candidate is a clone |
 | `useClusterWidthCuts`, `tauLookupTable` | @ref gbts-cluster-width | cluster-width based @f$\tau@f$ windows |

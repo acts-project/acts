@@ -1028,6 +1028,43 @@ BOOST_AUTO_TEST_CASE(SeedLevelOfTheInnermostConnection) {
       tracks.size());
 }
 
+// A chain longer than `maxSeedLevel` gives one seed, from its inner hits.
+BOOST_AUTO_TEST_CASE(SeedsFromInnerHitsOfLongChains) {
+  const ToyDetector detector = barrelDetector();
+  const std::vector<Track> tracks = makeSparseTracks();
+  const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+  const ConnectionLevels levels{.level = kSmallestMinSeedLevel,
+                                .byInnerLayer = {}};
+  const SeederSetup setup = makeSeeder(detector, true, false, levels);
+
+  const auto run = [&](const std::uint32_t maxSeedLevel) {
+    Experimental::GraphBasedTrackSeeder::Config config;
+    config.maxSeedLevel = maxSeedLevel;
+    const Experimental::GraphBasedTrackSeeder seeder(
+        Experimental::GraphBasedTrackSeeder::DerivedConfig(config),
+        makeGeometry(detector, levels), getDummyLogger().clone());
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder, setup.filter,
+                       setup.options, seeds);
+    return seeds;
+  };
+
+  checkOneSeedPerTrack(run(3), spacePoints, tracks);
+
+  const SeedContainer innerSeeds = run(2);
+  BOOST_CHECK_EQUAL(innerSeeds.size(), tracks.size());
+  checkSeedsAreWellFormed(innerSeeds, spacePoints);
+  for (const auto& seed : innerSeeds) {
+    BOOST_CHECK_EQUAL(seed.spacePointIndices().size(), 3u);
+    BOOST_CHECK_LT(spacePoints.at(seed.spacePointIndices()[0]).r(),
+                   detector.layers[1].refCoord - 10.f);
+  }
+
+  // no connection may ask for a longer chain than a seed is made from
+  BOOST_CHECK_THROW(run(1), std::invalid_argument);
+}
+
 // Dense tracks put several candidates per node into the sliding window.
 BOOST_AUTO_TEST_CASE(SeedsFromDenseTracks) {
   const ToyDetector detector = barrelDetector();
