@@ -92,38 +92,39 @@ void addTrackFinding(py::module& mex) {
                std::shared_ptr<Alg::TrackFinderFunction>>(
         alg, "TrackFinderFunction");
 
-    py::class_<Acts::CkfTrackStateSelectionCuts>(mex, "TrackStateSelectionCuts")
+    py::class_<Acts::CkfTrackStateCreatorConfig>(mex,
+                                                 "CkfTrackStateCreatorConfig")
         .def(py::init<>())
         .def(py::init([](double chi2CutOffMeasurement, double chi2CutOffOutlier,
                          std::size_t maxBranchesPerSurface,
                          bool chi2CutPerDimension) {
-               return Acts::CkfTrackStateSelectionCuts{
+               return Acts::CkfTrackStateCreatorConfig{
                    chi2CutOffMeasurement, chi2CutOffOutlier,
                    maxBranchesPerSurface, chi2CutPerDimension};
              }),
              py::arg("chi2CutOffMeasurement") = 15.,
              py::arg("chi2CutOffOutlier") = 25.,
              py::arg("maxBranchesPerSurface") = 1,
-             py::arg("chi2CutPerDimension") = false)
+             py::arg("chi2CutPerDimension") = true)
         .def_readwrite("chi2CutOffMeasurement",
-                       &Acts::CkfTrackStateSelectionCuts::chi2CutOffMeasurement)
+                       &Acts::CkfTrackStateCreatorConfig::chi2CutOffMeasurement)
         .def_readwrite("chi2CutOffOutlier",
-                       &Acts::CkfTrackStateSelectionCuts::chi2CutOffOutlier)
+                       &Acts::CkfTrackStateCreatorConfig::chi2CutOffOutlier)
         .def_readwrite("maxBranchesPerSurface",
-                       &Acts::CkfTrackStateSelectionCuts::maxBranchesPerSurface)
+                       &Acts::CkfTrackStateCreatorConfig::maxBranchesPerSurface)
         .def_readwrite("chi2CutPerDimension",
-                       &Acts::CkfTrackStateSelectionCuts::chi2CutPerDimension);
+                       &Acts::CkfTrackStateCreatorConfig::chi2CutPerDimension);
 
     ACTS_PYTHON_STRUCT(
         c, inputMeasurements, inputInitialTrackParameters, inputSeeds,
         outputTracks, trackingGeometry, magneticField, findTracks,
-        findTracksBrem, trackStateSelection, trackSelectorCfg, maxSteps, twoWay,
-        twoWaySmoothing, seedParamsEstimation, reverseSearch, reverseSearchMinR,
-        reverseSearchMinAbsZ, inwardOnlyMinR, inwardOnlyMinAbsZ,
-        seedDeduplication, seedDeduplicatorCfg, stayOnSeed, pixelVolumeIds,
-        stripVolumeIds, maxPixelHoles, maxStripHoles, trimTracks,
-        recordMaterialStates, useJosephFormulation, constrainToVolumeIds,
-        endOfWorldVolumeIds);
+        findTracksBrem, trackStateCreatorCfg, trackSelectorCfg, maxSteps,
+        twoWay, twoWaySmoothing, seedParamsEstimation, reverseSearch,
+        reverseSearchMinR, reverseSearchMinAbsZ, inwardOnlyMinR,
+        inwardOnlyMinAbsZ, seedDeduplication, seedDeduplicatorCfg, stayOnSeed,
+        pixelVolumeIds, stripVolumeIds, maxPixelHoles, maxStripHoles,
+        trimTracks, recordMaterialStates, useJosephFormulation,
+        constrainToVolumeIds, endOfWorldVolumeIds);
   }
 }
 

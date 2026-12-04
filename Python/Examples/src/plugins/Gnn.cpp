@@ -88,5 +88,5 @@ PYBIND11_MODULE(ActsExamplesPythonBindingsGnn, gnn) {
       TrackFindingFromProtoTracksAlgorithm, gnn,
       "TrackFindingFromProtoTracksAlgorithm", inputProtoTracks,
       inputMeasurements, inputInitialTrackParameters, outputTracks,
-      trackStateSelection, trackingGeometry, magneticField, findTracks, tag);
+      trackStateCreatorCfg, trackingGeometry, magneticField, findTracks, tag);
 }

@@ -48,8 +48,8 @@ class TrackFindingFromProtoTracksAlgorithm final : public IAlgorithm {
     /// Output tracks collection.
     std::string outputTracks;
 
-    /// Cuts applied when extending a track onto a surface
-    Acts::CkfTrackStateSelectionCuts trackStateSelection;
+    /// Track state creator config, i.e. the measurement selection
+    Acts::CkfTrackStateCreatorConfig trackStateCreatorCfg;
 
     /// CKF function
     std::shared_ptr<TrackFindingAlgorithm::TrackFinderFunction> findTracks;

@@ -80,10 +80,11 @@ struct TestCreator final
     : public CkfTrackStateCreatorBase<TestCreator, TrackContainer> {
   using Base = CkfTrackStateCreatorBase<TestCreator, TrackContainer>;
   using State = typename Base::State;
+  using Base::Base;
 
   std::vector<TestMeasurement> measurements;
-  /// Only measurements with these ids pass the preselection
-  std::vector<std::size_t> preselected;
+  /// If set, only the measurement with this id is passed to the selection
+  std::optional<std::size_t> preselected;
 
   /// If set, the selection fails with this error
   std::optional<CombinatorialKalmanFilterError> selectionError;
@@ -99,15 +100,6 @@ struct TestCreator final
 
   auto measurementRange(const State& /*state*/) const {
     return std::ranges::subrange(measurements.begin(), measurements.end());
-  }
-
-  bool hasMeasurementPreselection(const State& /*state*/) const {
-    return !preselected.empty();
-  }
-
-  bool preselectMeasurement(const State& /*state*/,
-                            const TestMeasurement& measurement) const {
-    return std::ranges::find(preselected, measurement.id) != preselected.end();
   }
 
   SourceLink sourceLink(const State& /*state*/,
@@ -145,6 +137,13 @@ struct TestCreator final
     if (selectionError.has_value()) {
       return *selectionError;
     }
+    if (preselected.has_value()) {
+      return Base::selectMeasurements(
+          state, range | std::views::filter([this](const TestMeasurement& m) {
+                   return m.id == *preselected;
+                 }),
+          candidates);
+    }
     return Base::selectMeasurements(state, range, candidates);
   }
 };
@@ -172,6 +171,8 @@ struct MixedMeasurement {
 /// Creator for measurements of different dimension on the same surface
 struct MixedCreator final
     : public CkfTrackStateCreatorBase<MixedCreator, TrackContainer> {
+  using CkfTrackStateCreatorBase::CkfTrackStateCreatorBase;
+
   std::vector<MixedMeasurement> measurements;
 
   auto measurementRange(const State& /*state*/) const {
@@ -232,12 +233,11 @@ struct Fixture {
                            ParticleHypothesis::pion()),
       BoundMatrix::Identity(), 1.5};
 
-  void setCuts(std::size_t numMeasurements, double chi2Measurement,
-               double chi2Outlier) {
-    creator.setCuts({.chi2CutOffMeasurement = chi2Measurement,
-                     .chi2CutOffOutlier = chi2Outlier,
-                     .maxBranchesPerSurface = numMeasurements});
-  }
+  Fixture(std::size_t numMeasurements, double chi2Measurement,
+          double chi2Outlier)
+      : creator({.chi2CutOffMeasurement = chi2Measurement,
+                 .chi2CutOffOutlier = chi2Outlier,
+                 .maxBranchesPerSurface = numMeasurements}) {}
 
   CkfTypes::TrackStateCreatorArguments<
       TrackContainer::TrackStateContainerBackend>
@@ -261,8 +261,7 @@ BOOST_AUTO_TEST_SUITE(TrackFindingSuite)
 /// A surface without measurements must not even run the selection.
 /// Otherwise an ordinary hole could turn into a selection error.
 BOOST_AUTO_TEST_CASE(NoMeasurementsCreatesNothing) {
-  Fixture f;
-  f.setCuts(1u, 10., 100.);
+  Fixture f(1u, 10., 100.);
 
   auto result = f.run();
 
@@ -275,8 +274,7 @@ BOOST_AUTO_TEST_CASE(NoMeasurementsCreatesNothing) {
 /// If no measurement is expected, a surface without a selected one must not
 /// count as a hole.
 BOOST_AUTO_TEST_CASE(NoMeasurementExpected) {
-  Fixture f;
-  f.setCuts(1u, 5., 6.);
+  Fixture f(1u, 5., 6.);
   f.creator.measurementExpected = false;
 
   // no measurement on the surface
@@ -304,18 +302,19 @@ BOOST_AUTO_TEST_CASE(NoMeasurementExpected) {
 BOOST_AUTO_TEST_CASE(NonFiniteChi2IsRejected) {
   constexpr double nan = std::numeric_limits<double>::quiet_NaN();
 
-  Fixture f;
-  f.setCuts(1u, 15., std::numeric_limits<double>::infinity());
-  f.creator.measurements = {{nan, 1., 0u}};
-  auto result = f.run();
-  BOOST_REQUIRE(result.ok());
-  BOOST_CHECK(result->empty());
+  {
+    Fixture f(1u, 15., std::numeric_limits<double>::infinity());
+    f.creator.measurements = {{nan, 1., 0u}};
+    auto result = f.run();
+    BOOST_REQUIRE(result.ok());
+    BOOST_CHECK(result->empty());
+  }
 
   // chi2 = 2 is a measurement, chi2 = 18 an outlier
-  f.setCuts(1u, 15., 25.);
+  Fixture f(1u, 15., 25.);
   for (const double value : {2., 6.}) {
     f.creator.measurements = {{nan, 1., 0u}, {value, 1., 1u}};
-    result = f.run();
+    const auto result = f.run();
     BOOST_REQUIRE(result.ok());
     BOOST_REQUIRE_EQUAL(result->size(), 1u);
     const auto trackState = f.trajectory.getTrackState(result->front());
@@ -327,12 +326,11 @@ BOOST_AUTO_TEST_CASE(NonFiniteChi2IsRejected) {
 /// With a chi2 cut per dimension, the candidate which passes is not always the
 /// one with the smallest chi2.
 BOOST_AUTO_TEST_CASE(PassingCandidateIsNotTheOneWithMinimumChi2) {
-  Fixture f;
-  MixedCreator creator;
+  Fixture f(1u, 15., 25.);
   // the cut is 15 in 1D and about 18.3 in 2D
-  creator.setCuts({.chi2CutOffMeasurement = 15.,
-                   .chi2CutOffOutlier = 25.,
-                   .chi2CutPerDimension = true});
+  MixedCreator creator({.chi2CutOffMeasurement = 15.,
+                        .chi2CutOffOutlier = 25.,
+                        .chi2CutPerDimension = true});
 
   // chi2 = 17.5 in 2D passes, chi2 = 16 in 1D does not
   const MixedMeasurement passing{2u, {std::sqrt(35.), 0.}};
@@ -352,11 +350,10 @@ BOOST_AUTO_TEST_CASE(PassingCandidateIsNotTheOneWithMinimumChi2) {
 
 /// The selection can use another calibration than the track state.
 BOOST_AUTO_TEST_CASE(SelectionUsesItsOwnCalibration) {
-  Fixture f;
+  Fixture f(1u, 5., 5.);
   // chi2 = 8 with the final calibration, 16 / 10 = 1.6 in the selection
   f.creator.measurements = {{4., 1., 0u}};
   f.creator.selectionVariance = 9.;
-  f.setCuts(1u, 5., 5.);
 
   auto result = f.run();
 
@@ -382,8 +379,7 @@ BOOST_AUTO_TEST_CASE(SameTrackStatesAsLegacyCreator) {
       {{20., 1., 0u}, {30., 1., 1u}}};
 
   for (const auto& measurements : surfaces) {
-    Fixture f;
-    f.setCuts(2u, 10., 50.);
+    Fixture f(2u, 10., 50.);
     f.creator.measurements = measurements;
 
     LegacyInput input;
@@ -425,7 +421,7 @@ BOOST_AUTO_TEST_CASE(SameTrackStatesAsLegacyCreator) {
 /// A selection which cannot make up its mind must abort the track finding
 /// rather than silently turn the surface into a hole.
 BOOST_AUTO_TEST_CASE(SelectionErrorIsPropagated) {
-  Fixture f;
+  Fixture f(1u, 10., 100.);
   f.creator.measurements = {{0., 1., 0u}};
   f.creator.selectionError =
       CombinatorialKalmanFilterError::MeasurementSelectionFailed;
@@ -438,9 +434,8 @@ BOOST_AUTO_TEST_CASE(SelectionErrorIsPropagated) {
 }
 
 BOOST_AUTO_TEST_CASE(ZeroNumMeasurementsFails) {
-  Fixture f;
+  Fixture f(0u, 10., 100.);
   f.creator.measurements = {{0., 1., 0u}};
-  f.setCuts(0u, 10., 100.);
 
   auto result = f.run();
 
@@ -452,10 +447,9 @@ BOOST_AUTO_TEST_CASE(ZeroNumMeasurementsFails) {
 /// Nothing passes the measurement cut but the best candidate is within the
 /// outlier cut: exactly one outlier state, never a mix of the two.
 BOOST_AUTO_TEST_CASE(BestCandidateBecomesSingleOutlier) {
-  Fixture f;
+  Fixture f(3u, 5., 20.);
   // chi2 = value^2 / 2 -> 8, 18, 32
   f.creator.measurements = {{4., 1., 0u}, {6., 1., 1u}, {8., 1., 2u}};
-  f.setCuts(3u, 5., 20.);
 
   auto result = f.run();
 
@@ -474,9 +468,8 @@ BOOST_AUTO_TEST_CASE(BestCandidateBecomesSingleOutlier) {
 /// Nothing passes either cut: no track state at all, the caller creates the
 /// hole. Creating one here would make the CKF produce two states.
 BOOST_AUTO_TEST_CASE(NothingCompatibleCreatesNoTrackState) {
-  Fixture f;
+  Fixture f(3u, 5., 6.);
   f.creator.measurements = {{4., 1., 0u}, {6., 1., 1u}};
-  f.setCuts(3u, 5., 6.);
 
   auto result = f.run();
 
@@ -486,10 +479,9 @@ BOOST_AUTO_TEST_CASE(NothingCompatibleCreatesNoTrackState) {
 }
 
 BOOST_AUTO_TEST_CASE(SinglePassingCandidateIsPicked) {
-  Fixture f;
+  Fixture f(3u, 5., 100.);
   // only the last one passes, so it must be found even though it is not first
   f.creator.measurements = {{4., 1., 0u}, {6., 1., 1u}, {1., 1., 2u}};
-  f.setCuts(3u, 5., 100.);
 
   auto result = f.run();
 
@@ -506,11 +498,10 @@ BOOST_AUTO_TEST_CASE(SinglePassingCandidateIsPicked) {
 /// More candidates pass than are allowed: the best ones survive and they come
 /// out ordered by ascending chi2, which is what the CKF branching relies on.
 BOOST_AUTO_TEST_CASE(SelectedAreTruncatedAndOrderedByChi2) {
-  Fixture f;
+  Fixture f(3u, 10., 100.);
   // chi2 = value^2 / 2 -> 4.5, 0.5, 2, 8
   f.creator.measurements = {
       {3., 1., 0u}, {1., 1., 1u}, {2., 1., 2u}, {4., 1., 3u}};
-  f.setCuts(3u, 10., 100.);
 
   auto result = f.run();
 
@@ -533,9 +524,8 @@ BOOST_AUTO_TEST_CASE(SelectedAreTruncatedAndOrderedByChi2) {
 /// The first track state on a surface owns the predicted parameters and the
 /// jacobian, all further ones share them.
 BOOST_AUTO_TEST_CASE(TrackStatesShareTheirPrediction) {
-  Fixture f;
+  Fixture f(2u, 10., 100.);
   f.creator.measurements = {{1., 1., 0u}, {2., 1., 1u}};
-  f.setCuts(2u, 10., 100.);
 
   auto result = f.run();
 
@@ -553,9 +543,8 @@ BOOST_AUTO_TEST_CASE(TrackStatesShareTheirPrediction) {
 
 /// Everything the combinatorial Kalman filter reads off a new track state.
 BOOST_AUTO_TEST_CASE(TrackStateIsFullyPopulated) {
-  Fixture f;
+  Fixture f(1u, 10., 100.);
   f.creator.measurements = {{1., 2., 7u}};
-  f.setCuts(1u, 10., 100.);
 
   auto result = f.run();
 
@@ -594,11 +583,11 @@ BOOST_AUTO_TEST_CASE(TrackStateIsFullyPopulated) {
                     7u);
 }
 
+/// An override can run the default selection on a part of the measurements.
 BOOST_AUTO_TEST_CASE(PreselectionSkipsMeasurements) {
-  Fixture f;
+  Fixture f(3u, 100., 200.);
   f.creator.measurements = {{1., 1., 0u}, {2., 1., 1u}, {3., 1., 2u}};
-  f.creator.preselected = {2u};
-  f.setCuts(3u, 100., 200.);
+  f.creator.preselected = 2u;
 
   auto result = f.run();
 
@@ -613,33 +602,13 @@ BOOST_AUTO_TEST_CASE(PreselectionSkipsMeasurements) {
                                   [](std::size_t id) { return id == 2u; }));
 }
 
-/// If the preselection rejects everything it is ignored, matching the "stay on
-/// seed" behaviour of only restricting surfaces the seed actually touches.
-BOOST_AUTO_TEST_CASE(PreselectionRejectingAllFallsBackToAll) {
-  Fixture f;
-  f.creator.measurements = {{1., 1., 0u}, {2., 1., 1u}};
-  f.creator.preselected = {42u};
-  f.setCuts(3u, 100., 200.);
-
-  auto result = f.run();
-
-  BOOST_REQUIRE(result.ok());
-  BOOST_CHECK_EQUAL(result->size(), 2u);
-  // both measurements were considered despite matching no preselection
-  BOOST_CHECK(std::ranges::find(f.creator.calibrated, 0u) !=
-              f.creator.calibrated.end());
-  BOOST_CHECK(std::ranges::find(f.creator.calibrated, 1u) !=
-              f.creator.calibrated.end());
-}
-
 /// The chi2 the creator selects on has to be the same quantity that is
 /// computed from a filled track state, otherwise the selection silently
 /// drifts away from the rest of the track EDM.
 BOOST_AUTO_TEST_CASE(Chi2MatchesTrackStateBasedCalculation) {
-  Fixture f;
+  Fixture f(1u, 100., 200.);
   // deliberately a value whose chi2 is not exactly representable
   f.creator.measurements = {{1.3, 2.7, 0u}};
-  f.setCuts(1u, 100., 200.);
 
   auto result = f.run();
   BOOST_REQUIRE(result.ok());

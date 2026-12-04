@@ -108,8 +108,8 @@ class TrackFindingAlgorithm final : public IAlgorithm {
     std::shared_ptr<TrackFinderFunction> findTracks;
     /// Type erased track finder with brem recovery function.
     std::shared_ptr<TrackFinderFunction> findTracksBrem;
-    /// Cuts applied when extending a track onto a surface
-    Acts::CkfTrackStateSelectionCuts trackStateSelection;
+    /// Track state creator config, i.e. the measurement selection
+    Acts::CkfTrackStateCreatorConfig trackStateCreatorCfg;
     /// Track selector config
     std::optional<std::variant<Acts::TrackSelector::Config,
                                Acts::TrackSelector::EtaBinnedConfig>>

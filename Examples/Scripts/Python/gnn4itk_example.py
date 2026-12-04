@@ -298,10 +298,11 @@ def runGNN4ITk(
             "inputInitialTrackParameters": parametersAlg.config.outputParameters,
             "outputTracks": "ckf-tracks",
             # chi2 cut 20, no outlier cut, one measurement per surface
-            "trackStateSelection": acts.examples.TrackStateSelectionCuts(
+            "trackStateCreatorCfg": acts.examples.CkfTrackStateCreatorConfig(
                 chi2CutOffMeasurement=20.0,
                 chi2CutOffOutlier=float("inf"),
                 maxBranchesPerSurface=1,
+                chi2CutPerDimension=False,
             ),
             "trackingGeometry": trackingGeometry,
             "magneticField": field,

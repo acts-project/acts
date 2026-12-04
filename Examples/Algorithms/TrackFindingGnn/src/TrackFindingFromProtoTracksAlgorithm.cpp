@@ -34,6 +34,7 @@ class CustomTrackStateCreator final
     : public Acts::CkfTrackStateCreatorBase<CustomTrackStateCreator,
                                             ActsExamples::TrackContainer> {
  public:
+  using CkfTrackStateCreatorBase::CkfTrackStateCreatorBase;
   using Container = GeometryIdMultiset<IndexSourceLink>;
 
   std::unique_ptr<const Logger> loggerPtr;
@@ -106,10 +107,9 @@ ProcessCode TrackFindingFromProtoTracksAlgorithm::execute(
   GainMatrixUpdater kfUpdater;
   GainMatrixSmoother kfSmoother;
 
-  CustomTrackStateCreator trackStateCreator;
+  CustomTrackStateCreator trackStateCreator(m_cfg.trackStateCreatorCfg);
   trackStateCreator.loggerPtr = logger().clone("TrackStateCreator");
   trackStateCreator.measurements = &measurements;
-  trackStateCreator.setCuts(m_cfg.trackStateSelection);
 
   CombinatorialKalmanFilterExtensions<TrackContainer> extensions;
   extensions.updater.connect<&GainMatrixUpdater::operator()<

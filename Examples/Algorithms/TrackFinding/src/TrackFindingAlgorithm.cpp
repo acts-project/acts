@@ -62,6 +62,8 @@ class CustomTrackStateCreator final
     : public Acts::CkfTrackStateCreatorBase<CustomTrackStateCreator,
                                             TrackContainer> {
  public:
+  using CkfTrackStateCreatorBase::CkfTrackStateCreatorBase;
+
   const MeasurementSubset* measurements = nullptr;
 
   /// Resolve the seed to measurement indices once, so the per measurement
@@ -97,14 +99,24 @@ class CustomTrackStateCreator final
     return measurements->getMeasurement(measurement.index());
   }
 
-  bool hasMeasurementPreselection(const State& /*state*/) const {
-    return !m_seedIndices.empty();
-  }
-
-  bool preselectMeasurement(const State& /*state*/,
-                            const IndexSourceLink& measurement) const {
-    return std::ranges::find(m_seedIndices, measurement.index()) !=
-           m_seedIndices.end();
+  template <typename range_t, typename candidates_t>
+  Acts::Result<void> selectMeasurements(const State& state, range_t&& range,
+                                        candidates_t& candidates) const {
+    if (!m_seedIndices.empty()) {
+      auto onSeed =
+          range |
+          std::views::filter([this](const IndexSourceLink& measurement) {
+            return std::ranges::find(m_seedIndices, measurement.index()) !=
+                   m_seedIndices.end();
+          });
+      // only restrict the surfaces which the seed has a measurement on
+      if (!std::ranges::empty(onSeed)) {
+        return CkfTrackStateCreatorBase::selectMeasurements(state, onSeed,
+                                                            candidates);
+      }
+    }
+    return CkfTrackStateCreatorBase::selectMeasurements(state, range,
+                                                        candidates);
   }
 
  private:
@@ -377,9 +389,8 @@ ProcessCode TrackFindingAlgorithm::execute(const AlgorithmContext& ctx) const {
 
   BranchStopper branchStopper(m_cfg);
 
-  CustomTrackStateCreator trackStateCreator;
+  CustomTrackStateCreator trackStateCreator(m_cfg.trackStateCreatorCfg);
   trackStateCreator.measurements = &measurements;
-  trackStateCreator.setCuts(m_cfg.trackStateSelection);
 
   Extensions extensions;
   extensions.updater.connect<&Acts::GainMatrixUpdater::operator()<

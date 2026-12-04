@@ -296,14 +296,11 @@ struct TestTrackStateCreator final
 
   const Fixture::TestSourceLinkContainer* container = nullptr;
 
-  TestTrackStateCreator() { setNumMeasurements(1); }
-
   /// Select the best measurements without a chi2 cut
-  void setNumMeasurements(std::size_t numMeasurements) {
-    setCuts({.chi2CutOffMeasurement = std::numeric_limits<double>::max(),
-             .chi2CutOffOutlier = std::numeric_limits<double>::max(),
-             .maxBranchesPerSurface = numMeasurements});
-  }
+  explicit TestTrackStateCreator(std::size_t maxBranchesPerSurface = 1)
+      : Base({.chi2CutOffMeasurement = std::numeric_limits<double>::max(),
+              .chi2CutOffOutlier = std::numeric_limits<double>::max(),
+              .maxBranchesPerSurface = maxBranchesPerSurface}) {}
 
   auto measurementRange(const State& state) const {
     assert(container != nullptr);
@@ -397,9 +394,8 @@ BOOST_AUTO_TEST_CASE(PathLengthGrowsAfterBranchSwitch) {
   // two branches on every surface make about 64 branches
   options.propagatorPlainOptions.maxSteps = 100000;
 
-  TestTrackStateCreator trackStateCreator;
+  TestTrackStateCreator trackStateCreator(2);
   trackStateCreator.container = &f.sourceLinks;
-  trackStateCreator.setNumMeasurements(2);
 
   options.extensions.createTrackStates
       .template connect<&TestTrackStateCreator::createTrackStates>(

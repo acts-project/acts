@@ -2013,7 +2013,7 @@ def addCKFTracks(
         # The chi2 cuts are the cuts for 1D measurements. With
         # chi2CutPerDimension every measurement dimension uses the cut with the
         # same p-value.
-        trackStateSelection=acts.examples.TrackStateSelectionCuts(
+        trackStateCreatorCfg=acts.examples.CkfTrackStateCreatorConfig(
             chi2CutOffMeasurement=ckfConfig.chi2CutOffMeasurement,
             chi2CutOffOutlier=ckfConfig.chi2CutOffOutlier,
             maxBranchesPerSurface=ckfConfig.numMeasurementsCutOff,

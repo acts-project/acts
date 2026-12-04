@@ -13,6 +13,7 @@
 #include "Acts/EventData/SubspaceHelpers.hpp"
 #include "Acts/EventData/Types.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
+#include "Acts/TrackFinding/detail/Chi2CutPerDimension.hpp"
 
 #include <algorithm>
 #include <array>
@@ -52,9 +53,7 @@ MeasurementSelector::MeasurementSelector(const Config& config) {
   m_config = InternalConfig(std::move(tmp));
 }
 
-namespace detail {
-
-std::array<double, kMeasurementSizeMax + 1> chi2CutPerDimension(
+std::array<double, kMeasurementSizeMax + 1> detail::chi2CutPerDimension(
     double cut1D, bool perDimension) {
   std::array<double, kMeasurementSizeMax + 1> result{};
   result.fill(cut1D);
@@ -86,8 +85,6 @@ std::array<double, kMeasurementSizeMax + 1> chi2CutPerDimension(
   }
   return result;
 }
-
-}  // namespace detail
 
 MeasurementSelector::InternalCutBins MeasurementSelector::convertCutBins(
     const MeasurementSelectorCuts& config) {
