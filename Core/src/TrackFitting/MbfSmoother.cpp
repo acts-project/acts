@@ -11,6 +11,8 @@
 #include "Acts/EventData/AnyTrackStateProxy.hpp"
 #include "Acts/EventData/TrackParameterHelpers.hpp"
 
+#include <cstddef>
+
 namespace Acts {
 
 void MbfSmoother::calculateSmoothed(AnyMutableTrackStateProxy& ts,
@@ -40,11 +42,9 @@ void MbfSmoother::visitMeasurement(const AnyConstTrackStateProxy& ts,
                                    BoundVector& smallLambdaHat) const {
   assert(ts.hasCalibrated());
 
-  visit_measurement(
-      ts.calibratedSize(),
-      [&, this]<std::size_t N>(std::integral_constant<std::size_t, N>) {
-        visitMeasurementImpl<N>(ts, bigLambdaHat, smallLambdaHat);
-      });
+  visit_measurement(ts.calibratedSize(), [&, this]<std::size_t N>() {
+    visitMeasurementImpl<N>(ts, bigLambdaHat, smallLambdaHat);
+  });
 }
 
 }  // namespace Acts
