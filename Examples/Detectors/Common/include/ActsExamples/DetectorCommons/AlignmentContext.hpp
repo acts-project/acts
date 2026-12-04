@@ -9,7 +9,9 @@
 #pragma once
 
 #include "Acts/Definitions/Algebra.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
+#include "Acts/Geometry/TrackingGeometry.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 
 #include <unordered_map>
@@ -39,11 +41,6 @@ class IAlignmentStore {
   virtual const Acts::Transform3* contextualTransform(
       const Acts::Surface& surface) const = 0;
 
-  /// Visitor pattern to eventually generate an misalignment for demonstration
-  /// purposes.
-  /// @param visitor the visitor to be called with the store
-  virtual void visitStore(
-      const std::function<void(Acts::Transform3*)>& visitor) = 0;
 };
 
 /// A simple struct holding a store raw pointer, ownership should not be in the
@@ -60,6 +57,7 @@ struct AlignmentContext {
 /// be decorated with such a store and equipped to use it.
 class GeoIdAlignmentStore : public IAlignmentStore {
  public:
+  using geoIdTransformMap = std::unordered_map<Acts::GeometryIdentifier, Acts::Transform3>;
   /// Constructor from an unordered map of geometry ids and transforms
   /// @param transformMap the map of geometry ids and transforms
   explicit GeoIdAlignmentStore(
@@ -67,6 +65,17 @@ class GeoIdAlignmentStore : public IAlignmentStore {
           transformMap)
       : m_transformMap(std::move(transformMap)) {}
 
+  /// Constructor from a tracking geometry and geometry context. 
+  /// Collects all sensitive surfaces with nominal transforms,
+  /// for use in combination 
+  /// with the alignment generators for on-the-fly misalignment
+  explicit GeoIdAlignmentStore(const Acts::TrackingGeometry & geo, const Acts::GeometryContext & ctx){
+    for (const auto & [id, surf]: geo.geoIdSurfaceMap()){
+      if (id.sensitive() != 0){
+        m_transformMap.emplace(id, surf->localToGlobalTransform(ctx));
+      }
+    }
+  }
   /// @copydoc IAlignmentStore::clone
   std::shared_ptr<IAlignmentStore> clone() const override {
     return std::make_shared<GeoIdAlignmentStore>(m_transformMap);
@@ -81,7 +90,7 @@ class GeoIdAlignmentStore : public IAlignmentStore {
   }
 
   /// Get const access to the transform map
-  const std::unordered_map<Acts::GeometryIdentifier, Acts::Transform3>&
+  const geoIdTransformMap&
   getTransformMap() const {
     return m_transformMap;
   }
@@ -98,15 +107,13 @@ class GeoIdAlignmentStore : public IAlignmentStore {
 
   /// @copydoc IAlignmentStore::visitStore
   void visitStore(
-      const std::function<void(Acts::Transform3*)>& visitor) override {
-    for (auto& [id, trf] : m_transformMap) {
-      visitor(&trf);
-    }
+      const std::function<void(geoIdTransformMap &)>& visitor)  {
+        visitor(m_transformMap); 
   }
 
  private:
   /// The geometry id map
-  std::unordered_map<Acts::GeometryIdentifier, Acts::Transform3> m_transformMap;
+  geoIdTransformMap m_transformMap;
 };
 
 }  // namespace ActsExamples

@@ -174,4 +174,23 @@ struct LocalShift {
   }
 };
 
+/// This generator applies a combination of 
+/// 3D translation and 3D rotation in the local
+/// frame. The rotation is parametrised
+/// by a triplet of angles representing
+/// infinitesimal rotations around 
+/// local (X, Y, Z), assumed to commute
+/// for small rotations. 
+struct Local6DofTransform {
+  /// The directional shift in the local frame
+  Acts::Vector3 shift = Acts::Vector3::Zero();
+  Acts::Vector3 rot = Acts::Vector3::Zero();
+  /// @brief The call operation applying the local shift
+  /// @param transform The transform to be shifted
+  void operator()(Acts::Transform3* transform) const {
+    const auto dRot =  Acts::AngleAxis3(rot.x(),Acts::Vector3::UnitX()) * Acts::AngleAxis3(rot.y(),Acts::Vector3::UnitY()) * Acts::AngleAxis3(rot.z(),Acts::Vector3::UnitZ());
+    (*transform) = (*transform) * Acts::Translation3(shift) * dRot;
+  }
+};
+
 }  // namespace ActsExamples::AlignmentGenerator
