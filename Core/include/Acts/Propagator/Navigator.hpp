@@ -21,6 +21,7 @@
 #include "Acts/Propagator/detail/AdditionalSurfaceNavigation.hpp"
 #include "Acts/Surfaces/BoundaryTolerance.hpp"
 #include "Acts/Surfaces/Surface.hpp"
+#include "Acts/Utilities/CompilerAttributes.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 
@@ -266,6 +267,12 @@ class Navigator final {
       policyStateIsDefault = true;
 
       stream.reset();
+
+      if (options.portalBacktracking) {
+        exitCheckPolicy = nullptr;
+        exitCheckHasPrevious = false;
+        backtrack = Backtrack::eIdle;
+      }
     }
 
     /// Reset navigation state for renavigating within the same navigation run
@@ -296,6 +303,18 @@ class Navigator final {
 
       statistics = {};
     }
+
+    /// Policy of the current volume, for the exit check
+    const INavigationPolicy* exitCheckPolicy = nullptr;
+    /// Whether the exit check holds the state after the previous step
+    bool exitCheckHasPrevious = false;
+    /// Position after the previous step
+    Vector3 exitCheckPosition = Vector3::Zero();
+
+    /// Progress of stepping back onto a portal the candidates did not target
+    enum class Backtrack { eIdle, ePending, eActive, eFailed };
+    /// Backtracking in the current volume
+    Backtrack backtrack = Backtrack::eIdle;
   };
 
   /// Constructor with configuration object
@@ -464,6 +483,55 @@ class Navigator final {
   /// @param direction The current direction
   void resolveCandidates(State& state, const Vector3& position,
                          const Vector3& direction) const;
+
+  /// @brief Check if the last step left the current volume
+  ///
+  /// Asks the volume exit policy of the volume, and falls back to
+  /// @c findVolumeExitGeneric if there is none. On an exit the portal to step
+  /// back onto is left pending in the state.
+  ///
+  /// @param state The navigation state
+  /// @param position The current position
+  /// @param direction The current direction
+  /// @return True if the last step left the volume
+  /// @pre Portal backtracking is enabled for this navigation state.
+  /// @note Always inlined: the call costs about as much as the common case
+  ACTS_ALWAYS_INLINE bool checkVolumeExit(State& state, const Vector3& position,
+                                          const Vector3& direction) const {
+    // Runs on every step, so settle the common case right here
+    if (state.backtrack != State::Backtrack::eIdle ||
+        state.currentVolume == nullptr ||
+        (state.exitCheckHasPrevious && position == state.exitCheckPosition)) {
+      return false;
+    }
+    const Vector3* previous =
+        state.exitCheckHasPrevious ? &state.exitCheckPosition : nullptr;
+    const double tolerance = 2 * state.options.surfaceTolerance;
+    const bool needsCheck =
+        state.exitCheckPolicy == nullptr ||
+        state.exitCheckPolicy->mayHaveExited(position, previous, tolerance);
+    const bool exited =
+        needsCheck &&
+        resolveVolumeExit(state, {position, direction, previous, tolerance});
+    state.exitCheckHasPrevious = true;
+    state.exitCheckPosition = position;
+    return exited;
+  }
+
+  /// Resolve a possible exit and stage its portal in the navigation stream.
+  bool resolveVolumeExit(
+      State& state, const INavigationPolicy::VolumeExitArguments& args) const;
+
+  /// @brief Find the portal the position left the current volume through,
+  /// for any volume
+  ///
+  /// @param state The navigation state
+  /// @param position The current position
+  /// @param direction The current direction
+  /// @return The crossing behind the position, or none if inside
+  NavigationTarget findVolumeExitGeneric(const State& state,
+                                         const Vector3& position,
+                                         const Vector3& direction) const;
 
   /// @brief Create the navigation policy state for the given volume
   ///
