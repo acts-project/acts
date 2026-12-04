@@ -26,6 +26,7 @@
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 
+#include <cstddef>
 #include <optional>
 #include <utility>
 
@@ -684,9 +685,7 @@ double calculatePredictedChi2(track_state_proxy_t trackState) {
   }
 
   return visit_measurement(
-      trackState.calibratedSize(),
-      [&]<std::size_t measdim>(
-          std::integral_constant<std::size_t, measdim>) -> double {
+      trackState.calibratedSize(), [&]<std::size_t measdim>() -> double {
         auto [residual, residualCovariance] =
             calculatePredictedResidual<measdim>(trackState);
 
@@ -709,9 +708,7 @@ double calculateFilteredChi2(track_state_proxy_t trackState) {
   }
 
   return visit_measurement(
-      trackState.calibratedSize(),
-      [&]<std::size_t measdim>(
-          std::integral_constant<std::size_t, measdim>) -> double {
+      trackState.calibratedSize(), [&]<std::size_t measdim>() -> double {
         auto [residual, residualCovariance] =
             calculateFilteredResidual<measdim>(trackState);
 
@@ -734,9 +731,7 @@ double calculateSmoothedChi2(track_state_proxy_t trackState) {
   }
 
   return visit_measurement(
-      trackState.calibratedSize(),
-      [&]<std::size_t measdim>(
-          std::integral_constant<std::size_t, measdim>) -> double {
+      trackState.calibratedSize(), [&]<std::size_t measdim>() -> double {
         auto [residual, residualCovariance] =
             calculateSmoothedResidual<measdim>(trackState);
 

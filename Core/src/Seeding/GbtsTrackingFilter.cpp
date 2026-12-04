@@ -53,7 +53,7 @@ inline std::array<float, 6> transportCovariance(const std::array<float, 6>& cov,
 namespace Acts::Experimental::detail {
 
 void detail::GbtsEdgeState::initialize(
-    const detail::GbtsEdge& edge, const detail::GbtsNodeView& nodeView,
+    const GbtsEdge& edge, const detail::GbtsNodeView& nodeView,
     const std::array<float, 3>& initialTransverseVar,
     const std::array<float, 2>& initialLongitudinalVar) {
   score = 0;
@@ -112,7 +112,7 @@ GbtsTrackingFilter::GbtsTrackingFilter(
 }
 
 bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
-                                const detail::GbtsEdge& edge,
+                                const GbtsEdge& edge,
                                 detail::GbtsEdgeState& state,
                                 const float bFieldInZ,
                                 const float maxInvPt) const {

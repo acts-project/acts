@@ -10,10 +10,15 @@
 #include "ActsPlugins/Gnn/detail/CudaUtils.hpp"
 #include "ActsPlugins/Gnn/detail/JunctionRemoval.hpp"
 
+#include <memory_resource>
+
+#include <thrust/copy.h>
 #include <thrust/count.h>
 #include <thrust/execution_policy.h>
 #include <thrust/scan.h>
 #include <thrust/transform_scan.h>
+#include <vecmem/containers/data/vector_buffer.hpp>
+#include <vecmem/containers/data/vector_view.hpp>
 
 namespace ActsPlugins::detail {
 
@@ -59,7 +64,7 @@ __global__ void fillJunctionEdges(std::size_t nEdges,
 __global__ void fillEdgeMask(std::size_t nNodes, const float *scores,
                              const int *numEdgesPrefixSum,
                              const int *junctionEdges,
-                             bool *edgesToRemoveMask) {
+                             unsigned char *edgesToRemoveMask) {
   const std::size_t i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= nNodes) {
     return;
@@ -85,13 +90,13 @@ __global__ void fillEdgeMask(std::size_t nNodes, const float *scores,
   for (int j = base; j < base + numEdgesNode; ++j) {
     int edgeId = junctionEdges[j];
     if (edgeId != edgeIdMaxScore) {
-      edgesToRemoveMask[edgeId] = true;
+      edgesToRemoveMask[edgeId] = 1;
     }
   }
 }
 
-struct LogicalNotPredicate {
-  bool __device__ operator()(bool b) { return !b; }
+struct IsZero {
+  bool __device__ operator()(unsigned char value) const { return value == 0; }
 };
 
 // When we perform the prefix sum over the number of outgoing/incoming edges,
@@ -112,122 +117,100 @@ struct AccumulateJunctionEdges {
   }
 };
 
-std::pair<std::int64_t *, std::size_t> junctionRemovalCuda(
-    std::size_t nEdges, std::size_t nNodes, const float *scores,
-    const std::int64_t *srcNodes, const std::int64_t *dstNodes,
-    cudaStream_t stream) {
-  // Allocate device memory for the number of in and out edges
-  int *numInEdges{}, *numOutEdges{};
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&numInEdges, (nNodes + 1) * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&numOutEdges, (nNodes + 1) * sizeof(int), stream));
+std::pair<vecmem::data::vector_buffer<std::int64_t>, std::size_t>
+junctionRemovalCuda(std::size_t nEdges, std::size_t nNodes, const float *scores,
+                    const std::int64_t *srcNodes, const std::int64_t *dstNodes,
+                    vecmem::memory_resource &mr, const vecmem::copy &copy,
+                    cudaStream_t stream) {
+  const auto thrustPolicy =
+      thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream);
 
+  // Allocate device memory for the number of in and out edges
+  vecmem::data::vector_buffer<int> numInEdges(nNodes + 1, mr);
+  vecmem::data::vector_buffer<int> numOutEdges(nNodes + 1, mr);
   // Initialize the number of in and out edges to 0
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(numInEdges, 0, (nNodes + 1) * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(numOutEdges, 0, (nNodes + 1) * sizeof(int), stream));
+  copy.memset(numInEdges, 0)->ignore();
+  copy.memset(numOutEdges, 0)->ignore();
 
   // Launch the kernel to find the number of in and out edges
   const dim3 blockSize = 512;
   const dim3 gridSizeEdges = (nEdges + blockSize.x - 1) / blockSize.x;
   findNumInOutEdge<<<gridSizeEdges, blockSize, 0, stream>>>(
-      nEdges, srcNodes, dstNodes, numInEdges, numOutEdges);
+      nEdges, srcNodes, dstNodes, numInEdges.ptr(), numOutEdges.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   // Perform prefix sum on the number of in and out edges with a special
   // reduction that does not include edges from non-junction nodes
-  thrust::exclusive_scan(thrust::device.on(stream), numInEdges,
-                         numInEdges + nNodes + 1, numInEdges, 0,
+  thrust::exclusive_scan(thrustPolicy, numInEdges.ptr(),
+                         numInEdges.ptr() + nNodes + 1, numInEdges.ptr(), 0,
                          AccumulateJunctionEdges{});
-  thrust::exclusive_scan(thrust::device.on(stream), numOutEdges,
-                         numOutEdges + nNodes + 1, numOutEdges, 0,
+  thrust::exclusive_scan(thrustPolicy, numOutEdges.ptr(),
+                         numOutEdges.ptr() + nNodes + 1, numOutEdges.ptr(), 0,
                          AccumulateJunctionEdges{});
 
   // Find the total number of in and out edges involved in junctions
   int numJunctionInEdges{}, numJunctionOutEdges{};
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(&numJunctionInEdges, &numInEdges[nNodes],
-                                  sizeof(int), cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(&numJunctionOutEdges, &numOutEdges[nNodes],
-                                  sizeof(int), cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+  copy(vecmem::data::vector_view<const int>(1, numInEdges.ptr() + nNodes),
+       vecmem::data::vector_view<int>(1, &numJunctionInEdges),
+       vecmem::copy::type::device_to_host)
+      ->ignore();
+  copy(vecmem::data::vector_view<const int>(1, numOutEdges.ptr() + nNodes),
+       vecmem::data::vector_view<int>(1, &numJunctionOutEdges),
+       vecmem::copy::type::device_to_host)
+      ->wait();
 
   // Allocate device memory to store the edge indices for in and out edges
-  int *junctionInEdges{}, *junctionOutEdges{};
-  ACTS_CUDA_CHECK(cudaMallocAsync(&junctionInEdges,
-                                  numJunctionInEdges * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMallocAsync(&junctionOutEdges,
-                                  numJunctionOutEdges * sizeof(int), stream));
+  vecmem::data::vector_buffer<int> junctionInEdges(numJunctionInEdges, mr);
+  vecmem::data::vector_buffer<int> junctionOutEdges(numJunctionOutEdges, mr);
 
   // Allocate device memory for the running index of the in and out edges per
   // node
-  int *junctionInEdgeOffset{}, *junctionOutEdgeOffset{};
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&junctionInEdgeOffset, nNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&junctionOutEdgeOffset, nNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(junctionInEdgeOffset, 0, nNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(junctionOutEdgeOffset, 0, nNodes * sizeof(int), stream));
+  vecmem::data::vector_buffer<int> junctionInEdgeOffset(nNodes, mr);
+  vecmem::data::vector_buffer<int> junctionOutEdgeOffset(nNodes, mr);
+  copy.memset(junctionInEdgeOffset, 0)->ignore();
+  copy.memset(junctionOutEdgeOffset, 0)->ignore();
 
   // Fill the junction edges for in and out edges
   fillJunctionEdges<<<gridSizeEdges, blockSize, 0, stream>>>(
-      nEdges, srcNodes, numOutEdges, junctionOutEdges, junctionOutEdgeOffset);
+      nEdges, srcNodes, numOutEdges.ptr(), junctionOutEdges.ptr(),
+      junctionOutEdgeOffset.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
   fillJunctionEdges<<<gridSizeEdges, blockSize, 0, stream>>>(
-      nEdges, dstNodes, numInEdges, junctionInEdges, junctionInEdgeOffset);
+      nEdges, dstNodes, numInEdges.ptr(), junctionInEdges.ptr(),
+      junctionInEdgeOffset.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   // Allocate device memory for the edge mask
-  bool *edgesToRemoveMask{};
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&edgesToRemoveMask, nEdges * sizeof(bool), stream));
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(edgesToRemoveMask, 0, nEdges * sizeof(bool), stream));
+  vecmem::data::vector_buffer<unsigned char> edgesToRemoveMask(nEdges, mr);
+  copy.memset(edgesToRemoveMask, 0)->ignore();
 
   // Fill the edge mask with the edges to be removed
   const dim3 gridSizeNodes = (nNodes + blockSize.x - 1) / blockSize.x;
   fillEdgeMask<<<gridSizeNodes, blockSize, 0, stream>>>(
-      nNodes, scores, numInEdges, junctionInEdges, edgesToRemoveMask);
+      nNodes, scores, numInEdges.ptr(), junctionInEdges.ptr(),
+      edgesToRemoveMask.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
   fillEdgeMask<<<gridSizeNodes, blockSize, 0, stream>>>(
-      nNodes, scores, numOutEdges, junctionOutEdges, edgesToRemoveMask);
+      nNodes, scores, numOutEdges.ptr(), junctionOutEdges.ptr(),
+      edgesToRemoveMask.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  // Free the device memory
-  ACTS_CUDA_CHECK(cudaFreeAsync(numInEdges, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(numOutEdges, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(junctionInEdges, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(junctionOutEdges, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(junctionInEdgeOffset, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(junctionOutEdgeOffset, stream));
-
   // Compactify the edges based on the edge mask
-  int nEdgesToRemove =
-      thrust::count(thrust::device.on(stream), edgesToRemoveMask,
-                    edgesToRemoveMask + nEdges, true);
-  int nEdgesAfter = nEdges - nEdgesToRemove;
+  const std::size_t nEdgesAfter =
+      thrust::count_if(thrustPolicy, edgesToRemoveMask.ptr(),
+                       edgesToRemoveMask.ptr() + nEdges, IsZero{});
   // Allocate memory for the new srcNodes and dstNodes arrays
-  std::int64_t *newSrcNodes{};
-  ACTS_CUDA_CHECK(cudaMallocAsync(
-      &newSrcNodes, 2 * nEdgesAfter * sizeof(std::int64_t), stream));
-  std::int64_t *newDstNodes = newSrcNodes + nEdgesAfter;
+  vecmem::data::vector_buffer<std::int64_t> newEdges(2 * nEdgesAfter, mr);
+  std::int64_t *newSrcNodes = newEdges.ptr();
+  std::int64_t *newDstNodes = newEdges.ptr() + nEdgesAfter;
 
   // Compactify the srcNodes and dstNodes arrays based on the edge mask
-  thrust::copy_if(thrust::device.on(stream), srcNodes, srcNodes + nEdges,
-                  edgesToRemoveMask, newSrcNodes, LogicalNotPredicate{});
-  thrust::copy_if(thrust::device.on(stream), dstNodes, dstNodes + nEdges,
-                  edgesToRemoveMask, newDstNodes, LogicalNotPredicate{});
+  thrust::copy_if(thrustPolicy, srcNodes, srcNodes + nEdges,
+                  edgesToRemoveMask.ptr(), newSrcNodes, IsZero{});
+  thrust::copy_if(thrustPolicy, dstNodes, dstNodes + nEdges,
+                  edgesToRemoveMask.ptr(), newDstNodes, IsZero{});
 
-  // Free the device memory for the edge mask
-  ACTS_CUDA_CHECK(cudaFreeAsync(edgesToRemoveMask, stream));
-
-  // Synchronize the stream
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
-
-  return std::make_pair(newSrcNodes, static_cast<std::size_t>(nEdgesAfter));
+  return {std::move(newEdges), nEdgesAfter};
 }
 
 }  // namespace ActsPlugins::detail

@@ -137,9 +137,8 @@ double MeasurementSelector::calculateChi2(
   return visit_measurement(
       calibratedSize,
       [&fullCalibrated, &fullCalibratedCovariance, &predicted,
-       &predictedCovariance, &projector](auto N) -> double {
-        constexpr std::size_t kMeasurementSize = decltype(N)::value;
-
+       &predictedCovariance,
+       &projector]<std::size_t kMeasurementSize>() -> double {
         typename TrackStateTraits<kMeasurementSize, true>::Calibrated
             calibrated{fullCalibrated};
 

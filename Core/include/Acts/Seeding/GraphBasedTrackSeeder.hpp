@@ -21,7 +21,6 @@
 #include "Acts/Seeding/detail/GbtsGraphTypes.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
-#include <array>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -52,26 +51,8 @@ class GraphBasedTrackSeeder {
     /// Longest chain of edges taken into account. Edges in longer chains take
     /// no part in the seed extraction.
     std::uint32_t maxChainLength = 15;
-    /// Chain length a seed candidate must reach: a triplet plus one
-    /// confirmation.
-    std::uint8_t minSeedLevel = 3;
-    /// optionally add 3 sp seeds within a certain eta range
-    ///
-    /// @note Matters most where there are few layers.
-    bool addTriplets = false;
-    /// the maximum allowed eta value in which
-    /// three spacepoint seeds are passed through
-    float maxAbsEtaAddTriplets = 1.5;
-    /// Smallest seed size that is split into drop-out candidates.
-    std::uint32_t minSplitSeedSize = 4;
-    /// Largest seed size that is split.
-    std::uint32_t maxSplitSeedSize = 5;
     /// Threshold for hit sharing between seeds.
     float hitShareThreshold = 0.49;
-    /// Max seed eta value considered for splitting.
-    float maxSeedSplitEta = 0.6;
-    /// Max allowed curvature for seed self consistency check.
-    float maxInvRadDiff = 0.7e-2 / UnitConstants::m;
     /// Tighter |q/pT| cut on the fitted chain, as a factor on the filter's
     /// largest |q/pT|; values below 1 do nothing.
     float postFitCurvatureFactor = 0.0f;
@@ -163,13 +144,9 @@ class GraphBasedTrackSeeder {
     /// @param quality Seed quality score
     /// @param clone Whether the candidate was rejected as a clone
     /// @param sps Vector of graph node indices
-    /// @param splitFlag used to flag if seed needs to be split in two
     SeedCandidateProperties(float quality, bool clone,
-                            std::vector<SpacePointIndex> sps, bool splitFlag)
-        : seedQuality(quality),
-          isClone(clone),
-          nodes(std::move(sps)),
-          forSeedSplitting(splitFlag) {}
+                            std::vector<SpacePointIndex> sps)
+        : seedQuality(quality), isClone(clone), nodes(std::move(sps)) {}
 
     /// Seed quality score.
     float seedQuality{};
@@ -177,8 +154,6 @@ class GraphBasedTrackSeeder {
     bool isClone{};
     /// Graph node indices.
     std::vector<SpacePointIndex> nodes;
-    /// Flag for seed splitting.
-    bool forSeedSplitting{};
     /// Fit of the tracking filter.
     std::optional<GbtsSeedFit> fit;
   };
@@ -202,9 +177,9 @@ class GraphBasedTrackSeeder {
 
   std::shared_ptr<const GbtsGeometry> m_geometry;
 
-  /// The level a chain needs to be a seed, for
-  /// `GbtsGraphBuilder::Config::pruneShortChains`.
-  std::uint32_t m_minEdgeLevel{};
+  /// Smallest minimum seed level over the geometry's bin links
+  std::uint8_t m_smallestMinSeedLevel =
+      GbtsBinConnection::kSmallestMinSeedLevel;
 
   std::unique_ptr<const Acts::Logger> m_logger =
       Acts::getDefaultLogger("Finder", Acts::Logging::Level::INFO);
@@ -243,13 +218,6 @@ class GraphBasedTrackSeeder {
   std::vector<FittedPath> extractBestPathPerEdge(
       const detail::GbtsNodeView& nodeView, const GbtsGraph& graph,
       const GbtsTrackingFilter& filter, float bFieldInZ, float maxInvPt) const;
-
-  /// Estimate the inverse radius of the circle through three nodes.
-  /// @param nodeView View of the node positions and layers
-  /// @param nodes The three graph nodes, innermost first
-  /// @return The estimated inverse radius
-  float estimateCurvature(const detail::GbtsNodeView& nodeView,
-                          const std::array<SpacePointIndex, 3>& nodes) const;
 };
 
 }  // namespace Acts::Experimental

@@ -117,9 +117,9 @@ class GbtsTrackingFilter final {
   /// @param bFieldInZ Field along z, used without a field grid
   /// @param maxInvPt Largest |q/pT| kept
   /// @return False if the node is rejected
-  bool update(const detail::GbtsNodeView& nodeView,
-              const detail::GbtsEdge& edge, detail::GbtsEdgeState& state,
-              float bFieldInZ, float maxInvPt) const;
+  bool update(const detail::GbtsNodeView& nodeView, const GbtsEdge& edge,
+              detail::GbtsEdgeState& state, float bFieldInZ,
+              float maxInvPt) const;
 
   /// Get layer type from layer index
   /// @param layerIndex Layer index

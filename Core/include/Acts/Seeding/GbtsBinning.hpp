@@ -34,10 +34,12 @@ struct GbtsLayerBinning final {
 struct GbtsBinLink final {
   /// The outer eta bin.
   std::uint32_t bin{};
-  /// GbtsLayerConnection::tauRatioCutInner of the pair this link came from.
+  /// GbtsBinConnection::tauRatioCutInner of the pair this link came from.
   float tauRatioCutInner{};
-  /// GbtsLayerConnection::tauRatioCutOuter of the pair this link came from.
+  /// GbtsBinConnection::tauRatioCutOuter of the pair this link came from.
   float tauRatioCutOuter{};
+  /// GbtsBinConnection::minSeedLevel of the pair this link came from.
+  std::uint8_t minSeedLevel{};
 };
 
 /// The outer eta bins reachable from one inner eta bin. Groups come in the
