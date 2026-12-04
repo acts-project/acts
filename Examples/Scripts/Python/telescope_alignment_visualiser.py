@@ -13,8 +13,6 @@ from scipy.spatial.transform import Rotation
 # Configuration
 # ============================================================
 
-N_LAYERS = 9
-
 # arbitrary scales for the layer spacing
 # and distortions - used for visualisation
 # purposes, adjust to taste.
@@ -38,14 +36,14 @@ PROJECTIONS = [
 
 
 # ============================================================
-# 1. Convert sparse eigenvector to a 9 x 6 array
+# 1. Convert sparse eigenvector to a nLayers x dofPerLayer array
 # ============================================================
 
 
-def unpack_eigenvector(mode):
+def unpack_eigenvector(mode, nLayers, dofPerLayer = 6):
     """
     mode.components: eigenvector coefficients (floats)
-    mode.labels:     1-based global parameter labels (1..54)
+    mode.labels:     1-based global parameter labels (1..nLayers)
 
     Parameter order per layer: tx, ty, tz, rx, ry, rz.
     """
@@ -54,12 +52,12 @@ def unpack_eigenvector(mode):
 
     if len(labels) != len(values):
         raise ValueError("labels and components must have equal lengths")
-    if np.any((labels < 0) | (labels >= 54)):
-        raise ValueError("Parameter labels must be between 1 and 54")
+    if np.any((labels < 0) | (labels >= nLayers * dofPerLayer)):
+        raise ValueError("Parameter labels must be between 1 and nLayers * dofPerLayer")
     if len(np.unique(labels)) != len(labels):
         raise ValueError("Duplicate parameter labels")
 
-    alignment = np.zeros((N_LAYERS, 6))
+    alignment = np.zeros((nLayers, dofPerLayer))
     alignment.ravel()[labels] = values
     return alignment
 
@@ -107,11 +105,11 @@ def transform_plane(alignment, layer):
 # ============================================================
 
 
-def plot_mode(mode, mode_index):
-    alignment = unpack_eigenvector(mode)
+def plot_mode(mode, nLayers, mode_index):
+    alignment = unpack_eigenvector(mode,nLayers)
 
     # Compute each plane only once; reuse for plotting and bounds.
-    planes = [transform_plane(alignment, layer) for layer in range(N_LAYERS)]
+    planes = [transform_plane(alignment, layer) for layer in range(nLayers)]
 
     nominal_planes = [p[0] for p in planes]
     shifted_planes = [p[1] for p in planes]
@@ -124,7 +122,7 @@ def plot_mode(mode, mode_index):
     upper = all_points.max(axis=0) + margin
 
     fig, axes = plt.subplots(1, 3, figsize=(17, 8))
-    colors = plt.get_cmap("tab10")(np.arange(N_LAYERS))
+    colors = plt.get_cmap("tab10")(np.arange(nLayers))
 
     for ax, (name, (ix, iy), xlabel, ylabel) in zip(axes, PROJECTIONS):
         for layer, (nominal, shifted) in enumerate(planes):
@@ -247,6 +245,6 @@ def plot_mode(mode, mode_index):
 # ============================================================
 
 
-def plot_all_modes(eigenvectors):
+def plot_all_modes(eigenvectors,nLayers):
     for i, mode in enumerate(eigenvectors):
-        plot_mode(mode, i)
+        plot_mode(mode,nLayers, i)
