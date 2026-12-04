@@ -13,10 +13,15 @@
 #include "Acts/Definitions/Units.hpp"
 #include "Acts/EventData/VectorMultiTrajectory.hpp"
 #include "Acts/EventData/detail/TestSourceLink.hpp"
+#include "Acts/MagneticField/ConstantBField.hpp"
+#include "Acts/MagneticField/SolenoidBField.hpp"
+#include "Acts/Propagator/AdaptiveStepTolerance.hpp"
+#include "Acts/Propagator/AtlasStepper.hpp"
 #include "Acts/Propagator/EigenStepper.hpp"
 #include "Acts/Propagator/Navigator.hpp"
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Propagator/StraightLineStepper.hpp"
+#include "Acts/Propagator/SympyStepper.hpp"
 #include "Acts/TrackFitting/GainMatrixSmoother.hpp"
 #include "Acts/TrackFitting/GainMatrixUpdater.hpp"
 #include "Acts/TrackFitting/KalmanFitter.hpp"
@@ -301,6 +306,137 @@ BOOST_AUTO_TEST_CASE(OutputTrackParticleHypothesis) {
   auto kfOptions = makeDefaultKalmanFitterOptions();
 
   tester.test_ParticleHypothesis(kfZero, kfOptions, start, rng);
+}
+
+BOOST_AUTO_TEST_CASE(AdaptiveStepToleranceEstimatorMath) {
+  // Anisotropic covariance on a curvilinear surface: tight in u (20 um),
+  // wide in v (5 mm), with 2 mrad angular uncertainty in both angles.
+  BoundVector stddev = BoundVector::Zero();
+  stddev[eBoundLoc0] = 20_um;
+  stddev[eBoundLoc1] = 5_mm;
+  stddev[eBoundDir0] = 2e-3;
+  stddev[eBoundDir1] = 2e-3;
+  stddev[eBoundQOverP] = 1e-3 / 1_GeV;
+  stddev[eBoundTime] = 1_ns;
+  BoundMatrix cov = stddev.cwiseProduct(stddev).asDiagonal();
+
+  const Vector4 pos4(0., 0., 0., 0.);
+  const auto params = BoundTrackParameters::createCurvilinear(
+      pos4, 0_degree, 90_degree, 1_e / 1_GeV, cov, pion);
+  const Vector3 dir = params.direction();
+
+  detail::AdaptiveStepToleranceState tolState;
+  detail::setAdaptiveStepToleranceAnchor(
+      tolState, params.referenceSurface(), tester.geoCtx,
+      params.position(tester.geoCtx), dir, cov, 0.0);
+
+  // At ds = 0, minimum transverse uncertainty must pick up the tight 20 um axis
+  const double sigma0 = detail::estimateMinTransverseUncertainty(tolState, 0.0);
+  CHECK_CLOSE_REL(sigma0, 20_um, 1e-6);
+
+  // At ds = 100 mm, angular divergence grows the tight axis to sqrt(20^2 +
+  // 200^2) um
+  const double sigma100 =
+      detail::estimateMinTransverseUncertainty(tolState, 100_mm);
+  const double expected100 = std::hypot(20_um, 100_mm * 2e-3);
+  CHECK_CLOSE_REL(sigma100, expected100, 1e-6);
+}
+
+BOOST_AUTO_TEST_CASE(AdaptiveStepToleranceStepperAgnostic) {
+  // Verify that the exact same stepper-agnostic adaptive tolerance coupling
+  // works identically across SympyStepper, EigenStepper, and AtlasStepper in
+  // an inhomogeneous magnetic field.
+  auto field = std::make_shared<SolenoidBField>(
+      SolenoidBField::Config{3_m, 6_m, 1000, 1.0_T});
+
+  Navigator::Config simNavCfg{tester.geometry};
+  simNavCfg.resolvePassive = false;
+  simNavCfg.resolveMaterial = true;
+  simNavCfg.resolveSensitive = true;
+  Navigator simNav(simNavCfg, getDefaultLogger("SimNav", Logging::WARNING));
+  Propagator<EigenStepper<>, Navigator> simProp(EigenStepper<>(field),
+                                                std::move(simNav));
+
+  BoundVector stddev = BoundVector::Zero();
+  stddev[eBoundLoc0] = 2_mm;
+  stddev[eBoundLoc1] = 2_mm;
+  stddev[eBoundDir0] = 2_degree;
+  stddev[eBoundDir1] = 2_degree;
+  stddev[eBoundQOverP] = 0.2 / 1_GeV;
+  stddev[eBoundTime] = 1_ns;
+  const BoundMatrix cov = stddev.cwiseProduct(stddev).asDiagonal();
+
+  // Track starting at x = -2.5 m along +x with p = 3 GeV in 1 T solenoid
+  const auto start = BoundTrackParameters::createCurvilinear(
+      Vector4(-2.5_m, 0., 0., 0.), 10_degree, 90_degree, 1_e / 3_GeV, cov,
+      pion);
+
+  std::default_random_engine localRng(12345);
+  const auto measurements =
+      createMeasurements(simProp, tester.geoCtx, tester.magCtx, start,
+                         tester.resolutions, localRng);
+  const auto sourceLinks =
+      FitterTester::prepareSourceLinks(measurements.sourceLinks);
+  BOOST_REQUIRE_GE(sourceLinks.size(), 4u);
+
+  auto testStepper = [&]<typename stepper_t>(const char* name) {
+    Navigator::Config navCfg{tester.geometry};
+    navCfg.resolvePassive = false;
+    navCfg.resolveMaterial = true;
+    navCfg.resolveSensitive = true;
+    Navigator navigator(navCfg,
+                        getDefaultLogger("Navigator", Logging::WARNING));
+    stepper_t stepper(field);
+    Propagator<stepper_t, Navigator> prop(std::move(stepper),
+                                          std::move(navigator));
+    Acts::KalmanFitter<decltype(prop), VectorMultiTrajectory> fitter(
+        std::move(prop), getDefaultLogger(name, Logging::WARNING));
+
+    auto runFit = [&](bool adaptive, StepperStatistics& stats) {
+      auto kfOptions = makeDefaultKalmanFitterOptions();
+      kfOptions.referenceSurface = nullptr;
+      kfOptions.stepperStatistics = &stats;
+      kfOptions.adaptiveStepTolerance.enabled = adaptive;
+      kfOptions.adaptiveStepTolerance.uncertaintyFactor = 0.05;
+      kfOptions.adaptiveStepTolerance.maxStepTolerance = 1_mm;
+
+      TrackContainer tracks{std::make_shared<VectorTrackContainer>(),
+                            std::make_shared<VectorMultiTrajectory>()};
+      auto res = fitter.fit(sourceLinks.begin(), sourceLinks.end(), start,
+                            kfOptions, tracks);
+      if (!res.ok()) {
+        BOOST_FAIL(name << " fit failed: " << res.error().message());
+      }
+      auto firstMeas = findFirstMeasurementState(res.value());
+      BOOST_REQUIRE(firstMeas.ok());
+      return std::make_pair(
+          BoundVector(firstMeas.value().smoothed()),
+          BoundMatrix(firstMeas.value().smoothedCovariance()));
+    };
+
+    StepperStatistics baseStats;
+    StepperStatistics adaptStats;
+    auto [baseParams, baseCov] = runFit(false, baseStats);
+    auto [adaptParams, adaptCov] = runFit(true, adaptStats);
+
+    BOOST_TEST_MESSAGE(name << ": base attempted=" << baseStats.nAttemptedSteps
+                            << " (rej=" << baseStats.nRejectedSteps
+                            << ") vs adaptive attempted="
+                            << adaptStats.nAttemptedSteps
+                            << " (rej=" << adaptStats.nRejectedSteps << ")");
+    BOOST_CHECK_LT(adaptStats.nAttemptedSteps, baseStats.nAttemptedSteps);
+
+    // Fitted track parameters must stay closely consistent with baseline
+    for (Eigen::Index i = 0; i < static_cast<Eigen::Index>(eBoundSize); ++i) {
+      const double sigma = std::sqrt(baseCov(i, i));
+      const double diff = std::abs(adaptParams[i] - baseParams[i]);
+      BOOST_CHECK_LT(diff, 0.05 * sigma);
+    }
+  };
+
+  testStepper.template operator()<SympyStepper>("SympyStepper");
+  testStepper.template operator()<EigenStepper<>>("EigenStepper");
+  testStepper.template operator()<AtlasStepper>("AtlasStepper");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

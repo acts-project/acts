@@ -1771,6 +1771,8 @@ def addKalmanTracks(
     referenceSurface: acts.Surface = acts.Surface.createPerigee(acts.Vector3(0, 0, 0)),
     useJosephFormulation: bool = False,
     useReferenceTrajectory: bool = False,
+    adaptiveStepTolerance: Optional[acts.examples.AdaptiveStepToleranceConfig] = None,
+    stepperType: str = "sympy",
     logLevel: Optional[acts.logging.Level] = None,
 ) -> None:
     customLogLevel = acts.examples.defaultLogging(s, logLevel)
@@ -1784,6 +1786,12 @@ def addKalmanTracks(
         "level": customLogLevel(),
         "chi2Cut": float("inf"),
         "useJosephFormulation": useJosephFormulation,
+        "adaptiveStepTolerance": (
+            adaptiveStepTolerance
+            if adaptiveStepTolerance is not None
+            else acts.examples.AdaptiveStepToleranceConfig()
+        ),
+        "stepperType": stepperType,
     }
     fitFunction = acts.examples.makeKalmanFitterFunction(
         trackingGeometry, field, **kalmanOptions

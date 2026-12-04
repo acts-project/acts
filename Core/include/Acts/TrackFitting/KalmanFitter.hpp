@@ -17,9 +17,11 @@
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/Propagator/ActorList.hpp"
+#include "Acts/Propagator/AdaptiveStepTolerance.hpp"
 #include "Acts/Propagator/DefaultActor.hpp"
 #include "Acts/Propagator/DirectNavigator.hpp"
 #include "Acts/Propagator/PropagatorOptions.hpp"
+#include "Acts/Propagator/StepperStatistics.hpp"
 #include "Acts/Propagator/detail/AbortConditions.hpp"
 #include "Acts/Propagator/detail/LoopProtection.hpp"
 #include "Acts/Propagator/detail/PointwiseMaterialInteraction.hpp"
@@ -185,6 +187,12 @@ struct KalmanFitterOptions {
   /// Whether to include non-linear correction during global to local
   /// transformation
   FreeToBoundCorrection freeToBoundCorrection;
+
+  /// Configuration for stepper-agnostic uncertainty-coupled step tolerance
+  AdaptiveStepToleranceConfig adaptiveStepTolerance;
+
+  /// Optional accumulator for stepper statistics across propagation passes
+  StepperStatistics* stepperStatistics = nullptr;
 };
 
 /// Result payload returned by the Kalman fitter.
@@ -228,6 +236,12 @@ struct KalmanFitterResult {
 
   /// Signed path limit of the loop protection
   double pathLimit = std::numeric_limits<double>::max();
+
+  /// State for stepper-agnostic adaptive step tolerance updates
+  detail::AdaptiveStepToleranceState adaptiveStepToleranceState;
+
+  /// Stepper statistics recorded at the end of propagation
+  StepperStatistics stepperStatistics;
 };
 
 /// Kalman fitter implementation.
@@ -306,6 +320,9 @@ class KalmanFitter {
     /// transformation
     FreeToBoundCorrection freeToBoundCorrection;
 
+    /// Configuration for stepper-agnostic uncertainty-coupled step tolerance
+    AdaptiveStepToleranceConfig adaptiveStepTolerance;
+
     /// Input MultiTrajectory
     std::shared_ptr<traj_t> outputStates;
 
@@ -338,7 +355,19 @@ class KalmanFitter {
       assert(result.fittedStates && "No MultiTrajectory set");
 
       if (result.finished) {
+        if (state.stage == PropagatorStage::postPropagation) {
+          result.stepperStatistics = stepper.statistics(state.stepping);
+        }
         return Result<void>::success();
+      }
+
+      if (adaptiveStepTolerance.enabled &&
+          state.stage == PropagatorStage::prePropagation) {
+        result.adaptiveStepToleranceState.baseStepTolerance =
+            state.stepping.options.stepTolerance;
+        detail::updateAdaptiveStepToleranceAnchor(
+            result.adaptiveStepToleranceState,
+            navigator.startSurface(state.navigation), state, stepper);
       }
 
       ACTS_VERBOSE("KalmanFitter step at pos: "
@@ -417,6 +446,15 @@ class KalmanFitter {
         }
 
         result.finished = true;
+        result.stepperStatistics = stepper.statistics(state.stepping);
+      }
+
+      if (adaptiveStepTolerance.enabled && !result.finished &&
+          state.stage != PropagatorStage::postPropagation) {
+        const double effTol = detail::updateAdaptiveStepTolerance(
+            adaptiveStepTolerance, result.adaptiveStepToleranceState, state,
+            stepper);
+        ACTS_VERBOSE("Adaptive stepTolerance updated to " << effTol);
       }
 
       return Result<void>::success();
@@ -590,6 +628,11 @@ class KalmanFitter {
         // the lastTrackIndex.
         result.lastMeasurementIndex = result.lastTrackIndex;
 
+        if (adaptiveStepTolerance.enabled) {
+          detail::updateAdaptiveStepToleranceAnchor(
+              result.adaptiveStepToleranceState, &surface, state, stepper);
+        }
+
       } else if ((precedingMeasurementExists && surfaceIsSensitive) ||
                  surfaceHasMaterial) {
         // We only create track states here if there is already measurement
@@ -671,6 +714,11 @@ class KalmanFitter {
           ACTS_DEBUG("Material interaction failed during filter: "
                      << materialInteractionRes.error().message());
           return materialInteractionRes.error();
+        }
+
+        if (adaptiveStepTolerance.enabled) {
+          detail::updateAdaptiveStepToleranceAnchor(
+              result.adaptiveStepToleranceState, &surface, state, stepper);
         }
       }
 
@@ -792,6 +840,7 @@ class KalmanFitter {
     kalmanActor.multipleScattering = kfOptions.multipleScattering;
     kalmanActor.energyLoss = kfOptions.energyLoss;
     kalmanActor.freeToBoundCorrection = kfOptions.freeToBoundCorrection;
+    kalmanActor.adaptiveStepTolerance = kfOptions.adaptiveStepTolerance;
     kalmanActor.calibrationContext = &kfOptions.calibrationContext.get();
     kalmanActor.extensions = kfOptions.extensions;
     kalmanActor.actorLogger = m_actorLogger.get();
@@ -804,7 +853,8 @@ class KalmanFitter {
   auto filter_impl(const BoundTrackParameters& sParameters,
                    const propagator_options_t& propagatorOptions,
                    const Surface* targetSurface,
-                   track_container_t& trackContainer) const
+                   track_container_t& trackContainer,
+                   StepperStatistics* stepperStatistics = nullptr) const
       -> Result<typename track_container_t::TrackProxy> {
     auto propagatorState = m_propagator.makeState(propagatorOptions);
 
@@ -822,6 +872,16 @@ class KalmanFitter {
 
     // Run the fitter
     auto result = m_propagator.propagate(propagatorState);
+
+    if (stepperStatistics != nullptr) {
+      const auto& s = kalmanResult.stepperStatistics;
+      stepperStatistics->nAttemptedSteps += s.nAttemptedSteps;
+      stepperStatistics->nRejectedSteps += s.nRejectedSteps;
+      stepperStatistics->nSuccessfulSteps += s.nSuccessfulSteps;
+      stepperStatistics->nReverseSteps += s.nReverseSteps;
+      stepperStatistics->pathLength += s.pathLength;
+      stepperStatistics->absolutePathLength += s.absolutePathLength;
+    }
 
     if (!result.ok()) {
       ACTS_DEBUG("Propagation failed: " << result.error());
@@ -879,8 +939,9 @@ class KalmanFitter {
     auto forwardPropagatorOptions =
         make_propagator_options(it, end, kfOptions, sSequence, nullptr, false);
 
-    auto forwardFilterResult = filter_impl(
-        sParameters, forwardPropagatorOptions, nullptr, trackContainer);
+    auto forwardFilterResult =
+        filter_impl(sParameters, forwardPropagatorOptions, nullptr,
+                    trackContainer, kfOptions.stepperStatistics);
 
     if (!forwardFilterResult.ok()) {
       ACTS_DEBUG("KalmanFilter failed: "
@@ -918,7 +979,8 @@ class KalmanFitter {
           it, end, kfOptions, sSequence, kfOptions.referenceSurface, true);
       auto reverseFilterResult =
           filter_impl(reverseStartParameters, reversePropagatorOptions,
-                      kfOptions.referenceSurface, trackContainer);
+                      kfOptions.referenceSurface, trackContainer,
+                      kfOptions.stepperStatistics);
 
       if (!reverseFilterResult.ok()) {
         ACTS_DEBUG("Reversed KalmanFilter failed: "
