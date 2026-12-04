@@ -49,8 +49,8 @@ AdaptiveMultiVertexFitter::VertexScratch& AdaptiveMultiVertexFitter::scratchFor(
 }
 
 Result<void> AdaptiveMultiVertexFitter::fit(
-    VertexFitProblem& problem, const VertexingOptions& vertexingOptions,
-    Cache& cache) const {
+    VertexFitProblem& problem, const GeometryContext& geoContext,
+    const MagneticFieldContext& magFieldContext, Cache& cache) const {
   // Reset annealing tool
   cache.annealingState = AnnealingUtility::State();
 
@@ -87,12 +87,12 @@ Result<void> AdaptiveMultiVertexFitter::fit(
         scratch.relinearize = true;
         // Recalculate the track impact parameters at the current vertex
         // position
-        auto prepareVertexResult =
-            prepareVertexForFit(problem, vtx, vertexingOptions, cache);
+        auto prepareVertexResult = prepareVertexForFit(problem, vtx, geoContext,
+                                                       magFieldContext, cache);
         if (!prepareVertexResult.ok()) {
           // Print vertices and associated tracks if logger is in debug mode
           if (logger().doPrint(Logging::DEBUG)) {
-            logDebugData(problem, vertexingOptions.geoContext, cache);
+            logDebugData(problem, geoContext, cache);
           }
           return prepareVertexResult.error();
         }
@@ -115,24 +115,23 @@ Result<void> AdaptiveMultiVertexFitter::fit(
 
       // Set vertexCompatibility for all TrackAtVertex objects
       // at the current vertex
-      auto setCompatibilitiesResult =
-          setAllVertexCompatibilities(problem, vtx, vertexingOptions, cache);
+      auto setCompatibilitiesResult = setAllVertexCompatibilities(
+          problem, vtx, geoContext, magFieldContext, cache);
       if (!setCompatibilitiesResult.ok()) {
         // Print vertices and associated tracks if logger is in debug mode
         if (logger().doPrint(Logging::DEBUG)) {
-          logDebugData(problem, vertexingOptions.geoContext, cache);
+          logDebugData(problem, geoContext, cache);
         }
         return setCompatibilitiesResult.error();
       }
     }  // End loop over vertex collection
 
     // Recalculate all track weights and update vertices
-    auto setWeightsResult =
-        setWeightsAndUpdate(problem, vertexingOptions, cache);
+    auto setWeightsResult = setWeightsAndUpdate(problem, geoContext, cache);
     if (!setWeightsResult.ok()) {
       // Print vertices and associated tracks if logger is in debug mode
       if (logger().doPrint(Logging::DEBUG)) {
-        logDebugData(problem, vertexingOptions.geoContext, cache);
+        logDebugData(problem, geoContext, cache);
       }
       return setWeightsResult.error();
     }
@@ -158,7 +157,8 @@ Result<void> AdaptiveMultiVertexFitter::fit(
 
 Result<void> AdaptiveMultiVertexFitter::addVtxToFit(
     VertexFitProblem& problem, const std::vector<Vertex*>& newVertices,
-    const VertexingOptions& vertexingOptions, Cache& cache) const {
+    const GeometryContext& geoContext,
+    const MagneticFieldContext& magFieldContext, Cache& cache) const {
   for (const auto& newVertex : newVertices) {
     if (problem.candidates[newVertex].trackLinks.empty()) {
       ACTS_ERROR(
@@ -214,19 +214,19 @@ Result<void> AdaptiveMultiVertexFitter::addVtxToFit(
 
   for (Vertex* newVertexPtr : newVertices) {
     // Save the 3D impact parameters of all tracks associated with newVertex.
-    auto res =
-        prepareVertexForFit(problem, newVertexPtr, vertexingOptions, cache);
+    auto res = prepareVertexForFit(problem, newVertexPtr, geoContext,
+                                   magFieldContext, cache);
     if (!res.ok()) {
       // Print vertices and associated tracks if logger is in debug mode
       if (logger().doPrint(Logging::DEBUG)) {
-        logDebugData(problem, vertexingOptions.geoContext, cache);
+        logDebugData(problem, geoContext, cache);
       }
       return res.error();
     }
   }
 
   // Perform fit on all added vertices
-  auto fitRes = fit(problem, vertexingOptions, cache);
+  auto fitRes = fit(problem, geoContext, magFieldContext, cache);
   if (!fitRes.ok()) {
     return fitRes.error();
   }
@@ -241,7 +241,8 @@ bool AdaptiveMultiVertexFitter::isAlreadyInList(
 
 Result<void> AdaptiveMultiVertexFitter::prepareVertexForFit(
     const VertexFitProblem& problem, Vertex* vtx,
-    const VertexingOptions& vertexingOptions, Cache& cache) const {
+    const GeometryContext& geoContext,
+    const MagneticFieldContext& magFieldContext, Cache& cache) const {
   // Vertex seed position
   const Vector3& seedPos =
       problem.candidates.at(vtx).seedPosition.template head<3>();
@@ -250,8 +251,8 @@ Result<void> AdaptiveMultiVertexFitter::prepareVertexForFit(
   // Loop over all tracks at the vertex
   for (const auto& trk : problem.candidates.at(vtx).trackLinks) {
     auto res = m_cfg.ipEst.estimate3DImpactParameters(
-        vertexingOptions.geoContext, vertexingOptions.magFieldContext,
-        m_cfg.extractParameters(trk), seedPos, cache.ipState);
+        geoContext, magFieldContext, m_cfg.extractParameters(trk), seedPos,
+        cache.ipState);
     if (!res.ok()) {
       return res.error();
     }
@@ -262,8 +263,8 @@ Result<void> AdaptiveMultiVertexFitter::prepareVertexForFit(
 }
 
 Result<void> AdaptiveMultiVertexFitter::setAllVertexCompatibilities(
-    VertexFitProblem& problem, Vertex* vtx,
-    const VertexingOptions& vertexingOptions, Cache& cache) const {
+    VertexFitProblem& problem, Vertex* vtx, const GeometryContext& geoContext,
+    const MagneticFieldContext& magFieldContext, Cache& cache) const {
   const VertexFitCandidate& candidate = problem.candidates[vtx];
   VertexScratch& scratch = scratchFor(problem, vtx, cache);
 
@@ -275,8 +276,7 @@ Result<void> AdaptiveMultiVertexFitter::setAllVertexCompatibilities(
     // more tracks were added later on
     if (!scratch.impactParams3D.contains(trk)) {
       auto res = m_cfg.ipEst.estimate3DImpactParameters(
-          vertexingOptions.geoContext, vertexingOptions.magFieldContext,
-          m_cfg.extractParameters(trk),
+          geoContext, magFieldContext, m_cfg.extractParameters(trk),
           VectorHelpers::position(scratch.linPoint), cache.ipState);
       if (!res.ok()) {
         return res.error();
@@ -288,13 +288,11 @@ Result<void> AdaptiveMultiVertexFitter::setAllVertexCompatibilities(
     Result<double> compatibilityResult(0.);
     if (m_cfg.useTime) {
       compatibilityResult = m_cfg.ipEst.getVertexCompatibility(
-          vertexingOptions.geoContext, &(scratch.impactParams3D.at(trk)),
-          scratch.oldPosition);
+          geoContext, &(scratch.impactParams3D.at(trk)), scratch.oldPosition);
     } else {
       Vector3 vertexPosOnly = VectorHelpers::position(scratch.oldPosition);
       compatibilityResult = m_cfg.ipEst.getVertexCompatibility(
-          vertexingOptions.geoContext, &(scratch.impactParams3D.at(trk)),
-          vertexPosOnly);
+          geoContext, &(scratch.impactParams3D.at(trk)), vertexPosOnly);
     }
 
     if (!compatibilityResult.ok()) {
@@ -306,7 +304,7 @@ Result<void> AdaptiveMultiVertexFitter::setAllVertexCompatibilities(
 }
 
 Result<void> AdaptiveMultiVertexFitter::setWeightsAndUpdate(
-    VertexFitProblem& problem, const VertexingOptions& vertexingOptions,
+    VertexFitProblem& problem, const GeometryContext& geoContext,
     Cache& cache) const {
   for (auto vtx : problem.vertices) {
     VertexScratch& scratch = scratchFor(problem, vtx, cache);
@@ -333,8 +331,7 @@ Result<void> AdaptiveMultiVertexFitter::setWeightsAndUpdate(
         if (!trkAtVtx.isLinearized || scratch.relinearize) {
           auto result = m_cfg.trackLinearizer(
               m_cfg.extractParameters(trk), scratch.linPoint[3],
-              *vtxPerigeeSurface, vertexingOptions.geoContext,
-              cache.fieldQuery);
+              *vtxPerigeeSurface, geoContext, cache.fieldQuery);
           if (!result.ok()) {
             return result.error();
           }
@@ -505,13 +502,27 @@ void AdaptiveMultiVertexFitter::recomposeState(State& state,
 }
 
 Result<void> AdaptiveMultiVertexFitter::addVtxToFit(
+    VertexFitProblem& problem, const std::vector<Vertex*>& newVertices,
+    const VertexingOptions& options, Cache& cache) const {
+  return addVtxToFit(problem, newVertices, options.geoContext,
+                     options.magFieldContext, cache);
+}
+
+Result<void> AdaptiveMultiVertexFitter::fit(VertexFitProblem& problem,
+                                            const VertexingOptions& options,
+                                            Cache& cache) const {
+  return fit(problem, options.geoContext, options.magFieldContext, cache);
+}
+
+Result<void> AdaptiveMultiVertexFitter::addVtxToFit(
     State& state, const std::vector<Vertex*>& newVertices,
     const VertexingOptions& vertexingOptions) const {
   VertexFitProblem problem;
   Cache cache(std::move(state.ipState), std::move(state.fieldQuery));
   decomposeState(state, problem, cache);
 
-  auto res = addVtxToFit(problem, newVertices, vertexingOptions, cache);
+  auto res = addVtxToFit(problem, newVertices, vertexingOptions.geoContext,
+                         vertexingOptions.magFieldContext, cache);
 
   recomposeState(state, problem, cache);
   return res;
@@ -523,7 +534,8 @@ Result<void> AdaptiveMultiVertexFitter::fit(
   Cache cache(std::move(state.ipState), std::move(state.fieldQuery));
   decomposeState(state, problem, cache);
 
-  auto res = fit(problem, vertexingOptions, cache);
+  auto res = fit(problem, vertexingOptions.geoContext,
+                 vertexingOptions.magFieldContext, cache);
 
   recomposeState(state, problem, cache);
   return res;

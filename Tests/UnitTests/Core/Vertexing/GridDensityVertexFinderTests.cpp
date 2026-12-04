@@ -66,6 +66,76 @@ std::uniform_real_distribution<double> phiDist(-std::numbers::pi,
 std::uniform_real_distribution<double> etaDist(-4., 4.);
 
 BOOST_AUTO_TEST_SUITE(VertexingSuite)
+
+BOOST_AUTO_TEST_CASE(grid_density_reference_covariance) {
+  GaussianGridTrackDensity density(GaussianGridTrackDensity::Config{});
+  GridDensityVertexFinder::Config fixedCfg(density);
+  fixedCfg.extractParameters.connect<&InputTrack::extractParameters>();
+
+  AdaptiveGridTrackDensity::Config adaptiveDensityCfg;
+  adaptiveDensityCfg.spatialBinExtent = 0.1_mm;
+  AdaptiveGridDensityVertexFinder::Config adaptiveCfg{
+      AdaptiveGridTrackDensity(adaptiveDensityCfg)};
+  adaptiveCfg.extractParameters.connect<&InputTrack::extractParameters>();
+
+  auto surface = Surface::makeShared<PerigeeSurface>(Vector3::Zero());
+  BoundVector parameters = BoundVector::Zero();
+  parameters[eBoundLoc1] = 2_mm;
+  parameters[eBoundDir1] = std::numbers::pi / 4.;
+  parameters[eBoundQOverP] = 1. / 1_GeV;
+  BoundTrackParameters track(surface, parameters, BoundMatrix::Identity(),
+                             ParticleHypothesis::pion());
+  std::vector<InputTrack> tracks{InputTrack{&track}};
+  Vertex reference(Vector4(1_mm, 2_mm, 7_mm, 3_ns));
+  SquareMatrix4 covariance = Vector4(10., 20., 30., 40.).asDiagonal();
+  covariance(eX, eZ) = covariance(eZ, eX) = 0.5;
+  covariance(eX, eTime) = covariance(eTime, eX) = 0.25;
+  reference.setFullCovariance(covariance);
+
+  const auto checkReference = [&](const IVertexSeeder& finder,
+                                  bool preservesTime, bool estimateWidth) {
+    VertexSeedingOptions options{geoContext, magFieldContext};
+    auto state = finder.makeState(magFieldContext);
+    auto noReference = finder.seed(tracks, options, state);
+    BOOST_REQUIRE(noReference.ok());
+    BOOST_REQUIRE_EQUAL(noReference->size(), 1u);
+    double zVariance = 0.;
+    if (estimateWidth) {
+      BOOST_REQUIRE(noReference->front().covariance.has_value());
+      zVariance = (*noReference->front().covariance)(eZ, eZ);
+      BOOST_REQUIRE_GT(zVariance, 0.);
+    } else {
+      BOOST_CHECK(!noReference->front().covariance.has_value());
+    }
+
+    options.reference = &reference;
+    state = finder.makeState(magFieldContext);
+    auto result = finder.seed(tracks, options, state);
+    BOOST_REQUIRE(result.ok());
+    BOOST_REQUIRE_EQUAL(result->size(), 1u);
+    CHECK_CLOSE_ABS(
+        result->front().position.head<3>(),
+        noReference->front().position.head<3>() + reference.position(),
+        1e-8_mm);
+    // Preserve the fixed grid finder's existing spatial-only output, and the
+    // adaptive grid finder's reference time even when time seeding is off.
+    BOOST_CHECK_EQUAL(result->front().position[eTime],
+                      preservesTime ? reference.time() : 0.);
+    SquareMatrix4 expected = covariance;
+    if (estimateWidth) {
+      expected(eZ, eZ) = zVariance;
+    }
+    BOOST_REQUIRE(result->front().covariance.has_value());
+    BOOST_CHECK_EQUAL(*result->front().covariance, expected);
+  };
+  for (bool estimateWidth : {false, true}) {
+    fixedCfg.estimateSeedWidth = adaptiveCfg.estimateSeedWidth = estimateWidth;
+    checkReference(GridDensityVertexFinder(fixedCfg), false, estimateWidth);
+    checkReference(AdaptiveGridDensityVertexFinder(adaptiveCfg), true,
+                   estimateWidth);
+  }
+}
+
 ///
 /// @brief Unit test for GridDensityVertexFinder without caching
 /// of track density values

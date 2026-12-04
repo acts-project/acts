@@ -108,8 +108,6 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_fitter_test) {
   // Set up propagator with void navigator
   auto propagator = std::make_shared<Propagator>(stepper);
 
-  VertexingOptions vertexingOptions(geoContext, magFieldContext);
-
   // IP 3D Estimator
   ImpactPointEstimator::Config ip3dEstCfg(bField, propagator);
   ImpactPointEstimator ip3dEst(ip3dEstCfg);
@@ -254,7 +252,8 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_fitter_test) {
   std::vector<Vertex> seedListCopy = vtxList;
 
   std::vector<Vertex*> vtxFitPtr = {&vtxList.at(0)};
-  auto res1 = fitter.addVtxToFit(state, vtxFitPtr, vertexingOptions, cache);
+  auto res1 =
+      fitter.addVtxToFit(state, vtxFitPtr, geoContext, magFieldContext, cache);
   ACTS_DEBUG("Tracks linked to each vertex AFTER fit:");
   int c = 0;
   for (auto& vtx : vtxPtrList) {
@@ -299,7 +298,8 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_fitter_test) {
                   seedListCopy.at(1).fullPosition(), 1_mm);
 
   vtxFitPtr = {&vtxList.at(2)};
-  auto res2 = fitter.addVtxToFit(state, vtxFitPtr, vertexingOptions, cache);
+  auto res2 =
+      fitter.addVtxToFit(state, vtxFitPtr, geoContext, magFieldContext, cache);
   BOOST_CHECK(res2.ok());
 
   // Now also the third vertex should have been modified and fitted
@@ -335,8 +335,6 @@ BOOST_AUTO_TEST_CASE(time_fitting) {
 
   // Set up propagator with void navigator
   auto propagator = std::make_shared<Propagator>(stepper);
-
-  VertexingOptions vertexingOptions(geoContext, magFieldContext);
 
   ImpactPointEstimator::Config ip3dEstCfg(bField, propagator);
   ImpactPointEstimator ip3dEst(ip3dEstCfg);
@@ -431,7 +429,8 @@ BOOST_AUTO_TEST_CASE(time_fitting) {
   state.addVertexToMultiMap(vtx);
 
   std::vector<Vertex*> vtxFitPtr = {&vtx};
-  auto res = fitter.addVtxToFit(state, vtxFitPtr, vertexingOptions, cache);
+  auto res =
+      fitter.addVtxToFit(state, vtxFitPtr, geoContext, magFieldContext, cache);
 
   BOOST_CHECK(res.ok());
 
@@ -496,12 +495,28 @@ BOOST_AUTO_TEST_CASE(time_fitting) {
   constrainedState.addVertexToMultiMap(constrainedVtx);
 
   std::vector<Vertex*> constrainedVtxFitPtr = {&constrainedVtx};
+  // The options overload takes its prior from the candidate, even if the
+  // caller supplies a different finder-level constraint.
+  VertexingOptions vertexingOptions(geoContext, magFieldContext);
+  vertexingOptions.fitConstraint = Vertex(Vector3(1_mm, 2_mm, 3_mm));
+  ACTS_PUSH_IGNORE_DEPRECATED()
   auto constrainedRes =
       fitter.addVtxToFit(constrainedState, constrainedVtxFitPtr,
                          vertexingOptions, constrainedCache);
+  ACTS_POP_IGNORE_DEPRECATED()
 
   BOOST_CHECK(constrainedRes.ok());
 
+  CHECK_CLOSE_ABS(constrainedVtx.fullPosition(), vtx.fullPosition(), 1e-9);
+  CHECK_CLOSE_ABS(constrainedVtx.fullCovariance(), vtx.fullCovariance(), 1e-9);
+
+  // Refitting each problem through the corresponding fit overload must also
+  // preserve the per-candidate prior.
+  BOOST_REQUIRE(fitter.fit(state, geoContext, magFieldContext, cache).ok());
+  ACTS_PUSH_IGNORE_DEPRECATED()
+  BOOST_REQUIRE(
+      fitter.fit(constrainedState, vertexingOptions, constrainedCache).ok());
+  ACTS_POP_IGNORE_DEPRECATED()
   CHECK_CLOSE_ABS(constrainedVtx.fullPosition(), vtx.fullPosition(), 1e-9);
   CHECK_CLOSE_ABS(constrainedVtx.fullCovariance(), vtx.fullCovariance(), 1e-9);
 }
@@ -913,9 +928,10 @@ BOOST_AUTO_TEST_CASE(deprecated_state_interface) {
   // then the third one on its own
   for (std::size_t vtxIdx : {0u, 2u}) {
     std::vector<Vertex*> newVerticesNew = {&vtxListNew.at(vtxIdx)};
-    BOOST_CHECK(
-        fitter.addVtxToFit(problem, newVerticesNew, vertexingOptions, cache)
-            .ok());
+    BOOST_CHECK(fitter
+                    .addVtxToFit(problem, newVerticesNew, geoContext,
+                                 magFieldContext, cache)
+                    .ok());
 
     std::vector<Vertex*> newVerticesOld = {&vtxListOld.at(vtxIdx)};
     BOOST_CHECK(

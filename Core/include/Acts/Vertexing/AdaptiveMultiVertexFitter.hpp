@@ -173,6 +173,9 @@ class AdaptiveMultiVertexFitter {
       Config cfg, std::unique_ptr<const Logger> logger = getDefaultLogger(
                       "AdaptiveMultiVertexFitter", Logging::INFO));
 
+  /// @return Whether the fit includes the time coordinate.
+  bool usesTime() const { return m_cfg.useTime; }
+
   /// Move constructor
   /// @param other The fitter to move from
   AdaptiveMultiVertexFitter(AdaptiveMultiVertexFitter&& other) noexcept =
@@ -187,25 +190,52 @@ class AdaptiveMultiVertexFitter {
   /// newVertex).
   /// 3. The multivertex fit is performed for all vertices on said list.
   ///
-  /// @param problem The multi-vertex fit problem
+  /// @param problem The multi-vertex fit problem with per-candidate priors
   /// @param newVertices Vertex to be added to fit
-  /// @param vertexingOptions Vertexing options
+  /// @param geoContext Geometry context
+  /// @param magFieldContext Magnetic field context
   /// @param cache Fitter cache
   ///
   /// @return Result<void> object
   Result<void> addVtxToFit(VertexFitProblem& problem,
                            const std::vector<Vertex*>& newVertices,
-                           const VertexingOptions& vertexingOptions,
+                           const GeometryContext& geoContext,
+                           const MagneticFieldContext& magFieldContext,
                            Cache& cache) const;
 
   /// @brief Performs a simultaneous fit of all vertices in
   /// problem.vertices
   ///
-  /// @param problem The multi-vertex fit problem
-  /// @param vertexingOptions Vertexing options
+  /// @param problem The multi-vertex fit problem with per-candidate priors
+  /// @param geoContext Geometry context
+  /// @param magFieldContext Magnetic field context
   /// @param cache Fitter cache
   ///
   /// @return Result<void> object
+  Result<void> fit(VertexFitProblem& problem, const GeometryContext& geoContext,
+                   const MagneticFieldContext& magFieldContext,
+                   Cache& cache) const;
+
+  /// @deprecated Pass the geometry and magnetic field contexts directly.
+  /// @param problem The multi-vertex fit problem
+  /// @param newVertices Vertex to be added to fit
+  /// @param vertexingOptions Supplies the two contexts only
+  /// @param cache Fitter cache
+  ///
+  /// @return Result<void> object
+  [[deprecated("Pass the geometry and magnetic field contexts directly")]]
+  Result<void> addVtxToFit(VertexFitProblem& problem,
+                           const std::vector<Vertex*>& newVertices,
+                           const VertexingOptions& vertexingOptions,
+                           Cache& cache) const;
+
+  /// @deprecated Pass the geometry and magnetic field contexts directly.
+  /// @param problem The multi-vertex fit problem
+  /// @param vertexingOptions Supplies the two contexts only
+  /// @param cache Fitter cache
+  ///
+  /// @return Result<void> object
+  [[deprecated("Pass the geometry and magnetic field contexts directly")]]
   Result<void> fit(VertexFitProblem& problem,
                    const VertexingOptions& vertexingOptions,
                    Cache& cache) const;
@@ -297,16 +327,14 @@ class AdaptiveMultiVertexFitter {
 
   /// @brief Adds a new vertex to an existing multi-vertex fit
   ///
-  /// @deprecated Use the overload taking a @c VertexFitProblem and a @c Cache
+  /// @deprecated Use the overload taking @ref VertexFitProblem, both contexts, and @ref Cache
   ///
   /// @param state Fitter state
   /// @param newVertices Vertex to be added to fit
   /// @param vertexingOptions Vertexing options
   ///
   /// @return Result<void> object
-  [[deprecated(
-      "Use addVtxToFit(VertexFitProblem&, const std::vector<Vertex*>&, const "
-      "VertexingOptions&, Cache&)")]]
+  [[deprecated("Pass the fit problem, new vertices, both contexts, and cache")]]
   Result<void> addVtxToFit(State& state,
                            const std::vector<Vertex*>& newVertices,
                            const VertexingOptions& vertexingOptions) const;
@@ -314,13 +342,13 @@ class AdaptiveMultiVertexFitter {
   /// @brief Performs a simultaneous fit of all vertices in
   /// state.vertexCollection
   ///
-  /// @deprecated Use the overload taking a @c VertexFitProblem and a @c Cache
+  /// @deprecated Use the overload taking @ref VertexFitProblem, both contexts, and @ref Cache
   ///
   /// @param state Fitter state
   /// @param vertexingOptions Vertexing options
   ///
   /// @return Result<void> object
-  [[deprecated("Use fit(VertexFitProblem&, const VertexingOptions&, Cache&)")]]
+  [[deprecated("Pass the fit problem, both contexts, and cache")]]
   Result<void> fit(State& state,
                    const VertexingOptions& vertexingOptions) const;
 
@@ -364,10 +392,12 @@ class AdaptiveMultiVertexFitter {
   ///
   /// @param problem The multi-vertex fit problem
   /// @param vtx Vertex object
-  /// @param vertexingOptions Vertexing options
+  /// @param geoContext Geometry context
+  /// @param magFieldContext Magnetic field context
   /// @param cache Fitter cache
   Result<void> prepareVertexForFit(const VertexFitProblem& problem, Vertex* vtx,
-                                   const VertexingOptions& vertexingOptions,
+                                   const GeometryContext& geoContext,
+                                   const MagneticFieldContext& magFieldContext,
                                    Cache& cache) const;
 
   /// @brief Sets the vertexCompatibility for all TrackAtVertex objects
@@ -375,20 +405,22 @@ class AdaptiveMultiVertexFitter {
   ///
   /// @param problem The multi-vertex fit problem
   /// @param currentVtx Current vertex
-  /// @param vertexingOptions Vertexing options
+  /// @param geoContext Geometry context
+  /// @param magFieldContext Magnetic field context
   /// @param cache Fitter cache
   Result<void> setAllVertexCompatibilities(
       VertexFitProblem& problem, Vertex* currentVtx,
-      const VertexingOptions& vertexingOptions, Cache& cache) const;
+      const GeometryContext& geoContext,
+      const MagneticFieldContext& magFieldContext, Cache& cache) const;
 
   /// @brief Sets weights to the track according to Eq.(5.46) in Ref.(1)
   ///  and updates the vertices by calling the VertexUpdater
   ///
   /// @param problem The multi-vertex fit problem
-  /// @param vertexingOptions Vertexing options
+  /// @param geoContext Geometry context
   /// @param cache Fitter cache
   Result<void> setWeightsAndUpdate(VertexFitProblem& problem,
-                                   const VertexingOptions& vertexingOptions,
+                                   const GeometryContext& geoContext,
                                    Cache& cache) const;
 
   /// @brief Collects the compatibility values of the track `trk`
