@@ -153,8 +153,22 @@ class CkfTrackStateCreatorBase {
   Result<CkfTypes::BranchVector<TrackIndexType>> createTrackStates(
       const Arguments& args, const Logger& logger) const {
     const State state{args, logger};
+    return createTrackStatesFromRange(state, derived().measurementRange(state));
+  }
 
-    auto range = derived().measurementRange(state);
+  /// Same as @ref createTrackStates for a given range of measurements. A creator
+  /// with its own `createTrackStates` can call this, e.g. if the measurement
+  /// type depends on the surface.
+  ///
+  /// @tparam range_t the measurement range type
+  ///
+  /// @param state the state of the current surface
+  /// @param range the measurements on the surface
+  ///
+  /// @return see @ref createTrackStates
+  template <typename range_t>
+  Result<CkfTypes::BranchVector<TrackIndexType>> createTrackStatesFromRange(
+      const State& state, range_t&& range) const {
     const auto candidates = derived().selectMeasurements(state, range);
     if (!candidates.ok()) {
       return candidates.error();

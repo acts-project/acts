@@ -26,7 +26,9 @@
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 
+#include <cstddef>
 #include <optional>
+#include <type_traits>
 #include <utility>
 
 namespace Acts {

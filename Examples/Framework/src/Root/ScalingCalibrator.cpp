@@ -21,12 +21,14 @@
 
 #include <bitset>
 #include <cassert>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <map>
 #include <regex>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include <TCollection.h>
@@ -153,25 +155,30 @@ void ScalingCalibrator::calibrate(
   auto boundLoc0 = measurement.indexOf(Acts::eBoundLoc0);
   auto boundLoc1 = measurement.indexOf(Acts::eBoundLoc1);
 
-  Acts::visit_measurement(measurement.size(), [&](auto N) -> void {
-    constexpr std::size_t kMeasurementSize = decltype(N)::value;
-    const ConstFixedBoundMeasurementProxy<kMeasurementSize> fixedMeasurement =
-        static_cast<ConstFixedBoundMeasurementProxy<kMeasurementSize>>(
-            measurement);
+  Acts::visit_measurement(
+      measurement.size(),
+      [&]<std::size_t kMeasurementSize>(
+          std::integral_constant<std::size_t, kMeasurementSize>) -> void {
+        const ConstFixedBoundMeasurementProxy<kMeasurementSize>
+            fixedMeasurement =
+                static_cast<ConstFixedBoundMeasurementProxy<kMeasurementSize>>(
+                    measurement);
 
-    Acts::Vector<kMeasurementSize> calibratedParameters =
-        fixedMeasurement.parameters();
-    Acts::SquareMatrix<kMeasurementSize> calibratedCovariance =
-        fixedMeasurement.covariance();
+        Acts::Vector<kMeasurementSize> calibratedParameters =
+            fixedMeasurement.parameters();
+        Acts::SquareMatrix<kMeasurementSize> calibratedCovariance =
+            fixedMeasurement.covariance();
 
-    calibratedParameters[boundLoc0] += ct.x_offset;
-    calibratedParameters[boundLoc1] += ct.y_offset;
-    calibratedCovariance(boundLoc0, boundLoc0) *= ct.x_scale;
-    calibratedCovariance(boundLoc1, boundLoc1) *= ct.y_scale;
+        calibratedParameters[boundLoc0] += ct.x_offset;
+        calibratedParameters[boundLoc1] += ct.y_offset;
+        calibratedCovariance(boundLoc0, boundLoc0) *= ct.x_scale;
+        calibratedCovariance(boundLoc1, boundLoc1) *= ct.y_scale;
 
-    trackState.allocateCalibrated(calibratedParameters, calibratedCovariance);
-    trackState.setProjectorSubspaceIndices(fixedMeasurement.subspaceIndices());
-  });
+        trackState.allocateCalibrated(calibratedParameters,
+                                      calibratedCovariance);
+        trackState.setProjectorSubspaceIndices(
+            fixedMeasurement.subspaceIndices());
+      });
 }
 
 }  // namespace ActsExamples

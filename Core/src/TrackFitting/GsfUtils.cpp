@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 
 namespace Acts {
 
@@ -24,22 +25,24 @@ double detail::Gsf::calculateDeterminant(
     const double *fullCalibratedCovariance,
     TrackStateTraits<kMeasurementSizeMax, true>::Covariance predictedCovariance,
     BoundSubspaceIndices projector, unsigned int calibratedSize) {
-  return visit_measurement(calibratedSize, [&](auto N) {
-    constexpr std::size_t kMeasurementSize = decltype(N)::value;
-    std::span<const std::uint8_t, kMeasurementSize> validSubspaceIndices(
-        projector.begin(), projector.begin() + kMeasurementSize);
-    FixedBoundSubspaceHelper<kMeasurementSize> subspaceHelper(
-        validSubspaceIndices);
+  return visit_measurement(
+      calibratedSize,
+      [&]<std::size_t kMeasurementSize>(
+          std::integral_constant<std::size_t, kMeasurementSize>) {
+        std::span<const std::uint8_t, kMeasurementSize> validSubspaceIndices(
+            projector.begin(), projector.begin() + kMeasurementSize);
+        FixedBoundSubspaceHelper<kMeasurementSize> subspaceHelper(
+            validSubspaceIndices);
 
-    typename Acts::TrackStateTraits<
-        kMeasurementSize, true>::CalibratedCovariance calibratedCovariance{
-        fullCalibratedCovariance};
+        typename Acts::TrackStateTraits<
+            kMeasurementSize, true>::CalibratedCovariance calibratedCovariance{
+            fullCalibratedCovariance};
 
-    const auto H = subspaceHelper.projector();
+        const auto H = subspaceHelper.projector();
 
-    return (H * predictedCovariance * H.transpose() + calibratedCovariance)
-        .determinant();
-  });
+        return (H * predictedCovariance * H.transpose() + calibratedCovariance)
+            .determinant();
+      });
 }
 
 void detail::Gsf::removeLowWeightComponents(std::vector<GsfComponent> &cmps,

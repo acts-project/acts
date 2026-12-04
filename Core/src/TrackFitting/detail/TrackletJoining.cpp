@@ -12,6 +12,9 @@
 #include "Acts/EventData/TrackParameterHelpers.hpp"
 #include "Acts/TrackFitting/KalmanFitterError.hpp"
 
+#include <cstddef>
+#include <type_traits>
+
 #include <Eigen/Cholesky>
 
 namespace {

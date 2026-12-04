@@ -10,6 +10,9 @@
 #include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Utilities/TrackHelpers.hpp"
 
+#include <cstddef>
+#include <type_traits>
+
 // This translation unit exists solely to instantiate the (very expensive)
 // calculateUnbiasedParametersCovariance() once, against the type-erased
 // AnyConstTrackStateProxy. Callers use the non-template overload declared in

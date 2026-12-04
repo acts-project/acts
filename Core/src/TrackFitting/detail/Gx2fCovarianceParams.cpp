@@ -12,6 +12,9 @@
 #include "Acts/EventData/MeasurementHelpers.hpp"
 #include "Acts/TrackFitting/GlobalChiSquareFitterBackend.hpp"
 
+#include <cstddef>
+#include <type_traits>
+
 void Acts::Experimental::updateGx2fCovarianceParams(
     BoundMatrix& fullCovariancePredicted, Gx2fSystem& extendedSystem) {
   // make invertible
@@ -21,10 +24,12 @@ void Acts::Experimental::updateGx2fCovarianceParams(
     }
   }
 
-  visit_measurement(extendedSystem.findRequiredNdf(), [&](auto N) {
-    fullCovariancePredicted.topLeftCorner<N, N>() =
-        extendedSystem.aMatrix().inverse().topLeftCorner<N, N>();
-  });
+  visit_measurement(
+      extendedSystem.findRequiredNdf(),
+      [&]<std::size_t N>(std::integral_constant<std::size_t, N>) {
+        fullCovariancePredicted.topLeftCorner<N, N>() =
+            extendedSystem.aMatrix().inverse().topLeftCorner<N, N>();
+      });
 
   return;
 }

@@ -13,8 +13,10 @@
 #include "Acts/Surfaces/RegularSurface.hpp"
 #include "ActsExamples/EventData/Measurement.hpp"
 
+#include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 ActsExamples::VariableBoundMeasurementProxy ActsExamples::createMeasurement(
     MeasurementContainer& container, Acts::GeometryIdentifier geometryId,
@@ -26,10 +28,12 @@ ActsExamples::VariableBoundMeasurementProxy ActsExamples::createMeasurement(
   }
 
   return Acts::visit_measurement(
-      dParams.indices.size(), [&](auto dim) -> VariableBoundMeasurementProxy {
-        auto [indices, par, cov] = measurementConstituents<dim>(dParams);
+      dParams.indices.size(),
+      [&]<std::size_t kDim>(std::integral_constant<std::size_t, kDim>)
+          -> VariableBoundMeasurementProxy {
+        auto [indices, par, cov] = measurementConstituents<kDim>(dParams);
         return VariableBoundMeasurementProxy{
-            container.emplaceMeasurement<dim>(geometryId, indices, par, cov)};
+            container.emplaceMeasurement<kDim>(geometryId, indices, par, cov)};
       });
 }
 
