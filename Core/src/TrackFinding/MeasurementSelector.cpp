@@ -13,6 +13,7 @@
 #include "Acts/EventData/SubspaceHelpers.hpp"
 #include "Acts/EventData/Types.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
+#include "Acts/TrackFinding/detail/Chi2CutPerDimension.hpp"
 
 #include <algorithm>
 #include <array>
@@ -52,25 +53,16 @@ MeasurementSelector::MeasurementSelector(const Config& config) {
   m_config = InternalConfig(std::move(tmp));
 }
 
-namespace {
-
-/// Convert the chi2 cut @p cut1D for one-dimensional measurements to the cut
-/// with the same p-value for each measurement dimension. Without
-/// @p perDimension every dimension uses @p cut1D.
-/// @throws std::invalid_argument if @p perDimension is set and @p cut1D is
-///         NaN or negative, because such a cut has no p-value
-std::array<double, kMeasurementSizeMax + 1> convertChi2Cut(double cut1D,
-                                                           bool perDimension) {
-  std::array<double, kMeasurementSizeMax + 1> result{};
-  result.fill(cut1D);
-  if (!perDimension) {
-    return result;
-  }
+std::array<double, kMeasurementSizeMax + 1> detail::chi2CutPerDimension(
+    double cut1D) {
   if (std::isnan(cut1D) || cut1D < 0) {
     throw std::invalid_argument(
-        "MeasurementSelector: The chi2 cut must not be NaN or negative if "
-        "chi2CutPerDimension is set");
+        "The chi2 cut must not be NaN or negative if it is converted per "
+        "measurement dimension");
   }
+
+  std::array<double, kMeasurementSizeMax + 1> result{};
+  result.fill(cut1D);
   // An infinite cut or the maximum value means no cut, and a zero cut rejects
   // every dimension
   if (std::isinf(cut1D) || cut1D == std::numeric_limits<double>::max() ||
@@ -91,8 +83,6 @@ std::array<double, kMeasurementSizeMax + 1> convertChi2Cut(double cut1D,
   }
   return result;
 }
-
-}  // namespace
 
 MeasurementSelector::InternalCutBins MeasurementSelector::convertCutBins(
     const MeasurementSelectorCuts& config) {
@@ -117,11 +107,15 @@ MeasurementSelector::InternalCutBins MeasurementSelector::convertCutBins(
     cuts.maxTheta = getEtaOrInf(config.etaBins, bin);
     cuts.maxNumMeasurements =
         getBinOrBackOrMax(config.numMeasurementsCutOff, bin);
-    cuts.maxChi2Measurement = convertChi2Cut(
-        getBinOrBackOrMax(config.chi2CutOff, bin), config.chi2CutPerDimension);
-    cuts.maxChi2Outlier =
-        convertChi2Cut(getBinOrBackOrMax(config.chi2CutOffOutlier, bin),
-                       config.chi2CutPerDimension);
+    const double chi2Measurement = getBinOrBackOrMax(config.chi2CutOff, bin);
+    const double chi2Outlier = getBinOrBackOrMax(config.chi2CutOffOutlier, bin);
+    if (config.chi2CutPerDimension) {
+      cuts.maxChi2Measurement = detail::chi2CutPerDimension(chi2Measurement);
+      cuts.maxChi2Outlier = detail::chi2CutPerDimension(chi2Outlier);
+    } else {
+      cuts.maxChi2Measurement.fill(chi2Measurement);
+      cuts.maxChi2Outlier.fill(chi2Outlier);
+    }
     cutBins.push_back(cuts);
   }
 
