@@ -26,9 +26,8 @@ target_link_libraries(
     PRIVATE
         detray::core_array
         detray::io
-        detray::test_common
-        detray::svgtools
-        GTest::gtest
+        detray::test_tools
+        detray::validation
         vecmem::core
         covfie::core
 )
