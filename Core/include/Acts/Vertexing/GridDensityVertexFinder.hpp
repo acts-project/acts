@@ -15,7 +15,6 @@
 #include "Acts/Vertexing/GaussianGridTrackDensity.hpp"
 #include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
-#include "Acts/Vertexing/VertexingOptions.hpp"
 
 #include <map>
 
@@ -106,17 +105,17 @@ class GridDensityVertexFinder final : public IVertexSeeder {
   Result<std::vector<VertexSeed>> seed(
       const std::vector<InputTrack>& trackVector,
       const VertexSeedingOptions& options,
-      IVertexFinder::State& anyState) const override;
+      IVertexSeeder::State& anyState) const override;
 
-  IVertexFinder::State makeState(
+  IVertexSeeder::State makeState(
       const Acts::MagneticFieldContext& /*mctx*/) const override {
-    return IVertexFinder::State{
+    return IVertexSeeder::State{
         std::in_place_type<State>,
         MainGridVector{m_cfg.gridDensity.config().mainGridSize}};
   }
 
   void setTracksToRemove(
-      IVertexFinder::State& anyState,
+      IVertexSeeder::State& anyState,
       const std::vector<InputTrack>& removedTracks) const override {
     auto& state = anyState.template as<State>();
     state.tracksToRemove = removedTracks;

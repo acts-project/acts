@@ -11,7 +11,6 @@
 #include "Acts/Surfaces/PerigeeSurface.hpp"
 #include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Vertexing/VertexingError.hpp"
-#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
 
 namespace {
 
@@ -31,18 +30,15 @@ Acts::Result<Acts::Vertex> fitVertex(
 
 ACTS_PUSH_IGNORE_DEPRECATED()
 Acts::IterativeVertexFinder::Config::Config(
-    FullBilloirVertexFitter fitter, std::shared_ptr<IVertexFinder> sfinder,
-    ImpactPointEstimator est)
+    FullBilloirVertexFitter fitter,
+    std::shared_ptr<const IVertexSeeder> sfinder, ImpactPointEstimator est)
     : Config(std::make_shared<FullBilloirVertexFitter>(std::move(fitter)),
              std::move(sfinder), std::move(est)) {}
 ACTS_POP_IGNORE_DEPRECATED()
 
 Acts::IterativeVertexFinder::IterativeVertexFinder(
     Config cfg, std::unique_ptr<const Logger> logger)
-    : m_cfg(std::move(cfg)),
-      m_seeder(
-          std::dynamic_pointer_cast<const IVertexSeeder>(m_cfg.seedFinder)),
-      m_logger(std::move(logger)) {
+    : m_cfg(std::move(cfg)), m_logger(std::move(logger)) {
   if (!m_cfg.vertexFitter) {
     throw std::invalid_argument(
         "IterativeVertexFinder: No vertex fitter provided.");
@@ -233,33 +229,23 @@ auto Acts::IterativeVertexFinder::getSeedPosition(
     const VertexingOptions& vertexingOptions) const
     -> Result<std::optional<Vector3>> {
   auto finderState = m_cfg.seedFinder->makeState(state.magContext);
-  auto lastPosition = [&](const auto& seeds,
-                          auto position) -> Result<std::optional<Vector3>> {
-    if (!seeds.ok()) {
-      ACTS_ERROR("Internal seeding error. Number of input tracks: "
-                 << seedTracks.size());
-      return VertexingError::SeedingError;
-    }
-    ACTS_DEBUG("Found " << seeds->size() << " seeds");
-    if (seeds->empty()) {
-      return std::nullopt;
-    }
-    Vector3 selected = position(seeds->back());
-    ACTS_DEBUG("Found seed at position: " << selected.transpose());
-    return selected;
-  };
-
-  if (m_seeder != nullptr) {
-    auto seeds = m_seeder->seed(
-        seedTracks, detail::seedingOptions(vertexingOptions), finderState);
-    return lastPosition(
-        seeds, [](const VertexSeed& seed) { return seed.position.head<3>(); });
+  auto seeds = m_cfg.seedFinder->seed(
+      seedTracks,
+      {vertexingOptions.geoContext, vertexingOptions.magFieldContext,
+       &vertexingOptions.constraint},
+      finderState);
+  if (!seeds.ok()) {
+    ACTS_ERROR("Internal seeding error. Number of input tracks: "
+               << seedTracks.size());
+    return VertexingError::SeedingError;
   }
-
-  auto vertices =
-      m_cfg.seedFinder->find(seedTracks, vertexingOptions, finderState);
-  return lastPosition(vertices,
-                      [](const Vertex& vertex) { return vertex.position(); });
+  ACTS_DEBUG("Found " << seeds->size() << " seeds");
+  if (seeds->empty()) {
+    return std::nullopt;
+  }
+  Vector3 selected = seeds->back().position.head<3>();
+  ACTS_DEBUG("Found seed at position: " << selected.transpose());
+  return selected;
 }
 
 inline void Acts::IterativeVertexFinder::removeTracks(
