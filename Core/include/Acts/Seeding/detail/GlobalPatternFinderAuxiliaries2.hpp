@@ -139,9 +139,9 @@ struct BeamspotInfo {
   /// Beamspot direction (unit)
   Vector3 direction{Vector3::UnitZ()};
   /// Beamspot radius
-  double radius{20 * UnitConstants::mm};
+  double radius{70 * UnitConstants::mm};
   /// Beamspot (half-)length
-  double length{50 * UnitConstants::mm};
+  double length{175 * UnitConstants::mm};
 };
 
 /// The beam spot as a straw of drift radius 0 in the local frame of a bucket, set
