@@ -67,8 +67,8 @@ struct CkfTrackStateCreatorConfig {
 ///
 /// All measurements on a surface have to share the same subspace.
 ///
-/// and may override `isMeasurementExpected`, `calibrateForSelection`,
-/// `calculatePredictedChi2` and `selectMeasurements`.
+/// and may override `isMeasurementExpected`, `selectionCuts`,
+/// `calibrateForSelection`, `calculatePredictedChi2` and `selectMeasurements`.
 ///
 /// @tparam derived_t the concrete creator, see CRTP
 /// @tparam track_container_t the track container used by the track finder
@@ -117,6 +117,16 @@ class CkfTrackStateCreatorBase {
   template <typename range_t>
   using Candidates =
       CkfTypes::BranchVector<Candidate<std::ranges::range_value_t<range_t>>>;
+
+  /// The cuts of the measurement selection on a surface
+  struct Cuts {
+    /// Maximum local chi2 contribution to accept a measurement
+    double chi2Measurement{};
+    /// Maximum local chi2 contribution to accept an outlier
+    double chi2Outlier{};
+    /// Maximum number of branches
+    std::size_t maxBranches{};
+  };
 
   /// Construct from a configuration
   /// @param config the configuration
@@ -167,6 +177,19 @@ class CkfTrackStateCreatorBase {
   ///
   /// @return true, i.e. a missing measurement is a hole
   bool isMeasurementExpected(const State& /*state*/) const { return true; }
+
+  /// The selection cuts on the current surface.
+  ///
+  /// Override this e.g. for cuts which depend on the detector region or the
+  /// track direction.
+  ///
+  /// @param dimension the measurement dimension on the surface
+  ///
+  /// @return the cuts from the configuration
+  Cuts selectionCuts(const State& /*state*/, std::size_t dimension) const {
+    return {m_chi2CutMeasurement[dimension], m_chi2CutOutlier[dimension],
+            m_cfg.maxBranchesPerSurface};
+  }
 
   /// The calibrated measurement the selection computes the chi2 from.
   ///
@@ -237,9 +260,6 @@ class CkfTrackStateCreatorBase {
     if (std::ranges::empty(range)) {
       return candidates;
     }
-    if (m_cfg.maxBranchesPerSurface == 0) {
-      return CombinatorialKalmanFilterError::MeasurementSelectionFailed;
-    }
 
     const BoundTrackParameters& parameters = state.boundParameters();
     assert(parameters.covariance().has_value() &&
@@ -247,6 +267,11 @@ class CkfTrackStateCreatorBase {
 
     const auto& first = *std::ranges::begin(range);
     const auto& subspaceIndices = derived().subspaceIndices(state, first);
+    const Cuts cuts = derived().selectionCuts(state, subspaceIndices.size());
+    if (cuts.maxBranches == 0) {
+      return CombinatorialKalmanFilterError::MeasurementSelectionFailed;
+    }
+
     using Calibrated =
         std::decay_t<decltype(derived().calibrateForSelection(state, first))>;
 
@@ -258,8 +283,6 @@ class CkfTrackStateCreatorBase {
           subspace.projectVector(parameters.parameters());
       const SquareMatrix<kSize> predictedCovariance =
           subspace.projectMatrix(*parameters.covariance());
-      const double chi2CutMeasurement = m_chi2CutMeasurement[kSize];
-      const double chi2CutOutlier = m_chi2CutOutlier[kSize];
 
       for (const auto& measurement : range) {
         const double chi2 = derived().template calculatePredictedChi2<kSize>(
@@ -273,9 +296,9 @@ class CkfTrackStateCreatorBase {
           continue;
         }
 
-        if (chi2 < chi2CutMeasurement) {
+        if (chi2 < cuts.chi2Measurement) {
           candidates.push_back({measurement, chi2, false});
-        } else if (candidates.empty() && chi2 < chi2CutOutlier &&
+        } else if (candidates.empty() && chi2 < cuts.chi2Outlier &&
                    (!outlier.has_value() || chi2 < outlier->chi2)) {
           outlier = {measurement, chi2, true};
         }
@@ -288,13 +311,12 @@ class CkfTrackStateCreatorBase {
       candidates.push_back(*outlier);
     }
     ACTS_VERBOSE("Selected " << candidates.size() << " measurements, max "
-                             << m_cfg.maxBranchesPerSurface);
+                             << cuts.maxBranches);
 
     std::ranges::sort(candidates, {},
                       [](const auto& candidate) { return candidate.chi2; });
-    if (candidates.size() > m_cfg.maxBranchesPerSurface) {
-      candidates.erase(candidates.begin() + m_cfg.maxBranchesPerSurface,
-                       candidates.end());
+    if (candidates.size() > cuts.maxBranches) {
+      candidates.erase(candidates.begin() + cuts.maxBranches, candidates.end());
     }
     return candidates;
   }

@@ -81,6 +81,8 @@ struct TestCreator final
   std::optional<CombinatorialKalmanFilterError> selectionError;
   /// If set, the selection uses this variance instead of the calibrated one
   std::optional<double> selectionVariance;
+  /// If set, the selection uses these cuts instead of the configured ones
+  std::optional<Base::Cuts> surfaceCuts;
   bool measurementExpected = true;
 
   /// Ids of the measurements which were calibrated, in order. Note that a
@@ -117,6 +119,10 @@ struct TestCreator final
       result.cov(0, 0) = *selectionVariance;
     }
     return result;
+  }
+
+  Base::Cuts selectionCuts(const State& state, std::size_t dimension) const {
+    return surfaceCuts.value_or(Base::selectionCuts(state, dimension));
   }
 
   bool isMeasurementExpected(const State& /*state*/) const {
@@ -338,6 +344,22 @@ BOOST_AUTO_TEST_CASE(Chi2CutPerDimension) {
       BOOST_CHECK_EQUAL(trackState.calibratedSize(), dimension);
     }
   }
+}
+
+/// A creator can choose the cuts for each surface.
+BOOST_AUTO_TEST_CASE(SelectionCutsPerSurface) {
+  Fixture f(1u, 5., 5.);
+  // chi2 = 8
+  f.creator.measurements = {{4., 1., 0u}};
+
+  auto result = f.run();
+  BOOST_REQUIRE(result.ok());
+  BOOST_CHECK(result->empty());
+
+  f.creator.surfaceCuts = {.chi2Measurement = 10., .maxBranches = 1u};
+  result = f.run();
+  BOOST_REQUIRE(result.ok());
+  BOOST_CHECK_EQUAL(result->size(), 1u);
 }
 
 /// The selection can use another calibration than the track state.
