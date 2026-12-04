@@ -374,12 +374,13 @@ if(TRACCC_BUILD_CUDA)
     find_package(CUDAToolkit REQUIRED)
 endif()
 
-# The detector types supported by this build of traccc.
+# The detector types supported by this build of traccc. The tests also need the
+# ODD and the test detectors (telescope and toy detector), see extern/acts.
 if(PROJECT_IS_TOP_LEVEL)
     set(TRACCC_SUPPORTED_DETECTORS
-        "default_detector;odd_detector;telescope_detector"
+        "odd_detector"
         CACHE STRING
-        "Semicolon-separated list of detector types to support in this build"
+        "Semicolon-separated list of detector types (<name>_detector) or metadata configurations (/path/to/<name>_detector.py:configure) to support"
     )
 endif()
 
@@ -685,6 +686,21 @@ option(
     "Use instrument functions to enable fine grained profiling"
     FALSE
 )
+
+# Detray builds the detector types of TRACCC_SUPPORTED_DETECTORS (see
+# DETRAY_SUPPORTED_DETECTORS) and traccc supports these detector types. Detray
+# also builds the detectors that the tests need (see extern/acts).
+get_property(
+    TRACCC_DETECTOR_TYPES
+    GLOBAL
+    PROPERTY DETRAY_SUPPORTED_DETECTOR_TYPES
+)
+if(NOT TRACCC_DETECTOR_TYPES)
+    message(FATAL_ERROR "TRACCC_SUPPORTED_DETECTORS: No detector type given")
+endif()
+string(REPLACE ";" ", " _traccc_detector_names "${TRACCC_DETECTOR_TYPES}")
+message(STATUS "Building with detector types: ${_traccc_detector_names}")
+unset(_traccc_detector_names)
 
 # Build the traccc code.
 add_subdirectory(core)

@@ -21,7 +21,7 @@
 
 TEST(event_data, acts_odd) {
   /// Type declarations
-  using host_detector_type = traccc::default_detector_traits::host;
+  using host_detector_type = traccc::odd_detector;
 
   vecmem::host_memory_resource resource;
 
@@ -32,11 +32,9 @@ TEST(event_data, acts_odd) {
   detray::io::detector_reader_config reader_cfg{};
   reader_cfg.add_file(traccc::io::data_directory() + det_file);
 
-  auto [host_det, names] =
-      detray::io::read_detector_json<host_detector_type>(resource, reader_cfg);
-
   traccc::host_detector polymorphic_detector;
-  polymorphic_detector.set<traccc::default_detector>(std::move(host_det));
+  detray::io::read_detector_json<host_detector_type>(polymorphic_detector,
+                                                     resource, reader_cfg);
 
   {
     // without cell
@@ -78,7 +76,7 @@ TEST(event_data, mock_data) {
    */
 
   /// Type declarations
-  using host_detector_type = traccc::default_detector_traits::host;
+  using host_detector_type = traccc::odd_detector;
 
   vecmem::host_memory_resource resource;
 
@@ -91,11 +89,9 @@ TEST(event_data, mock_data) {
   detray::io::detector_reader_config reader_cfg{};
   reader_cfg.add_file(traccc::io::data_directory() + det_file);
 
-  auto [host_det, names] =
-      detray::io::read_detector_json<host_detector_type>(resource, reader_cfg);
-
   traccc::host_detector polymorphic_detector;
-  polymorphic_detector.set<traccc::default_detector>(std::move(host_det));
+  detray::io::read_detector_json<host_detector_type>(polymorphic_detector,
+                                                     resource, reader_cfg);
 
   traccc::event_data evt_data(path, 0u, resource, true, &polymorphic_detector,
                               traccc::data_format::csv, true);

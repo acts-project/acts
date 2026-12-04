@@ -68,11 +68,9 @@ TEST_P(CkfToyDetectorTests, Run) {
       path + "toy_detector_surface_grids.json",
       path + "toy_detector_homogeneous_material.json");
 
-  auto [io_det, names] =
-      detray::io::read_detector_json<traccc::default_detector>(host_mr,
-                                                               reader_cfg);
   traccc::host_detector detector{};
-  detector.template set<traccc::default_detector>(std::move(io_det));
+  detray::io::read_detector_json<host_detector_type>(detector, host_mr,
+                                                     reader_cfg);
 
   traccc::detector_buffer detector_buffer =
       traccc::buffer_from_host_detector(detector, mng_mr, host_copy);

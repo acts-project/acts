@@ -91,11 +91,9 @@ TEST_P(KalmanFittingTelescopeTests, Run) {
   reader_cfg.add_files(path + "telescope_detector_geometry.json",
                        path + "telescope_detector_homogeneous_material.json");
 
-  auto [host_det, names] =
-      detray::io::read_detector_json<host_detector_type>(shared_mr, reader_cfg);
-
   traccc::host_detector polymorphic_detector;
-  polymorphic_detector.set<host_detector_type>(std::move(host_det));
+  detray::io::read_detector_json<host_detector_type>(polymorphic_detector,
+                                                     shared_mr, reader_cfg);
 
   const auto field = traccc::construct_const_bfield(std::get<13>(GetParam()));
 

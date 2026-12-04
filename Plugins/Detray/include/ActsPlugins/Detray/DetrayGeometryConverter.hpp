@@ -21,6 +21,7 @@
 
 #include <detray/io/frontend/detector_reader.hpp>
 #include <detray/io/frontend/detector_reader_config.hpp>
+#include <detray/utils/type_list.hpp>
 #include <vecmem/memory/memory_resource.hpp>
 
 namespace ActsPlugins {
@@ -90,7 +91,8 @@ class DetrayGeometryConverter {
   ///
   /// This method performs the following steps:
   /// 1. It converts the ACTS tracking geometry into a detray detector payload
-  ///    using the configured DetrayPayloadConverter.
+  ///    using the configured DetrayPayloadConverter and sets the metadata
+  ///    name of @p metadata_t in the payload header.
   /// 2. It builds a detray detector from the converted payloads using the
   ///    detray detector reader function.
   ///
@@ -112,6 +114,8 @@ class DetrayGeometryConverter {
     detray::io::detector_payload payload =
         m_cfg.payloadConverter->convertTrackingGeometry(gctx,
                                                         *trackingGeometry);
+    // The detector type is known now
+    payload.header.metadata = detray::types::get_name<metadata_t>();
 
     // ── Build detray detector from payload ───────────────────────────────
     detray::io::detector_reader_config readerCfg{};
