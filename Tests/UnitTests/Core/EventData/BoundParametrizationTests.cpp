@@ -49,7 +49,6 @@ BOOST_AUTO_TEST_CASE(ValuesMapsAndExpressions) {
   BOOST_CHECK_EQUAL(chart.phi(map), 0.3);
   BOOST_CHECK_EQUAL(chart.theta(constMap), 1.2);
   BOOST_CHECK(chart.isValid(constMap));
-  BOOST_CHECK(chart.isInDomain(constMap));
   BOOST_CHECK_EQUAL(chart.canonicalize(map), values);
   BOOST_CHECK_EQUAL(chart.difference(map, constMap), BoundVector::Zero());
   BOOST_CHECK_EQUAL(chart.update(map, BoundVector::Zero()), values);
@@ -80,10 +79,7 @@ BOOST_AUTO_TEST_CASE(Derivatives) {
       const auto unitInverse =
           chart.directionCoordinatesJacobianFromUnitDirection(dir);
       BOOST_REQUIRE(unitInverse.ok());
-      const auto inverseResult = chart.directionCoordinatesJacobian(dir);
-      BOOST_REQUIRE(inverseResult.ok());
-      const auto& inverse = *inverseResult;
-      CHECK_CLOSE_ABS(*unitInverse, inverse, 1e-12);
+      const auto& inverse = *unitInverse;
       // The legacy helpers reconstruct sin(theta) from 1 - cos(theta)^2,
       // which loses precision near the poles. Finite differences below test
       // the new derivatives independently.
@@ -102,25 +98,26 @@ BOOST_AUTO_TEST_CASE(Derivatives) {
             (chart.direction(plus) - chart.direction(minus)) / (2. * h);
         CHECK_CLOSE_ABS(forward.col(i), numerical, 1e-8);
       }
-      const Vector3 scaled = 2.5 * dir;
-      const auto scaledResult = chart.directionCoordinatesJacobian(scaled);
-      BOOST_REQUIRE(scaledResult.ok());
-      const auto& scaledInverse = *scaledResult;
       for (int i = 0; i < 3; ++i) {
-        Vector3 plus = scaled;
-        Vector3 minus = scaled;
-        plus[i] += h;
-        minus[i] -= h;
+        Vector3 plus = dir;
+        Vector3 minus = dir;
+        constexpr double cartesianStep = 2e-7;
+        plus[i] += cartesianStep;
+        minus[i] -= cartesianStep;
         const Vector2 numerical = (chart.directionCoordinates(plus) -
                                    chart.directionCoordinates(minus)) /
-                                  (2. * h);
-        CHECK_CLOSE_ABS(scaledInverse.col(i), numerical, 1e-6);
+                                  (2. * cartesianStep);
+        CHECK_CLOSE_ABS(inverse.col(i), numerical, 1e-6);
       }
     }
   }
 }
 
 BOOST_AUTO_TEST_CASE(UnitDirectionDerivativesNearPoles) {
+  // Squaring the transverse component underflows, but its azimuth is defined.
+  const Vector3 almostAxial(0., 1e-200, 1.);
+  CHECK_CLOSE_ABS(chart.directionJacobianFromUnitDirection(almostAxial).col(1),
+                  Vector3::UnitY(), 1e-14);
   for (double z : {-1., 1.}) {
     for (double transverse : {0., 1e-14, 1e-10}) {
       const Vector3 direction = Vector3(transverse, 0., z).normalized();
@@ -144,13 +141,17 @@ BOOST_AUTO_TEST_CASE(UnitDirectionDerivativesNearPoles) {
 BOOST_AUTO_TEST_CASE(PolesAndInvalidInputs) {
   BoundVector values = BoundVector::Zero();
   BOOST_CHECK(chart.isValid(values));
-  BOOST_CHECK(!chart.isInDomain(values));
   BOOST_CHECK_EQUAL(chart.direction(values), Vector3::UnitZ());
   BOOST_CHECK_EQUAL(chart.directionCoordinates(Vector3::UnitZ()),
                     Vector2::Zero());
   BOOST_CHECK_EQUAL(chart.directionCoordinates(-Vector3::UnitZ()),
                     Vector2(0., std::numbers::pi));
-  BOOST_CHECK(chart.directionJacobian(values).allFinite());
+  values[eBoundDir0] = std::numbers::pi / 2.;
+  CHECK_CLOSE_ABS(chart.directionJacobian(values).col(1), Vector3::UnitY(),
+                  1e-14);
+  CHECK_CLOSE_ABS(
+      chart.directionJacobianFromUnitDirection(Vector3::UnitZ()).col(1),
+      Vector3::UnitX(), 1e-14);
   auto checkError = [](const auto& result, BoundParametrizationError error) {
     BOOST_REQUIRE(!result.ok());
     BOOST_CHECK(result.error() == error);
@@ -158,28 +159,29 @@ BOOST_AUTO_TEST_CASE(PolesAndInvalidInputs) {
                       "BoundParametrizationError");
     BOOST_CHECK(!result.error().message().empty());
   };
-  checkError(chart.directionCoordinatesJacobian(Vector3::UnitZ()),
-             BoundParametrizationError::SingularDirection);
+  checkError(
+      chart.directionCoordinatesJacobianFromUnitDirection(Vector3::UnitZ()),
+      BoundParametrizationError::SingularDirection);
   checkError(chart.canonicalizationJacobian(values),
              BoundParametrizationError::UndefinedCanonicalization);
   checkError(chart.canonicalize(values, BoundMatrix::Identity()),
              BoundParametrizationError::UndefinedCanonicalization);
   values[eBoundDir1] = std::numbers::pi;
-  BOOST_CHECK(!chart.isInDomain(values, 0.));
   checkError(chart.canonicalizationJacobian(values),
              BoundParametrizationError::UndefinedCanonicalization);
   values[eBoundDir1] = 1e-8;
-  BOOST_CHECK(chart.isInDomain(values, 1e-9));
-  BOOST_CHECK(!chart.isInDomain(values, 1e-7));
-  checkError(chart.directionCoordinatesJacobian(chart.direction(values), 1e-7),
+  BOOST_CHECK(chart
+                  .directionCoordinatesJacobianFromUnitDirection(
+                      chart.direction(values), 1e-9)
+                  .ok());
+  checkError(chart.directionCoordinatesJacobianFromUnitDirection(
+                 chart.direction(values), 1e-7),
              BoundParametrizationError::SingularDirection);
   values[eBoundDir0] = std::numeric_limits<double>::quiet_NaN();
   BOOST_CHECK(!chart.isValid(values));
-  BOOST_CHECK(!chart.isInDomain(values));
   values[eBoundDir0] = 0.;
   values[eBoundQOverP] = std::numeric_limits<double>::infinity();
   BOOST_CHECK(!chart.isValid(values, false));
-  BOOST_CHECK(!chart.isInDomain(values));
 }
 
 BOOST_AUTO_TEST_CASE(PeriodicResidualAndCovarianceBasis) {

@@ -15,21 +15,6 @@
 
 namespace Acts {
 
-/// Decode the direction of canonical global-spherical bound coordinates.
-/// Accepts vectors, Eigen maps and expressions without copying the full state.
-/// @tparam Derived Eigen expression type
-/// @param parameters Raw bound coordinates
-/// @return Global unit direction vector
-/// @pre Direction coordinates are finite (asserted).
-/// @note This helper assumes the canonical global-spherical parametrization.
-/// @deprecated Use BoundParametrization::direction instead.
-template <typename Derived>
-[[deprecated("Use BoundParametrization::direction instead")]]
-Vector3 directionFromBoundParameters(
-    const Eigen::MatrixBase<Derived>& parameters) {
-  return BoundParametrization::globalSpherical().direction(parameters);
-}
-
 /// Check if a bound vector is valid. This checks the following:
 /// - All values are finite
 /// - (optionally) @f$\phi \in [-\pi,\pi)@f$

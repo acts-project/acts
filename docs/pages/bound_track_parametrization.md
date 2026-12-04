@@ -36,8 +36,8 @@ onto the tangent plane and divides it by @f$\|\vec v\|@f$. Since
 @f$K/\|\vec v\|@f$.
 
 At either pole, changing azimuth leaves the direction fixed. The first column
-of @f$J@f$ vanishes and @f$K@f$ is undefined. The inverse methods of
-@ref Acts::BoundParametrization return @ref Acts::BoundParametrizationError::SingularDirection
+of @f$J@f$ vanishes and @f$K@f$ is undefined. The unit-direction inverse
+@ref Acts::BoundParametrization::directionCoordinatesJacobianFromUnitDirection returns @ref Acts::BoundParametrizationError::SingularDirection
 when the transverse fraction @f$\sin\theta@f$ is at or below the configured threshold.
 
 When folding angles back into their canonical ranges, use the

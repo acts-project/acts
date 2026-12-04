@@ -12,6 +12,8 @@
 #include "Acts/EventData/BoundParametrizationError.hpp"
 #include "Acts/Utilities/AngleHelpers.hpp"
 #include "Acts/Utilities/CompilerAttributes.hpp"
+#include "Acts/Utilities/JacobianHelpers.hpp"
+#include "Acts/Utilities/MathHelpers.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Utilities/UnitVectors.hpp"
 #include "Acts/Utilities/VectorHelpers.hpp"
@@ -50,18 +52,23 @@ namespace Acts {
 ///
 /// Computational methods require finite inputs and representable arithmetic
 /// results. These caller preconditions are checked with assertions. Use
-/// @ref isValid or @ref isInDomain for explicit validation of untrusted coordinates.
+/// @ref isValid for explicit validation of untrusted coordinates.
 /// Runtime chart singularities remain errors in release builds.
 class BoundParametrization {
  private:
+  static constexpr double kDefaultMinTransverse = 1e-12;
+
   struct GlobalSpherical {
+    static constexpr auto kPhi = eBoundDir0;
+    static constexpr auto kTheta = eBoundDir1;
+
     /// The convention carries no state, so all instances are equal.
     constexpr bool operator==(const GlobalSpherical&) const noexcept = default;
 
     template <typename Derived>
     Vector3 direction(const Eigen::MatrixBase<Derived>& parameters) const {
-      const double phi = parameters[eBoundDir0];
-      const double theta = parameters[eBoundDir1];
+      const double phi = parameters[kPhi];
+      const double theta = parameters[kTheta];
       assertFiniteAngles(phi, theta);
       return makeDirectionFromPhiTheta(phi, theta);
     }
@@ -80,29 +87,28 @@ class BoundParametrization {
 
     template <typename Derived>
     double phi(const Eigen::MatrixBase<Derived>& parameters) const {
-      assertFiniteAngles(parameters[eBoundDir0], parameters[eBoundDir1]);
-      return parameters[eBoundDir0];
+      assertFiniteAngles(parameters[kPhi], parameters[kTheta]);
+      return parameters[kPhi];
     }
 
     template <typename Derived>
     double theta(const Eigen::MatrixBase<Derived>& parameters) const {
-      assertFiniteAngles(parameters[eBoundDir0], parameters[eBoundDir1]);
-      return parameters[eBoundDir1];
+      assertFiniteAngles(parameters[kPhi], parameters[kTheta]);
+      return parameters[kTheta];
     }
 
     template <typename Derived>
     Matrix<3, 2> directionJacobian(
         const Eigen::MatrixBase<Derived>& parameters) const {
-      const double phi = parameters[eBoundDir0];
-      const double theta = parameters[eBoundDir1];
+      const double phi = parameters[kPhi];
+      const double theta = parameters[kTheta];
       assertFiniteAngles(phi, theta);
       const double cp = std::cos(phi);
       const double sp = std::sin(phi);
       const double ct = std::cos(theta);
       const double st = std::sin(theta);
-      Matrix<3, 2> jacobian;
-      jacobian << -sp * st, cp * ct, cp * st, sp * ct, 0., -st;
-      return jacobian;
+      return detail::sphericalDirectionJacobian(Vector3(cp * st, sp * st, ct),
+                                                cp, sp, st);
     }
 
     Matrix<3, 2> directionJacobianFromUnitDirection(
@@ -118,14 +124,11 @@ class BoundParametrization {
         cp = azimuth.cosPhi;
         sp = azimuth.sinPhi;
       }
-      Matrix<3, 2> jacobian;
-      jacobian << -direction.y(), cp * direction.z(), direction.x(),
-          sp * direction.z(), 0., -transverse;
-      return jacobian;
+      return detail::sphericalDirectionJacobian(direction, cp, sp, transverse);
     }
 
     Result<Matrix<2, 3>> directionCoordinatesJacobianFromUnitDirection(
-        const Vector3& direction, double minTransverse = 1e-12) const {
+        const Vector3& direction, double minTransverse) const {
       assertUnitDirection(direction);
       assertValidThreshold(minTransverse);
       const double transverse = transverseNorm(direction.x(), direction.y());
@@ -135,31 +138,9 @@ class BoundParametrization {
       }
       const Azimuth azimuth =
           makeAzimuth(direction.x(), direction.y(), transverse);
-      Matrix<2, 3> jacobian;
-      jacobian << -azimuth.sinPhiOverTransverse, azimuth.cosPhiOverTransverse,
-          0., azimuth.cosPhi * direction.z(), azimuth.sinPhi * direction.z(),
-          -transverse;
-      return Result<Matrix<2, 3>>::success(jacobian);
-    }
-
-    Result<Matrix<2, 3>> directionCoordinatesJacobian(
-        const Vector3& direction, double minTransverse = 1e-12) const {
-      const double norm = direction.stableNorm();
-      const auto jacobian = directionCoordinatesJacobianFromUnitDirection(
-          unitDirection(direction, norm), minTransverse);
-      if (!jacobian.ok()) {
-        return Result<Matrix<2, 3>>::failure(jacobian.error());
-      }
-      return Result<Matrix<2, 3>>::success(*jacobian / norm);
-    }
-
-    template <typename Derived>
-    bool isInDomain(const Eigen::MatrixBase<Derived>& parameters,
-                    double minTransverse = 1e-12) const {
-      assertValidThreshold(minTransverse);
-      return isValid(parameters, true, 0.) && parameters[eBoundDir1] > 0. &&
-             parameters[eBoundDir1] < std::numbers::pi &&
-             std::sin(parameters[eBoundDir1]) > minTransverse;
+      return Result<Matrix<2, 3>>::success(detail::sphericalCoordinatesJacobian(
+          azimuth.cosPhi, azimuth.sinPhi, direction.z(), transverse,
+          azimuth.cosPhiOverTransverse, azimuth.sinPhiOverTransverse));
     }
 
     template <typename Derived>
@@ -170,8 +151,8 @@ class BoundParametrization {
       if (!parameters.allFinite()) {
         return false;
       }
-      const double phi = parameters[eBoundDir0];
-      const double theta = parameters[eBoundDir1];
+      const double phi = parameters[kPhi];
+      const double theta = parameters[kTheta];
       constexpr double pi = std::numbers::pi;
       if (validateCoordinateRange &&
           !(phi + epsilon >= -pi && phi - epsilon < pi &&
@@ -190,8 +171,8 @@ class BoundParametrization {
         const Eigen::MatrixBase<Derived>& parameters) const {
       assertFinite(parameters);
       BoundVector result = parameters;
-      std::tie(result[eBoundDir0], result[eBoundDir1]) =
-          detail::normalizePhiTheta(result[eBoundDir0], result[eBoundDir1]);
+      std::tie(result[kPhi], result[kTheta]) =
+          detail::normalizePhiTheta(result[kPhi], result[kTheta]);
       return result;
     }
 
@@ -199,14 +180,14 @@ class BoundParametrization {
     Result<BoundMatrix> canonicalizationJacobian(
         const Eigen::MatrixBase<Derived>& parameters) const {
       assertFinite(parameters);
-      const double theta = detail::radian_pos(parameters[eBoundDir1]);
+      const double theta = detail::radian_pos(parameters[kTheta]);
       if (theta == 0. || theta == std::numbers::pi) {
         return Result<BoundMatrix>::failure(
             BoundParametrizationError::UndefinedCanonicalization);
       }
       BoundMatrix jacobian = BoundMatrix::Identity();
       if (theta > std::numbers::pi) {
-        jacobian(eBoundDir1, eBoundDir1) = -1.;
+        jacobian(kTheta, kTheta) = -1.;
       }
       return Result<BoundMatrix>::success(jacobian);
     }
@@ -219,18 +200,17 @@ class BoundParametrization {
       assertFinite(covariance);
       // Same fold criterion as canonicalizationJacobian(), without
       // materializing the diagonal Jacobian.
-      const double theta = detail::radian_pos(parameters[eBoundDir1]);
+      const double theta = detail::radian_pos(parameters[kTheta]);
       if (theta == 0. || theta == std::numbers::pi) {
         return Result<void>::failure(
             BoundParametrizationError::UndefinedCanonicalization);
       }
       if (theta > std::numbers::pi) {
-        covariance.row(eBoundDir1) *= -1.;
-        covariance.col(eBoundDir1) *= -1.;
+        covariance.row(kTheta) *= -1.;
+        covariance.col(kTheta) *= -1.;
       }
-      std::tie(parameters[eBoundDir0], parameters[eBoundDir1]) =
-          detail::normalizePhiTheta(parameters[eBoundDir0],
-                                    parameters[eBoundDir1]);
+      std::tie(parameters[kPhi], parameters[kTheta]) =
+          detail::normalizePhiTheta(parameters[kPhi], parameters[kTheta]);
       return Result<void>::success();
     }
 
@@ -253,8 +233,8 @@ class BoundParametrization {
       // A finite difference implies finite inputs: a nonfinite operand always
       // yields a nonfinite result.
       assertFinite(result);
-      result[eBoundDir0] = detail::radian_sym(result[eBoundDir0]);
-      result[eBoundDir1] = detail::radian_sym(result[eBoundDir1]);
+      result[kPhi] = detail::radian_sym(result[kPhi]);
+      result[kTheta] = detail::radian_sym(result[kTheta]);
       return result;
     }
 
@@ -272,7 +252,7 @@ class BoundParametrization {
         const auto index = static_cast<std::size_t>(indices[i]);
         double residual = measured[i] - predicted[index];
         assert(std::isfinite(residual) && "Nonfinite measurement residual");
-        if (index == eBoundDir0 || index == eBoundDir1) {
+        if (index == kPhi || index == kTheta) {
           residual = detail::radian_sym(residual);
         }
         result[i] = residual;
@@ -292,7 +272,7 @@ class BoundParametrization {
     /// which matches VectorHelpers::perp, and std::hypot otherwise. Both keep
     /// the relative accuracy of the transverse components near the poles.
     static double transverseNorm(double x, double y) {
-      const double squared = x * x + y * y;
+      const double squared = hypotSquare(x, y);
       if (squared >= std::numeric_limits<double>::min() &&
           squared <= std::numeric_limits<double>::max()) [[likely]] {
         return std::sqrt(squared);
@@ -338,11 +318,6 @@ class BoundParametrization {
       assert(direction.allFinite() &&
              std::abs(direction.squaredNorm() - 1.) < 1e-6 &&
              "Direction must be a finite unit vector");
-    }
-    static Vector3 unitDirection(const Vector3& direction, double norm) {
-      assert(direction.allFinite() && std::isfinite(norm) && norm > 0. &&
-             "Direction must be finite and nonzero with a representable norm");
-      return direction / norm;
     }
   };
   using Variant = std::variant<GlobalSpherical>;
@@ -480,40 +455,11 @@ class BoundParametrization {
   /// @pre Direction is finite and normalized (asserted).
   /// @pre @p minTransverse lies in @f$[0,1)@f$ (asserted).
   Result<Matrix<2, 3>> directionCoordinatesJacobianFromUnitDirection(
-      const Vector3& direction, double minTransverse = 1e-12) const {
+      const Vector3& direction,
+      double minTransverse = kDefaultMinTransverse) const {
     return visit([&](const auto& chart) {
       return chart.directionCoordinatesJacobianFromUnitDirection(direction,
                                                                  minTransverse);
-    });
-  }
-
-  /// Derivative of encoding with respect to a global Cartesian direction.
-  /// @see @ref canonical-direction-jacobians
-  /// @param direction Nonzero global direction; need not be normalized
-  /// @param minTransverse Minimum transverse fraction for acceptable conditioning
-  /// @return A @f$2 \times 3@f$ Jacobian including the derivative of normalization
-  /// @pre Direction is finite and nonzero, with a representable norm (asserted).
-  /// @note Returns @ref BoundParametrizationError::SingularDirection at a pole or below the conditioning threshold.
-  /// @pre @p minTransverse lies in @f$[0,1)@f$ (asserted).
-  Result<Matrix<2, 3>> directionCoordinatesJacobian(
-      const Vector3& direction, double minTransverse = 1e-12) const {
-    return visit([&](const auto& chart) {
-      return chart.directionCoordinatesJacobian(direction, minTransverse);
-    });
-  }
-
-  /// Whether a bound state admits a sufficiently conditioned inverse
-  /// derivative.
-  /// @tparam Derived Eigen vector, map or expression type
-  /// @param parameters Bound coordinates, required to be canonical and finite
-  /// @param minTransverse Minimum transverse fraction
-  /// @return True inside the differentiable chart domain
-  /// @pre @p minTransverse lies in @f$[0,1)@f$ (asserted).
-  template <typename Derived>
-  bool isInDomain(const Eigen::MatrixBase<Derived>& parameters,
-                  double minTransverse = 1e-12) const {
-    return visit([&](const auto& chart) {
-      return chart.isInDomain(parameters, minTransverse);
     });
   }
 
