@@ -32,9 +32,7 @@ from acts.mille import (
     MillePedeSolverConfig,
 )
 
-from millepede_alignment import (
-    addAlignmentSandbox
-)
+from millepede_alignment import addAlignmentSandbox
 from alignmentExampleUtils import (
     telescopeLocal6Dof,
     generateRandomisedShifts,
@@ -42,7 +40,7 @@ from alignmentExampleUtils import (
     getTelescopeDetector,
     addMisalignmentDeco,
     addTrackingSequence,
-    generateRandomisedShifts
+    generateRandomisedShifts,
 )
 
 
@@ -125,7 +123,7 @@ def drawResult(
     fname="AlignmentResults",
     title=None,
     xLim=None,
-    extraText=None
+    extraText=None,
 ):
     # package our dictionary of injections to a vector
     injectedVals = np.zeros(len(paramsMP2), dtype=float)
@@ -195,18 +193,25 @@ def drawResult(
         fname=fname,
         title=title,
         xLim=xLim,
-        extraText=extraText
+        extraText=extraText,
     )
 
 
 def main():
 
-    # Top level settings 
+    # Top level settings
     nLayers = 10
 
-    injectedMisalignments = generateRandomisedShifts(layersToTouch = range(nLayers), amplitudeShift=50.e-3, amplitudeRot = 1.e-4, fixedLayerList = [])
+    injectedMisalignments = generateRandomisedShifts(
+        layersToTouch=range(nLayers),
+        amplitudeShift=50.0e-3,
+        amplitudeRot=1.0e-4,
+        fixedLayerList=[],
+    )
 
-    logger = acts.getDefaultLogger("MillePedeAlignmentConstraintDemo", acts.logging.INFO)
+    logger = acts.getDefaultLogger(
+        "MillePedeAlignmentConstraintDemo", acts.logging.INFO
+    )
     parser = argparse.ArgumentParser(
         description="MillePede alignment demo with the Telescope Detector and equality constraints"
     )
@@ -238,7 +243,7 @@ def main():
     s = Sequencer(
         events=args.events,
         skip=args.skip,
-        trackFpes = False,
+        trackFpes=False,
         numThreads=8,
         outputDir=str(outputDir),
     )
@@ -252,7 +257,7 @@ def main():
 
     # Add a context with the alignment shift - sim and digi will "see" the
     # distorted detector, reconstruction will not
-    addMisalignmentDeco(detector, trackingGeometry,injectedMisalignments, s)
+    addMisalignmentDeco(detector, trackingGeometry, injectedMisalignments, s)
 
     # Add single particle generation, FATRAS, and reco
     # via CKF
@@ -458,7 +463,8 @@ def main():
         constraints + constraintsStep1,
         injectionForPlots,
         xLim=(-0.2, 0.2),
-        fname="AlignmentWithConstraints",        extraText=[
+        fname="AlignmentWithConstraints",
+        extraText=[
             f"ACTS Telescope detector, {args.events} tracks",
             "Alignment with equality constraints",
         ],

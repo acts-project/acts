@@ -50,7 +50,9 @@ class AlignmentDecorator : public IContextDecorator {
     eReco,  ///< only the reconstruction geometry
     eBoth,  ///< both, i.e. a misaligned but perfectly known detector
   };
-  using geoIdTransformUpdatorMap = std::unordered_map<Acts::GeometryIdentifier, std::function<void(Acts::Transform3*)>>; 
+  using geoIdTransformUpdatorMap =
+      std::unordered_map<Acts::GeometryIdentifier,
+                         std::function<void(Acts::Transform3*)>>;
 
   /// Configuration struct
   struct Config {

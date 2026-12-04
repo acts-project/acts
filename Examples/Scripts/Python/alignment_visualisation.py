@@ -12,7 +12,7 @@ def plotAlignImpacts(
     sigmas,
     formatDicts,
     fname="align_impacts",
-    scaleRot = True, 
+    scaleRot=True,
     title=None,
     xLim=None,
     extraText=None,
@@ -47,14 +47,13 @@ def plotAlignImpacts(
 
     if scaleRot:
         # scale up rots for visualisation
-        for ix in range(3,6):
-            for index in range (int(centralValues.shape[1]/6)):
-                centralValues[:,index * 6 + ix] *= 100
-                sigmas[:,index * 6 + ix] *= 100
+        for ix in range(3, 6):
+            for index in range(int(centralValues.shape[1] / 6)):
+                centralValues[:, index * 6 + ix] *= 100
+                sigmas[:, index * 6 + ix] *= 100
     # ---- figure: height proportional to the number of rows
     height = max(4.5, 0.34 * nParams + 1.4)
     fig, ax = plt.subplots(figsize=(7.5, height))
-
 
     # ---- zero line
     yPos = np.asarray(range(nParams), int) + 1
@@ -78,10 +77,12 @@ def plotAlignImpacts(
     ax.set_yticks(yPos)
     ax.set_yticklabels(labels, fontsize=9)
     ax.set_ylim(yPos[-1] + 0.6, yPos[0] - 0.6)  # row 0 at the top
-    ax.set_xlabel("Alignment correction [mm]",fontsize=14)
+    ax.set_xlabel("Alignment correction [mm]", fontsize=14)
     ax.grid(axis="x", ls=":", color="0.8", zorder=0)
 
-    ax.set_ylabel("Alignment parameter",fontsize=14)# ---- horizontal separators between modules (every 6 parameters)
+    ax.set_ylabel(
+        "Alignment parameter", fontsize=14
+    )  # ---- horizontal separators between modules (every 6 parameters)
     for y in range(6, nParams, 6):
         ax.axhline(
             y + 0.5,
@@ -122,50 +123,45 @@ def plotAlignImpacts(
             0.02,
             0.01,
             "Rotations magnified by\nfactor 100",
-            transform = ax.transAxes,
+            transform=ax.transAxes,
             fontsize=10,
             ha="left",
             fontweight="bold",
             fontstyle="italic",
-            verticalalignment="bottom"
+            verticalalignment="bottom",
         )
     fig.subplots_adjust(top=0.88)
     fig.savefig(fname + ".png", dpi=150, bbox_inches="tight")
     fig.savefig(fname + ".pdf", bbox_inches="tight")
     return fig, ax
 
-# translate the Millepede-style 1-indexed doF 
-# labels to descriptive strings, following 
-# the (tx,ty,tz,rx,ry,rz) rigid body convention. 
+
+# translate the Millepede-style 1-indexed doF
+# labels to descriptive strings, following
+# the (tx,ty,tz,rx,ry,rz) rigid body convention.
 # the (-indexed) elements of fixedModules
-# are assumed to be missing in the label list 
-# and will be accounted for (e.g. if 0 and 2 are 
+# are assumed to be missing in the label list
+# and will be accounted for (e.g. if 0 and 2 are
 # marked as fixed,
-# the assigned numbers in the labels will be 1,3,4,...  
-def telescopeDofLabels(numericalLabels,fixedModules=[]):
+# the assigned numbers in the labels will be 1,3,4,...
+def telescopeDofLabels(numericalLabels, fixedModules=[]):
     alphaNumLabels = []
-    
+
     moduleIds = []
-    nOffset = 0 
+    nOffset = 0
     for l in numericalLabels:
-        theId = int((l-1) / 6)
-        if theId not in moduleIds: 
-            currentID = theId + nOffset 
+        theId = int((l - 1) / 6)
+        if theId not in moduleIds:
+            currentID = theId + nOffset
             if currentID in fixedModules:
-                nOffset += 1 
+                nOffset += 1
                 currentID += 1
-            moduleIds+=[theId]
-        subx = int((l-1)%6)
-        pars = [
-            "tx",
-            "ty",
-            "tz",
-            "rx",
-            "ry",
-            "rz"
-        ]
+            moduleIds += [theId]
+        subx = int((l - 1) % 6)
+        pars = ["tx", "ty", "tz", "rx", "ry", "rz"]
         alphaNumLabels += [f"Module {currentID} {pars[subx]}"]
     return alphaNumLabels
+
 
 if __name__ == "__main__":
 

@@ -55,10 +55,10 @@ BOOST_AUTO_TEST_CASE(LocalShiftMovesSurfaceAlongLocalAxis) {
   // Example surface: center at (1, 2, 3), rotated 60 deg around global Z
   const Vector3 position{1., 2., 3.};
   const Transform3 nominal =
-      nominalTransform(position, Vector3::UnitZ(), M_PI / 3.);
+      nominalTransform(position, Vector3::UnitZ(), std::numbers::pi / 3.);
   const auto rotation = nominal.rotation();
   const auto nominalSurface = makeSurface(nominal);
-  std::cout << nominalSurface->center(gctx)<<std::endl;
+  std::cout << nominalSurface->center(gctx) << std::endl;
   BOOST_CHECK(nominalSurface->center(gctx).isApprox(position, kTol));
 
   for (const auto& [axisDirection, col] :
@@ -88,7 +88,7 @@ BOOST_AUTO_TEST_CASE(LocalRotationRotatesAboutLocalAxis) {
 
   const Vector3 position{1., 2., 3.};
   const Transform3 nominal =
-      nominalTransform(position, Vector3::UnitZ(), M_PI / 3.);
+      nominalTransform(position, Vector3::UnitZ(), std::numbers::pi / 3.);
   const auto rotation = nominal.rotation();
 
   const double angle = 0.4;
@@ -98,9 +98,10 @@ BOOST_AUTO_TEST_CASE(LocalRotationRotatesAboutLocalAxis) {
   generator.angle = angle;
   generator(&misaligned);
 
-  // A local rotation is applied by right-multiplication: T' = T * R(angle, axis)
-  BOOST_CHECK(sameTransform(
-      misaligned, nominal * AngleAxis3(angle, Vector3::UnitZ())));
+  // A local rotation is applied by right-multiplication: T' = T * R(angle,
+  // axis)
+  BOOST_CHECK(
+      sameTransform(misaligned, nominal * AngleAxis3(angle, Vector3::UnitZ())));
   // The surface center (the rotation pivot) must not move
   auto surface = makeSurface(misaligned);
   BOOST_CHECK(surface->center(gctx).isApprox(position, kTol));
@@ -123,7 +124,7 @@ BOOST_AUTO_TEST_CASE(LocalMisalignmentsFollowTiltedSurfaceFrame) {
   // hence local z points along global +x and local x along global -z
   const Vector3 position{1., 2., 3.};
   const Transform3 nominal =
-      nominalTransform(position, Vector3::UnitY(), M_PI / 2.);
+      nominalTransform(position, Vector3::UnitY(), std::numbers::pi / 2.);
   const auto rotation = nominal.rotation();
 
   // Sanity: check the tilted frame axes we are going to use
@@ -153,11 +154,11 @@ BOOST_AUTO_TEST_CASE(LocalMisalignmentsFollowTiltedSurfaceFrame) {
     generator.axis = Vector3::UnitZ();
     generator.angle = angle;
     generator(&misaligned);
-    BOOST_CHECK(sameTransform(
-        misaligned, nominal * AngleAxis3(angle, Vector3::UnitZ())));
+    BOOST_CHECK(sameTransform(misaligned,
+                              nominal * AngleAxis3(angle, Vector3::UnitZ())));
     BOOST_CHECK(misaligned.translation().isApprox(position, kTol));
-    BOOST_CHECK(misaligned.rotation().col(2).isApprox(Vector3(1., 0., 0.),
-                                                      kTol));
+    BOOST_CHECK(
+        misaligned.rotation().col(2).isApprox(Vector3(1., 0., 0.), kTol));
   }
 }
 
@@ -173,8 +174,8 @@ BOOST_AUTO_TEST_CASE(RandomizeScalesTheMisalignment) {
   shiftGenerator.shift = 2.5;
   shiftGenerator.randomize = [] { return 2.0; };
   shiftGenerator(&shifted);
-  BOOST_CHECK(shifted.translation().isApprox(position + Vector3(0., 5., 0.),
-                                             kTol));
+  BOOST_CHECK(
+      shifted.translation().isApprox(position + Vector3(0., 5., 0.), kTol));
 
   Transform3 rotated = nominal;
   LocalRotation rotationGenerator;
@@ -182,10 +183,9 @@ BOOST_AUTO_TEST_CASE(RandomizeScalesTheMisalignment) {
   rotationGenerator.angle = 0.1;
   rotationGenerator.randomize = [] { return -1.0; };
   rotationGenerator(&rotated);
-  BOOST_CHECK(sameTransform(
-      rotated, nominal * AngleAxis3(-0.1, Vector3::UnitZ())));
+  BOOST_CHECK(
+      sameTransform(rotated, nominal * AngleAxis3(-0.1, Vector3::UnitZ())));
 }
-
 
 BOOST_AUTO_TEST_CASE(FreeTranslationMovesSurfaceAlongLocalAxis) {
   GeometryContext gctx = GeometryContext::dangerouslyDefaultConstruct();
@@ -193,26 +193,26 @@ BOOST_AUTO_TEST_CASE(FreeTranslationMovesSurfaceAlongLocalAxis) {
   // Example surface: center at (1, 2, 3), rotated 60 deg around global Z
   const Vector3 position{1., 2., 3.};
   const Transform3 nominal =
-      nominalTransform(position, Vector3::UnitZ(), M_PI / 3.);
+      nominalTransform(position, Vector3::UnitZ(), std::numbers::pi / 3.);
   const auto rotation = nominal.rotation();
   const auto nominalSurface = makeSurface(nominal);
   BOOST_CHECK(nominalSurface->center(gctx).isApprox(position, kTol));
 
-  Vector3 trans = {1.,2.,5.};
-  Vector3 rot = {0.,0.,0.};
+  Vector3 trans = {1., 2., 5.};
+  Vector3 rot = {0., 0., 0.};
   Local6DofTransform tf;
   tf.shift = trans;
   Transform3 misaligned = nominal;
   tf(&misaligned);
-  
+
   const Vector3 expectedCenter = position + rotation * trans;
-  auto surface = makeSurface(misaligned); 
+  auto surface = makeSurface(misaligned);
   BOOST_CHECK(surface->center(gctx).isApprox(expectedCenter, kTol));
   // The orientation is left untouched
   BOOST_CHECK(misaligned.rotation().isApprox(rotation, kTol));
   // The applied transform is exactly translation * nominal
-  BOOST_CHECK(sameTransform(
-        misaligned, Translation3(rotation * trans) * nominal));
+  BOOST_CHECK(
+      sameTransform(misaligned, Translation3(rotation * trans) * nominal));
 }
 
 BOOST_AUTO_TEST_CASE(FreeTranslationRotatesSurfaceAroundLocalAxis) {
@@ -221,31 +221,32 @@ BOOST_AUTO_TEST_CASE(FreeTranslationRotatesSurfaceAroundLocalAxis) {
   // Example surface: center at (1, 2, 3), rotated 60 deg around global Z
   const Vector3 position{1., 2., 3.};
   const Transform3 nominal =
-      nominalTransform(position, Vector3::UnitZ(), M_PI / 3.);
+      nominalTransform(position, Vector3::UnitZ(), std::numbers::pi / 3.);
   const auto rotation = nominal.rotation();
   const auto nominalSurface = makeSurface(nominal);
   BOOST_CHECK(nominalSurface->center(gctx).isApprox(position, kTol));
 
-  Vector3 trans = {1.,0,0};
-  Vector3 rot = {M_PI/2.,0.,0.};
+  Vector3 trans = {1., 0, 0};
+  Vector3 rot = {std::numbers::pi / 2., 0., 0.};
   Local6DofTransform tf;
   tf.shift = trans;
-  tf.rot = rot; 
+  tf.rot = rot;
   Transform3 misaligned = nominal;
   tf(&misaligned);
-  
+
   const Vector3 expectedCenter = position + rotation * trans;
-  const RotationMatrix3 expectedRotation = rotation * AngleAxis3(rot.norm(), rot/rot.norm());
-  auto surface = makeSurface(misaligned); 
+  const RotationMatrix3 expectedRotation =
+      rotation * AngleAxis3(rot.norm(), rot / rot.norm());
+  auto surface = makeSurface(misaligned);
   BOOST_CHECK(surface->center(gctx).isApprox(expectedCenter, kTol));
   // The orientation is left untouched
-  std::cout << misaligned.rotation() << std::endl; 
-  std::cout << expectedRotation << std::endl; 
+  std::cout << misaligned.rotation() << std::endl;
+  std::cout << expectedRotation << std::endl;
   BOOST_CHECK(misaligned.rotation().isApprox(expectedRotation, kTol));
   // The applied transform is exactly translation * nominal
-  BOOST_CHECK(sameTransform(
-      misaligned, nominal * Acts::Translation3(trans) * AngleAxis3(rot.norm(), rot/rot.norm())));
+  BOOST_CHECK(
+      sameTransform(misaligned, nominal * Acts::Translation3(trans) *
+                                    AngleAxis3(rot.norm(), rot / rot.norm())));
 }
-
 
 BOOST_AUTO_TEST_SUITE_END()
