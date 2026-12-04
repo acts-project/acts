@@ -9,7 +9,6 @@
 #include "Acts/Vertexing/IterativeVertexFinder.hpp"
 
 #include "Acts/Surfaces/PerigeeSurface.hpp"
-#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Vertexing/VertexingError.hpp"
 
 namespace {
@@ -28,13 +27,11 @@ Acts::Result<Acts::Vertex> fitVertex(
 
 }  // namespace
 
-ACTS_PUSH_IGNORE_DEPRECATED()
 Acts::IterativeVertexFinder::Config::Config(
     FullBilloirVertexFitter fitter,
     std::shared_ptr<const IVertexSeeder> sfinder, ImpactPointEstimator est)
     : Config(std::make_shared<FullBilloirVertexFitter>(std::move(fitter)),
              std::move(sfinder), std::move(est)) {}
-ACTS_POP_IGNORE_DEPRECATED()
 
 Acts::IterativeVertexFinder::IterativeVertexFinder(
     Config cfg, std::unique_ptr<const Logger> logger)
