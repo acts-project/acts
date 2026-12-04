@@ -12,7 +12,7 @@ import acts
 import acts.mille
 import acts.examples
 
-from alignment_visualisation import plotAlignImpacts,telescopeDofLabels
+from alignment_visualisation import plotAlignImpacts, telescopeDofLabels
 import numpy as np
 
 from acts.examples import (
@@ -104,17 +104,16 @@ def addSolverFromMille(
     return s
 
 
-
 def drawResult(
     paramsActs,
     paramsActsMille,
     paramsMP2,
     truthInjected=None,
-    fixedLayers = None,
+    fixedLayers=None,
     fname="AlignmentResults",
     title=None,
     xLim=None,
-    extraText=None
+    extraText=None,
 ):
     assert len(paramsActs) == len(paramsActsMille) and len(paramsActs) == len(paramsMP2)
 
@@ -151,7 +150,6 @@ def drawResult(
     sigmaToUpdate = np.where(np.isfinite(mp2Info[:, 2])) and np.where(mp2Info[:, 2] > 0)
     sigma[3, sigmaToUpdate] = mp2Info[sigmaToUpdate, 2]
 
-
     formatDict = [
         {"label": "ACTS-internal", "fmt": "o", "color": "k", "markersize": 5},
         {"label": "ACTS via Mille", "fmt": "o", "color": "blue", "markersize": 5},
@@ -171,18 +169,30 @@ def drawResult(
             "markersize": 5,
         },
     ]
-    plotAlignImpacts(alphaNumLabels, central, sigma, formatDict, fname, title=title, xLim=xLim,extraText=extraText)
+    plotAlignImpacts(
+        alphaNumLabels,
+        central,
+        sigma,
+        formatDict,
+        fname,
+        title=title,
+        xLim=xLim,
+        extraText=extraText,
+    )
 
 
 def main():
 
-    # Top level settings 
+    # Top level settings
     nLayers = 10
     fixLayers = [0, 5, 9]
 
-    injectedMisalignments = generateRandomisedShifts(layersToTouch = range(nLayers), amplitudeShift=50.e-3, amplitudeRot = 1.e-4, fixedLayerList = fixLayers)
-    
-
+    injectedMisalignments = generateRandomisedShifts(
+        layersToTouch=range(nLayers),
+        amplitudeShift=50.0e-3,
+        amplitudeRot=1.0e-4,
+        fixedLayerList=fixLayers,
+    )
 
     logger = acts.getDefaultLogger("MillePedeResultReader", acts.logging.INFO)
 
@@ -206,13 +216,11 @@ def main():
     outputDir = args.output
     os.makedirs(outputDir, exist_ok=True)
 
-
     # Set file locations for results
     milleBinaryName = outputDir / "MilleBinary.root"
     actsInternalSolution = outputDir / "ActsInternalAlignment.txt"
     actsViaMilleSolution = outputDir / "ActsViaMilleAlignment.txt"
     millePedeSolution = outputDir / "MillePedeAlignment.txt"
-
 
     # configure the solver and steering file for Millepede.
     # For this example, we use the defaults for everything and
@@ -234,7 +242,7 @@ def main():
         events=args.events,
         skip=args.skip,
         numThreads=8,
-        trackFpes = False,
+        trackFpes=False,
         outputDir=str(outputDir),
     )
 

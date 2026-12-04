@@ -19,7 +19,6 @@ from acts.examples.alignment import (
     AlignmentDecorator,
     GeoIdAlignmentStore,
     AlignmentGeneratorLocal6Dof,
-
 )
 from acts.examples.simulation import (
     MomentumConfig,
@@ -50,20 +49,22 @@ from acts.examples.reconstruction import (
 )
 
 
-# helper class for a telescope misalignment injection. 
-class telescopeMisalignment:    
-    def __init__(self, layer, fixedLayerList=[],nDofPerLayer=6):
-        self.ID = acts.GeometryIdentifier(layer=2 * layer + 2,volume=1,sensitive=1)
+# helper class for a telescope misalignment injection.
+class telescopeMisalignment:
+    def __init__(self, layer, fixedLayerList=[], nDofPerLayer=6):
+        self.ID = acts.GeometryIdentifier(layer=2 * layer + 2, volume=1, sensitive=1)
         # sensitive layers on telescope count in steps of 2
         # each has nDofPerLayer indices
-        # each fixed layer is skipped 
-        self.startIndex = nDofPerLayer  * ( layer - len([l for l in fixedLayerList if l < layer])) + 1
+        # each fixed layer is skipped
+        self.startIndex = (
+            nDofPerLayer * (layer - len([l for l in fixedLayerList if l < layer])) + 1
+        )
 
 
 class telescopeLocal6Dof(telescopeMisalignment):
-    def __init__(self, layer, shift, rot, fixedLayerList=[],nDofPerLayer=6):
+    def __init__(self, layer, shift, rot, fixedLayerList=[], nDofPerLayer=6):
         super().__init__(layer, fixedLayerList, nDofPerLayer)
-        self.shift = shift 
+        self.shift = shift
         self.rot = rot
         self.indexShift = self.startIndex
         self.indexRot = self.startIndex + 3
@@ -73,25 +74,40 @@ class telescopeLocal6Dof(telescopeMisalignment):
         leShift.shift = self.shift
         leShift.rot = self.rot
         generatorMap[self.ID] = leShift
-    
+
     def addToInjectionMap(self, map: dict):
         for k in range(3):
             map[self.indexShift + k] = self.shift[k]
             map[self.indexRot + k] = self.rot[k]
 
-def generateRandomisedShifts(layersToTouch: list, amplitudeShift = 50.e-3, amplitudeRot = 1.e-4, fixedLayerList=[]):
-    rng = np.random.default_rng(seed=42)    # what else
+
+def generateRandomisedShifts(
+    layersToTouch: list, amplitudeShift=50.0e-3, amplitudeRot=1.0e-4, fixedLayerList=[]
+):
+    rng = np.random.default_rng(seed=42)  # what else
     shifts = rng.normal(0, amplitudeShift, size=3 * len(layersToTouch))
     rots = rng.normal(0, amplitudeRot, size=3 * len(layersToTouch))
-    shifts = shifts.reshape((len(layersToTouch),3))
-    rots = rots.reshape((len(layersToTouch),3))
+    shifts = shifts.reshape((len(layersToTouch), 3))
+    rots = rots.reshape((len(layersToTouch), 3))
     return [
-        telescopeLocal6Dof(layer = l, shift=acts.Vector3(shifts[i]), rot=acts.Vector3(rots[i]),fixedLayerList=fixedLayerList) for i,l in enumerate(layersToTouch) if not l in fixedLayerList
+        telescopeLocal6Dof(
+            layer=l,
+            shift=acts.Vector3(shifts[i]),
+            rot=acts.Vector3(rots[i]),
+            fixedLayerList=fixedLayerList,
+        )
+        for i, l in enumerate(layersToTouch)
+        if not l in fixedLayerList
     ]
 
 
 def makeFixedModules(fixedLayers):
-    return set({acts.GeometryIdentifier(layer=2 * l + 2, volume=1, sensitive=1) for l in fixedLayers})
+    return set(
+        {
+            acts.GeometryIdentifier(layer=2 * l + 2, volume=1, sensitive=1)
+            for l in fixedLayers
+        }
+    )
 
 
 # Helper to instantiate a telescope detector.
@@ -108,15 +124,16 @@ def makeFixedModules(fixedLayers):
 #
 # In the alignment, at least 4 layers are expected (layer ID 8 will
 # be fixed as the alignment reference).
-def getTelescopeDetector(nLayers = 10, spacing = 30., size = 200.):
+def getTelescopeDetector(nLayers=10, spacing=30.0, size=200.0):
     bounds = [size, size]
-    positions = [spacing * i for i in range(1,nLayers+1)]
+    positions = [spacing * i for i in range(1, nLayers + 1)]
     stereos = [0] * len(positions)
     detector = TelescopeDetector(
         bounds=bounds, positions=positions, stereos=stereos, rotDirection=1
     )
 
     return detector
+
 
 def addMisalignmentDeco(detector, trackingGeometry, misalignments, seq):
     # Instantiate the telescope detector - with alignment enabled
@@ -129,7 +146,8 @@ def addMisalignmentDeco(detector, trackingGeometry, misalignments, seq):
     # now add some boilerplate code to make this happen
     alignDecoConfig = AlignmentDecorator.Config()
     dg = acts.GeometryContext.dangerouslyDefaultConstruct()
-    alignDecoConfig.nominalStore = GeoIdAlignmentStore(trackingGeometry, acts.GeometryContext.  dangerouslyDefaultConstruct()
+    alignDecoConfig.nominalStore = GeoIdAlignmentStore(
+        trackingGeometry, acts.GeometryContext.dangerouslyDefaultConstruct()
     )
     alignDecoConfig.iovGenerators = [((0, 10000000), generators)]
     alignDecoConfig.target = AlignmentDecorator.Target.eSim
@@ -250,4 +268,3 @@ def addTrackingSequence(s, field, detector):
         writePerformance=False,
         writeTrackSummary=False,
     )
-

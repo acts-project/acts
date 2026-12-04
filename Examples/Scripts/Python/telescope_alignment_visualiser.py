@@ -40,7 +40,7 @@ PROJECTIONS = [
 # ============================================================
 
 
-def unpack_eigenvector(mode, nLayers, dofPerLayer = 6):
+def unpack_eigenvector(mode, nLayers, dofPerLayer=6):
     """
     mode.components: eigenvector coefficients (floats)
     mode.labels:     1-based global parameter labels (1..nLayers)
@@ -106,7 +106,7 @@ def transform_plane(alignment, layer):
 
 
 def plot_mode(mode, nLayers, mode_index):
-    alignment = unpack_eigenvector(mode,nLayers)
+    alignment = unpack_eigenvector(mode, nLayers)
 
     # Compute each plane only once; reuse for plotting and bounds.
     planes = [transform_plane(alignment, layer) for layer in range(nLayers)]
@@ -245,6 +245,6 @@ def plot_mode(mode, nLayers, mode_index):
 # ============================================================
 
 
-def plot_all_modes(eigenvectors,nLayers):
+def plot_all_modes(eigenvectors, nLayers):
     for i, mode in enumerate(eigenvectors):
-        plot_mode(mode,nLayers, i)
+        plot_mode(mode, nLayers, i)

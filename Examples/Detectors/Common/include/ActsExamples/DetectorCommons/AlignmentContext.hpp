@@ -40,7 +40,6 @@ class IAlignmentStore {
   /// @return a pointer to the transform if found, otherwise nullptr
   virtual const Acts::Transform3* contextualTransform(
       const Acts::Surface& surface) const = 0;
-
 };
 
 /// A simple struct holding a store raw pointer, ownership should not be in the
@@ -57,7 +56,8 @@ struct AlignmentContext {
 /// be decorated with such a store and equipped to use it.
 class GeoIdAlignmentStore : public IAlignmentStore {
  public:
-  using geoIdTransformMap = std::unordered_map<Acts::GeometryIdentifier, Acts::Transform3>;
+  using geoIdTransformMap =
+      std::unordered_map<Acts::GeometryIdentifier, Acts::Transform3>;
   /// Constructor from an unordered map of geometry ids and transforms
   /// @param transformMap the map of geometry ids and transforms
   explicit GeoIdAlignmentStore(
@@ -65,13 +65,14 @@ class GeoIdAlignmentStore : public IAlignmentStore {
           transformMap)
       : m_transformMap(std::move(transformMap)) {}
 
-  /// Constructor from a tracking geometry and geometry context. 
+  /// Constructor from a tracking geometry and geometry context.
   /// Collects all sensitive surfaces with nominal transforms,
-  /// for use in combination 
+  /// for use in combination
   /// with the alignment generators for on-the-fly misalignment
-  explicit GeoIdAlignmentStore(const Acts::TrackingGeometry & geo, const Acts::GeometryContext & ctx){
-    for (const auto & [id, surf]: geo.geoIdSurfaceMap()){
-      if (id.sensitive() != 0){
+  explicit GeoIdAlignmentStore(const Acts::TrackingGeometry& geo,
+                               const Acts::GeometryContext& ctx) {
+    for (const auto& [id, surf] : geo.geoIdSurfaceMap()) {
+      if (id.sensitive() != 0) {
         m_transformMap.emplace(id, surf->localToGlobalTransform(ctx));
       }
     }
@@ -90,10 +91,7 @@ class GeoIdAlignmentStore : public IAlignmentStore {
   }
 
   /// Get const access to the transform map
-  const geoIdTransformMap&
-  getTransformMap() const {
-    return m_transformMap;
-  }
+  const geoIdTransformMap& getTransformMap() const { return m_transformMap; }
 
   /// @copydoc IAlignmentStore::contextualTransform
   const Acts::Transform3* contextualTransform(
@@ -106,9 +104,8 @@ class GeoIdAlignmentStore : public IAlignmentStore {
   }
 
   /// @copydoc IAlignmentStore::visitStore
-  void visitStore(
-      const std::function<void(geoIdTransformMap &)>& visitor)  {
-        visitor(m_transformMap); 
+  void visitStore(const std::function<void(geoIdTransformMap&)>& visitor) {
+    visitor(m_transformMap);
   }
 
  private:

@@ -43,16 +43,21 @@ bool eventWithinIOV(const std::array<std::size_t, 2>& iov,
   return eventNumber >= iov[0] && eventNumber <= iov[1];
 }
 
-void updateTransforms(GeoIdAlignmentStore::geoIdTransformMap & target, const AlignmentDecorator::geoIdTransformUpdatorMap & updators, const Acts::Logger & logger){
-  for (auto & [id, updator] : updators){
+void updateTransforms(
+    GeoIdAlignmentStore::geoIdTransformMap& target,
+    const AlignmentDecorator::geoIdTransformUpdatorMap& updators,
+    const Acts::Logger& logger) {
+  for (auto& [id, updator] : updators) {
     auto transform = target.find(id);
     // raise an error if an identifier was not found in the destination store
-    if (transform == target.end()){
-      ACTS_ERROR("Geo ID "<<id<<" targeted by alignment generator not found in destination store");
-    }
-    else{
-      auto & tf = transform->second;
-      updator(&tf); 
+    if (transform == target.end()) {
+      ACTS_ERROR(
+          "Geo ID "
+          << id
+          << " targeted by alignment generator not found in destination store");
+    } else {
+      auto& tf = transform->second;
+      updator(&tf);
     }
   }
 }
@@ -73,11 +78,13 @@ AlignmentDecorator::AlignmentDecorator(const AlignmentDecorator::Config& config,
       m_iovStores.emplace_back(iov, store, 0);  // Initialize counter to 0
     });
   } else if (!m_cfg.iovGenerators.empty()) {
-    // generators require the GeoIdAlignmentStore specialisation. 
-    // Should never be a problem in practice, as this is the 
-    // only concrete implementation of IAlignmentStore :-) 
-    if (!std::dynamic_pointer_cast<GeoIdAlignmentStore>(m_cfg.nominalStore)){
-      ACTS_FATAL("Using alignment generators requires passing a GeoIdAlignmentStore in the configuration"); 
+    // generators require the GeoIdAlignmentStore specialisation.
+    // Should never be a problem in practice, as this is the
+    // only concrete implementation of IAlignmentStore :-)
+    if (!std::dynamic_pointer_cast<GeoIdAlignmentStore>(m_cfg.nominalStore)) {
+      ACTS_FATAL(
+          "Using alignment generators requires passing a GeoIdAlignmentStore "
+          "in the configuration");
     }
     ACTS_VERBOSE("Configuring AlignmentDecorator with IOV generators.");
     m_iovGenerators = m_cfg.iovGenerators;
@@ -116,10 +123,11 @@ ProcessCode AlignmentDecorator::decorate(AlgorithmContext& context) {
     std::ranges::for_each(m_iovGenerators, [&](auto& iovGenerator) {
       const auto& [iov, updatorMap] = iovGenerator;
       if (eventWithinIOV(iov, eventNumber)) {
-        auto alignmentStorePtr = std::dynamic_pointer_cast<GeoIdAlignmentStore>(m_cfg.nominalStore->clone());
+        auto alignmentStorePtr = std::dynamic_pointer_cast<GeoIdAlignmentStore>(
+            m_cfg.nominalStore->clone());
         // bind the updateTransforms call to the updator map for this IOV
         auto updator = [&](GeoIdAlignmentStore::geoIdTransformMap& target) {
-            updateTransforms(target, updatorMap, logger());
+          updateTransforms(target, updatorMap, logger());
         };
         std::scoped_lock lock(m_iovMutex);
         alignmentStorePtr->visitStore(updator);
