@@ -42,8 +42,8 @@ namespace Acts {
 /// prior. To migrate that mode, supply @ref seedReference and enable
 /// @ref AdaptiveMultiVertexFinder::Config::useSeedPrior on the finder.
 ///
-/// @ref AdaptiveMultiVertexFitter uses only the contexts from these options; its
-/// constraints are specified per candidate in @ref VertexFitProblem.
+/// For a direct @ref AdaptiveMultiVertexFitter fit, specify the prior for each
+/// candidate in @ref VertexFitProblem.
 struct VertexingOptions {
   /// Default constructor is deleted
   VertexingOptions() = delete;
@@ -147,23 +147,6 @@ struct VertexingOptions {
   const Vertex& seedingReference() const {
     ACTS_PUSH_IGNORE_DEPRECATED()
     return seedReference ? *seedReference : constraint;
-    ACTS_POP_IGNORE_DEPRECATED()
-  }
-
-  /// @return True if an external fit constraint is set or @ref useConstraintInFit is enabled.
-  bool hasFitConstraint() const {
-    ACTS_PUSH_IGNORE_DEPRECATED()
-    return fitConstraint.has_value() || useConstraintInFit;
-    ACTS_POP_IGNORE_DEPRECATED()
-  }
-
-  /// @return The external fit prior, or std::nullopt for an unconstrained fit.
-  std::optional<Vertex> externalFitConstraint() const {
-    ACTS_PUSH_IGNORE_DEPRECATED()
-    if (fitConstraint || !useConstraintInFit) {
-      return fitConstraint;
-    }
-    return constraint;
     ACTS_POP_IGNORE_DEPRECATED()
   }
 };

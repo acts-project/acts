@@ -19,6 +19,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "VertexingOptionsCompatibility.hpp"
+
 namespace {
 
 /// @struct BilloirTrack
@@ -101,7 +103,7 @@ Acts::Result<Acts::Vertex> Acts::FullBilloirVertexFitter::fitImpl(
     std::span<const InputTrack> paramVector,
     const VertexingOptions& vertexingOptions, MagneticFieldQuery& field,
     const Vector4& seedPosition) const {
-  const auto fitConstraint = vertexingOptions.externalFitConstraint();
+  const auto fitConstraint = detail::externalFitConstraint(vertexingOptions);
   std::optional<SquareMatrix4> priorPrecision;
   if (fitConstraint) {
     const auto decomposition = fitConstraint->fullCovariance().fullPivLu();

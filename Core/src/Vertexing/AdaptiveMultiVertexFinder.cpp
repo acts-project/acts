@@ -15,6 +15,8 @@
 
 #include <algorithm>
 
+#include "VertexingOptionsCompatibility.hpp"
+
 namespace Acts {
 
 bool AdaptiveMultiVertexFinder::usesLegacySeedPrior(
@@ -30,9 +32,9 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::find(
     IVertexFinder::State& anyState) const {
   const bool legacySeedPrior = usesLegacySeedPrior(vertexingOptions);
   const bool seedPrior = m_cfg.useSeedPrior || legacySeedPrior;
-  const auto externalPrior = legacySeedPrior
-                                 ? vertexingOptions.fitConstraint
-                                 : vertexingOptions.externalFitConstraint();
+  const auto externalPrior =
+      legacySeedPrior ? vertexingOptions.fitConstraint
+                      : detail::externalFitConstraint(vertexingOptions);
   if (seedPrior && externalPrior) {
     ACTS_ERROR(
         "A seed-derived prior cannot be combined with an external fit "
@@ -154,7 +156,7 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::find(
       // Check if vertex is good vertex
       auto [nCompatibleTracks, isGoodVertex] = checkVertexAndCompatibleTracks(
           vtxCandidate, seedTracks, fitProblem,
-          vertexingOptions.hasFitConstraint() || seedPrior);
+          externalPrior.has_value() || seedPrior);
 
       ACTS_DEBUG("Vertex is good vertex: " << isGoodVertex);
       if (nCompatibleTracks > 0) {
