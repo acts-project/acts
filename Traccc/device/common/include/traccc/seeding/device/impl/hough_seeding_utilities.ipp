@@ -8,6 +8,11 @@
 
 #pragma once
 
+#include <cassert>
+#include <cmath>
+#include <numbers>
+#include <utility>
+
 #include "traccc/definitions/math.hpp"
 #include "traccc/definitions/primitives.hpp"
 #include "traccc/definitions/qualifiers.hpp"

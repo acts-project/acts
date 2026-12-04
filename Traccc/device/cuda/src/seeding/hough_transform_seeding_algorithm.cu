@@ -11,12 +11,12 @@
 #include "../utils/cuda_error_handling.hpp"
 #include "../utils/global_index.hpp"
 #include "../utils/magnetic_field_types.hpp"
+#include "../utils/sync.cuh"
 #include "../utils/utils.hpp"
 #include "traccc/cuda/seeding/hough_transform_seeding_algorithm.hpp"
 #include "traccc/device/global_index.hpp"
 
 // System include(s).
-#include <cstddef>
 #include <cstdint>
 #include <limits>
 
@@ -139,14 +139,11 @@ struct hough_subgroup {
   __device__ constexpr unsigned int size() const { return width; }
   __device__ unsigned int id() const { return threadIdx.x / width; }
   __device__ unsigned int lane_id() const { return threadIdx.x % width; }
-  __device__ void sync() const { __syncwarp(0xffffffffu); }
 
   __device__ device::subgroup_hit_count rank_and_count(
       const bool matches) const {
-    const unsigned int votes = __ballot_sync(0xffffffffu, matches);
-    const unsigned int earlier_lanes = (1u << lane_id()) - 1u;
-    return {static_cast<unsigned int>(__popc(votes & earlier_lanes)),
-            static_cast<unsigned int>(__popc(votes))};
+    const auto [count, rank] = warp_indexed_ballot_sync(matches);
+    return {rank, count};
   }
 };
 
