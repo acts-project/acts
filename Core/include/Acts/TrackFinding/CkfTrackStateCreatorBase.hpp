@@ -62,13 +62,13 @@ struct CkfTrackStateCreatorConfig {
 /// - `sourceLink(state, measurement)`: the uncalibrated source link
 /// - `subspaceIndices(state, measurement)`: the bound parameters which are
 ///   measured on the surface, as a sized range
-/// - `calibrate(state, measurement)`: the calibrated measurement, with
-///   `parameters()` and `covariance()` as Eigen types
+/// - `preCalibrate(state, measurement)`: the measurement as the selection sees
+///   it, with `parameters()` and `covariance()` as Eigen types
 ///
 /// All measurements on a surface have to share the same subspace.
 ///
 /// and may override `isMeasurementExpected`, `selectionCuts`,
-/// `fillCalibrated`, `calculatePredictedChi2` and `selectMeasurements`.
+/// `postCalibrate`, `calculatePredictedChi2` and `selectMeasurements`.
 ///
 /// @tparam derived_t the concrete creator, see CRTP
 /// @tparam track_container_t the track container used by the track finder
@@ -192,25 +192,25 @@ class CkfTrackStateCreatorBase {
             m_cfg.maxBranchesPerSurface};
   }
 
-  /// Write the calibrated measurement into the track state of a selected
-  /// measurement.
+  /// Write the final calibration of a selected measurement to its track state.
   ///
   /// Override this if the final calibration is too expensive to run on every
-  /// measurement, or if it needs the track state. The selection always uses
-  /// `calibrate`.
+  /// measurement, or if it needs the track state. This is the last step, so an
+  /// override can also update the chi2 and the outlier flag.
+  ///
+  /// The default writes the result of `preCalibrate`.
   ///
   /// @tparam measurement_t whatever the creator calls a measurement
   ///
   /// @param state the state of the current surface
   /// @param measurement the selected measurement
-  /// @param trackState the track state to write to, with the predicted
-  ///        parameters and the source link
+  /// @param trackState the track state, complete up to the calibration
   template <typename measurement_t>
-  void fillCalibrated(
+  void postCalibrate(
       const State& state, const measurement_t& measurement,
       typename track_container_t::TrackStateProxy trackState) const {
     detail::fillTrackStateCalibrated(
-        derived().calibrate(state, measurement),
+        derived().preCalibrate(state, measurement),
         derived().subspaceIndices(state, measurement), trackState);
   }
 
@@ -221,7 +221,7 @@ class CkfTrackStateCreatorBase {
   /// @tparam kSize the measurement dimension
   /// @tparam calibrated_t the calibrated measurement type
   ///
-  /// @param calibrated the calibrated measurement
+  /// @param calibrated the result of `preCalibrate`
   /// @param predicted the predicted parameters in the measurement subspace
   /// @param predictedCovariance the covariance of @p predicted
   ///
@@ -279,13 +279,12 @@ class CkfTrackStateCreatorBase {
     }
 
     using Calibrated =
-        std::decay_t<decltype(derived().calibrate(state, first))>;
+        std::decay_t<decltype(derived().preCalibrate(state, first))>;
 
     std::optional<typename Candidates<range_t>::value_type> outlier;
-    const auto select = [&](auto dimension) {
-      constexpr std::size_t kSize = decltype(dimension)::value;
-      const FixedBoundSubspaceHelper<kSize> subspace(
-          detail::fixedSubspaceIndices<kSize>(subspaceIndices));
+    const auto select = [&]<std::size_t kSize>(
+                            std::integral_constant<std::size_t, kSize>) {
+      const FixedBoundSubspaceHelper<kSize> subspace(subspaceIndices);
       const Vector<kSize> predicted =
           subspace.projectVector(parameters.parameters());
       const SquareMatrix<kSize> predictedCovariance =
@@ -293,7 +292,7 @@ class CkfTrackStateCreatorBase {
 
       for (const auto& measurement : range) {
         const double chi2 = derived().template calculatePredictedChi2<kSize>(
-            derived().calibrate(state, measurement), predicted,
+            derived().preCalibrate(state, measurement), predicted,
             predictedCovariance);
 
         // A diverging prediction can give a non-finite chi2. Check this first,
@@ -378,7 +377,6 @@ class CkfTrackStateCreatorBase {
     trackState.setReferenceSurface(state.surface().getSharedPtr());
     trackState.setUncalibratedSourceLink(
         derived().sourceLink(state, candidate.measurement));
-    derived().fillCalibrated(state, candidate.measurement, trackState);
 
     auto typeFlags = trackState.typeFlags();
     typeFlags.setHasParameters();
@@ -389,6 +387,8 @@ class CkfTrackStateCreatorBase {
     if (candidate.isOutlier) {
       typeFlags.setIsOutlier();
     }
+
+    derived().postCalibrate(state, candidate.measurement, trackState);
 
     return trackState.index();
   }

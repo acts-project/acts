@@ -83,6 +83,8 @@ struct TestCreator final
   std::optional<double> selectionVariance;
   /// If set, the selection uses these cuts instead of the configured ones
   std::optional<Base::Cuts> surfaceCuts;
+  /// If set, the final calibration changes the chi2 to this value
+  std::optional<double> postCalibrationChi2;
   bool measurementExpected = true;
 
   /// Ids of the measurements which were calibrated, in order. Note that a
@@ -104,7 +106,7 @@ struct TestCreator final
     return {eBoundLoc0};
   }
 
-  CalibratedTestMeasurement calibrate(
+  CalibratedTestMeasurement preCalibrate(
       const State& /*state*/, const TestMeasurement& measurement) const {
     calibrated.push_back(measurement.id);
     return CalibratedTestMeasurement{
@@ -113,10 +115,14 @@ struct TestCreator final
             selectionVariance.value_or(measurement.variance))}};
   }
 
-  void fillCalibrated(const State& state, const TestMeasurement& measurement,
-                      TrackContainer::TrackStateProxy trackState) const {
-    Base::fillCalibrated(state, measurement, trackState);
+  void postCalibrate(const State& state, const TestMeasurement& measurement,
+                     TrackContainer::TrackStateProxy trackState) const {
+    Base::postCalibrate(state, measurement, trackState);
     trackState.template calibratedCovariance<1>()(0, 0) = measurement.variance;
+    if (postCalibrationChi2.has_value()) {
+      trackState.chi2() = *postCalibrationChi2;
+      trackState.typeFlags().setIsOutlier(*postCalibrationChi2 > 15);
+    }
   }
 
   Base::Cuts selectionCuts(const State& state, const Surface& surface,
@@ -181,8 +187,8 @@ struct DynamicCreator final
                                                                   3, 4, 5};
     return {indices.data(), measurement.dimension};
   }
-  DynamicMeasurement calibrate(const State& /*state*/,
-                               const DynamicMeasurement& measurement) const {
+  DynamicMeasurement preCalibrate(const State& /*state*/,
+                                  const DynamicMeasurement& measurement) const {
     return measurement;
   }
 };
@@ -375,6 +381,22 @@ BOOST_AUTO_TEST_CASE(SelectionUsesItsOwnCalibration) {
   const auto trackState = f.trajectory.getTrackState(result->front());
   BOOST_CHECK(!trackState.typeFlags().isOutlier());
   BOOST_CHECK_EQUAL(trackState.effectiveCalibratedCovariance()(0, 0), 1.);
+}
+
+/// The final calibration has the last word on the chi2 and the outlier flag
+BOOST_AUTO_TEST_CASE(PostCalibrationUpdatesOutlierFlag) {
+  for (const double chi2 : {5., 20.}) {
+    Fixture f(1u, 15., 25.);
+    f.creator.measurements = {{1., 1., 0u}};
+    f.creator.postCalibrationChi2 = chi2;
+
+    auto result = f.run();
+    BOOST_REQUIRE(result.ok());
+    BOOST_REQUIRE_EQUAL(result->size(), 1u);
+    const auto trackState = f.trajectory.getTrackState(result->front());
+    BOOST_CHECK_EQUAL(trackState.chi2(), static_cast<float>(chi2));
+    BOOST_CHECK_EQUAL(trackState.typeFlags().isOutlier(), chi2 > 15);
+  }
 }
 
 /// The legacy creator with the @ref MeasurementSelector creates the same track

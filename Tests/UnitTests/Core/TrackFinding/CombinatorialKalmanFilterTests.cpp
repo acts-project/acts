@@ -299,8 +299,8 @@ struct TestTrackStateCreator final
     return subspaceIndicesOf(measurement);
   }
 
-  CalibratedTestSourceLink calibrate(const State& /*state*/,
-                                     const TestSourceLink& measurement) const {
+  CalibratedTestSourceLink preCalibrate(
+      const State& /*state*/, const TestSourceLink& measurement) const {
     return CalibratedTestSourceLink{measurement};
   }
 };

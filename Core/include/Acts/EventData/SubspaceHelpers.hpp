@@ -287,9 +287,11 @@ class FixedSubspaceHelper
   explicit FixedSubspaceHelper(const other_index_range_t& indices) {
     assert(checkSubspaceIndices(indices, kFullSize, kSubspaceSize) &&
            "Invalid indices");
-    std::ranges::transform(indices, m_indices.begin(), [](auto index) {
-      return static_cast<IndexType>(index);
-    });
+    auto it = std::ranges::begin(indices);
+    for (IndexType& index : m_indices) {
+      index = static_cast<IndexType>(*it);
+      ++it;
+    }
   }
 
   /// Check if the subspace is empty

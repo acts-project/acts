@@ -9,12 +9,10 @@
 #pragma once
 
 #include "Acts/EventData/MeasurementHelpers.hpp"
-#include "Acts/EventData/Types.hpp"
+#include "Acts/EventData/SubspaceHelpers.hpp"
 
-#include <algorithm>
 #include <cassert>
 #include <cstddef>
-#include <ranges>
 #include <type_traits>
 #include <utility>
 
@@ -39,15 +37,6 @@ void visitMeasurementDimension(std::size_t size, lambda_t&& lambda) {
   }
 }
 
-/// Copy @p indices, which must have @p kSize elements, to a fixed size array
-template <std::size_t kSize, typename indices_t>
-SubspaceIndices<kSize> fixedSubspaceIndices(const indices_t& indices) {
-  assert(indices.size() == kSize && "Subspace does not match the dimension");
-  SubspaceIndices<kSize> result{};
-  std::ranges::copy_n(std::ranges::begin(indices), kSize, result.begin());
-  return result;
-}
-
 /// Write a calibrated measurement into a track state.
 /// @param measurement the calibrated measurement
 /// @param subspaceIndices the bound parameters the measurement constrains
@@ -58,15 +47,15 @@ void fillTrackStateCalibrated(const measurement_t& measurement,
                               const indices_t& subspaceIndices,
                               track_state_proxy_t trackState) {
   visitMeasurementDimension<measurement_t>(
-      subspaceIndices.size(), [&](auto dimension) {
-        constexpr int kSize = decltype(dimension)::value;
+      subspaceIndices.size(),
+      [&]<std::size_t kSize>(std::integral_constant<std::size_t, kSize>) {
         trackState.allocateCalibrated(
             measurement.parameters().template head<kSize>().eval(),
             measurement.covariance()
                 .template topLeftCorner<kSize, kSize>()
                 .eval());
         trackState.setProjectorSubspaceIndices(
-            fixedSubspaceIndices<kSize>(subspaceIndices));
+            FixedBoundSubspaceHelper<kSize>(subspaceIndices).indices());
       });
 }
 

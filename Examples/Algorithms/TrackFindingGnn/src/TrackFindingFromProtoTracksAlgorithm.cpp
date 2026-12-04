@@ -74,7 +74,7 @@ class CustomTrackStateCreator final
     return measurements->getMeasurement(measurement.index()).subspaceIndices();
   }
 
-  ConstVariableBoundMeasurementProxy calibrate(
+  ConstVariableBoundMeasurementProxy preCalibrate(
       const State& /*state*/, const IndexSourceLink& measurement) const {
     return measurements->getMeasurement(measurement.index());
   }
