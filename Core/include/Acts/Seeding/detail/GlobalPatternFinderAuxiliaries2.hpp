@@ -30,6 +30,8 @@
 
 namespace Acts::Experimental::detail::v2 {
 
+/// to-do: add namespace
+
 /// The hits of a layer (ordered by y) within a window around a predicted y
 ///  @param layer: The hits of the layer, ordered by y
 ///  @param yPred: The predicted y of the line at the layer
@@ -81,49 +83,119 @@ class LineMoments2D {
   std::uint32_t m_n{0u};
 };
 
-/// The line tangent to two drift circles, with its uncertainty. This
-/// line model is faster to evaluate the line at many hit positions,
-/// since no trigonometric functions are needed, and the line is expressed
-/// at the point where the intercept and slope are uncorrelated.
+/// The line tangent to two drift circles, with its uncertainty. This line
+/// model is faster to evaluate the line at many hit positions, since no
+/// trigonometric functions are needed, and the line is expressed at the point
+/// where the intercept and slope are uncorrelated.
 ///  @param pars: The parameters of the tangent line
 LinearFit2D makeLine2D(
   const CompositeSpacePointLineSeeder::TwoCircleTangentPars& pars);
 
-/// Variance of a strip measurement in the bending plane: for a 1D strip
-/// rotated from the local x axis also its unknown position along it (its 
-/// length variance) times sin(alpha) contributes to the variance along y.
-template <CompositeSpacePoint SpacePoint_t>
-double stripBendVar2D(const SpacePoint_t& spacePoint);
-
-/// Pull squared of a hit from a 2D line in the bending plane, including 
-/// the line's uncertainty: a strip along y, a straw by the distance of 
-/// the line from its wire against its drift radius (no disc approximation).
-/// This method is used during seeding, where the L/R ambiguity of a straw
-/// is taken into account to build seed lines.
-template <CompositeSpacePoint SpacePoint_t>
-double pullSq2D(const LinearFit2D& line, 
-                const SpacePoint_t& spacePoint);
-
-//// Temporaryy
-/// The beam spot in the local frame of a bucket
-struct LocalBeamspot {
-  /// Position
-  Vector3 position{Vector3::Zero()};
-  /// Variance along the local axes (y: widened by the bending allowance of the bucket)
-  Vector3 variance{Vector3::Zero()};
-  /// Variance along x or y of a line with the given slope through the beam spot:
-  /// the uncertainty on its depth moves the line by slope * dz
-  double varianceAlong(const AxisDirection dir, const double slope) const;
-  /// Pull squared of the beam spot from a bending line, with the line's uncertainty
-  double pullSq(const LinearFit2D& line) const;
-  /// Window in y, at depth z, of the hits that make with a hit (u: depth, v: y) of
-  /// variance varHit a line passing the beam spot within nSigma; the second hit has a
-  /// sigma of at most maxSigma, the slope of the line is bounded by the window itself
-  ///  @return: Centre and half-width of the window
-  std::pair<double, double> pairWindow(const Vector2& hit, const double varHit, const double z,
-                                       const double maxSigma, const double nSigma) const;
+/// A measurement in the bending plane of a bucket: its position (local y at
+/// depth z), uncertainty along y and, if straw, also its drift radius. These
+/// objectes are used during the seeding stage, where seed lines are built from
+/// straws accouting for L/R ambiguity. For 1D strips not perpendicular to the
+/// bending plane, their variance has a contribution from the unknown position
+/// along their sensor direction.
+struct SpacePoint2D {
+  /// Local depth and bending coordinate
+  double z{0.};
+  double y{0.};
+  /// Variance along y: a strip across itself (plus its length if rotated from
+  /// the local x axis, for a 1D strip)
+  double sigmaSq{0.};
+  /// Whether the hit is a straw, its drift radius
+  std::optional<double> driftR{std::nullopt};
+  /// Whether the hit is a straw
+  bool isStraw() const { return driftR.has_value(); }
+  /// Variance along y of the whole hit, for the search windows: straws as discs
+  double discVariance() const { 
+    return sigmaSq + (driftR ? square(*driftR) : 0.); }
 };
-/////
+
+/// The bending-plane measurement of a space point in its bucket frame
+///  @param spacePoint: The space point, in the local frame of its bucket
+template <CompositeSpacePoint SpacePoint_t>
+SpacePoint2D makeSpacePoint2D(const SpacePoint_t& spacePoint);
+
+/// Pull squared of a hit from a 2D line in the bending plane, including the line's
+/// uncertainty: a strip along y, a straw by the distance of the line from its wire
+/// against its drift radius (no disc approximation). This method is used during
+/// seeding, where seed lines are built from straws accounting for L/R ambiguity.
+///  @param line: The line, in the local frame of the hit's bucket
+///  @param hit: The hit, in the same frame
+double pullSq2D(const LinearFit2D& line, 
+                const SpacePoint2D& hit);
+
+/// Beamspot of the event: it is described as a cilinder with its sizes (radius, 
+/// half-length) are widened by possible deviations of a straight line of the muon
+/// hits to the interaction point due to scattering or "inner detector effects",
+/// without accounting for the main bending field. Ideally, truth muon hits in the
+/// first layers of the muon system are always compatible with a straight line to
+/// the beamspot.
+struct BeamspotInfo {
+  /// Beamspot position
+  Vector3 position{Vector3::Zero()};
+  /// Beamspot direction (unit)
+  Vector3 direction{Vector3::UnitZ()};
+  /// Beamspot radius
+  double radius{20 * UnitConstants::mm};
+  /// Beamspot (half-)length
+  double length{50 * UnitConstants::mm};
+};
+
+/// The beam spot as a straw of drift radius 0 in the local frame of a bucket, set
+/// up for a line of given slopes so that it can be used as a straw measurement:
+///  - the wire lies in the plane z = z_bs of the bucket (the beam spot's local
+///    depth), through the beam spot, along the direction in which a line of these
+///    slopes, moved parallel to itself in the non-bending local axis, keeps its
+///    distance from the wire (its point of closest approach moves along the wire);
+///  - covariance()[nonBending], along the apparent wire: the half-length squared,
+///    from BeamspotInfo::length lengthened by the displacement along the beam
+///    caused by the main bending field (bendingDeviation), mapped into this
+///    plane: in the barrel the apparent wire is the beam axis itself (length^2 + 
+///    bendingDeviation^2); in the endcap it is radial, and a displacement along
+///    the beam moves the line radially by its slope;
+///  - covariance()[bending], across the apparent wire: BeamspotInfo::radius squared
+///    seen by the line at this depth (azimuthal in the endcap, along the non-
+///    bending direction in the barrel), stored divided by the slope factor that 
+///    measuredVariance applies to a straw (radius^2 in the barrel and in the endcap).
+class BeamspotStraw {
+ public:
+  ///  @param beamSpot: The physical beam spot, in the global frame
+  ///  @param toLocal: The transform from the global frame to the local frame
+  ///  @param bendingDeviation: The displacement along the beam of a straight line
+  ///                           from the bucket caused by the main bending field
+  ///  @param slopes: The slopes (tanAlpha, tanBeta) of the line tested against 
+  ///                 the beam spot
+  BeamspotStraw(const BeamspotInfo& beamSpot, 
+                const Transform3& toLocal,
+                const double bendingDeviation, 
+                const Vector2& slopes);
+  /// The CompositeSpacePoint interface
+  const Vector3& localPosition() const { return m_position; }
+  const Vector3& sensorDirection() const { return m_direction; }
+  const Vector3& toNextSensor() const { return m_toNext; }
+  const Vector3& planeNormal() const { return m_normal; }
+  double driftRadius() const { return 0.; }
+  double time() const { return 0.; }
+  const std::array<double, 3>& covariance() const { return m_covariance; }
+  bool isStraw() const { return true; }
+  bool hasTime() const { return false; }
+  /// Measured across the apparent wire only; along it, its extent
+  bool measuresLoc0() const { return false; }
+  bool measuresLoc1() const { return true; }
+ private:
+  /// The beam spot, in the local frame of the bucket
+  Vector3 m_position{Vector3::Zero()};
+  /// The apparent wire, in the plane of the bucket
+  Vector3 m_direction{Vector3::UnitX()};
+  /// Across the apparent wire, in the plane, and the plane's normal
+  Vector3 m_toNext{Vector3::UnitY()};
+  Vector3 m_normal{Vector3::UnitZ()};
+  /// Along the apparent wire (half-length squared), across it, time
+  std::array<double, 3> m_covariance{};
+};
 
 /// Result of a weighted least-squares straight-line fit in 3D, in the local frame
 /// of a bucket: the intercepts and slopes of the line at z = 0, (x0, y0, tanAlpha,
