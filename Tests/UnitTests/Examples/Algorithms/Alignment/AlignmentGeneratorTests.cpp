@@ -199,7 +199,6 @@ BOOST_AUTO_TEST_CASE(FreeTranslationMovesSurfaceAlongLocalAxis) {
   BOOST_CHECK(nominalSurface->center(gctx).isApprox(position, kTol));
 
   Vector3 trans = {1., 2., 5.};
-  Vector3 rot = {0., 0., 0.};
   Local6DofTransform tf;
   tf.shift = trans;
   Transform3 misaligned = nominal;
@@ -208,9 +207,7 @@ BOOST_AUTO_TEST_CASE(FreeTranslationMovesSurfaceAlongLocalAxis) {
   const Vector3 expectedCenter = position + rotation * trans;
   auto surface = makeSurface(misaligned);
   BOOST_CHECK(surface->center(gctx).isApprox(expectedCenter, kTol));
-  // The orientation is left untouched
   BOOST_CHECK(misaligned.rotation().isApprox(rotation, kTol));
-  // The applied transform is exactly translation * nominal
   BOOST_CHECK(
       sameTransform(misaligned, Translation3(rotation * trans) * nominal));
 }
@@ -239,11 +236,7 @@ BOOST_AUTO_TEST_CASE(FreeTranslationRotatesSurfaceAroundLocalAxis) {
       rotation * AngleAxis3(rot.norm(), rot / rot.norm());
   auto surface = makeSurface(misaligned);
   BOOST_CHECK(surface->center(gctx).isApprox(expectedCenter, kTol));
-  // The orientation is left untouched
-  std::cout << misaligned.rotation() << std::endl;
-  std::cout << expectedRotation << std::endl;
   BOOST_CHECK(misaligned.rotation().isApprox(expectedRotation, kTol));
-  // The applied transform is exactly translation * nominal
   BOOST_CHECK(
       sameTransform(misaligned, nominal * Acts::Translation3(trans) *
                                     AngleAxis3(rot.norm(), rot / rot.norm())));
