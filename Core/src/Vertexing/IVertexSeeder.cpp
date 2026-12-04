@@ -20,13 +20,14 @@ const Vertex& VertexSeedingOptions::referenceOrOrigin() const {
 }
 
 VertexSeedingOptions detail::seedingOptions(const VertexingOptions& options) {
-  return {options.geoContext, options.magFieldContext, &options.reference()};
+  return {options.geoContext, options.magFieldContext,
+          &options.seedingReference()};
 }
 
 VertexingOptions detail::legacySeedingOptions(const VertexingOptions& options) {
   VertexingOptions legacy = options;
   ACTS_PUSH_IGNORE_DEPRECATED()
-  legacy.constraint = options.reference();
+  legacy.constraint = options.seedingReference();
   ACTS_POP_IGNORE_DEPRECATED()
   legacy.fitConstraint.reset();
   legacy.useSeedPrior = false;

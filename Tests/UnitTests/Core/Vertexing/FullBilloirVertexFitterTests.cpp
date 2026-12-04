@@ -27,6 +27,7 @@
 #include "Acts/Vertexing/IVertexFitter.hpp"
 #include "Acts/Vertexing/TrackAtVertex.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
+#include "Acts/Vertexing/VertexingError.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
 #include "ActsTests/CommonHelpers/FloatComparisons.hpp"
 
@@ -228,6 +229,14 @@ BOOST_AUTO_TEST_CASE(billoir_vertex_fitter_defaulttrack_test) {
     BOOST_CHECK_EQUAL(fittedVertex.fullCovariance(), zeroMat);
   }
 
+  // A spatially invertible prior can still be singular in a 4D fit.
+  Vertex spatialPrior;
+  spatialPrior.setCovariance(SquareMatrix3::Identity());
+  VertexFitInput invalidInput{{}, Vector4::Zero(), spatialPrior};
+  auto invalidFit = billoirFitter.fit(invalidInput, geoContext, field);
+  BOOST_REQUIRE(!invalidFit.ok());
+  BOOST_CHECK(invalidFit.error() == VertexingError::InvalidInput);
+
   // Number of events
   const int nEvents = 100;
   for (int eventIdx = 0; eventIdx < nEvents; ++eventIdx) {
@@ -337,7 +346,7 @@ BOOST_AUTO_TEST_CASE(billoir_vertex_fitter_defaulttrack_test) {
 
       // Both unconstrained and constrained fits agree with the direct API.
       for (const auto* options : {&vfOptions, &vfOptionsConstr}) {
-        input.seedPosition = options->reference().fullPosition();
+        input.seedPosition = options->seedingReference().fullPosition();
         input.constraint = options->externalFitConstraint();
         auto result = iface.fit(input, geoContext, field);
         auto direct = billoirFitter.fit(inputTracks, *options, field);

@@ -126,14 +126,19 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_prior_modes) {
   fitterConfig.extractParameters.connect<&InputTrack::extractParameters>();
   fitterConfig.trackLinearizer.connect<&Linearizer::linearizeTrack>(
       &linearizer);
-  ACTS_PUSH_IGNORE_DEPRECATED()
-  AdaptiveMultiVertexFinder::Config finderConfig(
-      AdaptiveMultiVertexFitter(fitterConfig), seedFinder, ipEstimator, bField);
-  ACTS_POP_IGNORE_DEPRECATED()
-  finderConfig.extractParameters.connect<&InputTrack::extractParameters>();
-  finderConfig.addSingleTrackVertices = true;
-  finderConfig.maxIterations = 1;
-  AdaptiveMultiVertexFinder finder(std::move(finderConfig));
+  const auto makeFinder = [&](const auto& seeder, bool useTime) {
+    fitterConfig.useTime = useTime;
+    ACTS_PUSH_IGNORE_DEPRECATED()
+    AdaptiveMultiVertexFinder::Config config(
+        AdaptiveMultiVertexFitter(fitterConfig), seeder, ipEstimator, bField);
+    ACTS_POP_IGNORE_DEPRECATED()
+    config.extractParameters.connect<&InputTrack::extractParameters>();
+    config.addSingleTrackVertices = true;
+    config.maxIterations = 1;
+    config.useTime = useTime;
+    return AdaptiveMultiVertexFinder(std::move(config));
+  };
+  auto finder = makeFinder(seedFinder, false);
   auto surface = Surface::makeShared<PerigeeSurface>(Vector3::Zero());
   BoundMatrix covariance = BoundMatrix::Zero();
   covariance.diagonal() << 0.01_mm2, 0.01_mm2, 1e-4, 1e-4, 1e-6, 1.;
@@ -216,6 +221,7 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_prior_modes) {
   }
 
   options.fitConstraint.reset();
+  options.seedReference.reset();
   auto seedConstrainedResult = finder.find(inputTracks, options, state);
   BOOST_REQUIRE(seedConstrainedResult.ok());
   BOOST_REQUIRE_EQUAL(seedConstrainedResult->size(), 1u);
@@ -223,6 +229,24 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_prior_modes) {
                   1e-3_mm);
   BOOST_CHECK_GT(seedConstrainedResult->front().fitQuality().second,
                  freeResult->front().fitQuality().second);
+
+  // Spatial covariance suffices for the fit above. A timed fit also needs
+  // time uncertainty, and a seed with only a z width is singular even in 3D.
+  auto timedFinder = makeFinder(seedFinder, true);
+  auto timedState = timedFinder.makeState(magFieldContext);
+  auto missingTime = timedFinder.find(inputTracks, options, timedState);
+  BOOST_REQUIRE(!missingTime.ok());
+  BOOST_CHECK(missingTime.error() == VertexingError::InvalidInput);
+
+  Vertex zOnly = seed;
+  zOnly.setCovariance(Vector3(0., 0., 1.).asDiagonal());
+  auto zOnlyFinder = makeFinder(
+      std::make_shared<FixedVertexSeedFinder>(std::vector<Vertex>{zOnly}),
+      false);
+  auto zOnlyState = zOnlyFinder.makeState(magFieldContext);
+  auto missingXY = zOnlyFinder.find(inputTracks, options, zOnlyState);
+  BOOST_REQUIRE(!missingXY.ok());
+  BOOST_CHECK(missingXY.error() == VertexingError::InvalidInput);
 
   // Single-track acceptance still requires a physical or seed-derived prior;
   // the broad unconstrained initialization must not enable it.
