@@ -97,6 +97,8 @@ class GbtsGeometry final {
   friend class GbtsNodeStorage;
   friend class GbtsTrackingFilter;
   friend class GraphBasedTrackSeeder;
+  // The bin pair fills the field and material of the bin links.
+  friend class GbtsBinPair;
 
   /// Get layer by ID
   /// @param id Layer ID

@@ -8,8 +8,10 @@
 
 #pragma once
 
+#include "Acts/Definitions/Units.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 
+#include <array>
 #include <compare>
 #include <cstdint>
 #include <optional>
@@ -55,6 +57,11 @@ struct GbtsBinConnection {
   /// Chain length, in edges, a seed candidate whose innermost edge joins this
   /// pair must reach: a triplet plus one confirmation by default.
   std::uint8_t minSeedLevel = 3;
+  /// (Bz, Br) along the pair, for the tracking filter.
+  std::array<float, 2> magneticField = {2 * UnitConstants::T, 0.f};
+  /// Radiation lengths crossed from the inner to the outer bin, the outer layer
+  /// included, for the tracking filter.
+  float radLen = 0.025f;
 };
 
 /// The bin pairs of a connection table and how the layers were split into eta

@@ -11,6 +11,8 @@
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
 #include "Acts/Geometry/ProtoLayer.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
+#include "Acts/Seeding/GbtsBinPair.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 #include "ActsExamples/EventData/SimParticle.hpp"
@@ -59,6 +61,9 @@ GbtsTrainingAlgorithm::GbtsTrainingAlgorithm(
 
   if (m_cfg.trackingGeometry == nullptr) {
     throw std::invalid_argument("Missing tracking geometry");
+  }
+  if (m_cfg.magneticField == nullptr) {
+    throw std::invalid_argument("Missing magnetic field");
   }
 
   // the layers and the surfaces they are made of
@@ -128,6 +133,11 @@ ProcessCode GbtsTrainingAlgorithm::finalize() {
   for (auto& connection : connections) {
     connection.minSeedLevel = m_cfg.minSeedLevel;
   }
+  // field and material of every connection, for the tracking filter
+  Acts::Experimental::fillBinConnectionFieldAndMaterial(
+      connections, *m_geometry, m_cfg.magneticField.get(),
+      Acts::MagneticFieldContext{}, m_cfg.trackingGeometry,
+      Acts::GeometryContext::dangerouslyDefaultConstruct());
   Acts::Experimental::writeGbtsConnections(
       m_cfg.outputFileDir, {.etaBinWidth = m_cfg.etaBinWidth,
                             .useLayerTilt = m_cfg.useLayerTilt,

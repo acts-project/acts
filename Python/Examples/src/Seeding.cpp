@@ -75,7 +75,7 @@ void addSeeding(py::module& mex) {
     using Config = Acts::Experimental::GraphBasedTrackSeeder::Config;
     auto c =
         py::class_<Config>(mex, "GraphBasedSeedingConfig").def(py::init<>());
-    ACTS_PYTHON_STRUCT(c, nMaxPhiSlice, postFitCurvatureFactor);
+    ACTS_PYTHON_STRUCT(c, nMaxPhiSlice, postFitQOverPtFactor);
     patchKwargsConstructor(c);
   }
 
@@ -96,7 +96,7 @@ void addSeeding(py::module& mex) {
       useStripConnections, useAdaptiveCuts, layerMappingFile,
       connectorInputFile, lutInputFile, collisionRegionMin, collisionRegionMax,
       trackingGeometry, inputClusters, bFieldInZ, magneticField,
-      outputFreeParameters);
+      outputFreeParameters, fillLinkFieldAndMaterial);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(
       HoughTransformSeeder, mex, "HoughTransformSeeder", inputSpacePoints,

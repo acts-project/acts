@@ -9,6 +9,7 @@
 #pragma once
 
 #include "Acts/Geometry/TrackingGeometry.hpp"
+#include "Acts/MagneticField/MagneticFieldProvider.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsBinConnectionTool.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
@@ -61,6 +62,8 @@ class GbtsTrainingAlgorithm final : public IAlgorithm {
     std::shared_ptr<const Acts::TrackingGeometry> trackingGeometry;
     /// output directory for bin connection table
     std::string outputFileDir{};
+    /// Field written for every trained connection, for the tracking filter
+    std::shared_ptr<const Acts::MagneticFieldProvider> magneticField;
     /// `Acts::Experimental::GbtsBinConnection::minSeedLevel` written for
     /// every trained connection
     std::uint8_t minSeedLevel =

@@ -156,20 +156,23 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 
     const auto origSeedSize = static_cast<std::uint32_t>(vN.size());
 
-    const float origSeedQuality = -rs.j / origSeedSize;
+    const float origSeedQuality = -rs.score / origSeedSize;
 
     vSeedCandidates.emplace_back(origSeedQuality, false, vN);
 
     if (withFits) {
-      // filter state at the innermost node, x' along the first edge (inwards)
-      const double slope2 = 1. + static_cast<double>(rs.x[1]) * rs.x[1];
-      vSeedCandidates.back().fit = GbtsSeedFit{
-          .position = Vector3(rs.refX * rs.c - rs.x[0] * rs.s,
-                              rs.refX * rs.s + rs.x[0] * rs.c, rs.y[0]),
-          // outwards: along -x', with the slope of the state
-          .phi = std::atan2(-rs.s - rs.c * rs.x[1], -rs.c + rs.s * rs.x[1]),
-          .cotTheta = rs.y[1],
-          .curvature = rs.x[2] / (slope2 * std::sqrt(slope2))};
+      // filter state at the innermost node, in the frame of the head edge
+      const auto [x, y] =
+          rs.edgeFrame.transformToGlobal(rs.edgeFrameX, rs.transverse[0]);
+      // (cos(phi), sin(phi))
+      const auto [directionX, directionY] = rs.edgeFrame.transformToGlobal(
+          std::sqrt(1 - rs.transverse[1] * rs.transverse[1]), rs.transverse[1]);
+      vSeedCandidates.back().fit =
+          GbtsSeedFit{.position = Vector3(x, y, rs.longitudinal[0]),
+                      // outwards: against the direction of the state
+                      .phi = std::atan2(-directionY, -directionX),
+                      .cotTheta = rs.longitudinal[1],
+                      .qOverPt = rs.transverse[2]};
     }
 
     vArgSort.emplace_back(origSeedQuality, seedCounter);
@@ -329,12 +332,13 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
 
     if (edgesToRoot[e] == 1) {
       // a root completes the chain
-      const float quality = -state.j / static_cast<float>(path.size() + 1);
-      const bool maxCurvatureCut =
-          m_cfg.postFitCurvatureFactor > 0 &&
-          std::abs(state.x[2]) * m_cfg.postFitCurvatureFactor >
-              filter.m_cfg.maxCurvature;
-      if (!maxCurvatureCut && path.size() >= edgeStorage[e].minSeedLevel &&
+      const float quality = -state.score / static_cast<float>(path.size() + 1);
+      // |q/pT| * postFitQOverPtFactor > maxQOverPt
+      const bool postFitQOverPtCut =
+          m_cfg.postFitQOverPtFactor > 0 &&
+          std::abs(state.transverse[2]) * m_cfg.postFitQOverPtFactor >
+              filter.m_maxQOverPt;
+      if (!postFitQOverPtCut && path.size() >= edgeStorage[e].minSeedLevel &&
           quality < bestQuality) {
         bestQuality = quality;
         bestState = state;
@@ -352,7 +356,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
         // scores no better per point, as the best scores under `addHit` each.
         if (!bestPath.empty()) {
           const float maxScore =
-              state.j +
+              state.score +
               static_cast<float>(edgesToRoot[inner]) * filter.m_cfg.addHit;
           const float bestScore =
               -bestQuality *
@@ -379,8 +383,8 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
     }
 
     detail::GbtsEdgeState state;
-    state.initialize(headEdge, nodeView, filter.m_cfg.initialVarianceX,
-                     filter.m_cfg.initialVarianceY);
+    state.initialize(headEdge, nodeView, filter.m_cfg.initialVarianceTransverse,
+                     filter.m_cfg.initialVarianceLongitudinal);
     if (!filter.update(nodeView, headEdge, state)) {
       continue;
     }

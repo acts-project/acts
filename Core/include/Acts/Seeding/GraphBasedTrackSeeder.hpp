@@ -53,10 +53,9 @@ class GraphBasedTrackSeeder {
     std::uint32_t maxChainLength = 15;
     /// Threshold for hit sharing between seeds.
     float hitShareThreshold = 0.49;
-    /// Reject a complete chain whose fitted |curvature| times this factor
-    /// exceeds `GbtsTrackingFilter::Config::maxCurvature`: a tighter minimum
-    /// pT once the whole chain has been fitted. Values below 1 does nothing.
-    float postFitCurvatureFactor = 0.0f;
+    /// Tighter |q/pT| cut on the fitted chain, as a factor on the filter's
+    /// largest |q/pT|; values below 1 do nothing.
+    float postFitQOverPtFactor = 0.0f;
     // GbtsNodeStorage options
     /// Maximum endcap cluster width.
     float maxEndcapClusterWidth = 0.35f * Acts::UnitConstants::mm;

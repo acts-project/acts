@@ -101,6 +101,14 @@ GbtsLayer::GbtsLayer(const GbtsLayerDescription& layerDescription,
   }
 }
 
+std::array<float, 2> GbtsLayer::binPoint(const std::uint32_t localBin,
+                                         const float fraction) const {
+  const float minCoord = m_minBinCoord.at(localBin);
+  const LayerPoint point =
+      pointAt(minCoord + fraction * (m_maxBinCoord.at(localBin) - minCoord));
+  return {point.r, point.z};
+}
+
 bool GbtsLayer::checkCompatibility(const GbtsLayer& otherLayer,
                                    const std::uint32_t b1,
                                    const std::uint32_t b2, const float minZ0,
@@ -335,9 +343,12 @@ GbtsGeometry::GbtsGeometry(
         binLayerMap[bin1Idx] = pL1;
         binLayerMap[bin2Idx] = pL2;
 
-        const GbtsBinLink link{bin2Idx, connection.tauRatioCutInner,
-                               connection.tauRatioCutOuter,
-                               connection.minSeedLevel};
+        const GbtsBinLink link{.bin = bin2Idx,
+                               .tauRatioCutInner = connection.tauRatioCutInner,
+                               .tauRatioCutOuter = connection.tauRatioCutOuter,
+                               .minSeedLevel = connection.minSeedLevel,
+                               .magneticField = connection.magneticField,
+                               .radLen = connection.radLen};
 
         if (bin1Idx != lastBin1) {
           // adding a new group

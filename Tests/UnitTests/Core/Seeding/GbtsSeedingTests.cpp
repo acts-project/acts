@@ -11,11 +11,15 @@
 #include "Acts/Definitions/Units.hpp"
 #include "Acts/EventData/SeedContainer.hpp"
 #include "Acts/EventData/SpacePointContainer.hpp"
+#include "Acts/MagneticField/ConstantBField.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
+#include "Acts/Seeding/GbtsBinPair.hpp"
 #include "Acts/Seeding/GbtsEdge.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsGraphBuilder.hpp"
 #include "Acts/Seeding/GbtsRoiDescriptor.hpp"
+#include "Acts/Seeding/GbtsSeedFit.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
 
@@ -437,11 +441,18 @@ struct SeederSetup {
 ///              purpose: the log failure threshold makes the warning that says
 ///              so an error, and a level above it cannot be asked for either
 /// @param levels chain length a seed needs, per connection
+/// @param linkField field filled into the bin links, nominal field without it
 SeederSetup makeSeeder(const ToyDetector& detector,
                        const bool calibrateStrips = true,
                        const bool quiet = false,
-                       const ConnectionLevels& levels = {}) {
+                       const ConnectionLevels& levels = {},
+                       const MagneticFieldProvider* linkField = nullptr) {
   auto geometry = makeGeometry(detector, levels);
+  if (linkField != nullptr) {
+    Experimental::GbtsBinPair::fillLinkFieldAndMaterial(
+        *geometry, linkField, MagneticFieldContext{}, nullptr,
+        GeometryContext::dangerouslyDefaultConstruct());
+  }
 
   const auto makeLogger = [quiet]() -> std::unique_ptr<const Logger> {
     return quiet ? getDummyLogger().clone()
@@ -464,7 +475,7 @@ SeederSetup makeSeeder(const ToyDetector& detector,
       .graphBuilder =
           Experimental::GbtsGraphBuilder(graphConfig, geometry, makeLogger()),
       .filter = Experimental::GbtsTrackingFilter(
-          Experimental::GbtsTrackingFilter::Config{}, geometry, makeLogger()),
+          {}, geometry, graphConfig.minPt, makeLogger()),
       .roi = Experimental::GbtsRoiDescriptor(-4.5, 4.5, -kBarrelHalfZ,
                                              kBarrelHalfZ),
       .options = Experimental::GraphBasedTrackSeeder::Options{.bFieldInZ = 2_T},
@@ -1209,6 +1220,148 @@ BOOST_AUTO_TEST_CASE(AdaptiveTauRatioCuts) {
     BOOST_CHECK_CLOSE(connections[i].tauRatioCutInner, expected[i].first, 1e-4);
     BOOST_CHECK_CLOSE(connections[i].tauRatioCutOuter, expected[i].second,
                       1e-4);
+  }
+}
+
+/// Hits of a helix from the origin on the barrel layers of the toy detector.
+SpacePointContainer makeHelixSpacePoints(const ToyDetector& detector,
+                                         const float qOverPt, const float field,
+                                         const float phi0, const float tau) {
+  SpacePointContainer container(SpacePointColumns::CopiedFromIndex |
+                                SpacePointColumns::X | SpacePointColumns::Y |
+                                SpacePointColumns::Z | SpacePointColumns::R |
+                                SpacePointColumns::Phi);
+  auto layerColumn =
+      container.createColumn<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
+  auto clusterWidthColumn = container.createColumn<float>("clusterWidth");
+  auto localPositionColumn = container.createColumn<float>("localPositionY");
+
+  const float curvature = qOverPt * field;
+  for (std::size_t layer = 0; layer < detector.layers.size(); ++layer) {
+    if (detector.layers[layer].type != GbtsLayerType::Barrel) {
+      continue;
+    }
+    const float r = detector.layers[layer].refCoord;
+    // a circle through the origin: the chord r turns by asin(r curvature / 2),
+    // clockwise for a positive charge in +Bz
+    const float halfTurn = std::asin(0.5f * r * curvature);
+    const float arc = curvature != 0 ? 2 * halfTurn / curvature : r;
+    const float phi = phi0 - halfTurn;
+
+    auto sp = container.createSpacePoint();
+    sp.x() = r * std::cos(phi);
+    sp.y() = r * std::sin(phi);
+    sp.z() = arc * tau;
+    sp.r() = r;
+    sp.phi() = phi;
+    sp.copiedFromIndex() = sp.index();
+    sp.extra(layerColumn) = static_cast<Experimental::GbtsLayerIndex>(layer);
+    sp.extra(clusterWidthColumn) = 0.f;
+    sp.extra(localPositionColumn) = 0.f;
+  }
+  return container;
+}
+
+/// The q/pT the tracking filter fits to the one seed of a helix.
+double fittedQOverPt(const ToyDetector& detector,
+                     const SpacePointContainer& spacePoints,
+                     const MagneticFieldProvider* linkField = nullptr) {
+  const SeederSetup setup = makeSeeder(detector, true, false, {}, linkField);
+
+  Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
+  auto layerColumn =
+      spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
+  for (const auto& sp : spacePoints) {
+    storage.insert(sp.index(), sp.x(), sp.y(), sp.z(), sp.r(), sp.phi(),
+                   sp.extra(layerColumn));
+  }
+  storage.finalize();
+
+  SeedContainer seeds;
+  seeds.assignSpacePointContainer(spacePoints);
+  std::vector<std::optional<Experimental::GbtsSeedFit>> fits;
+  setup.seeder.createSeeds(storage, setup.roi, setup.graphBuilder, setup.filter,
+                           setup.options, seeds, &fits);
+
+  BOOST_REQUIRE_EQUAL(seeds.size(), 1u);
+  BOOST_REQUIRE(fits.at(0).has_value());
+  return fits.at(0)->qOverPt;
+}
+
+// The filter fits the q/pT of a helix in the nominal field, sign included.
+BOOST_AUTO_TEST_CASE(FilterFitsQOverPtOfAHelix) {
+  const ToyDetector detector = barrelDetector();
+  const float qOverPt = 0.5f / 1_GeV;
+
+  const double positive = fittedQOverPt(
+      detector, makeHelixSpacePoints(detector, qOverPt, 2_T, 0.4f, 0.3f));
+  const double negative = fittedQOverPt(
+      detector, makeHelixSpacePoints(detector, -qOverPt, 2_T, 0.4f, 0.3f));
+
+  BOOST_CHECK_CLOSE(positive, qOverPt, 5.);
+  BOOST_CHECK_CLOSE(negative, -qOverPt, 5.);
+  BOOST_CHECK_CLOSE(positive, -negative, 1.);
+}
+
+// A helix in half the nominal field: true q/pT with the field of the bin links,
+// half without.
+BOOST_AUTO_TEST_CASE(FilterBendsWithTheLinkField) {
+  const ToyDetector detector = barrelDetector();
+  const float qOverPt = 0.5f / 1_GeV;
+  const SpacePointContainer spacePoints =
+      makeHelixSpacePoints(detector, qOverPt, 1_T, 0.4f, 0.3f);
+
+  const ConstantBField field(Vector3(0, 0, 1_T));
+  BOOST_CHECK_CLOSE(fittedQOverPt(detector, spacePoints, &field), qOverPt, 5.);
+  BOOST_CHECK_CLOSE(fittedQOverPt(detector, spacePoints), 0.5f * qOverPt, 5.);
+}
+
+// The field of a bin pair is filled when it names both bins; a whole-layer
+// pair is left to the geometry, which fills it per bin link.
+BOOST_AUTO_TEST_CASE(BinConnectionFieldPerBinPair) {
+  const ToyDetector detector = barrelDetector();
+  const auto geometry = makeGeometry(detector);
+  const auto& [src, dst] = detector.links.front();
+  std::vector<Experimental::GbtsBinConnection> connections = {
+      {.src = {.layer = src, .bin = 0}, .dst = {.layer = dst, .bin = 0}},
+      {.src = {.layer = src}, .dst = {.layer = dst}}};
+
+  const ConstantBField field(Vector3(0, 0, 1_T));
+  Experimental::fillBinConnectionFieldAndMaterial(
+      connections, *geometry, &field, MagneticFieldContext{}, nullptr,
+      GeometryContext::dangerouslyDefaultConstruct());
+  const Experimental::GbtsBinConnection defaults{};
+  BOOST_CHECK_CLOSE(connections[0].magneticField[0], 1_T, 1e-4);
+  BOOST_CHECK_SMALL(connections[0].magneticField[1], 1e-9f);
+  BOOST_CHECK(connections[1].magneticField == defaults.magneticField);
+
+  // the table's value, here the default, until the fill replaces it
+  const auto group = std::ranges::find_if(
+      geometry->binGroups(), [](const auto& g) { return !g.links.empty(); });
+  BOOST_REQUIRE(group != geometry->binGroups().end());
+  const Experimental::GbtsBinLink& link = group->links.front();
+  BOOST_CHECK(link.magneticField == defaults.magneticField);
+  BOOST_CHECK_EQUAL(link.radLen, defaults.radLen);
+  Experimental::GbtsBinPair::fillLinkFieldAndMaterial(
+      *geometry, &field, MagneticFieldContext{}, nullptr,
+      GeometryContext::dangerouslyDefaultConstruct());
+  BOOST_CHECK_CLOSE(link.magneticField[0], 1_T, 1e-4);
+  // without a tracking geometry the radiation lengths stay
+  BOOST_CHECK_EQUAL(link.radLen, defaults.radLen);
+
+  // the fill replaces the table's field on every link
+  Experimental::GbtsGeometry tableGeometry(
+      makeLayerDescriptions(detector), connections, kEtaBinWidth,
+      {.min = -kBarrelHalfZ, .max = kBarrelHalfZ});
+  const ConstantBField fillField(Vector3(0, 0, 3_T));
+  Experimental::GbtsBinPair::fillLinkFieldAndMaterial(
+      tableGeometry, &fillField, MagneticFieldContext{}, nullptr,
+      GeometryContext::dangerouslyDefaultConstruct());
+  for (const Experimental::GbtsBinGroup& tableGroup :
+       tableGeometry.binGroups()) {
+    for (const Experimental::GbtsBinLink& tableLink : tableGroup.links) {
+      BOOST_CHECK_CLOSE(tableLink.magneticField[0], 3_T, 1e-4);
+    }
   }
 }
 
