@@ -217,6 +217,14 @@ auto hough_transform_seeding_algorithm::operator()(
                               : vecmem::vector<unsigned int>());
   copy()(hits_sizes, hits_sizes_host)->wait();
 
+  unsigned int max_hits = 0u;
+  for (const unsigned int value : hits_sizes_host) {
+    max_hits = std::max(max_hits, value);
+  }
+  if (max_hits < 3u) {
+    return {};
+  }
+
   vecmem::data::jagged_vector_buffer<global_index_t> hits(
       hits_sizes_host, mr().main, mr().host,
       vecmem::data::buffer_type::fixed_size);
@@ -237,14 +245,9 @@ auto hough_transform_seeding_algorithm::operator()(
       vecmem::data::buffer_type::fixed_size);
   copy().setup(vecmem::ignore_event, matrices);
 
-  unsigned int max_hits = 0u;
-  for (unsigned int value : hits_sizes_host)
-    max_hits = std::max(max_hits, value);
-  if (max_hits >= 3u) {
-    compute_cottheta_matrix_kernel({total_maxima, max_hits, m_config.z_window,
-                                    spacepoints, spacepoint_r, nn_outcome, hits,
-                                    matrices});
-  }
+  compute_cottheta_matrix_kernel({total_maxima, max_hits, m_config.z_window,
+                                  spacepoints, spacepoint_r, nn_outcome, hits,
+                                  matrices});
 
   // Filter hits
   vecmem::data::vector_buffer<unsigned int> n_filtered_hits(total_maxima,
