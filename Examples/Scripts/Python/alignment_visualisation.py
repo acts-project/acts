@@ -45,6 +45,10 @@ def plotAlignImpacts(
     assert sigmas.shape[1] == nParams
     assert sigmas.shape[1] == nParams
 
+    # inputs are in mm / radians - rescale to um / mrad here
+    centralValues *= 1000.0
+    sigmas *= 1000.0
+
     if scaleRot:
         # scale up rots for visualisation
         for ix in range(3, 6):
@@ -77,7 +81,7 @@ def plotAlignImpacts(
     ax.set_yticks(yPos)
     ax.set_yticklabels(labels, fontsize=9)
     ax.set_ylim(yPos[-1] + 0.6, yPos[0] - 0.6)  # row 0 at the top
-    ax.set_xlabel("Alignment correction [mm]", fontsize=14)
+    ax.set_xlabel("Alignment correction [um / mrad]", fontsize=14)
     ax.grid(axis="x", ls=":", color="0.8", zorder=0)
 
     ax.set_ylabel(
