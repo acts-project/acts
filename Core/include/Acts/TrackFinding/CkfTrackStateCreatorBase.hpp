@@ -109,12 +109,16 @@ class CkfTrackStateCreatorBase {
 
   /// Construct from a configuration
   /// @param config the configuration
-  explicit CkfTrackStateCreatorBase(const Config& config = {})
-      : m_cfg(config),
-        m_chi2CutMeasurement(detail::chi2CutPerDimension(
-            config.chi2CutOffMeasurement, config.chi2CutPerDimension)),
-        m_chi2CutOutlier(detail::chi2CutPerDimension(
-            config.chi2CutOffOutlier, config.chi2CutPerDimension)) {}
+  explicit CkfTrackStateCreatorBase(const Config& config = {}) : m_cfg(config) {
+    if (config.chi2CutPerDimension) {
+      m_chi2CutMeasurement =
+          detail::chi2CutPerDimension(config.chi2CutOffMeasurement);
+      m_chi2CutOutlier = detail::chi2CutPerDimension(config.chi2CutOffOutlier);
+    } else {
+      m_chi2CutMeasurement.fill(config.chi2CutOffMeasurement);
+      m_chi2CutOutlier.fill(config.chi2CutOffOutlier);
+    }
+  }
 
   /// Extend the trajectory onto the surface of the predicted state.
   ///

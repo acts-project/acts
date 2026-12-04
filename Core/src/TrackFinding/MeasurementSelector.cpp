@@ -54,17 +54,15 @@ MeasurementSelector::MeasurementSelector(const Config& config) {
 }
 
 std::array<double, kMeasurementSizeMax + 1> detail::chi2CutPerDimension(
-    double cut1D, bool perDimension) {
-  std::array<double, kMeasurementSizeMax + 1> result{};
-  result.fill(cut1D);
-  if (!perDimension) {
-    return result;
-  }
+    double cut1D) {
   if (std::isnan(cut1D) || cut1D < 0) {
     throw std::invalid_argument(
-        "MeasurementSelector: The chi2 cut must not be NaN or negative if "
-        "chi2CutPerDimension is set");
+        "The chi2 cut must not be NaN or negative if it is converted per "
+        "measurement dimension");
   }
+
+  std::array<double, kMeasurementSizeMax + 1> result{};
+  result.fill(cut1D);
   // An infinite cut or the maximum value means no cut, and a zero cut rejects
   // every dimension
   if (std::isinf(cut1D) || cut1D == std::numeric_limits<double>::max() ||
@@ -109,11 +107,15 @@ MeasurementSelector::InternalCutBins MeasurementSelector::convertCutBins(
     cuts.maxTheta = getEtaOrInf(config.etaBins, bin);
     cuts.maxNumMeasurements =
         getBinOrBackOrMax(config.numMeasurementsCutOff, bin);
-    cuts.maxChi2Measurement = detail::chi2CutPerDimension(
-        getBinOrBackOrMax(config.chi2CutOff, bin), config.chi2CutPerDimension);
-    cuts.maxChi2Outlier = detail::chi2CutPerDimension(
-        getBinOrBackOrMax(config.chi2CutOffOutlier, bin),
-        config.chi2CutPerDimension);
+    const double chi2Measurement = getBinOrBackOrMax(config.chi2CutOff, bin);
+    const double chi2Outlier = getBinOrBackOrMax(config.chi2CutOffOutlier, bin);
+    if (config.chi2CutPerDimension) {
+      cuts.maxChi2Measurement = detail::chi2CutPerDimension(chi2Measurement);
+      cuts.maxChi2Outlier = detail::chi2CutPerDimension(chi2Outlier);
+    } else {
+      cuts.maxChi2Measurement.fill(chi2Measurement);
+      cuts.maxChi2Outlier.fill(chi2Outlier);
+    }
     cutBins.push_back(cuts);
   }
 
