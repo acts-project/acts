@@ -347,7 +347,7 @@ BOOST_AUTO_TEST_CASE(billoir_vertex_fitter_defaulttrack_test) {
       // Both unconstrained and constrained fits agree with the direct API.
       for (const auto* options : {&vfOptions, &vfOptionsConstr}) {
         input.seedPosition = options->seedingReference().fullPosition();
-        input.constraint = options->externalFitConstraint();
+        input.constraint = options->fitConstraint;
         auto result = iface.fit(input, geoContext, field);
         auto direct = billoirFitter.fit(inputTracks, *options, field);
         BOOST_REQUIRE(result.ok());

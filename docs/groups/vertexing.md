@@ -14,3 +14,7 @@ reference. For a seed-derived prior with @ref Acts::AdaptiveMultiVertexFinder,
 enable @ref Acts::AdaptiveMultiVertexFinder::Config::useSeedPrior when
 constructing the finder. Each call then uses the covariance supplied by each
 seed and requires an empty external prior.
+
+When calling @ref Acts::AdaptiveMultiVertexFitter directly, put each prior in
+@ref Acts::VertexFitCandidate::constraint in the @ref Acts::VertexFitProblem.
+Pass the geometry context, magnetic field context, and fitter cache to the fit.
