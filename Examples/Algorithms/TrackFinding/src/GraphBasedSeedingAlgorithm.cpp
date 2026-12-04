@@ -128,7 +128,7 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
                    m_geometry, this->logger().cloneWithSuffix("GbtsFinder"));
 
   m_filter = Acts::Experimental::GbtsTrackingFilter(
-      m_cfg.trackingFilterConfig, m_geometry,
+      m_cfg.trackingFilterConfig, m_geometry, m_cfg.graphConfig.minPt,
       this->logger().cloneWithSuffix("GbtsFilter"));
 
   printConfig();

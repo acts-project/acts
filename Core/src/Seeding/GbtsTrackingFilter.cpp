@@ -102,13 +102,15 @@ namespace Acts::Experimental {
 
 GbtsTrackingFilter::GbtsTrackingFilter(
     const Config& config, const std::shared_ptr<const GbtsGeometry>& geometry,
-    std::unique_ptr<const Logger> logger)
-    : m_cfg(config), m_geometry(geometry), m_logger(std::move(logger)) {}
+    const float minPt, std::unique_ptr<const Logger> logger)
+    : m_cfg(config),
+      m_geometry(geometry),
+      m_maxQOverPt(1 / (minPt * config.minPtFraction)),
+      m_logger(std::move(logger)) {}
 
 bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
                                 const GbtsEdge& edge,
-                                detail::GbtsEdgeState& state,
-                                const float maxInvPt) const {
+                                detail::GbtsEdgeState& state) const {
   // scattering at the outer node, prediction to the inner node, chi2 cuts and
   // score, Kalman update, then the q/pT and z0 cuts
   const detail::GbtsNodeProxy innerNode = nodeView[edge.n1];
@@ -117,10 +119,10 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   // Highland scattering widens the direction in both planes
   const float cotTheta2 = state.longitudinal[1] * state.longitudinal[1];
   const float invSin2Theta = 1 + cotTheta2;
-  // while var(q/pT) > maxInvPt^2, scatter like the softest track kept
+  // while var(q/pT) > maxQOverPt^2, scatter like the softest track kept
   float invPt = std::abs(state.transverse[2]);
-  if (state.transverseCov[5] > maxInvPt * maxInvPt) {
-    invPt = std::max(invPt, maxInvPt);
+  if (state.transverseCov[5] > m_maxQOverPt * m_maxQOverPt) {
+    invPt = std::max(invPt, m_maxQOverPt);
   }
   const float scatteringVar =
       scatteringTimesP2(edge.link->radLen) * invPt * invPt;
@@ -256,9 +258,9 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   for (std::uint32_t i = 0; i < 3; ++i) {
     state.transverse[i] = predictedTransverse[i] + gainY[i] * residualY;
   }
-  // |sin(phi)| >= 1 or |q/pT| > maxInvPt
+  // |sin(phi)| >= 1 or |q/pT| > maxQOverPt
   if (std::abs(state.transverse[1]) >= 1 ||
-      std::abs(state.transverse[2]) > maxInvPt) {
+      std::abs(state.transverse[2]) > m_maxQOverPt) {
     return false;
   }
   for (std::uint32_t i = 0; i < 2; ++i) {

@@ -474,7 +474,8 @@ SeederSetup makeSeeder(const ToyDetector& detector,
           makeLogger()),
       .graphBuilder =
           Experimental::GbtsGraphBuilder(graphConfig, geometry, makeLogger()),
-      .filter = Experimental::GbtsTrackingFilter({}, geometry, makeLogger()),
+      .filter = Experimental::GbtsTrackingFilter(
+          {}, geometry, graphConfig.minPt, makeLogger()),
       .roi = Experimental::GbtsRoiDescriptor(-4.5, 4.5, -kBarrelHalfZ,
                                              kBarrelHalfZ),
       .options = Experimental::GraphBasedTrackSeeder::Options{.bFieldInZ = 2_T},

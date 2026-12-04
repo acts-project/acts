@@ -191,13 +191,12 @@ class GraphBasedTrackSeeder {
   /// @param graph The graph
   /// @param vOutputSeeds Output vector for seed candidates
   /// @param filter Tracking filter to be applied
-  /// @param maxInvPt Largest |q/pT| the filter keeps
   /// @param withFits Whether the fit of the filter to each seed is kept
   void extractSeedsFromTheGraph(const GbtsNodeStorage& nodeStorage,
                                 const GbtsGraph& graph,
                                 std::vector<OutputSeedProperties>& vOutputSeeds,
                                 const GbtsTrackingFilter& filter,
-                                float maxInvPt, bool withFits) const;
+                                bool withFits) const;
 
   /// A fitted path: the filter's state at its end, and its edges, the head
   /// edge first.
@@ -210,11 +209,10 @@ class GraphBasedTrackSeeder {
   /// @param nodeView View of the node positions and layers
   /// @param graph The graph
   /// @param filter Tracking filter fitting the paths
-  /// @param maxInvPt Largest |q/pT| the filter keeps
   /// @return The fitted paths
   std::vector<FittedPath> extractBestPathPerEdge(
       const detail::GbtsNodeView& nodeView, const GbtsGraph& graph,
-      const GbtsTrackingFilter& filter, float maxInvPt) const;
+      const GbtsTrackingFilter& filter) const;
 };
 
 }  // namespace Acts::Experimental

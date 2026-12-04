@@ -113,11 +113,7 @@ void GraphBasedTrackSeeder::createSeeds(
   }
 
   std::vector<OutputSeedProperties> vOutputSeeds;
-  // one minimum pT for the seeding: the filter cuts at a fraction of the
-  // graph builder's
-  const float maxInvPt =
-      1 / (graphBuilder.config().minPt * filter.m_cfg.minPtFraction);
-  extractSeedsFromTheGraph(nodeStorage, graph, vOutputSeeds, filter, maxInvPt,
+  extractSeedsFromTheGraph(nodeStorage, graph, vOutputSeeds, filter,
                            outputFits != nullptr);
 
   ACTS_DEBUG("GBTS created " << vOutputSeeds.size() << " seeds");
@@ -139,8 +135,7 @@ void GraphBasedTrackSeeder::createSeeds(
 void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     const GbtsNodeStorage& nodeStorage, const GbtsGraph& graph,
     std::vector<OutputSeedProperties>& vOutputSeeds,
-    const GbtsTrackingFilter& filter, const float maxInvPt,
-    const bool withFits) const {
+    const GbtsTrackingFilter& filter, const bool withFits) const {
   const detail::GbtsNodeView nodeView = nodeStorage.nodeView();
 
   std::vector<SeedCandidateProperties> vSeedCandidates;
@@ -151,7 +146,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 
   // Turn the fitted path of every head edge into a seed candidate.
   for (const auto& [rs, edges] :
-       extractBestPathPerEdge(nodeView, graph, filter, maxInvPt)) {
+       extractBestPathPerEdge(nodeView, graph, filter)) {
     std::vector<SpacePointIndex> vN;
     vN.reserve(edges.size() + 1);
     vN.push_back(graph.edgeStorage[edges.back()].n1);
@@ -265,7 +260,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 std::vector<GraphBasedTrackSeeder::FittedPath>
 GraphBasedTrackSeeder::extractBestPathPerEdge(
     const detail::GbtsNodeView& nodeView, const GbtsGraph& graph,
-    const GbtsTrackingFilter& filter, const float maxInvPt) const {
+    const GbtsTrackingFilter& filter) const {
   const std::vector<GbtsEdge>& edgeStorage = graph.edgeStorage;
   const auto nEdges = static_cast<std::uint32_t>(edgeStorage.size());
   const auto maxLength = static_cast<std::uint32_t>(m_cfg.maxChainLength);
@@ -338,10 +333,11 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
     if (edgesToRoot[e] == 1) {
       // a root completes the chain
       const float quality = -state.score / static_cast<float>(path.size() + 1);
-      // |q/pT| * postFitQOverPtFactor > maxInvPt
+      // |q/pT| * postFitQOverPtFactor > maxQOverPt
       const bool postFitQOverPtCut =
           m_cfg.postFitQOverPtFactor > 0 &&
-          std::abs(state.transverse[2]) * m_cfg.postFitQOverPtFactor > maxInvPt;
+          std::abs(state.transverse[2]) * m_cfg.postFitQOverPtFactor >
+              filter.m_maxQOverPt;
       if (!postFitQOverPtCut && path.size() >= edgeStorage[e].minSeedLevel &&
           quality < bestQuality) {
         bestQuality = quality;
@@ -370,7 +366,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
           }
         }
         detail::GbtsEdgeState innerState = state;
-        if (filter.update(nodeView, edgeStorage[inner], innerState, maxInvPt)) {
+        if (filter.update(nodeView, edgeStorage[inner], innerState)) {
           self(self, inner, innerState);
         }
       }
@@ -389,7 +385,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
     detail::GbtsEdgeState state;
     state.initialize(headEdge, nodeView, filter.m_cfg.initialVarianceTransverse,
                      filter.m_cfg.initialVarianceLongitudinal);
-    if (!filter.update(nodeView, headEdge, state, maxInvPt)) {
+    if (!filter.update(nodeView, headEdge, state)) {
       continue;
     }
 

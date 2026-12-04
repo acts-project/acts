@@ -68,9 +68,11 @@ class GbtsTrackingFilter final {
 
   /// @param config Configuration for seed finder
   /// @param geometry GBTS geometry for layer information
+  /// @param minPt `GbtsGraphBuilder::Config::minPt` of the graph builder
   /// @param logger Logging instance
   GbtsTrackingFilter(const Config& config,
                      const std::shared_ptr<const GbtsGeometry>& geometry,
+                     float minPt,
                      std::unique_ptr<const Logger> logger = getDefaultLogger(
                          "GbtsTrackingFilter", Logging::Level::INFO));
 
@@ -84,6 +86,9 @@ class GbtsTrackingFilter final {
   /// GBTS geometry for layer information
   std::shared_ptr<const GbtsGeometry> m_geometry;
 
+  /// Largest |q/pT| kept, from `minPt` and `Config::minPtFraction`
+  float m_maxQOverPt{};
+
   /// Logging instance
   std::unique_ptr<const Logger> m_logger;
 
@@ -95,10 +100,9 @@ class GbtsTrackingFilter final {
   /// @param nodeView View of the node positions and layers
   /// @param edge Edge whose inner node is added
   /// @param state State at the outer node of the edge
-  /// @param maxInvPt Largest |q/pT| kept
   /// @return False if the node is rejected
   bool update(const detail::GbtsNodeView& nodeView, const GbtsEdge& edge,
-              detail::GbtsEdgeState& state, float maxInvPt) const;
+              detail::GbtsEdgeState& state) const;
 
   /// Get layer type from layer index
   /// @param layerIndex Layer index
