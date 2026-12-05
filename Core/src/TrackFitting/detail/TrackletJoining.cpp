@@ -12,6 +12,8 @@
 #include "Acts/EventData/TrackParameterHelpers.hpp"
 #include "Acts/TrackFitting/KalmanFitterError.hpp"
 
+#include <cstddef>
+
 #include <Eigen/Cholesky>
 
 namespace {
@@ -119,11 +121,10 @@ BoundMatrix filteredSensitivity(const AnyConstTrackStateProxy& ts,
     return dp;
   }
   BoundMatrix df = dp;
-  visit_measurement(ts.calibratedSize(),
-                    [&]<std::size_t N>(std::integral_constant<std::size_t, N>) {
-                      const MeasurementGain<N> gain(ts);
-                      df = dp - gain.k * (gain.h * dp);
-                    });
+  visit_measurement(ts.calibratedSize(), [&]<std::size_t N>() {
+    const MeasurementGain<N> gain(ts);
+    df = dp - gain.k * (gain.h * dp);
+  });
   return df;
 }
 
@@ -151,13 +152,11 @@ Result<void> conditionTrackState(AnyMutableTrackStateProxy ts,
   // Psi~ = H^T S^-1 H Dp + (I - K H)^T Psi^, then transport to the previous
   BoundMatrix psiTilde = psiHat;
   if (ts.typeFlags().isMeasurement()) {
-    visit_measurement(
-        ts.calibratedSize(),
-        [&]<std::size_t N>(std::integral_constant<std::size_t, N>) {
-          const MeasurementGain<N> gain(ts);
-          psiTilde = gain.h.transpose() * (gain.sInv * (gain.h * dp)) + psiHat -
-                     gain.h.transpose() * (gain.k.transpose() * psiHat);
-        });
+    visit_measurement(ts.calibratedSize(), [&]<std::size_t N>() {
+      const MeasurementGain<N> gain(ts);
+      psiTilde = gain.h.transpose() * (gain.sInv * (gain.h * dp)) + psiHat -
+                 gain.h.transpose() * (gain.k.transpose() * psiHat);
+    });
   }
   psiHat = ts.jacobian().transpose() * psiTilde;
   return Result<void>::success();

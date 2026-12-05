@@ -13,6 +13,12 @@
 #include "ActsPlugins/Gnn/detail/CudaUtils.hpp"
 #include "ActsPlugins/Gnn/detail/JunctionRemoval.hpp"
 
+#include <cassert>
+
+#include <vecmem/containers/data/vector_buffer.hpp>
+#include <vecmem/containers/vector.hpp>
+#include <vecmem/utils/copy.hpp>
+
 #include "CudaStream.hpp"
 
 using namespace Acts;
@@ -38,6 +44,10 @@ std::vector<std::vector<int>> CudaTrackBuilding::operator()(
   }
 
   auto stream = detail::getCudaStream(execContext);
+  assert(execContext.memoryResource != nullptr);
+  assert(execContext.copy != nullptr);
+  vecmem::memory_resource& mr = *execContext.memoryResource;
+  const vecmem::copy& copy = *execContext.copy;
 
   auto cudaSrcPtr = tensors.edgeIndex.data();
   auto cudaTgtPtr = tensors.edgeIndex.data() + numEdges;
@@ -47,6 +57,9 @@ std::vector<std::vector<int>> CudaTrackBuilding::operator()(
         .count();
   };
 
+  // Edges after the junction removal, which the edge pointers then point to
+  vecmem::data::vector_buffer<std::int64_t> junctionRemovedEdges;
+
   if (m_cfg.doJunctionRemoval) {
     assert(tensors.edgeScores->shape().at(0) ==
            tensors.edgeIndex.shape().at(1));
@@ -54,17 +67,17 @@ std::vector<std::vector<int>> CudaTrackBuilding::operator()(
 
     ACTS_DEBUG("Do junction removal...");
     auto t0 = std::chrono::high_resolution_clock::now();
-    auto [cudaSrcPtrJr, numEdgesOut] = detail::junctionRemovalCuda(
-        numEdges, numSpacePoints, cudaScorePtr, cudaSrcPtr, cudaTgtPtr, stream);
+    auto [edgesJr, numEdgesOut] =
+        detail::junctionRemovalCuda(numEdges, numSpacePoints, cudaScorePtr,
+                                    cudaSrcPtr, cudaTgtPtr, mr, copy, stream);
     auto t1 = std::chrono::high_resolution_clock::now();
-    cudaSrcPtr = cudaSrcPtrJr;
-    cudaTgtPtr = cudaSrcPtrJr + numEdgesOut;
+    junctionRemovedEdges = std::move(edgesJr);
+    cudaSrcPtr = junctionRemovedEdges.ptr();
+    cudaTgtPtr = junctionRemovedEdges.ptr() + numEdgesOut;
 
     if (numEdgesOut == 0) {
       ACTS_WARNING(
           "No edges remained after junction removal, this should not happen!");
-      ACTS_CUDA_CHECK(cudaFreeAsync(cudaSrcPtrJr, stream));
-      ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
       return {};
     }
 
@@ -74,55 +87,39 @@ std::vector<std::vector<int>> CudaTrackBuilding::operator()(
     numEdges = numEdgesOut;
   }
 
-  int* cudaLabels{};
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&cudaLabels, numSpacePoints * sizeof(int), stream));
+  vecmem::data::vector_buffer<int> cudaLabels(numSpacePoints, mr);
 
   auto t0 = std::chrono::high_resolution_clock::now();
   std::size_t numberLabels = detail::connectedComponentsCuda(
-      numEdges, cudaSrcPtr, cudaTgtPtr, numSpacePoints, cudaLabels, stream,
-      m_cfg.useOneBlockImplementation);
+      numEdges, cudaSrcPtr, cudaTgtPtr, numSpacePoints, cudaLabels.ptr(), mr,
+      copy, stream, m_cfg.useOneBlockImplementation);
   auto t1 = std::chrono::high_resolution_clock::now();
   ACTS_DEBUG("Connected components took " << ms(t0, t1) << " ms");
   ACTS_VERBOSE("Found " << numberLabels << " track candidates");
 
   // Postprocess labels
-  int* cudaSpacePointIds{};
-  ACTS_CUDA_CHECK(cudaMallocAsync(&cudaSpacePointIds,
-                                  spacePointIds.size() * sizeof(int), stream));
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(cudaSpacePointIds, spacePointIds.data(),
-                                  spacePointIds.size() * sizeof(int),
-                                  cudaMemcpyHostToDevice, stream));
+  vecmem::data::vector_buffer<int> cudaSpacePointIds(numSpacePoints, mr);
+  copy(vecmem::get_data(spacePointIds), cudaSpacePointIds,
+       vecmem::copy::type::host_to_device)
+      ->ignore();
 
   // Allocate space for the bounds
-  int* cudaBounds{};
-  ACTS_CUDA_CHECK(
-      cudaMallocAsync(&cudaBounds, (numberLabels + 1) * sizeof(int), stream));
+  vecmem::data::vector_buffer<int> cudaBounds(numberLabels + 1, mr);
 
   // Compute the bounds of the track candidates
-  detail::findTrackCandidateBounds(cudaLabels, cudaSpacePointIds, cudaBounds,
-                                   numSpacePoints, numberLabels, stream);
+  detail::findTrackCandidateBounds(cudaLabels.ptr(), cudaSpacePointIds.ptr(),
+                                   cudaBounds.ptr(), numSpacePoints,
+                                   numberLabels, mr, stream);
 
   // Copy the bounds to the host
   std::vector<int> bounds(numberLabels + 1);
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(bounds.data(), cudaBounds,
-                                  (numberLabels + 1) * sizeof(int),
-                                  cudaMemcpyDeviceToHost, stream));
+  copy(cudaBounds, vecmem::get_data(bounds), vecmem::copy::type::device_to_host)
+      ->ignore();
 
   // Copy the sorted space point IDs to the host
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(spacePointIds.data(), cudaSpacePointIds,
-                                  spacePointIds.size() * sizeof(int),
-                                  cudaMemcpyDeviceToHost, stream));
-
-  // Free Memory
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaLabels, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaSpacePointIds, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaBounds, stream));
-  if (m_cfg.doJunctionRemoval) {
-    ACTS_CUDA_CHECK(cudaFreeAsync(cudaSrcPtr, stream));
-  }
-
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+  copy(cudaSpacePointIds, vecmem::get_data(spacePointIds),
+       vecmem::copy::type::device_to_host)
+      ->wait();
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   ACTS_DEBUG("Bounds size: " << bounds.size());

@@ -16,7 +16,7 @@
 #include "Acts/Vertexing/AdaptiveMultiVertexFinder.hpp"
 #include "Acts/Vertexing/AdaptiveMultiVertexFitter.hpp"
 #include "Acts/Vertexing/HelicalTrackLinearizer.hpp"
-#include "Acts/Vertexing/IVertexFinder.hpp"
+#include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/ImpactPointEstimator.hpp"
 #include "ActsExamples/EventData/ProtoVertex.hpp"
 #include "ActsExamples/EventData/SimParticle.hpp"
@@ -117,16 +117,16 @@ class AdaptiveMultiVertexFinderAlgorithm final : public IAlgorithm {
   const Config& config() const { return m_cfg; }
 
  private:
-  std::unique_ptr<Acts::IVertexFinder> makeVertexSeeder() const;
+  std::unique_ptr<Acts::IVertexSeeder> makeVertexSeeder() const;
   Acts::AdaptiveMultiVertexFinder makeVertexFinder(
-      std::shared_ptr<const Acts::IVertexFinder> seedFinder) const;
+      std::shared_ptr<const Acts::IVertexSeeder> seedFinder) const;
 
   Config m_cfg;
 
   std::shared_ptr<const Acts::BasePropagator> m_propagator;
   Acts::ImpactPointEstimator m_ipEstimator;
   Linearizer m_linearizer;
-  std::shared_ptr<Acts::IVertexFinder> m_vertexSeeder;
+  std::shared_ptr<Acts::IVertexSeeder> m_vertexSeeder;
   Acts::AdaptiveMultiVertexFinder m_vertexFinder;
 
   ReadDataHandle<TrackParametersContainer> m_inputTrackParameters{
