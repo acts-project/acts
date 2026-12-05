@@ -11,11 +11,13 @@
 
 #include "../utils/barrier.hpp"
 #include "../utils/get_queue.hpp"
+#include "../utils/parallel_algorithms.hpp"
 #include "../utils/thread_id.hpp"
 #include "../utils/utils.hpp"
 
 // Project include(s)
 #include "traccc/clusterization/clustering_config.hpp"
+#include "traccc/clusterization/device/aggregate_cluster_kernel.hpp"
 #include "traccc/clusterization/device/ccl_kernel.hpp"
 #include "traccc/clusterization/device/reify_cluster_data.hpp"
 #include "traccc/utils/projections.hpp"
@@ -33,7 +35,6 @@ struct ccl_kernel {
   ALPAKA_FN_ACC void operator()(
       TAcc const& acc, const clustering_config cfg,
       const edm::silicon_cell_collection::const_view cells_view,
-      const detector_design_description::const_view det_descr_view,
       const detector_conditions_description::const_view det_cond_view,
       vecmem::data::vector_view<device::details::fallback_index_t>
           f_backup_view,
@@ -43,9 +44,9 @@ struct ccl_kernel {
       vecmem::data::vector_view<device::details::fallback_index_t>
           adjv_backup_view,
       std::uint32_t* backup_mutex_ptr,
-      vecmem::data::vector_view<unsigned int> disjoint_set_view,
-      vecmem::data::vector_view<unsigned int> cluster_size_view,
-      edm::measurement_collection::view measurements_view) const {
+      vecmem::data::vector_view<device::details::index_t>
+          cluster_linked_list_view,
+      vecmem::data::vector_view<std::uint64_t> cluster_keys_view) const {
     details::thread_id1 thread_id(acc);
 
     auto& partition_start =
@@ -64,14 +65,39 @@ struct ccl_kernel {
 
     alpaka::barrier<TAcc> barry_r(&acc);
 
-    device::ccl_kernel(cfg, thread_id, cells_view, det_descr_view,
-                       det_cond_view, partition_start, partition_end, f_view,
-                       gf_view, f_backup_view, gf_backup_view, adjc_backup_view,
-                       adjv_backup_view, backup_mutex, disjoint_set_view,
-                       cluster_size_view, barry_r, measurements_view);
+    device::ccl_kernel(cfg, thread_id, cells_view, det_cond_view,
+                       partition_start, partition_end, f_view, gf_view,
+                       f_backup_view, gf_backup_view, adjc_backup_view,
+                       adjv_backup_view, backup_mutex, barry_r,
+                       cluster_linked_list_view, cluster_keys_view);
   }
 
 };  // struct ccl_kernel
+
+/// Alpaka kernel for running @c traccc::device::aggregate_cluster_kernel
+struct aggregate_cluster_kernel {
+  template <typename TAcc>
+  ALPAKA_FN_ACC void operator()(
+      TAcc const& acc, const clustering_config cfg,
+      const unsigned int n_measurements,
+      const edm::silicon_cell_collection::const_view cells_view,
+      const detector_design_description::const_view det_descr_view,
+      const detector_conditions_description::const_view det_cond_view,
+      const vecmem::data::vector_view<const device::details::index_t>
+          cluster_linked_list_view,
+      const vecmem::data::vector_view<const std::uint64_t> cluster_keys_view,
+      edm::measurement_collection::view measurements_view,
+      vecmem::data::vector_view<unsigned int> disjoint_set_view,
+      vecmem::data::vector_view<unsigned int> cluster_size_view) const {
+    const details::thread_id1 thread_id(acc);
+
+    device::aggregate_cluster_kernel(
+        cfg, thread_id, n_measurements, cells_view, det_descr_view,
+        det_cond_view, cluster_linked_list_view, cluster_keys_view,
+        disjoint_set_view, cluster_size_view, measurements_view);
+  }
+
+};  // struct aggregate_cluster_kernel
 
 /// Alpaka kernel for running @c traccc::device::reify_cluster_data
 struct reify_cluster_data {
@@ -129,10 +155,32 @@ void clusterization_algorithm::ccl_kernel(
       makeWorkDiv<Acc>(num_blocks, payload.config.threads_per_partition);
   ::alpaka::exec<Acc>(
       details::get_queue(queue()), workDiv, kernels::ccl_kernel{},
-      payload.config, payload.cells, payload.det_descr, payload.det_cond,
-      payload.f_backup, payload.gf_backup, payload.adjc_backup,
-      payload.adjv_backup, payload.backup_mutex, payload.disjoint_set,
-      payload.cluster_sizes, payload.measurements);
+      payload.config, payload.cells, payload.det_cond, payload.f_backup,
+      payload.gf_backup, payload.adjc_backup, payload.adjv_backup,
+      payload.backup_mutex, payload.cluster_linked_list, payload.cluster_keys);
+}
+
+void clusterization_algorithm::sort_clusters_kernel(
+    const unsigned int num_clusters,
+    vecmem::data::vector_view<std::uint64_t>& cluster_keys) const {
+  details::sort(queue(), mr(), cluster_keys.ptr(),
+                cluster_keys.ptr() + num_clusters);
+}
+
+void clusterization_algorithm::aggregate_cluster_kernel(
+    const aggregate_cluster_kernel_payload& payload) const {
+  const unsigned int num_threads = warp_size() * 8u;
+  const unsigned int num_blocks =
+      (payload.n_measurements + num_threads - 1) / num_threads;
+  auto workDiv = makeWorkDiv<Acc>(num_blocks, num_threads);
+  ::alpaka::exec<Acc>(
+      details::get_queue(queue()), workDiv, kernels::aggregate_cluster_kernel{},
+      payload.config, payload.n_measurements, payload.cells, payload.det_descr,
+      payload.det_cond,
+      vecmem::data::vector_view<const device::details::index_t>(
+          payload.cluster_linked_list),
+      vecmem::data::vector_view<const std::uint64_t>(payload.cluster_keys),
+      payload.measurements, payload.disjoint_set, payload.cluster_sizes);
 }
 
 void clusterization_algorithm::cluster_maker_kernel(

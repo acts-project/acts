@@ -74,9 +74,9 @@ void measurement_sorting_algorithm::sorting_kernel(
   kernels::fill_measurement_sort_keys<<<num_blocks, num_threads, 0, str>>>(
       payload.measurements, payload.keys, payload.indices);
   TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
-  thrust::sort_by_key(policy, payload.keys.ptr(),
-                      payload.keys.ptr() + n_measurements,
-                      payload.indices.ptr());
+  thrust::stable_sort_by_key(policy, payload.keys.ptr(),
+                             payload.keys.ptr() + n_measurements,
+                             payload.indices.ptr());
 
   // Fill the output with the sorted measurements.
   kernels::fill_sorted_measurements<<<num_blocks, num_threads, 0, str>>>(
