@@ -8,129 +8,171 @@
 
 #pragma once
 
+#include <cassert>
 #include <limits>
 
+#include <vecmem/containers/device_vector.hpp>
+#include <vecmem/containers/jagged_device_vector.hpp>
+
+#include "traccc/definitions/math.hpp"
+#include "traccc/definitions/primitives.hpp"
+#include "traccc/definitions/qualifiers.hpp"
 #include "traccc/device/global_index.hpp"
 
 namespace traccc::device {
 
-TRACCC_HOST_DEVICE
-inline void sort_row(const vecmem::device_vector<const scalar> values,
-                     vecmem::device_vector<unsigned int> row) {
-  assert(values.capacity() == row.capacity());
-  const unsigned int n = row.capacity();
+inline constexpr scalar invalid_cot_theta = std::numeric_limits<scalar>::max();
+inline constexpr scalar cot_theta_tolerance = 0.001f;
 
-  for (unsigned int i = 1; i < n; ++i) {
-    const unsigned int index = row[i];
-    const scalar value = values[index];
-    unsigned int j = i;
+TRACCC_HOST_DEVICE inline bool valid_cot_theta(const scalar value) {
+  // The maximum value marks the diagonal and rejected pairs.
+  return value >= -invalid_cot_theta && value < invalid_cot_theta;
+}
 
-    while (j > 0 && value < values[row[j - 1]]) {
-      row[j] = row[j - 1];
-      --j;
+TRACCC_HOST_DEVICE inline bool cot_theta_hit_matches(const scalar value,
+                                                     const scalar mode,
+                                                     const bool is_reference) {
+  return is_reference || (valid_cot_theta(value) &&
+                          math::abs(value - mode) <= cot_theta_tolerance);
+}
+
+TRACCC_HOST_DEVICE inline unsigned int cot_theta_sort_size(
+    const unsigned int n_values) {
+  unsigned int size = 1u;
+  while (size < n_values) {
+    size *= 2u;
+  }
+  return size;
+}
+
+template <typename subgroup_t>
+TRACCC_HOST_DEVICE inline void sort_cot_theta_values(
+    vecmem::device_vector<scalar>& values, const unsigned int size,
+    const subgroup_t& subgroup) {
+  const unsigned int lane = subgroup.lane_id();
+  const unsigned int width = subgroup.size();
+  for (unsigned int span = 2u; span <= size; span *= 2u) {
+    for (unsigned int stride = span / 2u; stride != 0u; stride /= 2u) {
+      for (unsigned int pair = lane; pair < size / 2u; pair += width) {
+        // Each pair owns two distinct slots for this bitonic sort step.
+        const unsigned int left = 2u * pair - (pair & (stride - 1u));
+        const unsigned int right = left + stride;
+        const scalar a = values[left];
+        const scalar b = values[right];
+        const bool ascending = (left & span) == 0u;
+        if (ascending ? a > b : a < b) {
+          values[left] = b;
+          values[right] = a;
+        }
+      }
+      subgroup.sync();
     }
-    row[j] = index;
   }
 }
 
-TRACCC_HOST_DEVICE
-inline unsigned int count_matches(const scalar* values,
-                                  const unsigned int n_values,
-                                  const scalar mode_value) {
-  static constexpr scalar tolerance = 0.001f;
-  unsigned int n_matches = 0u;
-  for (unsigned int i = 0; i < n_values; ++i) {
-    if (math::abs(values[i] - mode_value) > tolerance) {
-      continue;
-    }
-    ++n_matches;
+template <typename subgroup_t>
+TRACCC_HOST_DEVICE inline scalar find_cot_theta_mode(
+    const vecmem::device_vector<const scalar>& matrix,
+    vecmem::data::vector_view<scalar>& scratch_view,
+    const subgroup_t& subgroup) {
+  const unsigned int n_values = matrix.capacity();
+  const unsigned int size = cot_theta_sort_size(n_values);
+  assert(size <= scratch_view.capacity());
+  vecmem::device_vector<scalar> values(scratch_view);
+  const unsigned int lane = subgroup.lane_id();
+  for (unsigned int i = lane; i < size; i += subgroup.size()) {
+    const scalar value = i < n_values ? matrix[i] : invalid_cot_theta;
+    values[i] = valid_cot_theta(value) ? value : invalid_cot_theta;
   }
-  return n_matches;
+  subgroup.sync();
+  sort_cot_theta_values(values, size, subgroup);
+
+  if (lane == 0u) {
+    scalar mode = invalid_cot_theta;
+    unsigned int best_count = 0u;
+    unsigned int first = 0u;
+    while (first < n_values && values[first] != invalid_cot_theta) {
+      const scalar value = values[first];
+      unsigned int end = first + 1u;
+      while (end < n_values &&
+             cot_theta_hit_matches(values[end], value, false)) {
+        ++end;
+      }
+      // The first group with the highest frequency wins ties.
+      if (end - first > best_count) {
+        best_count = end - first;
+        mode = value;
+      }
+      first = end;
+    }
+    values[0] = mode;
+  }
+  subgroup.sync();
+  return values[0];
 }
 
-TRACCC_HOST_DEVICE
-inline void select_hits(
-    const global_index_t globalIndex, const unsigned int n_images,
+template <typename subgroup_t>
+TRACCC_HOST_DEVICE inline void select_hits(
+    const global_index_t peak, const unsigned int n_images,
+    const subgroup_t& subgroup,
     const vecmem::data::vector_view<const unsigned int>& nn_outcome_view,
-    const vecmem::data::jagged_vector_view<const unsigned int>& hits_view,
+    const vecmem::data::jagged_vector_view<const global_index_t>& hits_view,
     const vecmem::data::jagged_vector_view<const scalar>& cot_theta_matrix_view,
-    vecmem::data::jagged_vector_view<unsigned int>& indexes_view,
+    vecmem::data::vector_view<scalar>& scratch_view,
     vecmem::data::vector_view<scalar>& mode_values_view,
     vecmem::data::vector_view<unsigned int>& n_filtered_hits_view,
-    vecmem::data::vector_view<unsigned int>& hit_indexes_view) {
-  if (globalIndex >= n_images) {
+    vecmem::data::vector_view<global_index_t>& hit_indexes_view) {
+  if (peak >= n_images) {
     return;
   }
 
-  // does not pass the NN selection
   const vecmem::device_vector<const unsigned int> nn_outcome(nn_outcome_view);
-  if (nn_outcome[globalIndex] == 0u) {
+  if (nn_outcome[peak] == 0u) {
     return;
   }
 
-  const vecmem::jagged_device_vector<const unsigned int> hits(hits_view);
-  const vecmem::jagged_device_vector<const scalar> cot_theta_matrix(
+  const vecmem::jagged_device_vector<const global_index_t> hits(hits_view);
+  const unsigned int n_hits = hits[peak].capacity();
+  if (n_hits < 3u) {
+    return;
+  }
+
+  const vecmem::jagged_device_vector<const scalar> cot_theta_matrices(
       cot_theta_matrix_view);
-  vecmem::jagged_device_vector<unsigned int> indexes(indexes_view);
-  vecmem::device_vector<unsigned int> hit_indexes(hit_indexes_view);
-  vecmem::device_vector<unsigned int> n_filtered_hits(n_filtered_hits_view);
-  vecmem::device_vector<scalar> mode_values(mode_values_view);
-
-  // make the iota
-  const unsigned int n_hits = indexes[globalIndex].capacity();
-  for (unsigned int i = 0; i < n_hits; ++i) {
-    indexes[globalIndex][i] = i;
+  const auto& matrix = cot_theta_matrices[peak];
+  assert(matrix.capacity() == n_hits * n_hits);
+  const scalar mode = find_cot_theta_mode(matrix, scratch_view, subgroup);
+  if (mode == invalid_cot_theta) {
+    return;
   }
 
-  // sort
-  sort_row(cot_theta_matrix[globalIndex], indexes[globalIndex]);
-
-  // get mode value
-  scalar mode_value = std::numeric_limits<scalar>::max();
-  unsigned int mode_counts = 0u;
-  scalar previous_value = std::numeric_limits<scalar>::max();
-  unsigned int current_counts = 0u;
-
-  static constexpr scalar tolerance = 0.001f;
-
-  const unsigned int n = indexes[globalIndex].capacity();
-  for (unsigned int i = 0; i < n; ++i) {
-    const unsigned int index = indexes[globalIndex][i];
-    const scalar value = cot_theta_matrix[globalIndex][index];
-    if (math::abs(value - previous_value) > tolerance) {
-      if (current_counts > mode_counts) {
-        mode_counts = current_counts;
-        mode_value = previous_value;
-      }
-      previous_value = value;
-      current_counts = 0u;
+  const unsigned int lane = subgroup.lane_id();
+  const unsigned int width = subgroup.size();
+  unsigned int best_count = 0u;
+  global_index_t best_hit = 0u;
+  for (unsigned int row = 0u; row < n_hits; ++row) {
+    unsigned int count = 0u;
+    for (unsigned int base = 0u; base < n_hits; base += width) {
+      const unsigned int col = base + lane;
+      const bool matches =
+          col < n_hits &&
+          cot_theta_hit_matches(matrix[row * n_hits + col], mode, row == col);
+      count += subgroup.rank_and_count(matches).count;
     }
-    if (value == std::numeric_limits<scalar>::max()) {
-      break;
+    if (count > best_count) {
+      best_count = count;
+      best_hit = row;
     }
-    ++current_counts;
   }
-  mode_values[globalIndex] = mode_value;
 
-  // get index of sp that matches the most
-  unsigned int n_matches = 0u;
-  unsigned int best_match = std::numeric_limits<unsigned int>::max();
-
-  const unsigned int n_associated_hits = hits[globalIndex].capacity();
-  for (unsigned int i = 0u; i < n_associated_hits; ++i) {
-    unsigned int current_matches =
-        count_matches(&cot_theta_matrix[globalIndex][i * n_associated_hits],
-                      n_associated_hits, mode_value) +
-        1;
-    assert(current_matches <= n_associated_hits);
-    if (current_matches <= n_matches) {
-      continue;
-    }
-    n_matches = current_matches;
-    best_match = i;
+  if (lane == 0u) {
+    vecmem::device_vector<scalar> mode_values(mode_values_view);
+    vecmem::device_vector<unsigned int> n_filtered_hits(n_filtered_hits_view);
+    vecmem::device_vector<global_index_t> hit_indexes(hit_indexes_view);
+    mode_values[peak] = mode;
+    n_filtered_hits[peak] = best_count;
+    hit_indexes[peak] = best_hit;
   }
-  hit_indexes[globalIndex] = best_match;
-  n_filtered_hits[globalIndex] = n_matches;
 }
 
 }  // namespace traccc::device
