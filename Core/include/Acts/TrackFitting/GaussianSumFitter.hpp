@@ -282,6 +282,8 @@ struct GaussianSumFitter {
 
     using GsfResult = typename GsfActor::State;
 
+    double fwdPathLength = 0;
+
     auto fwdResult = [&]() -> Result<GsfResult> {
       auto fwdPropOptions = fwdPropInitializer(options);
 
@@ -325,6 +327,9 @@ struct GaussianSumFitter {
       if (!propagationResult.ok()) {
         return propagationResult.error();
       }
+
+      fwdPathLength =
+          std::abs(m_propagator.stepper().pathLength(state.stepping));
 
       return std::move(r);
     }();
@@ -372,6 +377,11 @@ struct GaussianSumFitter {
       bwdPropOptions.loopProtection = false;
       // The target surface may lie outside the world
       bwdPropOptions.stopAtEndOfWorld = false;
+      // Without loop protection and the stop at the end of the world, a
+      // backward pass that misses its target would never stop. It retraces
+      // the forward path, so limit it to a multiple of that.
+      bwdPropOptions.pathLimit =
+          std::min(bwdPropOptions.pathLimit, 2. * fwdPathLength);
 
       const Surface& target = options.referenceSurface
                                   ? *options.referenceSurface
