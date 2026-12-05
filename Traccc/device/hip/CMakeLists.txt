@@ -30,6 +30,8 @@ add_library(
     "src/clusterization/clusterization_algorithm.hip"
     "src/clusterization/kernels/ccl_kernel.hpp"
     "src/clusterization/kernels/ccl_kernel.hip"
+    "src/clusterization/kernels/aggregate_cluster_kernel.hpp"
+    "src/clusterization/kernels/aggregate_cluster_kernel.hip"
     "src/clusterization/kernels/reify_cluster_data.hpp"
     "src/clusterization/kernels/reify_cluster_data.hip"
     "include/traccc/hip/clusterization/measurement_sorting_algorithm.hpp"

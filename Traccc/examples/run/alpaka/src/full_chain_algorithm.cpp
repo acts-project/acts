@@ -107,10 +107,6 @@ full_chain_algorithm::full_chain_algorithm(
           {m_cached_device_mr, &m_cached_pinned_host_mr},
           m_vecmem_objects.async_copy(), m_queue, clustering_config,
           logger->cloneWithSuffix("ClusteringAlg"), m_await_function),
-      m_measurement_sorting({m_cached_device_mr, &m_cached_pinned_host_mr},
-                            m_vecmem_objects.async_copy(), m_queue,
-                            logger->cloneWithSuffix("MeasSortingAlg"),
-                            m_await_function),
       m_spacepoint_formation({m_cached_device_mr, &m_cached_pinned_host_mr},
                              m_vecmem_objects.async_copy(), m_queue,
                              logger->cloneWithSuffix("SpFormationAlg"),
@@ -159,10 +155,8 @@ full_chain_algorithm::output_type full_chain_algorithm::operator()(
                                 ::vecmem::get_data(cells), cells_buffer);
 
   // Run the clusterization (asynchronously).
-  const auto unsorted_measurements =
+  const auto measurements =
       m_clusterization(cells_buffer, m_device_det_descr, m_device_det_cond);
-  const measurement_sorting_algorithm::output_type measurements =
-      m_measurement_sorting(unsorted_measurements);
 
   // If we have a Detray detector, run the track finding and fitting.
   if (m_detector != nullptr) {
@@ -220,10 +214,8 @@ bound_track_parameters_collection_types::host full_chain_algorithm::seeding(
                                 ::vecmem::get_data(cells), cells_buffer);
 
   // Run the clusterization (asynchronously).
-  const auto unsorted_measurements =
+  const auto measurements =
       m_clusterization(cells_buffer, m_device_det_descr, m_device_det_cond);
-  const measurement_sorting_algorithm::output_type measurements =
-      m_measurement_sorting(unsorted_measurements);
 
   // If we have a Detray detector, run the track finding and fitting.
   if (m_detector != nullptr) {
