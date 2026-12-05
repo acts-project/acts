@@ -19,11 +19,6 @@
 
 namespace Acts::Experimental::detail::v2 {
 
-/// Convert an angle to degrees (for printouts)
-constexpr double inDeg(double angle) {
-  return angle / UnitConstants::degree;
-}
-
 inline double 
 LinearFit2D::operator()(const double u) const {
   return point.y() + slope * (u - point.x());

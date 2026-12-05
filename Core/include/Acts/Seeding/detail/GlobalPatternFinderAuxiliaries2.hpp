@@ -183,6 +183,8 @@ class BeamspotStraw {
   /// Measured across the apparent wire only; along it, its extent
   bool measuresLoc0() const { return false; }
   bool measuresLoc1() const { return true; }
+  /// The slopes (tanAlpha, tanBeta) of the line the straw is built for
+  const Vector2& slopes() const { return m_slopes; }
   /// Whether a line known only in the bending plane (its x free) passes within the
   /// beam spot: within its half-length along the wire (changed with the line's own
   /// bending slope) and lineNSigma of the beam spot's radius and of the line's

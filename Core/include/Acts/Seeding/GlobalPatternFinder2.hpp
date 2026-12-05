@@ -14,7 +14,6 @@
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Utilities/Delegate.hpp"
 
-#include <bitset>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -77,26 +76,6 @@ class GlobalPatternFinder {
   /// The user's space point stored in a bucket, expressed in the local frame 
   /// of the bucket
   using SpacePoint_t = RemovePointer_t<typename Bucket_t::value_type>;
-  
-  /// Beamspot of the event: position and physical size (transverse radius, 
-  /// half-length along the beam). The deviation of a straight line from 
-  /// the beam spot because of a bending field is added per bucket by the
-  /// pattern topology (beamSpotDeviation). The beamspot radius, accounts
-  /// also for the solenoid bending ans scattering in the inner detector.
-  struct BeamspotInfo {
-    /// Beamspot position
-    Vector3 position{Vector3::Zero()};
-    /// Beamspot radius
-    double radius{30 * UnitConstants::mm};
-    /// Beamspot (half-)length
-    double length{50 * UnitConstants::mm};
-    /// Variance along a given direction, in the global frame
-    double varianceAlong(const Vector3& dir) const {
-      assert(dir.isApprox(dir.normalized(), 1e-6));
-      return square(radius) * hypotSquare(dir.x(), dir.y()) +
-            square(length) * square(dir.z());
-    }
-  };
   /// Optional beamspot
   using BeamspotOpt_t = std::optional<BeamspotInfo>;
 
@@ -109,11 +88,20 @@ class GlobalPatternFinder {
     /// Collision mode: number of standard deviations of the widened beam spot
     /// from a seed pair line
     double beamSpotNSigma{3.};
-    /// Minimum number of layers of a seed line
+    /// Layers required on a seed line: all the layers of its bucket but maxSeedLineMissedLayers,
+    /// at most maxRequiredSeedLineLayers, at least minSeedLineLayers.
+    /// Number of layers of its bucket a seed line may miss (detector inefficiencies)
+    std::uint8_t maxSeedLineMissedLayers{1u};
+    /// Number of layers that suffice for a seed line in buckets with many layers
+    std::uint8_t maxRequiredSeedLineLayers{6u};
+    /// Minimum number of layers of a seed line in any bucket
     std::uint8_t minSeedLineLayers{4u};
-    /// Number of layers at each end of a bucket from which the two hits 
-    /// of a seed pair are taken
-    std::uint8_t seedLinePairLayers{2u};
+    /// Minimum depth separation of the two layers of a seed pair
+    double seedMinPairSeparation{100. * UnitConstants::mm};
+    /// Maximum chi2 / nDof of a seed line on the bending measurements of its hits
+    double maxSeedLineChi2{5.};
+    /// In a bucket with straw and strip layers, a seed line needs at least one strip hit
+    bool seedLineRequiresStrip{true};
     /// Maximum fraction of its hits that a seed line may share with a better
     /// (longer) seed line of the same bucket, or that may be already used by the
     /// candidate patterns; above it the line is dropped
@@ -130,7 +118,7 @@ class GlobalPatternFinder {
     /// *************** Pattern building ***************
     /// Curvature uncertainty of the line carried between buckets: it moves by 
     /// kappa L^2 / 2 and turns by kappa L over a path L (pattern prior)
-    double curvatureTolerance{0.7e-5 / UnitConstants::mm};
+    double curvatureTolerance{2.5e-5 / UnitConstants::mm};
     /// A branch inside a bucket that missed more layers than the best branch by
     /// more than this amount is dropped
     std::uint8_t nMissedLayers{1u};
@@ -141,6 +129,9 @@ class GlobalPatternFinder {
     std::uint8_t maxBucketBranches{4u};
     /// Number of the best branches of a bucket that extend the pattern
     std::uint8_t nExitBranches{1u};
+    /// A candidate sharing more than this fraction of the hits of the smaller of the
+    /// two with a better candidate (more hits, then the smaller chi2 / nDof) is dropped
+    double patternMaxSharedFraction{0.65};
     /// *************** PU & Fake rate suppression ***************
     /// Minimum number of groups with at least minGroupLayers layers in the pattern
     std::uint8_t minGroups{2u};
@@ -166,8 +157,13 @@ class GlobalPatternFinder {
 
   /// Pattern found by the finder: the user's space points of the pattern
   struct OutputPattern {
+    /// Chi2 of the pattern
+    double chi2{0.};
+    /// Number of degrees of freedom of the pattern
+    std::uint32_t nDof{0u};
     /// The space points, owned by the user
-    std::vector<const SpacePoint_t*> hits{};
+    using SpacePointVec = std::vector<const SpacePoint_t*>;
+    std::unordered_map<const Bucket_t*, SpacePointVec> hits{};
   };
 
   /// Standard constructor
@@ -188,28 +184,18 @@ class GlobalPatternFinder {
                  std::span<const Bucket_t* const> buckets,
                  const BeamspotOpt_t& beamSpot) const;
  protected:
-  /// A space point of a bucket measuring the bending coordinate:
-  /// its local position and its variance (straws: discs)
-  struct BucketHit {
+  /// Forward declaration of the bucket information
+  struct BucketInfo;
+  /// A reduced representation of a space point of a bucket measuring
+  /// the bending coordinate. This is used in the hot loop of seeding,
+  /// where seeds are build in the bending plane.
+  struct BucketHit : SpacePoint2D {
     /// The user's space point
     const SpacePoint_t* sp{nullptr};
-    /// Local bending coordinate
-    double y{0.};
-    /// Local depth
-    double z{0.};
-    /// Sigma^2 (straws: drift radius and its uncertainty, isotropic)
-    double sigmaSq{0.};
-    /// Whether the hit is a straw (perpendicular residual)
-    bool isStraw{false};
-    /// Group of its bucket
-    std::uint8_t group{0u};
+    /// The bucket of the hit
+    const BucketInfo* bucketInfo{nullptr};
     /// Index of the hit in the event, for its usage by the candidate patterns
     std::uint32_t index{0u};
-    /// Variance of the hit along y for a line of the given slope: a straw (disc) is
-    /// isotropic, its variance along y grows with 1 + slope^2; a strip measures y
-    double varianceY(const double slope) const {
-      return isStraw ? (1. + square(slope)) * sigmaSq : sigmaSq; 
-    }
   };
   /// Per-bucket information, computed once
   struct BucketInfo {
@@ -227,11 +213,11 @@ class GlobalPatternFinder {
     double phiHalf{0.};
     /// Group of the bucket
     std::uint8_t group{0u};
-    /// The hits measuring the bending coordinate, ordered by layer, then by y
+    /// The hits measuring the bending coordinate, ordered by layer, then by y.
     std::vector<BucketHit> hits{};
-    /// Index in hits of the first hit of each layer, and the end of the last layer
+    /// Index in hits of the first hit of each layer, and the end of the last layer.
     std::vector<std::size_t> layerBegin{};
-    /// Largest sigma of the hits: the half-width of the search windows in the layers
+    /// Largest sigma of the hits: the half-width of the search windows in the layers.
     double maxSigma{0.};
     /// Number of layers with hits measuring the bending coordinate
     std::size_t nLayers() const { return layerBegin.empty() ? 0u : layerBegin.size() - 1u; }
@@ -258,7 +244,10 @@ class GlobalPatternFinder {
     /// The hits of the line (one per layer)
     std::vector<const BucketHit*> hits{};
   };
-  /// Seed lines of a bucket, found in its local frame with the straws as discs
+  /// Seed lines of a bucket, found in its local frame: lines through pairs of
+  /// hits of its straw layers (tangent to the two drift circles), or of its strip
+  /// layers in a bucket without straws, at least seedMinPairSeparation apart
+  /// in local z. The hits of all the layers, straws and strips, are attached.
   ///  @param bucketInfo: The bucket information
   ///  @param bs: Beam spot information, for collision mode
   ///  @return: The seed lines, best first (more layers first)
@@ -290,8 +279,6 @@ class GlobalPatternFinder {
     double chi2{0.};
     /// Degrees of freedom (1 per tube or 1D strip, 2 per combined strip)
     std::uint32_t nDof{0u};
-    /// Groups with hits
-    std::bitset<s_maxGroups> groups{};
   };
   /// Build a pattern from a seed line and its compatible buckets
   ///  @param seedLine: The seed line in the local frame
@@ -312,6 +299,14 @@ class GlobalPatternFinder {
   ///  @param pattern: The pattern
   ///  @return: True if the pattern passes the quality cuts
   bool passesQuality(const Pattern& pattern) const;
+  /// Resolution of the overlapping candidates: from the best (more hits, 
+  /// then the smaller chi2 / nDof), a candidate sharing more than 
+  /// patternMaxSharedFraction of the hits of the smaller of the two with 
+  /// a kept candidate is dropped
+  std::vector<const Pattern*>
+    resolveOverlaps(std::span<Pattern> candidates,
+                    const std::uint32_t nEventHits) const;
+
   /// Convert a pattern to the output format
   ///  @param pattern: The pattern
   ///  @return: The output pattern with the user's space points
