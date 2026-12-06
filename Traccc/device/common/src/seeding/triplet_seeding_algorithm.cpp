@@ -305,13 +305,13 @@ auto triplet_seeding_algorithm::execute(
 
   vecmem::data::vector_buffer<unsigned int> best_weight_buffer{
       n_all_spacepoints, mr().main};
-  copy().setup(best_weight_buffer)->ignore();
-  copy().memset(best_weight_buffer, 0)->ignore();
+  copy().setup(vecmem::ignore_event, best_weight_buffer);
+  copy().memset(vecmem::ignore_event, best_weight_buffer, 0);
   mark_seed_weights_kernel({n_seeds, seed_buffer, best_weight_buffer});
 
   edm::seed_collection::buffer selected_seed_buffer(
       n_seeds, mr().main, vecmem::data::buffer_type::resizable);
-  copy().setup(selected_seed_buffer)->ignore();
+  copy().setup(vecmem::ignore_event, selected_seed_buffer);
   suppress_seeds_kernel(
       {n_seeds, seed_buffer, best_weight_buffer, selected_seed_buffer});
 
