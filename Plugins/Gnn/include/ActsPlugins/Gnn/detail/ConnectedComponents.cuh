@@ -209,26 +209,26 @@ TLabel connectedComponentsCuda(std::size_t nEdges, const TEdges *sourceEdges,
     ACTS_CUDA_CHECK(cudaGetLastError());
 
     do {
-      copy.memset(cudaChanged, 0)->ignore();
+      copy.memset(vecmem::ignore_event, cudaChanged, 0);
 
       for (int round = 0; round < kFastSvRoundsPerSync; ++round) {
-        copy(labelView, tmpMemory, vecmem::copy::type::device_to_device)
-            ->ignore();
+        copy(vecmem::ignore_event, labelView, tmpMemory,
+             vecmem::copy::type::device_to_device);
         hookEdges<<<gridDimEdges, blockDim, 0, stream>>>(
             nEdges, sourceEdges, targetEdges, labels, tmpMemory.ptr(),
             cudaChanged.ptr());
         ACTS_CUDA_CHECK(cudaGetLastError());
-        copy(tmpMemory, labelView, vecmem::copy::type::device_to_device)
-            ->ignore();
+        copy(vecmem::ignore_event, tmpMemory, labelView,
+             vecmem::copy::type::device_to_device);
 
-        copy(labelView, tmpMemory, vecmem::copy::type::device_to_device)
-            ->ignore();
+        copy(vecmem::ignore_event, labelView, tmpMemory,
+             vecmem::copy::type::device_to_device);
         shortcut<<<gridDimNodes, blockDim, 0, stream>>>(
             nNodes, sourceEdges, targetEdges, labels, tmpMemory.ptr(),
             cudaChanged.ptr());
         ACTS_CUDA_CHECK(cudaGetLastError());
-        copy(tmpMemory, labelView, vecmem::copy::type::device_to_device)
-            ->ignore();
+        copy(vecmem::ignore_event, tmpMemory, labelView,
+             vecmem::copy::type::device_to_device);
       }
 
       copy(cudaChanged, vecmem::data::vector_view<int>(1, &changed),
@@ -243,17 +243,17 @@ TLabel connectedComponentsCuda(std::size_t nEdges, const TEdges *sourceEdges,
   // Fill a mask which labels survived the connected components algorithm
   // 0 1 2 3 4 5
   // 1 0 0 1 0 1
-  copy.memset(tmpMemory, 0)->ignore();
+  copy.memset(vecmem::ignore_event, tmpMemory, 0);
   dim3 gridDim = (nNodes + blockDim.x - 1) / blockDim.x;
   makeLabelMask<<<gridDim, blockDim, 0, stream>>>(nNodes, labels,
                                                   tmpMemory.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   TLabel lastLabelMask;
-  copy(vecmem::data::vector_view<const TLabel>(1, tmpMemory.ptr() + nNodes - 1),
+  copy(vecmem::ignore_event,
+       vecmem::data::vector_view<const TLabel>(1, tmpMemory.ptr() + nNodes - 1),
        vecmem::data::vector_view<TLabel>(1, &lastLabelMask),
-       vecmem::copy::type::device_to_host)
-      ->ignore();
+       vecmem::copy::type::device_to_host);
 
   // Exclusive prefix sum on the label mask
   // 0 1 2 3 4 5
