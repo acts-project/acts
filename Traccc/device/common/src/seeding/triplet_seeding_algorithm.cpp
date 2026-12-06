@@ -295,7 +295,9 @@ auto triplet_seeding_algorithm::execute(
   edm::seed_collection::buffer::size_type n_seeds = 0u;
   if (mr().host) {
     vecmem::async_size size = copy().get_size(seed_buffer, *(mr().host));
-    n_seeds = size.get();
+    // Block or suspend execution until the size is available.
+    await(size);
+    n_seeds = size.unsafe_get();
   } else {
     n_seeds = copy().get_size(seed_buffer);
   }
