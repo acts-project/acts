@@ -123,11 +123,9 @@ __global__ void take_pictures(
 
 __global__ void evaluate_nn(
     const unsigned int n_images,
-    const vecmem::data::jagged_vector_view<const scalar> images,
-    const vecmem::data::vector_view<const scalar> maxima_x,
+    const vecmem::data::vector_view<const scalar> scores,
     vecmem::data::vector_view<unsigned int> nn_outcome) {
-  device::evaluate_nn(details::global_index1(), n_images, images, maxima_x,
-                      nn_outcome);
+  device::evaluate_nn(details::global_index1(), n_images, scores, nn_outcome);
 }
 
 constexpr unsigned int wedge_list_threads = 256u;
@@ -264,6 +262,7 @@ hough_transform_seeding_algorithm::hough_transform_seeding_algorithm(
     const stream_wrapper& str, const hough_seeding_config& seeding_config,
     std::unique_ptr<const Logger> logger, await_function_type await_func)
     : device::hough_transform_seeding_algorithm(mr, copy, seeding_config,
+                                                str.device(), str.cudaStream(),
                                                 std::move(logger)),
       cuda::algorithm_base{str, std::move(await_func)} {}
 
@@ -368,8 +367,7 @@ void hough_transform_seeding_algorithm::evaluate_nn_kernel(
   const unsigned int n_blocks = (payload.n_images + n_threads - 1) / n_threads;
   kernels::
       evaluate_nn<<<n_blocks, n_threads, 0, details::get_stream(stream())>>>(
-          payload.n_images, payload.images, payload.maxima_x,
-          payload.nn_outcome);
+          payload.n_images, payload.scores, payload.nn_outcome);
   TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
 }
 

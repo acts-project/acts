@@ -122,6 +122,11 @@ track_hough_seeding::track_hough_seeding() : interface("HOUGH Options") {
           ->default_value(hough_config.shift_map,
                           vector_as_text(hough_config.shift_map)),
       "Bit position per detector volume");
+
+  m_desc.add_options()("nn_model_path",
+                       po::value(&hough_config.nn_model_path)
+                           ->default_value(hough_config.nn_model_path),
+                       "ONNX model of the peak filter");
 }
 
 track_hough_seeding::operator hough_seeding_config() const {
@@ -159,6 +164,15 @@ void track_hough_seeding::read(const boost::program_options::variables_map&) {
       throw std::runtime_error("shift_map entries must be between 0 and 64");
     }
   }
+
+#ifndef TRACCC_USE_ONNXRUNTIME
+  throw std::runtime_error(
+      "The Hough seeder needs ONNX Runtime, build with ACTS_BUILD_PLUGIN_ONNX");
+#else
+  if (hough_config.nn_model_path.empty()) {
+    throw std::runtime_error("nn_model_path must be given");
+  }
+#endif
 }
 
 std::unique_ptr<configuration_printable> track_hough_seeding::as_printable()
@@ -204,6 +218,9 @@ std::unique_ptr<configuration_printable> track_hough_seeding::as_printable()
 
   cat->add_child(std::make_unique<configuration_kv_pair>(
       "shift_map", vector_as_text(hough_config.shift_map)));
+
+  cat->add_child(std::make_unique<configuration_kv_pair>(
+      "nn_model_path", hough_config.nn_model_path));
 
   return cat;
 }

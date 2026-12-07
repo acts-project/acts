@@ -61,3 +61,6 @@ target_link_libraries(
     traccc_options
     PUBLIC Boost::program_options traccc::io traccc::performance traccc::utils
 )
+if(TRACCC_USE_ONNXRUNTIME)
+    target_compile_definitions(traccc_options PRIVATE TRACCC_USE_ONNXRUNTIME)
+endif()
