@@ -144,9 +144,12 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 
   std::uint32_t seedCounter = 0;
 
+  // the outer node of each edge too far out to head a path, by node index
+  std::vector<std::uint8_t> outerHits(nodeStorage.numberOfNodes(), 0);
+
   // Turn the fitted path of every head edge into a seed candidate.
   for (const auto& [rs, edges] :
-       extractBestPathPerEdge(nodeView, graph, filter)) {
+       extractBestPathPerEdge(nodeView, graph, filter, outerHits)) {
     std::vector<SpacePointIndex> vN;
     vN.reserve(edges.size() + 1);
     vN.push_back(graph.edgeStorage[edges.back()].n1);
@@ -225,8 +228,11 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 
       const std::uint32_t tid = h2t[hitId];
 
-      // taken by a better candidate
-      if (tid != trackId) {
+      // a hit further out than any path's head counts twice; others count
+      // once where a better candidate took them
+      if (outerHits[node] != 0) {
+        nOther += 2;
+      } else if (tid != trackId) {
         nOther++;
       }
     }
@@ -260,7 +266,8 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 std::vector<GraphBasedTrackSeeder::FittedPath>
 GraphBasedTrackSeeder::extractBestPathPerEdge(
     const detail::GbtsNodeView& nodeView, const GbtsGraph& graph,
-    const GbtsTrackingFilter& filter) const {
+    const GbtsTrackingFilter& filter,
+    std::vector<std::uint8_t>& outerHits) const {
   const std::vector<GbtsEdge>& edgeStorage = graph.edgeStorage;
   const auto nEdges = static_cast<std::uint32_t>(edgeStorage.size());
   const auto maxLength = static_cast<std::uint32_t>(m_cfg.maxChainLength);
@@ -375,10 +382,25 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
     path.pop_back();
   };
 
+  // Every edge of a chain heading a path would fit the chain once per edge, so
+  // only `maxHeadsPerChain` edges from either of its ends do.
   for (const std::uint32_t head : linkedEdges) {
     const GbtsEdge& headEdge = edgeStorage[head];
 
     if (edgesToRoot[head] < minLength) {
+      continue;
+    }
+
+    if (m_cfg.headsFromOutside) {
+      if (level[head] > m_cfg.maxHeadsPerChain) {
+        continue;
+      }
+    } else if (edgesToRoot[head] - minLength >= m_cfg.maxHeadsPerChain) {
+      // The hits further out belong to the seed made from that chain's inner
+      // hits: a shorter chain through them is its clone, as if it had taken
+      // them, and counted twice, as the chain itself would have taken its
+      // neighbours.
+      outerHits[headEdge.n2] = 1;
       continue;
     }
 

@@ -1039,6 +1039,44 @@ BOOST_AUTO_TEST_CASE(SeedLevelOfTheInnermostConnection) {
       tracks.size());
 }
 
+// Either end of a chain can head the searches: from the outside the seed keeps
+// every hit, from the inside it stops at the hits closest in.
+BOOST_AUTO_TEST_CASE(SeedsFromEitherEndOfTheChain) {
+  const ToyDetector detector = barrelDetector();
+  const std::vector<Track> tracks = makeSparseTracks();
+  const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+  const ConnectionLevels levels{.level = kSmallestMinSeedLevel,
+                                .byInnerLayer = {}};
+  const SeederSetup setup = makeSeeder(detector, true, false, levels);
+
+  const auto run = [&](const std::uint32_t maxHeads, const bool outside) {
+    Experimental::GraphBasedTrackSeeder::Config config;
+    config.maxHeadsPerChain = maxHeads;
+    config.headsFromOutside = outside;
+    const Experimental::GraphBasedTrackSeeder seeder(
+        Experimental::GraphBasedTrackSeeder::DerivedConfig(config),
+        makeGeometry(detector, levels), getDummyLogger().clone());
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder, setup.filter,
+                       setup.options, seeds);
+    return seeds;
+  };
+
+  checkOneSeedPerTrack(run(1, true), spacePoints, tracks);
+  checkOneSeedPerTrack(run(15, true), spacePoints, tracks);
+  checkOneSeedPerTrack(run(15, false), spacePoints, tracks);
+
+  const SeedContainer innerSeeds = run(1, false);
+  BOOST_CHECK_EQUAL(innerSeeds.size(), tracks.size());
+  checkSeedsAreWellFormed(innerSeeds, spacePoints);
+  for (const auto& seed : innerSeeds) {
+    BOOST_CHECK_EQUAL(seed.spacePointIndices().size(), 3u);
+    BOOST_CHECK_LT(spacePoints.at(seed.spacePointIndices()[0]).r(),
+                   detector.layers[1].refCoord - 10.f);
+  }
+}
+
 // Dense tracks put several candidates per node into the sliding window.
 BOOST_AUTO_TEST_CASE(SeedsFromDenseTracks) {
   const ToyDetector detector = barrelDetector();
