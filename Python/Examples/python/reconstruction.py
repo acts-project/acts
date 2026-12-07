@@ -504,7 +504,7 @@ def addSeeding(
                 outputFreeParameters=(
                     f"{prefix}seedfreeparameters" if gbtsSeedParameters else None
                 ),
-                magneticField=field if gbtsSeedParameters else None,
+                magneticField=field,
             )
         elif seedingAlgorithm == SeedingAlgorithm.HashingPrototype:
             logger.info("Using Hashing seeding")
@@ -703,6 +703,7 @@ def addSeeding(
 def addGbtsTraining(
     s: acts.examples.Sequencer,
     trackingGeometry: acts.TrackingGeometry,
+    magneticField: acts.MagneticFieldProvider,
     selectedParticles: str = "particles_selected",
     geometryFile: str = "gbts_layers.json",
     outputConnectionTable: str = "layer_connection_table.json",
@@ -731,6 +732,7 @@ def addGbtsTraining(
         trackingGeometry=trackingGeometry,
         outputFileDir=str(outputConnectionTable),
         useLayerTilt=useLayerTilt,
+        magneticField=magneticField,
         **acts.examples.defaultKWArgs(minSeedLevel=minSeedLevel),
     )
 

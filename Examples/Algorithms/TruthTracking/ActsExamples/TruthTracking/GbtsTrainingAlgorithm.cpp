@@ -11,6 +11,7 @@
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
 #include "Acts/Geometry/ProtoLayer.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 #include "ActsExamples/EventData/SimParticle.hpp"
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <span>
 #include <stdexcept>
@@ -60,6 +62,9 @@ GbtsTrainingAlgorithm::GbtsTrainingAlgorithm(
   if (m_cfg.trackingGeometry == nullptr) {
     throw std::invalid_argument("Missing tracking geometry");
   }
+  if (m_cfg.magneticField == nullptr) {
+    throw std::invalid_argument("Missing magnetic field");
+  }
 
   // the layers and the surfaces they are made of
   const auto layers = Acts::Experimental::readGbtsLayers(m_cfg.geometryFileDir);
@@ -68,10 +73,11 @@ GbtsTrainingAlgorithm::GbtsTrainingAlgorithm(
   // the layers and their eta bins as the seeding makes them, which the bins of
   // the connection table refer to
   const auto gctx = Acts::GeometryContext::dangerouslyDefaultConstruct();
+  m_layerDescriptions = Acts::Experimental::makeGbtsLayerDescriptions(
+      *m_cfg.trackingGeometry, m_surfaceLayers, gctx, m_cfg.useLayerTilt,
+      logger());
   m_geometry = std::make_shared<const Acts::Experimental::GbtsGeometry>(
-      Acts::Experimental::makeGbtsLayerDescriptions(
-          *m_cfg.trackingGeometry, m_surfaceLayers, gctx, m_cfg.useLayerTilt,
-          logger()),
+      m_layerDescriptions,
       std::span<const Acts::Experimental::GbtsBinConnection>{},
       m_cfg.etaBinWidth, Acts::Experimental::GbtsZ0Range{}, logger());
 
@@ -128,10 +134,21 @@ ProcessCode GbtsTrainingAlgorithm::finalize() {
   for (auto& connection : connections) {
     connection.minSeedLevel = m_cfg.minSeedLevel;
   }
+  // field and material of every connection, for the tracking filter, filled
+  // on the links of a geometry built from them; an unbounded z0 window keeps
+  // every trained pair, the seeding cuts them with its own
+  constexpr float inf = std::numeric_limits<float>::infinity();
+  Acts::Experimental::GbtsGeometry trained(
+      m_layerDescriptions, connections, m_cfg.etaBinWidth,
+      Acts::Experimental::GbtsZ0Range{.min = -inf, .max = inf}, logger());
+  trained.fillLinkFieldAndMaterial(
+      m_cfg.magneticField.get(), Acts::MagneticFieldContext{},
+      m_cfg.trackingGeometry,
+      Acts::GeometryContext::dangerouslyDefaultConstruct());
   Acts::Experimental::writeGbtsConnections(
       m_cfg.outputFileDir, {.etaBinWidth = m_cfg.etaBinWidth,
                             .useLayerTilt = m_cfg.useLayerTilt,
-                            .connections = std::move(connections)});
+                            .connections = trained.binConnections()});
 
   return ProcessCode::SUCCESS;
 }

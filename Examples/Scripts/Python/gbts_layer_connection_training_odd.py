@@ -94,6 +94,7 @@ def runGbtsTrainingOdd(
         doSymmetrization=True,
         useLayerTilt=useLayerTilt,
         minSeedLevel=2,
+        magneticField=field,
         logLevel=acts.logging.INFO,
     )
 

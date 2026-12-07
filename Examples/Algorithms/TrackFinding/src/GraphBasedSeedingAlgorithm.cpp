@@ -10,6 +10,7 @@
 
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsTauLookupTable.hpp"
@@ -32,15 +33,14 @@ namespace ActsExamples {
 GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
     const Config &cfg, std::unique_ptr<const Acts::Logger> logger)
     : IAlgorithm("GraphBasedSeedingAlgorithm", std::move(logger)), m_cfg(cfg) {
+  if (m_cfg.trackingGeometry == nullptr) {
+    throw std::invalid_argument("Missing tracking geometry");
+  }
+
   // initialise the space point, seed and cluster handles
   m_inputSpacePoints.initialize(m_cfg.inputSpacePoints);
   m_outputSeeds.initialize(m_cfg.outputSeeds);
   m_outputFreeParameters.maybeInitialize(m_cfg.outputFreeParameters);
-  if (m_outputFreeParameters.isInitialized() &&
-      m_cfg.magneticField == nullptr) {
-    throw std::invalid_argument(
-        "The free parameters of the seeds need a magnetic field");
-  }
   m_inputClusters.initialize(m_cfg.inputClusters);
 
   // parse the mapping file and turn into map
@@ -104,6 +104,13 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
   // the algorithm
   m_geometry = std::make_shared<Acts::Experimental::GbtsGeometry>(
       layerGeometry, connections, etaBinWidth, z0Range, this->logger());
+  // field and material of every bin link, over the table's
+  if (m_cfg.fillLinkFieldAndMaterial) {
+    m_geometry->fillLinkFieldAndMaterial(
+        m_cfg.magneticField.get(), Acts::MagneticFieldContext{},
+        m_cfg.trackingGeometry,
+        Acts::GeometryContext::dangerouslyDefaultConstruct());
+  }
 
   // ROI file:Defines what region in detector we are interested in, currently
   // set to entire detector
@@ -120,7 +127,7 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
                    m_geometry, this->logger().cloneWithSuffix("GbtsFinder"));
 
   m_filter = Acts::Experimental::GbtsTrackingFilter(
-      m_cfg.trackingFilterConfig, m_geometry,
+      m_cfg.trackingFilterConfig, m_geometry, m_cfg.graphConfig.minPt,
       this->logger().cloneWithSuffix("GbtsFilter"));
 
   printConfig();
@@ -173,7 +180,6 @@ ProcessCode GraphBasedSeedingAlgorithm::execute(
   // free track parameters from the fit of the tracking filter
   if (m_outputFreeParameters.isInitialized()) {
     std::vector<Acts::FreeVector> freeParameters;
-    auto fieldCache = m_cfg.magneticField->makeCache(ctx.magFieldContext);
     freeParameters.reserve(seeds.size());
     for (std::size_t i = 0; i < seeds.size(); ++i) {
       // zeros for a seed without a fit
@@ -181,20 +187,9 @@ ProcessCode GraphBasedSeedingAlgorithm::execute(
         freeParameters.push_back(Acts::FreeVector::Zero());
         continue;
       }
-      const Acts::Experimental::GbtsSeedFit &fit = fits.at(i).value();
-      // the field halfway between the innermost and outermost space point
-      const auto outer = spacePoints[seeds.at(i).spacePointIndices().back()];
-      const Acts::Vector3 outerPosition(outer.x(), outer.y(), outer.z());
-      const Acts::Vector3 fieldPosition = 0.5 * (fit.position + outerPosition);
-      const auto field =
-          m_cfg.magneticField->getField(fieldPosition, fieldCache);
-      if (!field.ok()) {
-        ACTS_ERROR("Field lookup error: " << field.error());
-        return ProcessCode::ABORT;
-      }
       freeParameters.push_back(
-          Acts::Experimental::freeParametersFromGbtsSeedFit(fit, *field)
-              .value_or(Acts::FreeVector::Zero()));
+          Acts::Experimental::freeParametersFromGbtsSeedFit(
+              fits.at(i).value()));
     }
     m_outputFreeParameters(ctx, std::move(freeParameters));
   }
@@ -270,16 +265,16 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("tauRatioCorrStrip: " << m_cfg.tauRatioCuts.tauRatioCorrStrip);
   ACTS_DEBUG("===== GbtsTrackFilter =====");
   const auto &cfg3 = m_cfg.trackingFilterConfig;
-  ACTS_DEBUG("sigmaMS: " << cfg3.sigmaMS);
-  ACTS_DEBUG("radLen: " << cfg3.radLen);
-  ACTS_DEBUG("sigmaX: " << cfg3.sigmaX);
-  ACTS_DEBUG("sigmaY: " << cfg3.sigmaY);
-  ACTS_DEBUG("weightX: " << cfg3.weightX);
-  ACTS_DEBUG("weightY: " << cfg3.weightY);
-  ACTS_DEBUG("maxDChi2X: " << cfg3.maxDChi2X);
-  ACTS_DEBUG("maxDChi2Y: " << cfg3.maxDChi2Y);
+  ACTS_DEBUG("sigmaTransverse: " << cfg3.sigmaTransverse);
+  ACTS_DEBUG("sigmaLongitudinal: " << cfg3.sigmaLongitudinal);
+  ACTS_DEBUG("weightTransverse: " << cfg3.weightTransverse);
+  ACTS_DEBUG("weightLongitudinal: " << cfg3.weightLongitudinal);
+  ACTS_DEBUG("maxDChi2Transverse: " << cfg3.maxDChi2Transverse);
+  ACTS_DEBUG("maxDChi2Longitudinal: " << cfg3.maxDChi2Longitudinal);
   ACTS_DEBUG("addHit: " << cfg3.addHit);
-  ACTS_DEBUG("maxCurvature: " << cfg3.maxCurvature);
+  ACTS_DEBUG("minPtFraction: " << cfg3.minPtFraction);
+  ACTS_DEBUG("fillLinkFieldAndMaterial: " << m_cfg.fillLinkFieldAndMaterial);
+  ACTS_DEBUG("link field: " << (m_cfg.magneticField != nullptr));
   ACTS_DEBUG("================================");
 }
 
