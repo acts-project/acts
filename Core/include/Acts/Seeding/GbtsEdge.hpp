@@ -51,7 +51,7 @@ struct GbtsEdge final {
   /// The level a chain needs that has this edge innermost.
   std::uint8_t minSeedLevel{};
 
-  /// The bin link the edge was made in, for its field and material.
+  /// The bin link the edge was made with, for its field and material.
   const GbtsBinLink* link{};
 
   /// Fit parameters: exp(-eta), the curvature proxy kappa and
