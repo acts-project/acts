@@ -163,10 +163,10 @@ class CkfTrackStateCreatorBase {
   /// has to outlive the delegate.
   ///
   /// @param delegate the delegate to connect
-  void connect(this const auto& self,
+  template <typename Self>
+  void connect(this const Self& self,
                typename CombinatorialKalmanFilterExtensions<
                    track_container_t>::TrackStateCreator& delegate) {
-    using Self = std::remove_cvref_t<decltype(self)>;
     delegate.connect(
         [](const void* creator, const Arguments& args, const Logger& logger)
             -> Result<CkfTypes::BranchVector<TrackIndexType>> {
