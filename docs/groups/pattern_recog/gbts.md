@@ -286,7 +286,7 @@ field @f$B_z - \cot\theta\,B_r@f$ of the bin link the edge of the step was
 made in, averaged along lines from its inner to its outer eta bin, so one
 @f$q/p_T@f$ describes the chain also where the field drops at the ends of a
 solenoid; otherwise it is the table's field of the link, 2 T by default.
-Without a field the steps are straight lines. Likewise a step scatters with the
+A table field of zero makes the steps straight lines. Likewise a step scatters with the
 radiation lengths crossed along its bin link, taken from the tracking
 geometry's material, or the table's `radLen`, 0.025 by default.
 
@@ -353,7 +353,7 @@ The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackS
 | `nMaxPhiSlice` | @ref gbts-nodes | sets the @f$\phi@f$ slice width, and with it the base sliding-window width the graph uses |
 | `maxChainLength` | @ref gbts-levels | longest chain of edges taken into account |
 | `maxHeadsPerChain`, `headsFromOutside` | @ref gbts-extraction | how many edges of a chain a seed is searched from, and from which end; no limit by default |
-| `postFitQOverPtFactor` | @ref gbts-extraction | tighter @f$\lvert q/p_T\rvert@f$ bound on the fitted chain, as a factor on the fitted @f$q/p_T@f$ against the filter's minimum @f$p_T@f$; values below 1 do nothing |
+| `postFitQOverPtFactor` | @ref gbts-extraction | tighter @f$\lvert q/p_T\rvert@f$ bound on the fitted chain: rejects it if the fitted @f$\lvert q/p_T\rvert@f$ times this factor exceeds the filter's largest @f$\lvert q/p_T\rvert@f$; values below 1 do nothing |
 | `hitShareThreshold` | @ref gbts-extraction | fraction of shared hits above which a candidate is a clone |
 | `useClusterWidthCuts`, `tauLookupTable` | @ref gbts-cluster-width | cluster-width based @f$\tau@f$ windows |
 | `maxEndcapClusterWidth`, `moduleHalfLengthY`, `moduleEdgeTolerance` | @ref gbts-cluster-width | cluster-width acceptance and module-edge handling |
