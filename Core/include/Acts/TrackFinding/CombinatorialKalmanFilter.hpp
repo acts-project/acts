@@ -1116,12 +1116,8 @@ class CombinatorialKalmanFilter {
                          track_container_t& trackContainer,
                          TrackProxy rootBranch) const {
     auto propState = makeState(tfOptions, trackContainer);
-    const Result<void> res =
-        startPath(propState, initialParameters, tfOptions, rootBranch);
-    if (!res.ok()) {
-      return res.error();
-    }
-    return takePath(propState.actor);
+    return startPath(propState, initialParameters, tfOptions, rootBranch)
+        .transform([&] { return takePath(propState.actor); });
   }
 
   /// Continue one of the unexplored branches of an earlier path
@@ -1136,11 +1132,9 @@ class CombinatorialKalmanFilter {
   Result<Path> continueBranch(TrackProxy branch,
                               const Options& tfOptions) const {
     auto propState = makeState(tfOptions, branch.container());
-    const Result<void> res = continuePath(propState, tfOptions, branch);
-    if (!res.ok()) {
-      return res.error();
-    }
-    return takePath(propState.actor);
+    return continuePath(propState, tfOptions, branch).transform([&] {
+      return takePath(propState.actor);
+    });
   }
 
   /// Find all tracks by following all branches, depth first
