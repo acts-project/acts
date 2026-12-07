@@ -9,7 +9,7 @@
 #include "Acts/TrackFitting/MbfSmoother.hpp"
 
 #include "Acts/EventData/AnyTrackStateProxy.hpp"
-#include "Acts/EventData/TrackParameterHelpers.hpp"
+#include "Acts/EventData/BoundParametrization.hpp"
 
 #include <cstddef>
 
@@ -25,7 +25,7 @@ void MbfSmoother::calculateSmoothed(AnyMutableTrackStateProxy& ts,
                                                      filteredCovariance;
   smoothed = ts.filtered() - filteredCovariance * smallLambdaHat;
   // Normalize phi and theta
-  smoothed = normalizeBoundParameters(smoothed);
+  smoothed = BoundParametrization::globalSpherical().canonicalize(smoothed);
 }
 
 void MbfSmoother::visitNonMeasurement(
