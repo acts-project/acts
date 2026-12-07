@@ -705,8 +705,7 @@ class MultiTrajectory {
     throw_assert(measdim > 0 && measdim <= eBoundSize,
                  "Invalid measurement dimension detected");
 
-    visit_measurement(measdim, [this, istate]<std::size_t DIM>(
-                                   std::integral_constant<std::size_t, DIM>) {
+    visit_measurement(measdim, [this, istate]<std::size_t DIM>() {
       self().allocateCalibrated_impl(
           istate, Vector<DIM>{Vector<DIM>::Zero()},
           SquareMatrix<DIM>{SquareMatrix<DIM>::Zero()});
