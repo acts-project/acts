@@ -67,9 +67,8 @@ struct CalibratedTestMeasurement {
 };
 
 /// Minimal creator over a flat list of `TestMeasurement`.
-struct TestCreator final
-    : public CkfTrackStateCreatorBase<TestCreator, TrackContainer> {
-  using Base = CkfTrackStateCreatorBase<TestCreator, TrackContainer>;
+struct TestCreator final : public CkfTrackStateCreatorBase<TrackContainer> {
+  using Base = CkfTrackStateCreatorBase<TrackContainer>;
   using State = typename Base::State;
   using Base::Base;
 
@@ -168,8 +167,7 @@ struct DynamicMeasurement {
 };
 
 /// Creator for @ref DynamicMeasurement
-struct DynamicCreator final
-    : public CkfTrackStateCreatorBase<DynamicCreator, TrackContainer> {
+struct DynamicCreator final : public CkfTrackStateCreatorBase<TrackContainer> {
   using CkfTrackStateCreatorBase::CkfTrackStateCreatorBase;
 
   std::vector<DynamicMeasurement> measurements;

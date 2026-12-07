@@ -51,8 +51,9 @@ struct CkfTrackStateCreatorConfig {
   bool chi2CutPerDimension = true;
 };
 
-/// CRTP base for the creation of track states in the combinatorial Kalman
-/// filter, see @ref CombinatorialKalmanFilterExtensions::createTrackStates.
+/// Base for the creation of track states in the combinatorial Kalman filter,
+/// see @ref CombinatorialKalmanFilterExtensions::createTrackStates. Connect a
+/// derived creator with `creator.connect(extensions.createTrackStates)`.
 ///
 /// The selection runs on whatever the derived class calls a measurement, and
 /// only the selected ones become track states.
@@ -65,14 +66,15 @@ struct CkfTrackStateCreatorConfig {
 /// - `preCalibrate(state, measurement)`: the measurement as the selection sees
 ///   it, with `parameters()` and `covariance()` as Eigen types
 ///
-/// All measurements on a surface have to share the same subspace.
-///
 /// and may override `isMeasurementExpected`, `selectionCuts`,
-/// `postCalibrate`, `calculatePredictedChi2` and `selectMeasurements`.
+/// `postCalibrate`, `calculatePredictedChi2` and `selectMeasurements`. All
+/// measurements on a surface have to share the same subspace.
 ///
-/// @tparam derived_t the concrete creator, see CRTP
+/// The base calls these through the type of the object it is called on, so
+/// call it on the derived creator, not through a reference to a base.
+///
 /// @tparam track_container_t the track container used by the track finder
-template <typename derived_t, typename track_container_t>
+template <typename track_container_t>
 class CkfTrackStateCreatorBase {
  public:
   /// Type alias for the configuration
@@ -151,9 +153,27 @@ class CkfTrackStateCreatorBase {
   ///         or an error, see
   ///         @ref CombinatorialKalmanFilterExtensions::createTrackStates
   Result<CkfTypes::BranchVector<TrackIndexType>> createTrackStates(
-      const Arguments& args, const Logger& logger) const {
+      this const auto& self, const Arguments& args, const Logger& logger) {
     const State state{args, logger};
-    return createTrackStatesFromRange(state, derived().measurementRange(state));
+    return self.createTrackStatesFromRange(state, self.measurementRange(state));
+  }
+
+  /// Connect this creator to a track state creator delegate, e.g.
+  /// @ref CombinatorialKalmanFilterExtensions::createTrackStates. The creator
+  /// has to outlive the delegate.
+  ///
+  /// @param delegate the delegate to connect
+  void connect(this const auto& self,
+               typename CombinatorialKalmanFilterExtensions<
+                   track_container_t>::TrackStateCreator& delegate) {
+    using Self = std::remove_cvref_t<decltype(self)>;
+    delegate.connect(
+        [](const void* creator, const Arguments& args, const Logger& logger)
+            -> Result<CkfTypes::BranchVector<TrackIndexType>> {
+          return static_cast<const Self*>(creator)->createTrackStates(args,
+                                                                      logger);
+        },
+        &self);
   }
 
   /// Same as @ref createTrackStates for a given range of measurements. A creator
@@ -168,20 +188,21 @@ class CkfTrackStateCreatorBase {
   /// @return see @ref createTrackStates
   template <typename range_t>
   Result<CkfTypes::BranchVector<TrackIndexType>> createTrackStatesFromRange(
-      const State& state, range_t&& range) const {
-    const auto candidates = derived().selectMeasurements(state, range);
+      this const auto& self, const State& state, range_t&& range) {
+    const auto candidates = self.selectMeasurements(state, range);
     if (!candidates.ok()) {
       return candidates.error();
     }
 
-    if (candidates->empty() && !derived().isMeasurementExpected(state)) {
+    if (candidates->empty() && !self.isMeasurementExpected(state)) {
       return CombinatorialKalmanFilterError::NoMeasurementExpected;
     }
 
     CkfTypes::BranchVector<TrackIndexType> trackStates;
     trackStates.reserve(candidates->size());
     for (const auto& candidate : *candidates) {
-      trackStates.push_back(createTrackState(state, candidate, trackStates));
+      trackStates.push_back(
+          self.createTrackState(state, candidate, trackStates));
     }
     return trackStates;
   }
@@ -220,12 +241,12 @@ class CkfTrackStateCreatorBase {
   /// @param measurement the selected measurement
   /// @param trackState the track state, complete up to the calibration
   template <typename measurement_t>
-  void postCalibrate(
-      const State& state, const measurement_t& measurement,
-      typename track_container_t::TrackStateProxy trackState) const {
-    detail::fillTrackStateCalibrated(
-        derived().preCalibrate(state, measurement),
-        derived().subspaceIndices(state, measurement), trackState);
+  void postCalibrate(this const auto& self, const State& state,
+                     const measurement_t& measurement,
+                     typename track_container_t::TrackStateProxy trackState) {
+    detail::fillTrackStateCalibrated(self.preCalibrate(state, measurement),
+                                     self.subspaceIndices(state, measurement),
+                                     trackState);
   }
 
   /// Local chi2 contribution the selection cuts on.
@@ -269,8 +290,9 @@ class CkfTrackStateCreatorBase {
   /// @return the selected measurements, or an error if the configuration allows
   ///         no branch at all
   template <typename range_t>
-  Result<Candidates<range_t>> selectMeasurements(const State& state,
-                                                 range_t&& range) const {
+  Result<Candidates<range_t>> selectMeasurements(this const auto& self,
+                                                 const State& state,
+                                                 range_t&& range) {
     const Logger& logger = state.logger;
 
     Candidates<range_t> candidates;
@@ -285,45 +307,44 @@ class CkfTrackStateCreatorBase {
            "Track state creation requires a predicted covariance");
 
     const auto& first = *std::ranges::begin(range);
-    const auto& subspaceIndices = derived().subspaceIndices(state, first);
+    const auto& subspaceIndices = self.subspaceIndices(state, first);
     const Cuts cuts =
-        derived().selectionCuts(state, state.surface(), subspaceIndices.size());
+        self.selectionCuts(state, state.surface(), subspaceIndices.size());
     if (cuts.maxBranches == 0) {
       return CombinatorialKalmanFilterError::MeasurementSelectionFailed;
     }
 
-    using Calibrated =
-        std::decay_t<decltype(derived().preCalibrate(state, first))>;
+    using Calibrated = std::decay_t<decltype(self.preCalibrate(state, first))>;
 
     std::optional<typename Candidates<range_t>::value_type> outlier;
-    const auto select = [&]<std::size_t kSize>(
-                            std::integral_constant<std::size_t, kSize>) {
-      const FixedBoundSubspaceHelper<kSize> subspace(subspaceIndices);
-      const Vector<kSize> predicted =
-          subspace.projectVector(parameters.parameters());
-      const SquareMatrix<kSize> predictedCovariance =
-          subspace.projectMatrix(*parameters.covariance());
+    const auto select =
+        [&]<std::size_t kSize>(std::integral_constant<std::size_t, kSize>) {
+          const FixedBoundSubspaceHelper<kSize> subspace(subspaceIndices);
+          const Vector<kSize> predicted =
+              subspace.projectVector(parameters.parameters());
+          const SquareMatrix<kSize> predictedCovariance =
+              subspace.projectMatrix(*parameters.covariance());
 
-      for (const auto& measurement : range) {
-        const double chi2 = derived().template calculatePredictedChi2<kSize>(
-            derived().preCalibrate(state, measurement), predicted,
-            predictedCovariance);
+          for (const auto& measurement : range) {
+            const double chi2 = self.template calculatePredictedChi2<kSize>(
+                self.preCalibrate(state, measurement), predicted,
+                predictedCovariance);
 
-        // A diverging prediction can give a non-finite chi2. Check this first,
-        // because a comparison with NaN raises an FPE.
-        if (!std::isfinite(chi2)) {
-          ACTS_VERBOSE("Reject measurement with non-finite chi2 " << chi2);
-          continue;
-        }
+            // A diverging prediction can give a non-finite chi2. Check this
+            // first, because a comparison with NaN raises an FPE.
+            if (!std::isfinite(chi2)) {
+              ACTS_VERBOSE("Reject measurement with non-finite chi2 " << chi2);
+              continue;
+            }
 
-        if (chi2 < cuts.chi2Measurement) {
-          candidates.push_back({measurement, chi2, false});
-        } else if (candidates.empty() && chi2 < cuts.chi2Outlier &&
-                   (!outlier.has_value() || chi2 < outlier->chi2)) {
-          outlier = {measurement, chi2, true};
-        }
-      }
-    };
+            if (chi2 < cuts.chi2Measurement) {
+              candidates.push_back({measurement, chi2, false});
+            } else if (candidates.empty() && chi2 < cuts.chi2Outlier &&
+                       (!outlier.has_value() || chi2 < outlier->chi2)) {
+              outlier = {measurement, chi2, true};
+            }
+          }
+        };
     detail::visitMeasurementDimension<Calibrated>(subspaceIndices.size(),
                                                   select);
 
@@ -349,17 +370,14 @@ class CkfTrackStateCreatorBase {
   Chi2Cuts m_chi2CutMeasurement{};
   Chi2Cuts m_chi2CutOutlier{};
 
-  const derived_t& derived() const {
-    return static_cast<const derived_t&>(*this);
-  }
-
   /// Create the track state for a selected measurement. The predicted
   /// parameters and the jacobian are shared with the @p previous ones on this
   /// surface.
   template <typename measurement_t>
   TrackIndexType createTrackState(
-      const State& state, const Candidate<measurement_t>& candidate,
-      const CkfTypes::BranchVector<TrackIndexType>& previous) const {
+      this const auto& self, const State& state,
+      const Candidate<measurement_t>& candidate,
+      const CkfTypes::BranchVector<TrackIndexType>& previous) {
     using PM = TrackStatePropMask;
 
     const auto& [parameters, jacobian, pathLength] =
@@ -390,7 +408,7 @@ class CkfTrackStateCreatorBase {
     trackState.chi2() = candidate.chi2;
     trackState.setReferenceSurface(state.surface().getSharedPtr());
     trackState.setUncalibratedSourceLink(
-        derived().sourceLink(state, candidate.measurement));
+        self.sourceLink(state, candidate.measurement));
 
     auto typeFlags = trackState.typeFlags();
     typeFlags.setHasParameters();
@@ -402,7 +420,7 @@ class CkfTrackStateCreatorBase {
       typeFlags.setIsOutlier();
     }
 
-    derived().postCalibrate(state, candidate.measurement, trackState);
+    self.postCalibrate(state, candidate.measurement, trackState);
 
     return trackState.index();
   }

@@ -33,8 +33,7 @@ using namespace ActsExamples;
 /// falling back to all measurements on surfaces the proto track does not
 /// touch.
 class CustomTrackStateCreator final
-    : public Acts::CkfTrackStateCreatorBase<CustomTrackStateCreator,
-                                            ActsExamples::TrackContainer> {
+    : public Acts::CkfTrackStateCreatorBase<ActsExamples::TrackContainer> {
  public:
   using CkfTrackStateCreatorBase::CkfTrackStateCreatorBase;
   using Container = GeometryIdMultiset<IndexSourceLink>;
@@ -126,9 +125,7 @@ ProcessCode TrackFindingFromProtoTracksAlgorithm::execute(
   CombinatorialKalmanFilterExtensions<TrackContainer> extensions;
   extensions.updater.connect<&GainMatrixUpdater::operator()<
       typename TrackContainer::TrackStateContainerBackend>>(&kfUpdater);
-  extensions.createTrackStates
-      .template connect<&CustomTrackStateCreator::createTrackStates>(
-          &trackStateCreator);
+  trackStateCreator.connect(extensions.createTrackStates);
 
   // Set the CombinatorialKalmanFilter options
   TrackFindingAlgorithm::TrackFinderOptions options(

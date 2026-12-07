@@ -271,8 +271,8 @@ class CalibratedTestSourceLink {
 
 /// Creator for the test source links
 struct TestTrackStateCreator final
-    : public CkfTrackStateCreatorBase<TestTrackStateCreator, TrackContainer> {
-  using Base = CkfTrackStateCreatorBase<TestTrackStateCreator, TrackContainer>;
+    : public CkfTrackStateCreatorBase<TrackContainer> {
+  using Base = CkfTrackStateCreatorBase<TrackContainer>;
   using State = typename Base::State;
 
   const Fixture::TestSourceLinkContainer* container = nullptr;
@@ -325,9 +325,7 @@ BOOST_AUTO_TEST_CASE(ZeroFieldForward) {
   TestTrackStateCreator trackStateCreator;
   trackStateCreator.container = &f.sourceLinks;
 
-  options.extensions.createTrackStates
-      .template connect<&TestTrackStateCreator::createTrackStates>(
-          &trackStateCreator);
+  trackStateCreator.connect(options.extensions.createTrackStates);
 
   TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
 
@@ -383,9 +381,7 @@ BOOST_AUTO_TEST_CASE(PathLengthGrowsAfterBranchSwitch) {
   TestTrackStateCreator trackStateCreator(2);
   trackStateCreator.container = &f.sourceLinks;
 
-  options.extensions.createTrackStates
-      .template connect<&TestTrackStateCreator::createTrackStates>(
-          &trackStateCreator);
+  trackStateCreator.connect(options.extensions.createTrackStates);
 
   TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
   auto res = f.ckf.findTracks(f.startParameters.front(), options, tc);
@@ -451,9 +447,7 @@ BOOST_AUTO_TEST_CASE(ZeroFieldBackward) {
   TestTrackStateCreator trackStateCreator;
   trackStateCreator.container = &f.sourceLinks;
 
-  options.extensions.createTrackStates
-      .template connect<&TestTrackStateCreator::createTrackStates>(
-          &trackStateCreator);
+  trackStateCreator.connect(options.extensions.createTrackStates);
 
   TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
 
@@ -670,9 +664,7 @@ struct MaterialFixture {
     // cut, which is all this material test needs
     TestTrackStateCreator trackStateCreator;
     trackStateCreator.container = &sourceLinks;
-    options.extensions.createTrackStates
-        .template connect<&TestTrackStateCreator::createTrackStates>(
-            &trackStateCreator);
+    trackStateCreator.connect(options.extensions.createTrackStates);
 
     TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
     auto res = ckf.findTracks(startParameters, options, tc);
@@ -696,9 +688,7 @@ struct MaterialFixture {
 
     TestTrackStateCreator trackStateCreator;
     trackStateCreator.container = &sourceLinks;
-    options.extensions.createTrackStates
-        .template connect<&TestTrackStateCreator::createTrackStates>(
-            &trackStateCreator);
+    trackStateCreator.connect(options.extensions.createTrackStates);
 
     const BoundTrackParameters electronParameters(
         startParameters.referenceSurface().getSharedPtr(),

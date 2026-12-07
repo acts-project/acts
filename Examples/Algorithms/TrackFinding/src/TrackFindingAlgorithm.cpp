@@ -61,8 +61,7 @@ namespace {
 /// Creates track states for the measurements on a surface, restricted to the
 /// current seed when `stayOnSeed` is set.
 class CustomTrackStateCreator final
-    : public Acts::CkfTrackStateCreatorBase<CustomTrackStateCreator,
-                                            TrackContainer> {
+    : public Acts::CkfTrackStateCreatorBase<TrackContainer> {
  public:
   using CkfTrackStateCreatorBase::CkfTrackStateCreatorBase;
 
@@ -406,9 +405,7 @@ ProcessCode TrackFindingAlgorithm::execute(const AlgorithmContext& ctx) const {
   extensions.updater.connect<&Acts::GainMatrixUpdater::operator()<
       typename TrackContainer::TrackStateContainerBackend>>(&kfUpdater);
   extensions.branchStopper.connect<&BranchStopper::operator()>(&branchStopper);
-  extensions.createTrackStates
-      .template connect<&CustomTrackStateCreator::createTrackStates>(
-          &trackStateCreator);
+  trackStateCreator.connect(extensions.createTrackStates);
   extensions.mixtureReducer.connect<&Acts::reduceMixtureWithKLDistance>();
 
   const auto betheHeitlerApprox =
