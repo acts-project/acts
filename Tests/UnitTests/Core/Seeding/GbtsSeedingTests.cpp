@@ -11,6 +11,7 @@
 #include "Acts/Definitions/Units.hpp"
 #include "Acts/EventData/SeedContainer.hpp"
 #include "Acts/EventData/SpacePointContainer.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/MagneticField/ConstantBField.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
@@ -21,7 +22,6 @@
 #include "Acts/Seeding/GbtsSeedFit.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
-#include "Acts/Seeding/detail/GbtsFieldAndMaterial.hpp"
 
 #include <algorithm>
 #include <array>
@@ -172,10 +172,8 @@ std::vector<Experimental::GbtsLayerDescription> makeLayerDescriptions(
   return layers;
 }
 
-/// @param linkField field filled into the bin pairs, nominal field without it
 std::shared_ptr<Experimental::GbtsGeometry> makeGeometry(
-    const ToyDetector& detector, const ConnectionLevels& levels = {},
-    const MagneticFieldProvider* linkField = nullptr) {
+    const ToyDetector& detector, const ConnectionLevels& levels = {}) {
   const std::vector<Experimental::GbtsLayerDescription> layers =
       makeLayerDescriptions(detector);
 
@@ -200,11 +198,6 @@ std::shared_ptr<Experimental::GbtsGeometry> makeGeometry(
     }
   }
   Experimental::assignAdaptiveTauRatioCuts(connections, layers);
-  if (linkField != nullptr) {
-    connections = Experimental::detail::fillBinConnectionFieldAndMaterial(
-        connections, bins, linkField, MagneticFieldContext{}, nullptr,
-        GeometryContext::dangerouslyDefaultConstruct());
-  }
 
   const Experimental::GbtsZ0Range z0Range{.min = -kBarrelHalfZ,
                                           .max = kBarrelHalfZ};
@@ -454,7 +447,12 @@ SeederSetup makeSeeder(const ToyDetector& detector,
                        const bool quiet = false,
                        const ConnectionLevels& levels = {},
                        const MagneticFieldProvider* linkField = nullptr) {
-  auto geometry = makeGeometry(detector, levels, linkField);
+  auto geometry = makeGeometry(detector, levels);
+  if (linkField != nullptr) {
+    geometry->fillLinkFieldAndMaterial(
+        linkField, MagneticFieldContext{}, nullptr,
+        GeometryContext::dangerouslyDefaultConstruct());
+  }
 
   const auto makeLogger = [quiet]() -> std::unique_ptr<const Logger> {
     return quiet ? getDummyLogger().clone()
@@ -1356,67 +1354,69 @@ BOOST_AUTO_TEST_CASE(FilterBendsWithTheLinkField) {
   BOOST_CHECK_CLOSE(fittedQOverPt(detector, spacePoints), 0.5f * qOverPt, 5.);
 }
 
-// A bin pair gets its field; a whole-layer pair becomes the bin pairs the
-// geometry links, each with its field, which the links take over.
-BOOST_AUTO_TEST_CASE(BinConnectionFieldPerBinPair) {
+// The fill sets the field of every bin link; the bin connections of the links
+// carry it and give a geometry with the same links.
+BOOST_AUTO_TEST_CASE(LinkFieldAndBinConnectionsRoundTrip) {
   const ToyDetector detector = barrelDetector();
   const std::vector<Experimental::GbtsLayerDescription> layers =
       makeLayerDescriptions(detector);
   const Experimental::GbtsZ0Range z0Range{.min = -kBarrelHalfZ,
                                           .max = kBarrelHalfZ};
-  const Experimental::GbtsGeometry layerGeometry(
-      layers, std::span<const Experimental::GbtsBinConnection>{}, kEtaBinWidth,
-      z0Range);
   const auto& [src, dst] = detector.links.front();
-  const std::vector<Experimental::GbtsBinConnection> binPair = {
-      {.src = {.layer = src, .bin = 0}, .dst = {.layer = dst, .bin = 0}}};
   const std::vector<Experimental::GbtsBinConnection> wholeLayers = {
       {.src = {.layer = src}, .dst = {.layer = dst}}};
+  Experimental::GbtsGeometry geometry(layers, wholeLayers, kEtaBinWidth,
+                                      z0Range);
+
+  // the table's value, here the default, until the fill replaces it
+  const Experimental::GbtsBinConnection defaults{};
+  std::size_t nLinks = 0;
+  for (const Experimental::GbtsBinGroup& group : geometry.binGroups()) {
+    for (const Experimental::GbtsBinLink& link : group.links) {
+      BOOST_CHECK(link.magneticField == defaults.magneticField);
+      ++nLinks;
+    }
+  }
+  BOOST_REQUIRE_GT(nLinks, 0u);
 
   const ConstantBField field(Vector3(0, 0, 1_T));
-  const auto filledPair =
-      Experimental::detail::fillBinConnectionFieldAndMaterial(
-          binPair, layerGeometry, &field, MagneticFieldContext{}, nullptr,
-          GeometryContext::dangerouslyDefaultConstruct());
-  BOOST_REQUIRE_EQUAL(filledPair.size(), 1u);
-  BOOST_CHECK_CLOSE(filledPair[0].magneticField[0], 1_T, 1e-4);
-  BOOST_CHECK_SMALL(filledPair[0].magneticField[1], 1e-9f);
-  // without a tracking geometry the radiation lengths stay
-  const Experimental::GbtsBinConnection defaults{};
-  BOOST_CHECK_EQUAL(filledPair[0].radLen, defaults.radLen);
-
-  const auto expanded = Experimental::detail::fillBinConnectionFieldAndMaterial(
-      wholeLayers, layerGeometry, &field, MagneticFieldContext{}, nullptr,
+  geometry.fillLinkFieldAndMaterial(
+      &field, MagneticFieldContext{}, nullptr,
       GeometryContext::dangerouslyDefaultConstruct());
-  BOOST_REQUIRE(!expanded.empty());
-  for (const Experimental::GbtsBinConnection& connection : expanded) {
+  for (const Experimental::GbtsBinGroup& group : geometry.binGroups()) {
+    for (const Experimental::GbtsBinLink& link : group.links) {
+      BOOST_CHECK_CLOSE(link.magneticField[0], 1_T, 1e-4);
+      BOOST_CHECK_SMALL(link.magneticField[1], 1e-9f);
+      // without a tracking geometry the radiation lengths stay
+      BOOST_CHECK_EQUAL(link.radLen, defaults.radLen);
+    }
+  }
+
+  const std::vector<Experimental::GbtsBinConnection> connections =
+      geometry.binConnections();
+  BOOST_CHECK_EQUAL(connections.size(), nLinks);
+  for (const Experimental::GbtsBinConnection& connection : connections) {
     BOOST_CHECK(connection.src.bin.has_value());
     BOOST_CHECK(connection.dst.bin.has_value());
     BOOST_CHECK_CLOSE(connection.magneticField[0], 1_T, 1e-4);
   }
 
-  // the expanded table gives the same links as the whole-layer one, with the
-  // filled field
-  const Experimental::GbtsGeometry wholeLayerGeometry(layers, wholeLayers,
-                                                      kEtaBinWidth, z0Range);
-  const Experimental::GbtsGeometry expandedGeometry(layers, expanded,
-                                                    kEtaBinWidth, z0Range);
-  const auto wholeLayerGroups = wholeLayerGeometry.binGroups();
-  const auto expandedGroups = expandedGeometry.binGroups();
-  BOOST_REQUIRE_EQUAL(wholeLayerGroups.size(), expandedGroups.size());
-  std::size_t nLinks = 0;
-  for (std::size_t i = 0; i < expandedGroups.size(); ++i) {
-    BOOST_CHECK_EQUAL(wholeLayerGroups[i].bin, expandedGroups[i].bin);
-    BOOST_REQUIRE_EQUAL(wholeLayerGroups[i].links.size(),
-                        expandedGroups[i].links.size());
-    for (std::size_t j = 0; j < expandedGroups[i].links.size(); ++j) {
-      BOOST_CHECK_EQUAL(wholeLayerGroups[i].links[j].bin,
-                        expandedGroups[i].links[j].bin);
-      BOOST_CHECK_CLOSE(expandedGroups[i].links[j].magneticField[0], 1_T, 1e-4);
-      ++nLinks;
+  const Experimental::GbtsGeometry roundTrip(layers, connections, kEtaBinWidth,
+                                             z0Range);
+  const auto groups = geometry.binGroups();
+  const auto roundTripGroups = roundTrip.binGroups();
+  BOOST_REQUIRE_EQUAL(groups.size(), roundTripGroups.size());
+  for (std::size_t i = 0; i < groups.size(); ++i) {
+    BOOST_CHECK_EQUAL(groups[i].bin, roundTripGroups[i].bin);
+    BOOST_REQUIRE_EQUAL(groups[i].links.size(),
+                        roundTripGroups[i].links.size());
+    for (std::size_t j = 0; j < groups[i].links.size(); ++j) {
+      BOOST_CHECK_EQUAL(groups[i].links[j].bin,
+                        roundTripGroups[i].links[j].bin);
+      BOOST_CHECK(groups[i].links[j].magneticField ==
+                  roundTripGroups[i].links[j].magneticField);
     }
   }
-  BOOST_CHECK_EQUAL(nLinks, expanded.size());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

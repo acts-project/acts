@@ -124,8 +124,8 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   if (state.transverseCov[5] > m_maxQOverPt * m_maxQOverPt) {
     invPt = std::max(invPt, m_maxQOverPt);
   }
-  const float scatteringVar =
-      scatteringTimesP2(edge.link->radLen) * invPt * invPt;
+  const GbtsBinLink& link = m_geometry->binLink(edge.linkIndex);
+  const float scatteringVar = scatteringTimesP2(link.radLen) * invPt * invPt;
   const float sinPhiStart = state.transverse[1];
   const float cosPhiStart2 = 1 - sinPhiStart * sinPhiStart;
   // var(sin(phi)) += cos^2(phi) var(phi),
@@ -142,8 +142,8 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   const float edgeFrameStep = edgeFrameX - state.edgeFrameX;
 
   // bending field of the edge's bin link, Bz - cot(theta) * Br
-  const float stepField = edge.link->magneticField[0] -
-                          state.longitudinal[1] * edge.link->magneticField[1];
+  const float stepField =
+      link.magneticField[0] - state.longitudinal[1] * link.magneticField[1];
   // k = q/pT * B
   const float stepCurvature = state.transverse[2] * stepField;
 
@@ -151,7 +151,7 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   // the head edge is rejected
   const float dSinPhidQOverPt = stepField * edgeFrameStep;
   const float sinPhiEnd = sinPhiStart + state.transverse[2] * dSinPhidQOverPt;
-  if (std::abs(sinPhiEnd) >= 1) {
+  if (!(std::abs(sinPhiEnd) < 1)) {
     return false;
   }
   const float cosPhiStart = std::sqrt(cosPhiStart2);
@@ -198,15 +198,16 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   // measurement errors in y (edgeFrameY) and along the layer, sigmaZ (z in the
   // barrel, r in an endcap)
   const GbtsLayerType layerType = getLayerType(innerNode.layer());
-  float sigmaY = m_cfg.sigmaY;
-  float sigmaZ = m_cfg.sigmaZ;
+  float sigmaY = m_cfg.sigmaTransverse;
+  float sigmaZ = m_cfg.sigmaLongitudinal;
   if (const auto* strip = nodeView.strip(innerNode.index()); strip != nullptr) {
     // along its outer strip the node is uniform over the strip length
     constexpr float invSqrt3 = std::numbers::inv_sqrt3_v<float>;
     const std::array<float, 3>& halfStrip = strip->outerHalfVector;
     const float halfStripEdgeFrameY =
         state.edgeFrame.transformToEdgeFrame(halfStrip[0], halfStrip[1])[1];
-    sigmaY = fastHypot(m_cfg.sigmaYStrip, halfStripEdgeFrameY * invSqrt3);
+    sigmaY =
+        fastHypot(m_cfg.sigmaTransverseStrip, halfStripEdgeFrameY * invSqrt3);
     sigmaZ = (layerType == GbtsLayerType::Barrel
                   ? std::abs(halfStrip[2])
                   : fastHypot(halfStrip[0], halfStrip[1])) *
@@ -239,13 +240,15 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
 
   const float chi2Y = residualY * residualY * invResidualVarY;
   const float chi2Z = residualZ * residualZ * invResidualVarZ;
-  if (chi2Y > m_cfg.maxDChi2Y || chi2Z > m_cfg.maxDChi2Z) {
+  if (!(chi2Y <= m_cfg.maxDChi2Transverse &&
+        chi2Z <= m_cfg.maxDChi2Longitudinal)) {
     return false;
   }
 
   // GraphBasedTrackSeeder::extractBestPathPerEdge assumes a hit adds at most
   // addHit to the score
-  state.score += m_cfg.addHit - chi2Y * m_cfg.weightY - chi2Z * m_cfg.weightZ;
+  state.score += m_cfg.addHit - chi2Y * m_cfg.weightTransverse -
+                 chi2Z * m_cfg.weightLongitudinal;
 
   const std::array<float, 3> gainY = {
       invResidualVarY * predictedTransverseCov[0],

@@ -6,11 +6,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-#include "Acts/Seeding/detail/GbtsFieldAndMaterial.hpp"
-
 #include "Acts/EventData/BoundTrackParameters.hpp"
 #include "Acts/EventData/ParticleHypothesis.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/TrackingGeometry.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/MagneticField/MagneticFieldProvider.hpp"
 #include "Acts/Propagator/ActorList.hpp"
 #include "Acts/Propagator/DefaultActor.hpp"
@@ -22,9 +22,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <numbers>
 
-namespace Acts::Experimental::detail {
+namespace Acts::Experimental {
+
+using detail::GbtsLayer;
 
 namespace {
 
@@ -179,69 +182,33 @@ std::optional<float> binPairRadLen(
 
 }  // namespace
 
-std::vector<GbtsBinConnection> fillBinConnectionFieldAndMaterial(
-    std::span<const GbtsBinConnection> connections,
-    const GbtsGeometry& geometry, const MagneticFieldProvider* field,
+void GbtsGeometry::fillLinkFieldAndMaterial(
+    const MagneticFieldProvider* field,
     const MagneticFieldContext& fieldContext,
-    const std::shared_ptr<const TrackingGeometry>& trackingGeometry,
-    const GeometryContext& gctx) {
-  const GbtsZ0Range& z0Range = geometry.z0Range();
-  std::vector<GbtsBinConnection> filled;
-  filled.reserve(connections.size());
-  for (const GbtsBinConnection& connection : connections) {
-    const GbtsLayer* inner = geometry.layerById(connection.dst.layer);
-    const GbtsLayer* outer = geometry.layerById(connection.src.layer);
-    // the bins of a side, all bins of its layer if it names none
-    const auto binRange =
-        [](const std::optional<std::uint32_t>& bin,
-           const GbtsLayer& layer) -> std::pair<std::uint32_t, std::uint32_t> {
-      if (bin.has_value()) {
-        return {bin.value(), bin.value() + 1};
+    const TrackingGeometry* trackingGeometry, const GeometryContext& gctx) {
+  // the navigator takes shared ownership; the caller keeps the geometry alive
+  const std::shared_ptr<const TrackingGeometry> material(
+      std::shared_ptr<const TrackingGeometry>{}, trackingGeometry);
+  for (GbtsBinGroup& group : m_binGroups) {
+    const GbtsLayer& inner = layerByBin(group.bin);
+    const std::uint32_t innerBin = group.bin - inner.binning().firstBin;
+    for (GbtsBinLink& link : group.links) {
+      const GbtsLayer& outer = layerByBin(link.bin);
+      const std::uint32_t outerBin = link.bin - outer.binning().firstBin;
+      if (field != nullptr) {
+        if (const auto value = binPairField(inner, innerBin, outer, outerBin,
+                                            *field, fieldContext)) {
+          link.magneticField = *value;
+        }
       }
-      return {0, layer.binning().numBins};
-    };
-    if (inner == nullptr || outer == nullptr) {
-      // left as it is: the geometry built from the table reports it
-      filled.push_back(connection);
-      continue;
-    }
-    const auto [firstInner, endInner] = binRange(connection.dst.bin, *inner);
-    const auto [firstOuter, endOuter] = binRange(connection.src.bin, *outer);
-    if (endInner > inner->binning().numBins ||
-        endOuter > outer->binning().numBins) {
-      filled.push_back(connection);
-      continue;
-    }
-    const bool namesBothBins =
-        connection.dst.bin.has_value() && connection.src.bin.has_value();
-    // same order and compatibility check as the links the geometry builds
-    for (std::uint32_t innerBin = firstInner; innerBin < endInner; ++innerBin) {
-      for (std::uint32_t outerBin = firstOuter; outerBin < endOuter;
-           ++outerBin) {
-        if (!namesBothBins &&
-            !inner->checkCompatibility(*outer, innerBin, outerBin, z0Range.min,
-                                       z0Range.max)) {
-          continue;
-        }
-        GbtsBinConnection& pair = filled.emplace_back(connection);
-        pair.dst.bin = innerBin;
-        pair.src.bin = outerBin;
-        if (field != nullptr) {
-          if (const auto value = binPairField(*inner, innerBin, *outer,
-                                              outerBin, *field, fieldContext)) {
-            pair.magneticField = *value;
-          }
-        }
-        if (trackingGeometry != nullptr) {
-          if (const auto value = binPairRadLen(
-                  *inner, innerBin, *outer, outerBin, trackingGeometry, gctx)) {
-            pair.radLen = *value;
-          }
+      if (trackingGeometry != nullptr) {
+        if (const auto value = binPairRadLen(inner, innerBin, outer, outerBin,
+                                             material, gctx)) {
+          link.radLen = *value;
         }
       }
     }
   }
-  return filled;
 }
 
-}  // namespace Acts::Experimental::detail
+}  // namespace Acts::Experimental

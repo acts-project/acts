@@ -9,7 +9,6 @@ target_sources(
         CompositeSpacePointLineSeeder.cpp
         detail/CandidatesForMiddleSp.cpp
         detail/SpacePointGridPhiBinning.cpp
-        detail/GbtsFieldAndMaterial.cpp
         BroadTripletSeedFilter.cpp
         CylindricalSpacePointGrid.cpp
         SphericalSpacePointGrid.cpp
@@ -25,6 +24,7 @@ target_sources(
         GbtsTrackingFilter.cpp
         GraphBasedTrackSeeder.cpp
         GbtsRoiDescriptor.cpp
+        GbtsFieldAndMaterial.cpp
         GbtsBinConnectionTool.cpp
         GbtsLayerDescriptions.cpp
         HoughAccumulatorSection.cpp

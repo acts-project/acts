@@ -28,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace ActsExamples {
 
@@ -108,6 +109,8 @@ class GbtsTrainingAlgorithm final : public IAlgorithm {
   mutable std::mutex m_gbtsBinConnectionToolMutex;
   /// GBTS layer of every surface of the layer file
   Acts::Experimental::GbtsLayerMap m_surfaceLayers;
+  /// the descriptions of the GBTS layers
+  std::vector<Acts::Experimental::GbtsLayerDescription> m_layerDescriptions;
   /// the GBTS layers and their eta bins, made as the seeding makes them
   std::shared_ptr<const Acts::Experimental::GbtsGeometry> m_geometry;
   /// bin connection tool from core

@@ -56,6 +56,8 @@ struct GbtsBinGroup final {
   std::uint32_t bin{};
   /// The outer bins it links to.
   std::vector<GbtsBinLink> links;
+  /// Index of the first link in the geometry's numbering of all links.
+  std::uint32_t firstLink{};
 };
 
 }  // namespace Acts::Experimental

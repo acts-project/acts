@@ -106,11 +106,11 @@ configured from.
 > The training also writes each pair's field (`magneticField`, @f$B_z@f$ and
 > @f$B_r@f$ in tesla), from its field map, and radiation lengths (`radLen`),
 > from the tracking geometry, for the tracking filter
-> (`Acts::Experimental::detail::fillBinConnectionFieldAndMaterial`). The seeding fills
-> the table it reads the same way when it is set up, over the table's values,
-> with a whole-layer connection split into the bin pairs the geometry links;
-> with `fillConnectionFieldAndMaterial` off the bin links keep the table's
-> values, or the `GbtsBinConnection` defaults where the table has none.
+> (`Acts::Experimental::GbtsGeometry::fillLinkFieldAndMaterial` on a geometry
+> of the trained pairs, written with `GbtsGeometry::binConnections`). The
+> seeding fills every bin link the same way when it is set up, over the
+> table's values; with `fillLinkFieldAndMaterial` off the links keep the
+> table's values, or the `GbtsBinConnection` defaults where the table has none.
 > The Open Data Detector table kept in the repository,
 > `Examples/Configs/odd-gbts-connection-table.json`, connects whole layers and
 > is the default of `full_chain_odd.py` and of the physics performance
@@ -277,7 +277,7 @@ independent parts — a circle in the bending plane, as a position, the sine of
 the direction @f$\sin\phi@f$ and @f$q/p_T@f$, and @f$z@f$ with @f$\cot\theta@f$, linear in the
 arc length along the circle — and at each step extrapolates to the next node, forms a
 @f$\chi^2@f$ residual for each part and rejects the branch if either exceeds its
-threshold (`maxDChi2Y`, `maxDChi2Z`).
+threshold (`maxDChi2Transverse`, `maxDChi2Longitudinal`).
 
 The third variable of the circle is @f$q/p_T@f$, so a step bends with
 @f$q/p_T@f$ times the field, and the multiple scattering and the minimum
@@ -291,7 +291,7 @@ radiation lengths crossed along its bin link, taken from the tracking
 geometry's material, or the table's `radLen`, 0.025 by default.
 
 Every accepted hit adds a fixed reward `addHit` to the branch score, minus its
-two @f$\chi^2@f$ increments weighted by `weightY` and `weightZ`. The score
+two @f$\chi^2@f$ increments weighted by `weightTransverse` and `weightLongitudinal`. The score
 therefore counts the hits on the chain, discounted by how badly they fit the
 circle and the @f$z@f$ versus arc length line. Of the complete paths from an
 edge, the one with the best score per space point wins, and a path that fails
@@ -367,9 +367,9 @@ separately controls the chain-following filter of @ref gbts-extraction "seed ext
 
 | Option | Effect |
 | --- | --- |
-| `sigmaY`, `sigmaZ` | measurement resolution across the head edge (edgeFrameY) and along @f$z@f$ (@f$r@f$ in an endcap) |
-| `maxDChi2Y`, `maxDChi2Z` | per-step @f$\chi^2@f$ ceilings; a branch exceeding either is dropped |
-| `addHit`, `weightY`, `weightZ` | the reward and the two @f$\chi^2@f$ weights in the branch score |
+| `sigmaTransverse`, `sigmaLongitudinal` | measurement resolution across the head edge (edgeFrameY) and along @f$z@f$ (@f$r@f$ in an endcap) |
+| `maxDChi2Transverse`, `maxDChi2Longitudinal` | per-step @f$\chi^2@f$ ceilings; a branch exceeding either is dropped |
+| `addHit`, `weightTransverse`, `weightLongitudinal` | the reward and the two @f$\chi^2@f$ weights in the branch score |
 | `minPtFraction` | softest track kept, as a fraction of the graph builder's `minPt`: a state with larger @f$\lvert q/p_T\rvert@f$ is dropped after each update, with @f$z_0@f$ against the geometry's `GbtsZ0Range` |
 
 ## Implementation pointers {#gbts-implementation}

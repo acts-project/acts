@@ -33,22 +33,22 @@ class GbtsTrackingFilter final {
   /// Configuration for the tracking filter.
   struct Config {
     /// Measurement uncertainty of a pixel node in edgeFrameY.
-    float sigmaY = 0.08 * Acts::UnitConstants::mm;
+    float sigmaTransverse = 0.08 * Acts::UnitConstants::mm;
     /// Measurement uncertainty of a pixel node in z (barrel) or r (endcap).
-    float sigmaZ = 0.25 * Acts::UnitConstants::mm;
+    float sigmaLongitudinal = 0.25 * Acts::UnitConstants::mm;
 
     /// Across the strips; along them it follows from the node's strip.
-    float sigmaYStrip = 0.03 * Acts::UnitConstants::mm;
+    float sigmaTransverseStrip = 0.03 * Acts::UnitConstants::mm;
 
     /// Weight of the edgeFrameY chi2 in the score.
-    float weightY = 0.5;
+    float weightTransverse = 0.5;
     /// Weight of the z chi2 in the score.
-    float weightZ = 0.5;
+    float weightLongitudinal = 0.5;
 
     /// Maximum delta chi2 in edgeFrameY.
-    float maxDChi2Y = 5.0;
+    float maxDChi2Transverse = 5.0;
     /// Maximum delta chi2 in z.
-    float maxDChi2Z = 6.0;
+    float maxDChi2Longitudinal = 6.0;
 
     /// Score a hit adds to a path before its weighted chi2 is subtracted.
     float addHit = 14.0;
