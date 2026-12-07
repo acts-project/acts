@@ -4,6 +4,8 @@ from enum import IntEnum
 import os
 from matplotlib.gridspec import GridSpec
 from matplotlib.lines import Line2D
+import awkward as ak
+import uproot
 
 
 def plotAlignImpacts(
@@ -135,8 +137,8 @@ def plotAlignImpacts(
             verticalalignment="bottom",
         )
     fig.subplots_adjust(top=0.88)
-    fig.savefig(fname + ".png", dpi=150, bbox_inches="tight")
-    fig.savefig(fname + ".pdf", bbox_inches="tight")
+    fig.savefig(str(fname) + ".png", dpi=150, bbox_inches="tight")
+    fig.savefig(str(fname) + ".pdf", bbox_inches="tight")
     return fig, ax
 
 
@@ -165,6 +167,98 @@ def telescopeDofLabels(numericalLabels, fixedModules=[]):
         pars = ["tx", "ty", "tz", "rx", "ry", "rz"]
         alphaNumLabels += [f"Module {currentID} {pars[subx]}"]
     return alphaNumLabels
+
+
+# Read unbiased hit residuals (measurement - unbiased track prediction, in mm)
+# from a RootTrackStatesWriter ntuple, for hits on the given geometry layer IDs.
+def readUnbiasedHitResiduals(fname, geoLayers, tree="trackstates"):
+    ntuple = uproot.open(fname)[tree].arrays(
+        ["layer_id", "unbiased", "l_x_hit", "l_y_hit", "eLOC0_ubs", "eLOC1_ubs"]
+    )
+    # construct layer mask, to select all layers we wish to include
+    layerMask = ntuple.layer_id == geoLayers[0]
+    for l in geoLayers[1:]:
+        layerMask = layerMask | (ntuple.layer_id == l)
+    # add a requirement for an unbiased track fit to be stored
+    selection = ntuple.unbiased & layerMask
+    # now calculate the residuals for the selection we specified
+    out = {}
+    for coord, (meas, pred) in {
+        "loc0": ("l_x_hit", "eLOC0_ubs"),
+        "loc1": ("l_y_hit", "eLOC1_ubs"),
+    }.items():
+        r = ak.to_numpy(ak.flatten((ntuple[meas] - ntuple[pred])[selection])).astype(
+            float
+        )
+        out[coord] = r[np.isfinite(r)]
+    return out
+
+
+# Superimpose the unbiased hit residual distributions of several
+# trackstates ntuples (e.g. before / after alignment).
+# files, formats: lists of equal length. Formats should at least include
+# 'label' (for the legend), plus any desired formatting args.
+# layers: telescope layer indices (0..nLayers-1)
+# ranges: optional {"loc0": (lo, hi), "loc1": (lo, hi)} in um
+def plotUnbiasedResiduals(
+    files,
+    formats,
+    layers,
+    fname="UnbiasedResiduals",
+    nBins=100,
+    ranges=None,
+    extraText=None,
+):
+    assert len(files) == len(formats)
+    layers = list(layers)
+    geoLayers = [2 * l + 2 for l in layers]
+    data = [readUnbiasedHitResiduals(str(f), geoLayers) for f in files]
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+    for ax, coord in zip(axes, ["loc0", "loc1"]):
+        samples = [d[coord] * 1.0e3 for d in data]  # mm -> um
+
+        # x axis ranges
+        if ranges is not None and coord in ranges:
+            lo, hi = ranges[coord]
+        else:
+            ref = samples[0] if len(samples[0]) else np.concatenate(samples)
+            half = np.percentile(np.abs(ref), 99) if len(ref) else 1.0
+            lo, hi = -half, half
+
+        bins = np.linspace(lo, hi, nBins + 1)
+
+        # draw the contributions one by one
+        for i, (r, fmt) in enumerate(zip(samples, formats)):
+            # We require at least a legend label
+            assert "label" in fmt.keys()
+            # get mean and RMS for added printout
+            mean = np.mean(r) if len(r) else np.nan
+            rms = np.std(r) if len(r) else np.nan
+            # draw the residuals for one scenario
+            ax.hist(
+                np.clip(r, lo, hi),  # fold over/underflow into edge bins
+                bins=bins,
+                # modify label on the fly to add mean/RMS
+                **{k: v for k, v in fmt.items() if k != "label"},
+                label=f"{fmt['label']}: $\\mu$ = {mean:.1f} um, RMS = {rms:.1f} um",
+            )
+        ax.axvline(0.0, color="0.5", lw=0.8, ls="--", zorder=0)
+        ax.set_xlim(lo, hi)
+        ax.set_xlabel(f"Unbiased residual {coord} (meas - track) [um]", fontsize=13)
+        ax.set_ylabel("Hits / bin", fontsize=13)
+        ax.grid(ls=":", color="0.8", zorder=0)
+        ax.set_axisbelow(True)
+        ax.legend(loc="upper left", frameon=False, fontsize=8.5)
+        ax.set_ylim(0, ax.get_ylim()[1] * 1.3)
+        ax.set_title(f"Telescope layers {layers}", fontsize=11, loc="right")
+    if extraText is not None:
+        fig.text(0.01, 1.0, "\n".join(extraText), fontsize=11, ha="left", va="bottom")
+    fig.tight_layout()
+    fig.savefig(str(fname) + ".png", dpi=150, bbox_inches="tight")
+    fig.savefig(str(fname) + ".pdf", bbox_inches="tight")
+    plt.close(fig)
+    return data
 
 
 if __name__ == "__main__":
