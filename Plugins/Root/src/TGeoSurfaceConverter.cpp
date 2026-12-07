@@ -631,8 +631,6 @@ ActsPlugins::TGeoSurfaceConverter::enclosingCylinderVolume(
     const Acts::Transform3& transform = volume->localToGlobalTransform(gctx);
     const Acts::Vector3 center = transform.translation();
     const bool onAxis =
-        std::abs(std::abs(transform.rotation()(2, 2)) - 1.) <=
-            Acts::s_onSurfaceTolerance &&
         std::hypot(center.x(), center.y()) <= Acts::s_onSurfaceTolerance;
     const auto* bounds = dynamic_cast<const Acts::CylinderVolumeBounds*>(
         &volume->volumeBounds());
@@ -640,6 +638,14 @@ ActsPlugins::TGeoSurfaceConverter::enclosingCylinderVolume(
       return std::nullopt;
     }
     const double halfZ = bounds->get(Acts::CylinderVolumeBounds::eHalfLengthZ);
+    // A tilt by theta moves the end faces by halfZ * sin(theta) and the rim by
+    // rMax * sin(theta).
+    const double sinTilt = transform.rotation().col(2).head<2>().norm();
+    if (std::max(halfZ, bounds->get(Acts::CylinderVolumeBounds::eMaxR)) *
+            sinTilt >
+        Acts::s_onSurfaceTolerance) {
+      return std::nullopt;
+    }
     rMin = std::min(rMin, bounds->get(Acts::CylinderVolumeBounds::eMinR));
     rMax = std::max(rMax, bounds->get(Acts::CylinderVolumeBounds::eMaxR));
     zMin = std::min(zMin, center.z() - halfZ);

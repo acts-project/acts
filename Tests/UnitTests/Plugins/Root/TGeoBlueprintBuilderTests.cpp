@@ -37,8 +37,8 @@ static_assert(detail::HasPassiveVolume<TGeoBlueprintBuilderBackend>);
 namespace {
 
 /// Builds a small TGeo world (in cm) with a support tube, an endplate disc,
-/// a box, an assembly of two support rings and an assembly with a tube off
-/// the z axis.
+/// a box, an assembly of two support rings, an assembly with a tube off the
+/// z axis and an assembly with a slightly tilted disc.
 void buildPassiveGeometry() {
   new TGeoManager("passive", "passive elements");
   auto* mat = new TGeoMaterial("Al", 26.98, 13, 2.7);
@@ -73,6 +73,16 @@ void buildPassiveGeometry() {
   auto* offAxis = new TGeoVolumeAssembly("OffAxis");
   offAxis->AddNode(pipe, 1, new TGeoTranslation(10., 0., 0.));
   top->AddNode(offAxis, 1, new TGeoTranslation(0., 0., 300.));
+
+  // Assembly with a flat, wide disc tilted by 0.001 degree: its faces move
+  // by only 1e-5 mm, but its rim by 7e-3 mm.
+  TGeoVolume* tiltedDisc =
+      gGeoManager->MakeTube("TiltedDisc", med, 10., 40.5, 0.1);
+  auto* tilt = new TGeoRotation("Tilt");
+  tilt->RotateX(0.001);
+  auto* tilted = new TGeoVolumeAssembly("Tilted");
+  tilted->AddNode(tiltedDisc, 1, new TGeoCombiTrans(0., 0., 0., tilt));
+  top->AddNode(tilted, 1, new TGeoTranslation(0., 0., -400.));
 
   gGeoManager->CloseGeometry();
 }
@@ -150,6 +160,12 @@ BOOST_AUTO_TEST_CASE(TGeoBlueprintBuilderPassiveElement) {
   auto offAxisElement = builder.findDetElementByName("OffAxis");
   BOOST_REQUIRE(offAxisElement.has_value());
   BOOST_CHECK_THROW(builder.makePassiveElement(*offAxisElement),
+                    std::runtime_error);
+
+  // So is an assembly with a slightly tilted daughter.
+  auto tiltedElement = builder.findDetElementByName("Tilted");
+  BOOST_REQUIRE(tiltedElement.has_value());
+  BOOST_CHECK_THROW(builder.makePassiveElement(*tiltedElement),
                     std::runtime_error);
 
   // The enclosing cylinder is only defined for assemblies.
