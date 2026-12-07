@@ -15,12 +15,10 @@ import acts
 import acts.mille
 import acts.examples
 
-from alignment_visualisation import plotAlignImpacts
 import numpy as np
 
-from acts.examples import (
-    Sequencer,
-)
+from acts.examples import Sequencer
+
 from acts.mille import (
     readMillePedeResult,
     runMillePedeSolver,
@@ -38,10 +36,18 @@ from alignmentExampleUtils import (
     getTelescopeDetector,
     addMisalignmentDeco,
     addTrackingSequence,
+    generateRandomisedShifts,
+    addAlignmentCorrections,
 )
 
 
 from telescope_alignment_visualiser import plot_all_modes
+
+from alignment_visualisation import (
+    plotAlignImpacts,
+    telescopeDofLabels,
+    plotUnbiasedResiduals,
+)
 
 
 # Helper class to express an eigenvector in the Millepede alignment
@@ -180,10 +186,10 @@ def drawResult(
             "markeredgewidth": 1.6,
         },
     ]
-
+    alphaNumLabels = telescopeDofLabels(labels, [])
     # and hand over to the plotter
     plotAlignImpacts(
-        labels,
+        alphaNumLabels,
         central,
         sigma,
         formatDict,
@@ -194,17 +200,99 @@ def drawResult(
     )
 
 
-def main():
-
-    # Top level settings
-    nLayers = 10
-
-    injectedMisalignments = generateRandomisedShifts(
-        layersToTouch=range(nLayers),
-        amplitudeShift=50.0e-3,
-        amplitudeRot=1.0e-4,
-        fixedLayerList=[],
+# plotting for unbiased residuals
+def drawResiduals(
+    resFileUncorrected,
+    resFileIdeal,
+    resFileConstrained,
+    resFileSoftMode,
+    nLayers=10,
+    plotDir=Path("UnbiasedResiduals"),
+    doSingleLayers=True,
+    doCombinedLayers=True,
+    extraText=None,
+):
+    os.makedirs(plotDir, exist_ok=True)
+    for layer in range(nLayers):
+        plotUnbiasedResiduals(
+            [
+                resFileUncorrected,
+                resFileConstrained,
+                resFileSoftMode,
+                resFileIdeal,
+            ],
+            [
+                {
+                    "label": "No Alignment",
+                    "linewidth": 1.6,
+                    "color": "r",
+                    "histtype": "step",
+                },
+                {
+                    "label": "Alignment - Constraints",
+                    "linewidth": 1.6,
+                    "color": "k",
+                    "histtype": "step",
+                },
+                {
+                    "label": "Alignment - SoftMode",
+                    "linewidth": 1.6,
+                    "color": "b",
+                    "histtype": "step",
+                },
+                {
+                    "label": "Ideal Geometry",
+                    "linewidth": 1.0,
+                    "color": "0.85",
+                    "histtype": "stepfilled",
+                    "zorder": 0,
+                },
+            ],
+            layers=[layer],
+            fname=plotDir / f"layer_{layer}",
+            extraText=extraText,
+        )
+    plotUnbiasedResiduals(
+        [
+            resFileUncorrected,
+            resFileConstrained,
+            resFileSoftMode,
+            resFileIdeal,
+        ],
+        [
+            {
+                "label": "No Alignment",
+                "linewidth": 1.6,
+                "color": "r",
+                "histtype": "step",
+            },
+            {
+                "label": "Alignment - Constraints",
+                "linewidth": 1.6,
+                "color": "k",
+                "histtype": "step",
+            },
+            {
+                "label": "Alignment - SoftMode",
+                "linewidth": 1.6,
+                "color": "b",
+                "histtype": "step",
+            },
+            {
+                "label": "Ideal Geometry",
+                "linewidth": 1.0,
+                "color": "0.85",
+                "histtype": "stepfilled",
+                "zorder": 0,
+            },
+        ],
+        layers=range(nLayers),
+        fname=plotDir / f"allLayers",
+        extraText=extraText,
     )
+
+
+def main():
 
     logger = acts.getDefaultLogger(
         "MillePedeAlignmentConstraintDemo", acts.logging.INFO
@@ -217,14 +305,40 @@ def main():
         "-o",
         help="Output directory",
         type=Path,
-        default=Path.cwd() / "mpali_output",
+        default=Path.cwd() / "mpali_output_consDemo",
     )
     parser.add_argument(
         "--events", "-n", help="Number of events", type=int, default=2000
     )
     parser.add_argument("--skip", "-s", help="Number of events", type=int, default=0)
+    parser.add_argument(
+        "--nLayers", "-l", type=int, default=10, help="Number of tracker layers"
+    )
+    parser.add_argument(
+        "--sigmaTranslation",
+        "-t",
+        type=float,
+        default=50.0e-3,
+        help="Sigma of the random module translations per d.o.f",
+    )
+    parser.add_argument(
+        "--sigmaRotation",
+        "-r",
+        type=float,
+        default=5.0e-4,
+        help="Sigma of the random module rotations per d.o.f",
+    )
+    parser.add_argument("--nthreads", default=8, help="Number of threads")
 
     args = parser.parse_args()
+
+    # generate misalignment map
+    injectedMisalignments = generateRandomisedShifts(
+        layersToTouch=range(args.nLayers),
+        amplitudeShift=args.sigmaTranslation,
+        amplitudeRot=args.sigmaRotation,
+        fixedLayerList=[],
+    )
 
     # book an output folder
     outputDir = args.output
@@ -241,7 +355,7 @@ def main():
         events=args.events,
         skip=args.skip,
         trackFpes=False,
-        numThreads=8,
+        numThreads=args.nthreads,
         outputDir=str(outputDir),
     )
 
@@ -249,7 +363,7 @@ def main():
     field = acts.ConstantBField(acts.Vector3(0, 0, 2 * acts.UnitConstants.T))
 
     # build the detector
-    detector = getTelescopeDetector(nLayers=nLayers)
+    detector = getTelescopeDetector(nLayers=args.nLayers)
     trackingGeometry = detector.trackingGeometry()
 
     # Add a context with the alignment shift - sim and digi will "see" the
@@ -258,7 +372,7 @@ def main():
 
     # Add single particle generation, FATRAS, and reco
     # via CKF
-    addTrackingSequence(s, field, detector)
+    addTrackingSequence(s, field, detector, outputDirPerf=outputDir)
 
     # And add our alignment sandbox
     addAlignmentSandbox(
@@ -296,7 +410,7 @@ def main():
         # along each of the three axes must be zero
         # (equivalent: centre of gravity is fixed).
         eqc = MillePedeEqualityConstraint()
-        eqc.labelsAndWeights = [(1 + 6 * k + j, 1) for k in range(nLayers)]
+        eqc.labelsAndWeights = [(1 + 6 * k + j, 1) for k in range(args.nLayers)]
         eqc.constraint = 0.0
         constraintsStep1.append(eqc)
 
@@ -344,7 +458,7 @@ def main():
         thing.prune(0.03).print()
 
     # and also make plots of the least constrained eigenmodes
-    plot_all_modes(theFilteredEv, nLayers)
+    plot_all_modes(theFilteredEv, args.nLayers)
     print("Please see also 'alignment_mode_XYZ.png' in your working dir")
 
     # Here, we would usually analyse the result and try to understand the Eigenmodes.
@@ -408,7 +522,7 @@ def main():
     # constrain them. Use different values for translations
     # and rotations to account for their different units
     preSigmas = []
-    for label in range(nLayers * 6):
+    for label in range(args.nLayers * 6):
         s = MillePedeParameterSeed()
         s.label = 1 + label
         # 100 microns or 2 mrad
@@ -428,7 +542,7 @@ def main():
         # <strength> x sum (parameter^2)/pre_sigma^2
         # Here, we use the per-parameter pre-sigmas
         # from above rather than the default value.
-        extraLines=["regularisation 10  1."],
+        extraLines=["regularisation 1  1."],
         seeds=preSigmas,
     )
     # generate the steering file
@@ -459,8 +573,11 @@ def main():
         res_MPII_constraints,
         constraints + constraintsStep1,
         injectionForPlots,
-        xLim=(-200, 200),
-        fname="AlignmentWithConstraints",
+        xLim=(
+            -3.0 * args.sigmaTranslation * 1.0e3,
+            3.0 * args.sigmaTranslation * 1.0e3,
+        ),
+        fname=outputDir / "AlignmentWithConstraints",
         extraText=[
             f"ACTS Telescope detector, {args.events} tracks",
             "Alignment with equality constraints",
@@ -470,12 +587,92 @@ def main():
         res_MPII_softMode,
         constraintsStep1,
         injectionForPlots,
-        xLim=(-200, 200),
-        fname="AlignmentWithSoftMode",
+        xLim=(
+            -3.0 * args.sigmaTranslation * 1.0e3,
+            3.0 * args.sigmaTranslation * 1.0e3,
+        ),
+        fname=outputDir / "AlignmentWithSoftMode",
         extraText=[
             f"ACTS Telescope detector, {args.events} tracks",
             "Alignment with soft mode cut",
         ],
+    )
+
+    ## Validation: Let's run 3 more event loops
+    # - ideal geo
+    # - correction via constrained alignment
+    # - correction via soft mode alignment
+
+    sIdeal = Sequencer(
+        events=args.events,
+        skip=args.skip,
+        trackFpes=False,
+        numThreads=args.nthreads,
+        outputDir=str(outputDir),
+    )
+
+    addTrackingSequence(sIdeal, field, detector, outputDirPerf=outputDir / "Ideal")
+    sIdeal.run()
+
+    sCorrCons = Sequencer(
+        events=args.events,
+        skip=args.skip,
+        trackFpes=False,
+        numThreads=args.nthreads,
+        outputDir=str(outputDir),
+    )
+    addMisalignmentDeco(detector, trackingGeometry, injectedMisalignments, sCorrCons)
+    addAlignmentCorrections(
+        sCorrCons,
+        detector,
+        trackingGeometry,
+        res_MPII_constraints,
+        args.nLayers,
+        set({}),
+        -1.0,
+    )
+    addTrackingSequence(
+        sCorrCons, field, detector, outputDirPerf=outputDir / "CorrCons"
+    )
+    sCorrCons.run()
+
+    sCorrSoftMode = Sequencer(
+        events=args.events,
+        skip=args.skip,
+        trackFpes=False,
+        numThreads=args.nthreads,
+        outputDir=str(outputDir),
+    )
+    addMisalignmentDeco(
+        detector, trackingGeometry, injectedMisalignments, sCorrSoftMode
+    )
+    addAlignmentCorrections(
+        sCorrSoftMode,
+        detector,
+        trackingGeometry,
+        res_MPII_softMode,
+        args.nLayers,
+        set({}),
+        -1.0,
+    )
+    addTrackingSequence(
+        sCorrSoftMode, field, detector, outputDirPerf=outputDir / "CorrSoftMode"
+    )
+    sCorrSoftMode.run()
+
+    # now we can compare the results
+    # Collect the results from all three loops and compare
+    # tracking performance
+    drawResiduals(
+        outputDir / "trackstates_ckf.root",
+        outputDir / "Ideal" / "trackstates_ckf.root",
+        outputDir / "CorrCons" / "trackstates_ckf.root",
+        outputDir / "CorrSoftMode" / "trackstates_ckf.root",
+        args.nLayers,
+        outputDir / "UnbiasedResiduals",
+        True,
+        True,
+        extraText=["ACTS Telescope Detector", f"{args.events} Tracks"],
     )
 
 

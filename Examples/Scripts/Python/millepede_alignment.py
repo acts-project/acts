@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
 
-from math import modf
-from pprint import pprint
-from typing import Any
 import os
 import argparse
 import pathlib
@@ -12,7 +9,11 @@ import acts
 import acts.mille
 import acts.examples
 
-from alignment_visualisation import plotAlignImpacts, telescopeDofLabels
+from alignment_visualisation import (
+    plotAlignImpacts,
+    telescopeDofLabels,
+    plotUnbiasedResiduals,
+)
 import numpy as np
 
 from acts.examples import (
@@ -36,6 +37,7 @@ from alignmentExampleUtils import (
     getTelescopeDetector,
     addMisalignmentDeco,
     addTrackingSequence,
+    addAlignmentCorrections,
 )
 
 
@@ -181,18 +183,84 @@ def drawResult(
     )
 
 
-def main():
-
-    # Top level settings
-    nLayers = 10
-    fixLayers = [0, 5, 9]
-
-    injectedMisalignments = generateRandomisedShifts(
-        layersToTouch=range(nLayers),
-        amplitudeShift=50.0e-3,
-        amplitudeRot=1.0e-4,
-        fixedLayerList=fixLayers,
+# plotting for unbiased residuals
+def drawResiduals(
+    resFileUncorrected,
+    resFileCorrected,
+    resFileIdeal,
+    nLayers=10,
+    plotDir=Path("UnbiasedResiduals"),
+    doSingleLayers=True,
+    doCombinedLayers=True,
+    extraText=None,
+):
+    os.makedirs(plotDir, exist_ok=True)
+    for layer in range(nLayers):
+        plotUnbiasedResiduals(
+            [
+                resFileUncorrected,
+                resFileCorrected,
+                resFileIdeal,
+            ],
+            [
+                {
+                    "label": "Before Alignment",
+                    "linewidth": 1.6,
+                    "color": "r",
+                    "histtype": "step",
+                },
+                {
+                    "label": "After Alignment",
+                    "linewidth": 1.6,
+                    "color": "k",
+                    "histtype": "step",
+                },
+                {
+                    "label": "Ideal Geometry",
+                    "linewidth": 1.0,
+                    "color": "0.85",
+                    "histtype": "stepfilled",
+                    "zorder": 0,
+                },
+            ],
+            layers=[layer],
+            fname=plotDir / f"layer_{layer}",
+            extraText=extraText,
+        )
+    plotUnbiasedResiduals(
+        [
+            resFileUncorrected,
+            resFileCorrected,
+            resFileIdeal,
+        ],
+        [
+            {
+                "label": "Before Alignment",
+                "linewidth": 1.6,
+                "color": "r",
+                "histtype": "step",
+            },
+            {
+                "label": "After Alignment",
+                "linewidth": 1.6,
+                "color": "k",
+                "histtype": "step",
+            },
+            {
+                "label": "Ideal Geometry",
+                "linewidth": 1.0,
+                "color": "0.85",
+                "histtype": "stepfilled",
+                "zorder": 0,
+            },
+        ],
+        layers=range(nLayers),
+        fname=plotDir / f"allLayers",
+        extraText=extraText,
     )
+
+
+def main():
 
     logger = acts.getDefaultLogger("MillePedeResultReader", acts.logging.INFO)
 
@@ -210,9 +278,44 @@ def main():
         "--events", "-n", help="Number of events", type=int, default=2000
     )
     parser.add_argument("--skip", "-s", help="Number of events", type=int, default=0)
-
+    parser.add_argument(
+        "--nLayers", "-l", type=int, default=10, help="Number of tracker layers"
+    )
+    parser.add_argument(
+        "--fixLayers",
+        "-f",
+        type=int,
+        default=[0, 5, 9],
+        nargs="+",
+        help="Tracker layers to fix (at least 3 for stable fit!)",
+    )
+    parser.add_argument(
+        "--sigmaTranslation",
+        "-t",
+        type=float,
+        default=50.0e-3,
+        help="Sigma of the random module translations per d.o.f",
+    )
+    parser.add_argument(
+        "--sigmaRotation",
+        "-r",
+        type=float,
+        default=5.0e-4,
+        help="Sigma of the random module rotations per d.o.f",
+    )
+    parser.add_argument("--nthreads", default=8, help="Number of threads")
     args = parser.parse_args()
 
+    # Generate random alignment offsets from the passed
+    # parameters
+    injectedMisalignments = generateRandomisedShifts(
+        layersToTouch=range(args.nLayers),
+        amplitudeShift=args.sigmaTranslation,
+        amplitudeRot=args.sigmaRotation,
+        fixedLayerList=args.fixLayers,
+    )
+
+    # book the output dir
     outputDir = args.output
     os.makedirs(outputDir, exist_ok=True)
 
@@ -236,21 +339,24 @@ def main():
         inputFiles=[str(milleBinaryName)],
     )
 
-    # More Boilerplate code - for setting up the sequence
+    ##### First (of 3 event loops):
+    # Misaligned simulation, nominal geo in reco
+    # Will write alignment fit inputs and solve
 
     s = Sequencer(
         events=args.events,
         skip=args.skip,
-        numThreads=8,
+        numThreads=args.nthreads,
+        # temporarily disabled due to "bug" in
+        # space point grid
         trackFpes=False,
         outputDir=str(outputDir),
     )
 
-    # Can also use zero-field - but not healthy for track covariance.
+    # instantiate detector and field
+
     field = acts.ConstantBField(acts.Vector3(0, 0, 2 * acts.UnitConstants.T))
-
-    detector = getTelescopeDetector(nLayers=nLayers)
-
+    detector = getTelescopeDetector(nLayers=args.nLayers)
     trackingGeometry = detector.trackingGeometry()
 
     # Add a context with the alignment shift - sim and digi will "see" the
@@ -259,9 +365,10 @@ def main():
 
     # Add single particle generation, FATRAS, and reco
     # via CKF
-    addTrackingSequence(s, field, detector)
+    addTrackingSequence(s, field, detector, outputDirPerf=outputDir)
 
-    fixedModuleIds = makeFixedModules(fixLayers)
+    # Build a list of geoID for the user-fixed layers
+    fixedModuleIds = makeFixedModules(args.fixLayers)
 
     # Add our alignment sandbox (Mille writer,
     # ACTS-internal alignment
@@ -291,6 +398,7 @@ def main():
         steerCfg=steerCfg,
     )
 
+    # run first event loop
     s.run()
 
     # read the results - all solvers follow the Millepede convention,
@@ -303,18 +411,129 @@ def main():
     for injection in injectedMisalignments:
         injection.addToInjectionMap(injectionForPlots)
 
-    # visualise the outcome!
+    # visualise the fit outcome!
     drawResult(
         res_actsInternal,
         res_actsViaMille,
         res_MillepedeII,
         injectionForPlots,
-        fixLayers,
-        xLim=(-200, 200),
+        args.fixLayers,
+        xLim=(-3 * args.sigmaTranslation * 1.0e3, 3 * args.sigmaTranslation * 1.0e3),
         extraText=[
             f"ACTS Telescope detector,  {args.events} tracks",
             "Alignment with three fixed layers",
         ],
+        fname=outputDir / "AlignmentResult",
+    )
+
+    ##### Second (of 3 event loops):
+    # Misaligned simulation, alignment corrections in reco
+    # Will write alignment fit inputs and solve again,
+    # targeting a zero-correction.
+
+    s2 = Sequencer(
+        events=args.events,
+        skip=args.skip,
+        numThreads=args.nthreads,
+        trackFpes=False,
+        outputDir=str(outputDir / "postFit"),
+    )
+    # Add a context with the alignment shift - sim and digi will "see" the
+    # distorted detector, reconstruction will not
+    addMisalignmentDeco(detector, trackingGeometry, injectedMisalignments, s2)
+
+    # Add a reco context with the corrections from the first fit.
+    # This will correct the reconstruction for the fitted distortions.
+    # The "-1" is to account for Millepede's sign convention.
+    addAlignmentCorrections(
+        s2,
+        detector,
+        trackingGeometry,
+        res_MillepedeII,
+        args.nLayers,
+        args.fixLayers,
+        -1.0,
+    )
+
+    # Add single particle generation, FATRAS,
+    # and reco via CKF
+    addTrackingSequence(s2, field, detector, outputDirPerf=outputDir / "postFit")
+
+    # Add our alignment sandbox (Mille writer,
+    # ACTS-internal alignment
+    addAlignmentSandbox(
+        s2,
+        trackingGeometry,
+        field,
+        fixedModuleIds,
+        milleOutput=str(milleBinaryName),
+        outFileInternalSolving=str(actsInternalSolution),
+    )
+
+    # Read back Mille and solve in ACTS
+    addSolverFromMille(
+        s2,
+        trackingGeometry,
+        field,
+        fixedModuleIds,
+        milleInput=str(milleBinaryName),
+        outFile=str(actsViaMilleSolution),
+    )
+
+    # and solve within Millepede
+    addMillePedeSolver(
+        s2,
+        solverCfg=solverCfg,
+        steerCfg=steerCfg,
+    )
+    s2.run()
+
+    res_actsInternal_post = readMillePedeResult(str(actsInternalSolution), logger)
+    res_actsViaMille_post = readMillePedeResult(str(actsViaMilleSolution), logger)
+    res_MillepedeII_post = readMillePedeResult(str(millePedeSolution), logger)
+
+    # visualise the outcome - should now be close to zero
+    drawResult(
+        res_actsInternal_post,
+        res_actsViaMille_post,
+        res_MillepedeII_post,
+        injectionForPlots,
+        args.fixLayers,
+        xLim=(-3 * args.sigmaTranslation * 1.0e3, 3 * args.sigmaTranslation * 1.0e3),
+        extraText=[
+            f"ACTS Telescope detector,  {args.events} tracks",
+            "Alignment with three fixed layers",
+            "After alignment corrections",
+        ],
+        fname=outputDir / "AlignmentResults_PostFit",
+    )
+
+    ##### Final (of 3 event loops):
+    # Ideal geometry in both sim and reco
+    # Used to obtain "best-case" residuals.
+
+    s3 = Sequencer(
+        events=args.events,
+        skip=args.skip,
+        numThreads=args.nthreads,
+        trackFpes=False,
+        outputDir=str(outputDir),
+    )
+
+    addTrackingSequence(s3, field, detector, outputDirPerf=outputDir / "Ideal")
+    s3.run()
+
+    # Collect the results from all three loops and compare
+    # tracking performance
+    drawResiduals(
+        outputDir / "trackstates_ckf.root",
+        outputDir / "postFit" / "trackstates_ckf.root",
+        outputDir / "Ideal" / "trackstates_ckf.root",
+        args.nLayers,
+        outputDir / "UnbiasedResiduals",
+        True,
+        True,
+        extraText=["ACTS Telescope Detector", f"{args.events} Tracks"],
     )
 
 
