@@ -38,7 +38,7 @@ namespace {
 
 /// Builds a small TGeo world (in cm) with a support tube, an endplate disc,
 /// a box, an assembly of two support rings, an assembly with a tube off the
-/// z axis and an assembly with a slightly tilted disc.
+/// z axis and two assemblies with a slightly tilted disc or tube.
 void buildPassiveGeometry() {
   new TGeoManager("passive", "passive elements");
   auto* mat = new TGeoMaterial("Al", 26.98, 13, 2.7);
@@ -74,15 +74,25 @@ void buildPassiveGeometry() {
   offAxis->AddNode(pipe, 1, new TGeoTranslation(10., 0., 0.));
   top->AddNode(offAxis, 1, new TGeoTranslation(0., 0., 300.));
 
-  // Assembly with a flat, wide disc tilted by 0.001 degree: its faces move
-  // by only 1e-5 mm, but its rim by 7e-3 mm.
+  // Assemblies with a slightly tilted daughter. A flat, wide disc tilted by
+  // 0.001 degree: its faces move by only 2e-5 mm, but its rim by 7e-3 mm. A
+  // long, thin tube tilted by 0.0005 degree: its rim moves by only 9e-5 mm,
+  // but its ends by 4e-3 mm.
   TGeoVolume* tiltedDisc =
       gGeoManager->MakeTube("TiltedDisc", med, 10., 40.5, 0.1);
-  auto* tilt = new TGeoRotation("Tilt");
-  tilt->RotateX(0.001);
-  auto* tilted = new TGeoVolumeAssembly("Tilted");
-  tilted->AddNode(tiltedDisc, 1, new TGeoCombiTrans(0., 0., 0., tilt));
-  top->AddNode(tilted, 1, new TGeoTranslation(0., 0., -400.));
+  auto* discTilt = new TGeoRotation("DiscTilt");
+  discTilt->RotateX(0.001);
+  auto* flatTilted = new TGeoVolumeAssembly("FlatTilted");
+  flatTilted->AddNode(tiltedDisc, 1, new TGeoCombiTrans(0., 0., 0., discTilt));
+  top->AddNode(flatTilted, 1, new TGeoTranslation(0., 0., -400.));
+
+  TGeoVolume* tiltedTube =
+      gGeoManager->MakeTube("TiltedTube", med, 0.9, 1., 50.);
+  auto* tubeTilt = new TGeoRotation("TubeTilt");
+  tubeTilt->RotateX(0.0005);
+  auto* longTilted = new TGeoVolumeAssembly("LongTilted");
+  longTilted->AddNode(tiltedTube, 1, new TGeoCombiTrans(0., 0., 0., tubeTilt));
+  top->AddNode(longTilted, 1, new TGeoTranslation(0., 0., -600.));
 
   gGeoManager->CloseGeometry();
 }
@@ -162,11 +172,15 @@ BOOST_AUTO_TEST_CASE(TGeoBlueprintBuilderPassiveElement) {
   BOOST_CHECK_THROW(builder.makePassiveElement(*offAxisElement),
                     std::runtime_error);
 
-  // So is an assembly with a slightly tilted daughter.
-  auto tiltedElement = builder.findDetElementByName("Tilted");
-  BOOST_REQUIRE(tiltedElement.has_value());
-  BOOST_CHECK_THROW(builder.makePassiveElement(*tiltedElement),
-                    std::runtime_error);
+  // So are assemblies with a slightly tilted daughter.
+  for (const char* name : {"FlatTilted", "LongTilted"}) {
+    BOOST_TEST_CONTEXT(name) {
+      auto tiltedElement = builder.findDetElementByName(name);
+      BOOST_REQUIRE(tiltedElement.has_value());
+      BOOST_CHECK_THROW(builder.makePassiveElement(*tiltedElement),
+                        std::runtime_error);
+    }
+  }
 
   // The enclosing cylinder is only defined for assemblies.
   BOOST_CHECK_THROW(TGeoSurfaceConverter::enclosingCylinderVolume(
