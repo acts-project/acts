@@ -32,6 +32,7 @@
 #include "Acts/Utilities/TypeList.hpp"
 #include "ActsPodioEdm/Surface.h"
 
+#include <cstddef>
 #include <limits>
 #include <memory>
 
@@ -178,11 +179,11 @@ std::shared_ptr<const Surface> convertSurfaceFromPodio(
           pBounds = createBounds<RectangleBounds>(surface);
           break;
         case B::eConvexPolygon:
-          template_switch_lambda<6, 32>(surface.boundValuesSize, [&](auto N) {
-            constexpr std::size_t nValues = decltype(N)::value;
-            constexpr std::size_t nVertices = nValues / 2;
-            pBounds = createBounds<ConvexPolygonBounds<nVertices>>(surface);
-          });
+          template_switch_lambda<6, 32>(
+              surface.boundValuesSize, [&]<std::size_t nValues>() {
+                constexpr std::size_t nVertices = nValues / 2;
+                pBounds = createBounds<ConvexPolygonBounds<nVertices>>(surface);
+              });
           // @TODO: Maybe handle dynamic convex polygons?
           break;
       }

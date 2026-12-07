@@ -185,8 +185,7 @@ BOOST_AUTO_TEST_CASE(iterative_finder_test) {
 
     // Vertex Finder
 
-    IterativeVertexFinder::Config cfg(std::move(bFitter), std::move(sFinder),
-                                      ipEstimator);
+    IterativeVertexFinder::Config cfg(std::move(bFitter), sFinder, ipEstimator);
     cfg.field = bField;
     cfg.trackLinearizer.connect<&Linearizer::linearizeTrack>(&linearizer);
 
@@ -201,7 +200,7 @@ BOOST_AUTO_TEST_CASE(iterative_finder_test) {
     // A track linearizer is required.
     auto makeInvalidConfig = [&]() {
       IterativeVertexFinder::Config result(
-          std::make_shared<BilloirFitter>(vertexFitterCfg), cfg.seedFinder,
+          std::make_shared<BilloirFitter>(vertexFitterCfg), sFinder,
           ipEstimator);
       result.field = bField;
       result.extractParameters = cfg.extractParameters;
