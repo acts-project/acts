@@ -169,7 +169,7 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
   const float sinPhiEnd = sinPhiStart + state.transverse[2] * dSinPhidQOverPt;
   if (!(std::abs(sinPhiEnd) < 1)) {
     if constexpr (doProfile) {
-      *failure = {detail::GbtsFilterCut::TurnedPastHeadFrame,
+      *failure = {detail::GbtsCut::Filter::TurnedPastHeadFrame,
                   std::abs(sinPhiEnd), 1.f};
     }
     return false;
@@ -264,10 +264,10 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
         chi2Z <= m_cfg.maxDChi2Longitudinal)) {
     if constexpr (doProfile) {
       if (!(chi2Y <= m_cfg.maxDChi2Transverse)) {
-        *failure = {detail::GbtsFilterCut::Chi2Transverse, chi2Y,
+        *failure = {detail::GbtsCut::Filter::Chi2Transverse, chi2Y,
                     m_cfg.maxDChi2Transverse};
       } else {
-        *failure = {detail::GbtsFilterCut::Chi2Longitudinal, chi2Z,
+        *failure = {detail::GbtsCut::Filter::Chi2Longitudinal, chi2Z,
                     m_cfg.maxDChi2Longitudinal};
       }
     }
@@ -295,10 +295,10 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
       std::abs(state.transverse[2]) > m_maxQOverPt) {
     if constexpr (doProfile) {
       if (std::abs(state.transverse[1]) >= 1) {
-        *failure = {detail::GbtsFilterCut::TurnedPastHeadFrame,
+        *failure = {detail::GbtsCut::Filter::TurnedPastHeadFrame,
                     std::abs(state.transverse[1]), 1.f};
       } else {
-        *failure = {detail::GbtsFilterCut::QOverPt,
+        *failure = {detail::GbtsCut::Filter::QOverPt,
                     std::abs(state.transverse[2]), m_maxQOverPt};
       }
     }
@@ -313,7 +313,7 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
   const GbtsZ0Range& z0Range = m_geometry->z0Range();
   if (z0 < z0Range.min || z0 > z0Range.max) {
     if constexpr (doProfile) {
-      *failure = {detail::GbtsFilterCut::Z0, z0,
+      *failure = {detail::GbtsCut::Filter::Z0, z0,
                   z0 < z0Range.min ? z0Range.min : z0Range.max};
     }
     return false;

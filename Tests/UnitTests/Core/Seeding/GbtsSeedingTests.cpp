@@ -40,6 +40,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -983,7 +984,7 @@ BOOST_AUTO_TEST_CASE(GraphPrunesEdgesBelowTheirBinLevel) {
 // they are, and records the edges the pruning drops and the outer nodes it
 // leaves out.
 BOOST_AUTO_TEST_CASE(ProfilerLeavesThePrunedSeedsAlone) {
-  namespace DoubletCut = Experimental::detail::GbtsDoubletCut;
+  using DoubletCut = Experimental::detail::GbtsCut::Doublet;
   std::size_t nPruned = 0;
   for (const ToyDetector& detector : {barrelDetector(), forwardDetector()}) {
     for (const auto& tracks : {makeMixedLengthTracks(),
@@ -1531,7 +1532,7 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
   // the curvature is cut on by size, and recorded so
   std::size_t nCurvature = 0;
   for (const auto& doublet : record.rejectedDoublets) {
-    if (doublet.cut == Experimental::detail::GbtsDoubletCut::Curvature) {
+    if (doublet.cut == Experimental::detail::GbtsCut::Doublet::Curvature) {
       BOOST_CHECK_GT(doublet.value, doublet.threshold);
       ++nCurvature;
     }
@@ -1546,7 +1547,7 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
   // the graph dropped it afterwards for too short a chain
   std::set<std::pair<SpacePointIndex, SpacePointIndex>> droppedEdges;
   for (const auto& doublet : record.rejectedDoublets) {
-    if (doublet.cut == Experimental::detail::GbtsDoubletCut::ShortChain) {
+    if (doublet.cut == Experimental::detail::GbtsCut::Doublet::ShortChain) {
       droppedEdges.emplace(doublet.inner, doublet.outer);
     }
   }
@@ -1585,7 +1586,7 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
   BOOST_CHECK_EQUAL(record.candidates.size(), nCandidateHeads);
   std::size_t nOutput = 0;
   std::size_t nClones = 0;
-  namespace Fate = Experimental::detail::GbtsCandidateFate;
+  using Fate = Experimental::detail::GbtsCandidateFate;
   for (const auto& candidate : record.candidates) {
     nOutput += candidate.fate == Fate::Seed ? 1 : 0;
     if (candidate.fate == Fate::Clone) {
@@ -1654,7 +1655,8 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheCutThatRejects) {
       continue;
     }
     ++nTrueTriplets;
-    BOOST_CHECK(triplet.cut == Experimental::detail::GbtsTripletCut::TauRatio);
+    BOOST_CHECK(triplet.cut ==
+                Experimental::detail::GbtsCut::Triplet::TauRatio);
     BOOST_CHECK_GT(triplet.value, triplet.threshold);
   }
   BOOST_CHECK_EQUAL(nTrueTriplets, tracks.size());
@@ -1665,7 +1667,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheCutThatRejects) {
     if (track(doublet.inner) != track(doublet.outer)) {
       continue;
     }
-    namespace DoubletCut = Experimental::detail::GbtsDoubletCut;
+    using DoubletCut = Experimental::detail::GbtsCut::Doublet;
     BOOST_CHECK(doublet.cut == DoubletCut::IsolatedOuterNode ||
                 doublet.cut == DoubletCut::ShortChain);
     if (doublet.cut == DoubletCut::IsolatedOuterNode) {
@@ -1730,8 +1732,10 @@ BOOST_AUTO_TEST_CASE(ProfilerReplacesTheRecord) {
   BOOST_TEST(sizes(record) == first, boost::test_tools::per_element());
 }
 
-// Each list holds every name of its kind once, from the first to the last.
+// Each list holds every name of its kind once, from the first to the last, and
+// the names of the cuts tell their kinds apart.
 BOOST_AUTO_TEST_CASE(ProfilerListsTheLabelNames) {
+  using Experimental::detail::GbtsCut;
   const auto check = [](const auto& names, const std::string_view first,
                         const std::string_view last) {
     BOOST_REQUIRE(!names.empty());
@@ -1740,16 +1744,32 @@ BOOST_AUTO_TEST_CASE(ProfilerListsTheLabelNames) {
     const std::set<std::string_view> unique(names.begin(), names.end());
     BOOST_CHECK_EQUAL(unique.size(), names.size());
   };
+  using Experimental::detail::GbtsCandidateFate;
+  using Experimental::detail::GbtsHeadOutcome;
+  const auto labelNames = [](const auto& labels) {
+    std::vector<std::string_view> names;
+    for (const auto& label : labels) {
+      names.push_back(label.name());
+    }
+    return names;
+  };
 
-  check(Experimental::detail::GbtsDoubletCut::all, "IsolatedOuterNode",
-        "ShortChain");
-  check(Experimental::detail::GbtsTripletCut::all, "TauRatio",
-        "ValidationHighPtTauRatio");
-  check(Experimental::detail::GbtsFilterCut::all, "TurnedPastHeadFrame",
-        "WorseScore");
-  check(Experimental::detail::GbtsHeadOutcome::all, "Candidate",
-        "NoPathSurvived");
-  check(Experimental::detail::GbtsCandidateFate::all, "Seed", "Clone");
+  check(labelNames(GbtsCut::Doublet::all), "Doublet::IsolatedOuterNode",
+        "Doublet::ShortChain");
+  check(labelNames(GbtsCut::Triplet::all), "Triplet::TauRatio",
+        "Triplet::ValidationHighPtTauRatio");
+  check(labelNames(GbtsCut::Filter::all), "Filter::TurnedPastHeadFrame",
+        "Filter::WorseScore");
+  check(labelNames(GbtsHeadOutcome::all), "Candidate", "NoPathSurvived");
+  check(labelNames(GbtsCandidateFate::all), "Seed", "Clone");
+
+  // only the listed labels can be made, so none can be misspelt
+  static_assert(!std::is_constructible_v<GbtsCut, std::string_view>);
+  static_assert(!std::is_constructible_v<GbtsHeadOutcome, std::string_view>);
+  static_assert(!std::is_constructible_v<GbtsCandidateFate, std::string_view>);
+  static_assert(!std::is_constructible_v<GbtsCut, const char*>);
+  static_assert(GbtsCut::Doublet::ShortChain != GbtsCut::Filter::ShortChain);
+  static_assert(GbtsCut{}.name().empty());
 }
 
 // At a threshold of zero the sum of ratios rejects what the separate cuts let
@@ -1771,7 +1791,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheSumRatioCut) {
 
   std::size_t nRejected = 0;
   for (const auto& triplet : record.rejectedTriplets) {
-    if (triplet.cut != Experimental::detail::GbtsTripletCut::SumRatio) {
+    if (triplet.cut != Experimental::detail::GbtsCut::Triplet::SumRatio) {
       continue;
     }
     ++nRejected;
@@ -1804,7 +1824,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheDeltaCurvatureCut) {
 
   std::size_t nRejected = 0;
   for (const auto& triplet : record.rejectedTriplets) {
-    if (triplet.cut == Experimental::detail::GbtsTripletCut::DeltaCurvature) {
+    if (triplet.cut == Experimental::detail::GbtsCut::Triplet::DeltaCurvature) {
       BOOST_CHECK_GT(triplet.value, triplet.threshold);
       ++nRejected;
     }
@@ -1838,7 +1858,8 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsThePostFitQOverPtCut) {
       1 / (1_GeV * Experimental::GbtsTrackingFilter::Config{}.minPtFraction);
   std::size_t nRejected = 0;
   for (const auto& rejection : record.filterRejections) {
-    if (rejection.cut != Experimental::detail::GbtsFilterCut::PostFitQOverPt) {
+    if (rejection.cut !=
+        Experimental::detail::GbtsCut::Filter::PostFitQOverPt) {
       continue;
     }
     ++nRejected;
@@ -1870,8 +1891,8 @@ BOOST_AUTO_TEST_CASE(ProfilerAccountsForEveryPath) {
   using Chain = std::vector<SpacePointIndex>;
   using Pair = std::pair<SpacePointIndex, SpacePointIndex>;
   using Triple = std::tuple<SpacePointIndex, SpacePointIndex, SpacePointIndex>;
-  namespace FilterCut = Experimental::detail::GbtsFilterCut;
-  namespace HeadOutcome = Experimental::detail::GbtsHeadOutcome;
+  using FilterCut = Experimental::detail::GbtsCut::Filter;
+  using HeadOutcome = Experimental::detail::GbtsHeadOutcome;
 
   std::map<std::string_view, std::size_t> nPerCut;
   std::size_t nSkipped = 0;
@@ -1925,7 +1946,7 @@ BOOST_AUTO_TEST_CASE(ProfilerAccountsForEveryPath) {
           std::set<Chain> ends;
           for (const auto& rejection : record.filterRejections) {
             BOOST_CHECK(ends.insert(rejection.spacePoints).second);
-            ++nPerCut[rejection.cut];
+            ++nPerCut[rejection.cut.name()];
             if (rejection.cut == FilterCut::ShortChain) {
               BOOST_CHECK_LT(rejection.value, rejection.threshold);
             }
@@ -1970,11 +1991,11 @@ BOOST_AUTO_TEST_CASE(ProfilerAccountsForEveryPath) {
   }
   // the cases above do skip links and reach these cuts
   BOOST_CHECK_GT(nSkipped, 0u);
-  BOOST_CHECK_GT(nPerCut[FilterCut::ShortChain], 0u);
-  BOOST_CHECK_GT(nPerCut[FilterCut::WorseScore], 0u);
-  BOOST_CHECK_GT(
-      nPerCut[FilterCut::Chi2Transverse] + nPerCut[FilterCut::Chi2Longitudinal],
-      0u);
+  BOOST_CHECK_GT(nPerCut[FilterCut::ShortChain.name()], 0u);
+  BOOST_CHECK_GT(nPerCut[FilterCut::WorseScore.name()], 0u);
+  BOOST_CHECK_GT(nPerCut[FilterCut::Chi2Transverse.name()] +
+                     nPerCut[FilterCut::Chi2Longitudinal.name()],
+                 0u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

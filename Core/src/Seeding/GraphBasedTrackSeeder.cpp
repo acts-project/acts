@@ -157,7 +157,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
   // profiling: a seed candidate and what became of it
   const auto recordCandidate =
       [&](const std::vector<SpacePointIndex>& nodes, const float quality,
-          const std::string_view fate, const std::uint32_t nShared,
+          const detail::GbtsCandidateFate fate, const std::uint32_t nShared,
           const std::int32_t sharedWith) {
         auto& candidate = profile->candidates.emplace_back();
         std::ranges::transform(nodes, std::back_inserter(candidate.spacePoints),
@@ -313,7 +313,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
       const std::int32_t sharedWith =
           owner == 0 ? -1
                      : static_cast<std::int32_t>(vArgSort[owner - 1].second);
-      namespace Fate = detail::GbtsCandidateFate;
+      using Fate = detail::GbtsCandidateFate;
       recordCandidate(seed.nodes, seed.seedQuality,
                       seed.isClone ? Fate::Clone : Fate::Seed, nShared,
                       sharedWith);
@@ -481,14 +481,14 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
         rejectEdge(complete.back(),
                    std::span(complete).first(complete.size() - 1));
       };
-  [[maybe_unused]] const auto recordHead = [&](const std::uint32_t e,
-                                               const std::string_view outcome) {
-    const GbtsEdge& edge = edgeStorage[e];
-    profile->heads.push_back({.inner = nodeStorage.spacePointIndex(edge.n1),
-                              .outer = nodeStorage.spacePointIndex(edge.n2),
-                              .outcome = outcome,
-                              .maxPathLength = edgesToRoot[e]});
-  };
+  [[maybe_unused]] const auto recordHead =
+      [&](const std::uint32_t e, const detail::GbtsHeadOutcome outcome) {
+        const GbtsEdge& edge = edgeStorage[e];
+        profile->heads.push_back({.inner = nodeStorage.spacePointIndex(edge.n1),
+                                  .outer = nodeStorage.spacePointIndex(edge.n2),
+                                  .outcome = outcome,
+                                  .maxPathLength = edgesToRoot[e]});
+      };
   // profiling: an edge without an inner neighbour heads no path of three
   // space points, so the search below leaves it out; a profiler still records
   // it, in the order of the edges
@@ -521,14 +521,14 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
       const bool longEnough = path.size() >= edgeStorage[e].minSeedLevel;
       if (!longEnough) {
         if constexpr (doProfile) {
-          failure = {detail::GbtsFilterCut::ShortChain,
+          failure = {detail::GbtsCut::Filter::ShortChain,
                      static_cast<float>(path.size()),
                      static_cast<float>(edgeStorage[e].minSeedLevel)};
           rejectComplete(path);
         }
       } else if (postFitQOverPtCut) {
         if constexpr (doProfile) {
-          failure = {detail::GbtsFilterCut::PostFitQOverPt,
+          failure = {detail::GbtsCut::Filter::PostFitQOverPt,
                      std::abs(state.transverse[2]) * m_cfg.postFitQOverPtFactor,
                      filter.m_maxQOverPt};
           rejectComplete(path);
@@ -537,7 +537,8 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
         if constexpr (doProfile) {
           // the best path so far is not the candidate after all
           if (!bestPath.empty()) {
-            failure = {detail::GbtsFilterCut::WorseScore, bestQuality, quality};
+            failure = {detail::GbtsCut::Filter::WorseScore, bestQuality,
+                       quality};
             rejectComplete(bestPath);
           }
         }
@@ -545,7 +546,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
         bestState = state;
         bestPath = path;
       } else if constexpr (doProfile) {
-        failure = {detail::GbtsFilterCut::WorseScore, quality, bestQuality};
+        failure = {detail::GbtsCut::Filter::WorseScore, quality, bestQuality};
         rejectComplete(path);
       }
     } else {
@@ -555,7 +556,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
         }
         if (path.size() + edgesToRoot[inner] < minLength) {
           if constexpr (doProfile) {
-            failure = {detail::GbtsFilterCut::ShortChain,
+            failure = {detail::GbtsCut::Filter::ShortChain,
                        static_cast<float>(path.size() + edgesToRoot[inner]),
                        static_cast<float>(minLength)};
             rejectEdge(inner, path);
@@ -575,7 +576,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
               static_cast<float>(path.size() + edgesToRoot[inner] + 1);
           if (maxScore <= bestScore) {
             if constexpr (doProfile) {
-              failure = {detail::GbtsFilterCut::WorseScore,
+              failure = {detail::GbtsCut::Filter::WorseScore,
                          -maxScore / static_cast<float>(path.size() +
                                                         edgesToRoot[inner] + 1),
                          bestQuality};

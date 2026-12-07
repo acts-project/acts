@@ -22,7 +22,6 @@
 #include <numbers>
 #include <ranges>
 #include <span>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -124,7 +123,7 @@ bool validateTriplet(const GbtsGraphBuilder::Config& cfg,
 
   if (du == 0.0) {
     if constexpr (doProfile) {
-      failure = {detail::GbtsTripletCut::ValidationDegenerate, 0.f, 0.f};
+      failure = {detail::GbtsCut::Triplet::ValidationDegenerate, 0.f, 0.f};
     }
     return false;
   }
@@ -137,7 +136,8 @@ bool validateTriplet(const GbtsGraphBuilder::Config& cfg,
 
   if (std::abs(d0) > cfg.d0Max) {
     if constexpr (doProfile) {
-      failure = {detail::GbtsTripletCut::ValidationD0, std::abs(d0), cfg.d0Max};
+      failure = {detail::GbtsCut::Triplet::ValidationD0, std::abs(d0),
+                 cfg.d0Max};
     }
     return false;
   }
@@ -151,7 +151,7 @@ bool validateTriplet(const GbtsGraphBuilder::Config& cfg,
 
     if (pT < tripletMinPt) {
       if constexpr (doProfile) {
-        failure = {detail::GbtsTripletCut::ValidationPt, pT, tripletMinPt};
+        failure = {detail::GbtsCut::Triplet::ValidationPt, pT, tripletMinPt};
       }
       return false;
     }
@@ -160,8 +160,8 @@ bool validateTriplet(const GbtsGraphBuilder::Config& cfg,
 
       if (tauRatio > 0.9f * tauRatioCut) {
         if constexpr (doProfile) {
-          failure = {detail::GbtsTripletCut::ValidationHighPtTauRatio, tauRatio,
-                     0.9f * tauRatioCut};
+          failure = {detail::GbtsCut::Triplet::ValidationHighPtTauRatio,
+                     tauRatio, 0.9f * tauRatioCut};
         }
         return false;
       }
@@ -374,11 +374,11 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
   };
 
   // profiling: a doublet or triplet some cut rejected, by the caller's indices
-  namespace DoubletCut = detail::GbtsDoubletCut;
-  namespace TripletCut = detail::GbtsTripletCut;
+  using DoubletCut = detail::GbtsCut::Doublet;
+  using TripletCut = detail::GbtsCut::Triplet;
   [[maybe_unused]] const auto rejectDoublet =
       [&](const SpacePointIndex inner, const SpacePointIndex outer,
-          const std::string_view cut, const float value = 0.f,
+          const detail::GbtsCut cut, const float value = 0.f,
           const float threshold = 0.f) {
         profile->rejectedDoublets.push_back(
             {.inner = nodeStorage.spacePointIndex(inner),
@@ -389,7 +389,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
       };
   [[maybe_unused]] const auto rejectTriplet =
       [&](const SpacePointIndex inner, const SpacePointIndex middle,
-          const SpacePointIndex outer, const std::string_view cut,
+          const SpacePointIndex outer, const detail::GbtsCut cut,
           const float value, const float threshold) {
         profile->rejectedTriplets.push_back(
             {.inner = nodeStorage.spacePointIndex(inner),

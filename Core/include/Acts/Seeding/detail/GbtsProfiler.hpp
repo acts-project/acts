@@ -17,155 +17,230 @@
 
 namespace Acts::Experimental::detail {
 
-/// Doublet cuts, applied by `GbtsGraphBuilder` to the pairs in a phi window.
-namespace GbtsDoubletCut {
-/// The outer node has no outgoing link to cut its z0 against.
-inline constexpr std::string_view IsolatedOuterNode = "IsolatedOuterNode";
-/// The outer node has no edges, or they are on chains too short for an edge
-/// to them to reach a seed: the value is the level such an edge would have,
-/// the threshold the level its bin needs.
-inline constexpr std::string_view ShortChainOuterNode = "ShortChainOuterNode";
-/// The radial separation is below `minDeltaRadius`.
-inline constexpr std::string_view MinDeltaRadius = "MinDeltaRadius";
-/// The pair's direction does not cross one of its strips.
-inline constexpr std::string_view StripCrossing = "StripCrossing";
-/// |cot(theta)| above `maxAbsTau`.
-inline constexpr std::string_view MaxAbsTau = "MaxAbsTau";
-/// Outside the inner node's cluster width tau window.
-inline constexpr std::string_view InnerTauWindow = "InnerTauWindow";
-/// Outside the outer node's cluster width tau window.
-inline constexpr std::string_view OuterTauWindow = "OuterTauWindow";
-/// z0 not in the outer node's z0 histogram.
-inline constexpr std::string_view Z0Histogram = "Z0Histogram";
-/// z0 outside the geometry's z0 window.
-inline constexpr std::string_view Z0Range = "Z0Range";
-/// z at `maxOuterRadius` outside the RoI.
-inline constexpr std::string_view ZAtOuterRadius = "ZAtOuterRadius";
-/// |curvature| above the curvature cut.
-inline constexpr std::string_view Curvature = "Curvature";
-/// No incoming edge of the outer node matched in tau.
-inline constexpr std::string_view MatchBeforeCreate = "MatchBeforeCreate";
-/// The edge storage was full.
-inline constexpr std::string_view EdgeLimit = "EdgeLimit";
-/// The edge's level, the longest chain outwards, is below the level its bin
-/// needs.
-inline constexpr std::string_view ShortChain = "ShortChain";
+/// A cut a doublet, triplet or path can fail, known by its name. Only the cuts
+/// listed in the nested types exist, so that a record cannot hold a misspelt
+/// one, and cuts of different kinds never compare equal.
+class GbtsCut {
+ public:
+  struct Doublet;
+  struct Triplet;
+  struct Filter;
 
-/// Every doublet cut.
-inline constexpr std::array all = {
-    IsolatedOuterNode, ShortChainOuterNode, MinDeltaRadius, StripCrossing,
-    MaxAbsTau,         InnerTauWindow,      OuterTauWindow, Z0Histogram,
-    Z0Range,           ZAtOuterRadius,      Curvature,      MatchBeforeCreate,
-    EdgeLimit,         ShortChain};
-}  // namespace GbtsDoubletCut
+  /// No cut, with an empty name.
+  constexpr GbtsCut() = default;
+
+  /// @return The name, with its kind, e.g. "Doublet::Curvature". It points at a
+  ///         string literal.
+  constexpr std::string_view name() const { return m_name; }
+
+  /// Cuts are equal if their names are.
+  friend constexpr bool operator==(const GbtsCut&, const GbtsCut&) = default;
+
+ private:
+  explicit constexpr GbtsCut(std::string_view name) : m_name(name) {}
+
+  std::string_view m_name;
+};
+
+/// Doublet cuts, applied by `GbtsGraphBuilder` to the pairs in a phi window.
+struct GbtsCut::Doublet {
+  /// The outer node has no outgoing link to cut its z0 against.
+  static constexpr GbtsCut IsolatedOuterNode{"Doublet::IsolatedOuterNode"};
+  /// The outer node has no edges, or they are on chains too short for an edge
+  /// to them to reach a seed: the value is the level such an edge would have,
+  /// the threshold the level its bin needs.
+  static constexpr GbtsCut ShortChainOuterNode{"Doublet::ShortChainOuterNode"};
+  /// The radial separation is below `minDeltaRadius`.
+  static constexpr GbtsCut MinDeltaRadius{"Doublet::MinDeltaRadius"};
+  /// The pair's direction does not cross one of its strips.
+  static constexpr GbtsCut StripCrossing{"Doublet::StripCrossing"};
+  /// |cot(theta)| above `maxAbsTau`.
+  static constexpr GbtsCut MaxAbsTau{"Doublet::MaxAbsTau"};
+  /// Outside the inner node's cluster width tau window.
+  static constexpr GbtsCut InnerTauWindow{"Doublet::InnerTauWindow"};
+  /// Outside the outer node's cluster width tau window.
+  static constexpr GbtsCut OuterTauWindow{"Doublet::OuterTauWindow"};
+  /// z0 not in the outer node's z0 histogram.
+  static constexpr GbtsCut Z0Histogram{"Doublet::Z0Histogram"};
+  /// z0 outside the geometry's z0 window.
+  static constexpr GbtsCut Z0Range{"Doublet::Z0Range"};
+  /// z at `maxOuterRadius` outside the RoI.
+  static constexpr GbtsCut ZAtOuterRadius{"Doublet::ZAtOuterRadius"};
+  /// |curvature| above the curvature cut.
+  static constexpr GbtsCut Curvature{"Doublet::Curvature"};
+  /// No incoming edge of the outer node matched in tau.
+  static constexpr GbtsCut MatchBeforeCreate{"Doublet::MatchBeforeCreate"};
+  /// The edge storage was full.
+  static constexpr GbtsCut EdgeLimit{"Doublet::EdgeLimit"};
+  /// The edge's level, the longest chain outwards, is below the level its bin
+  /// needs.
+  static constexpr GbtsCut ShortChain{"Doublet::ShortChain"};
+
+  /// Every doublet cut.
+  static constexpr std::array all = {
+      IsolatedOuterNode, ShortChainOuterNode, MinDeltaRadius, StripCrossing,
+      MaxAbsTau,         InnerTauWindow,      OuterTauWindow, Z0Histogram,
+      Z0Range,           ZAtOuterRadius,      Curvature,      MatchBeforeCreate,
+      EdgeLimit,         ShortChain};
+};
 
 /// Link cuts, applied by `GbtsGraphBuilder` to a new edge and an incoming
 /// edge of its outer node.
-namespace GbtsTripletCut {
-/// |tau ratio| above the looser of the two layer pairs' tau ratio cuts.
-inline constexpr std::string_view TauRatio = "TauRatio";
-/// |dPhi| above `cutDPhiMax`.
-inline constexpr std::string_view DeltaPhi = "DeltaPhi";
-/// |dCurvature| above `cutDCurvMax`.
-inline constexpr std::string_view DeltaCurvature = "DeltaCurvature";
-/// The tau ratio, dPhi and dCurvature, each divided by its cut, add up to
-/// more than `sumRatioCutMax`.
-inline constexpr std::string_view SumRatio = "SumRatio";
-/// The barrel triplet validation could not fit the three points.
-inline constexpr std::string_view ValidationDegenerate = "ValidationDegenerate";
-/// The barrel triplet validation found |d0| above `d0Max`.
-inline constexpr std::string_view ValidationD0 = "ValidationD0";
-/// The barrel triplet validation found pT below its minimum.
-inline constexpr std::string_view ValidationPt = "ValidationPt";
-/// The barrel triplet validation found a high pT triplet with a loose tau
-/// ratio.
-inline constexpr std::string_view ValidationHighPtTauRatio =
-    "ValidationHighPtTauRatio";
+struct GbtsCut::Triplet {
+  /// |tau ratio| above the looser of the two layer pairs' tau ratio cuts.
+  static constexpr GbtsCut TauRatio{"Triplet::TauRatio"};
+  /// |dPhi| above `cutDPhiMax`.
+  static constexpr GbtsCut DeltaPhi{"Triplet::DeltaPhi"};
+  /// |dCurvature| above `cutDCurvMax`.
+  static constexpr GbtsCut DeltaCurvature{"Triplet::DeltaCurvature"};
+  /// The tau ratio, dPhi and dCurvature, each divided by its cut, add up to
+  /// more than `sumRatioCutMax`.
+  static constexpr GbtsCut SumRatio{"Triplet::SumRatio"};
+  /// The barrel triplet validation could not fit the three points.
+  static constexpr GbtsCut ValidationDegenerate{
+      "Triplet::ValidationDegenerate"};
+  /// The barrel triplet validation found |d0| above `d0Max`.
+  static constexpr GbtsCut ValidationD0{"Triplet::ValidationD0"};
+  /// The barrel triplet validation found pT below its minimum.
+  static constexpr GbtsCut ValidationPt{"Triplet::ValidationPt"};
+  /// The barrel triplet validation found a high pT triplet with a loose tau
+  /// ratio.
+  static constexpr GbtsCut ValidationHighPtTauRatio{
+      "Triplet::ValidationHighPtTauRatio"};
 
-/// Every triplet cut.
-inline constexpr std::array all = {TauRatio,
-                                   DeltaPhi,
-                                   DeltaCurvature,
-                                   SumRatio,
-                                   ValidationDegenerate,
-                                   ValidationD0,
-                                   ValidationPt,
-                                   ValidationHighPtTauRatio};
-}  // namespace GbtsTripletCut
+  /// Every triplet cut.
+  static constexpr std::array all = {TauRatio,
+                                     DeltaPhi,
+                                     DeltaCurvature,
+                                     SumRatio,
+                                     ValidationDegenerate,
+                                     ValidationD0,
+                                     ValidationPt,
+                                     ValidationHighPtTauRatio};
+};
 
 /// What ends a path: the tracking filter's cuts, applied while it is extended
 /// by one edge, the cuts on the complete path, and the path search's own.
-namespace GbtsFilterCut {
-/// The track turns 90 degrees or more away from the head edge, in the
-/// prediction or in the updated state.
-inline constexpr std::string_view TurnedPastHeadFrame = "TurnedPastHeadFrame";
-/// chi2 in the transverse plane above `maxDChi2Transverse`.
-inline constexpr std::string_view Chi2Transverse = "Chi2Transverse";
-/// chi2 along the layer above `maxDChi2Longitudinal`.
-inline constexpr std::string_view Chi2Longitudinal = "Chi2Longitudinal";
-/// |q/pT| of the updated state above the filter's largest |q/pT|, from
-/// `minPt` and `minPtFraction`.
-inline constexpr std::string_view QOverPt = "QOverPt";
-/// z0 of the updated state outside the geometry's z0 window.
-inline constexpr std::string_view Z0 = "Z0";
-/// |q/pT| of a complete chain times `postFitQOverPtFactor` above the
-/// filter's largest |q/pT|.
-inline constexpr std::string_view PostFitQOverPt = "PostFitQOverPt";
-/// The path is complete below the `minSeedLevel` of its innermost connection,
-/// or no way on from the edge can reach the smallest `minSeedLevel` of the
-/// connections: the value is the edges it has or could have, the threshold
-/// the level needed.
-inline constexpr std::string_view ShortChain = "ShortChain";
-/// Another path from the same head has a better score per space point: the
-/// value is the quality of the complete path, or the best one an incomplete
-/// path could still reach, the threshold that of the path preferred to it.
-/// Lower is better, as for a candidate's quality.
-inline constexpr std::string_view WorseScore = "WorseScore";
+struct GbtsCut::Filter {
+  /// The track turns 90 degrees or more away from the head edge, in the
+  /// prediction or in the updated state.
+  static constexpr GbtsCut TurnedPastHeadFrame{"Filter::TurnedPastHeadFrame"};
+  /// chi2 in the transverse plane above `maxDChi2Transverse`.
+  static constexpr GbtsCut Chi2Transverse{"Filter::Chi2Transverse"};
+  /// chi2 along the layer above `maxDChi2Longitudinal`.
+  static constexpr GbtsCut Chi2Longitudinal{"Filter::Chi2Longitudinal"};
+  /// |q/pT| of the updated state above the filter's largest |q/pT|, from
+  /// `minPt` and `minPtFraction`.
+  static constexpr GbtsCut QOverPt{"Filter::QOverPt"};
+  /// z0 of the updated state outside the geometry's z0 window.
+  static constexpr GbtsCut Z0{"Filter::Z0"};
+  /// |q/pT| of a complete chain times `postFitQOverPtFactor` above the
+  /// filter's largest |q/pT|.
+  static constexpr GbtsCut PostFitQOverPt{"Filter::PostFitQOverPt"};
+  /// The path is complete below the `minSeedLevel` of its innermost connection,
+  /// or no way on from the edge can reach the smallest `minSeedLevel` of the
+  /// connections: the value is the edges it has or could have, the threshold
+  /// the level needed.
+  static constexpr GbtsCut ShortChain{"Filter::ShortChain"};
+  /// Another path from the same head has a better score per space point: the
+  /// value is the quality of the complete path, or the best one an incomplete
+  /// path could still reach, the threshold that of the path preferred to it.
+  /// Lower is better, as for a candidate's quality.
+  static constexpr GbtsCut WorseScore{"Filter::WorseScore"};
 
-/// Every tracking filter cut.
-inline constexpr std::array all = {
-    TurnedPastHeadFrame, Chi2Transverse, Chi2Longitudinal, QOverPt, Z0,
-    PostFitQOverPt,      ShortChain,     WorseScore};
-}  // namespace GbtsFilterCut
+  /// Every tracking filter cut.
+  static constexpr std::array all = {
+      TurnedPastHeadFrame, Chi2Transverse, Chi2Longitudinal, QOverPt, Z0,
+      PostFitQOverPt,      ShortChain,     WorseScore};
+};
 
-/// What became of an edge as the head of a path.
-namespace GbtsHeadOutcome {
-/// Its best path is a seed candidate.
-inline constexpr std::string_view Candidate = "Candidate";
-/// It lies in a chain longer than `maxChainLength`.
-inline constexpr std::string_view ChainTooLong = "ChainTooLong";
-/// The longest path from it is shorter than the smallest `minSeedLevel` of
-/// the connections, or it has no inner neighbour, so no path from it reaches
-/// three space points.
-inline constexpr std::string_view ChainTooShort = "ChainTooShort";
-/// The tracking filter rejected the edge itself.
-inline constexpr std::string_view FilterRejected = "FilterRejected";
-/// No path from it was accepted: the tracking filter cut it short, it ended
-/// below the `minSeedLevel` of its innermost connection, or the post-fit
-/// curvature cut rejected it.
-inline constexpr std::string_view NoPathSurvived = "NoPathSurvived";
+/// What became of an edge as the head of a path, known by its name. Only the
+/// outcomes listed here exist, so that a record cannot hold a misspelt one.
+class GbtsHeadOutcome {
+ public:
+  /// Its best path is a seed candidate.
+  static const GbtsHeadOutcome Candidate;
+  /// It lies in a chain longer than `maxChainLength`.
+  static const GbtsHeadOutcome ChainTooLong;
+  /// The longest path from it is shorter than the smallest `minSeedLevel` of
+  /// the connections, or it has no inner neighbour, so no path from it reaches
+  /// three space points.
+  static const GbtsHeadOutcome ChainTooShort;
+  /// The tracking filter rejected the edge itself.
+  static const GbtsHeadOutcome FilterRejected;
+  /// No path from it was accepted: the tracking filter cut it short, it ended
+  /// below the `minSeedLevel` of its innermost connection, or the post-fit
+  /// curvature cut rejected it.
+  static const GbtsHeadOutcome NoPathSurvived;
 
-/// Every path head outcome.
-inline constexpr std::array all = {Candidate, ChainTooLong, ChainTooShort,
-                                   FilterRejected, NoPathSurvived};
-}  // namespace GbtsHeadOutcome
+  /// Every path head outcome.
+  static const std::array<GbtsHeadOutcome, 5> all;
 
-/// What became of a seed candidate.
-namespace GbtsCandidateFate {
-/// Output as a seed.
-inline constexpr std::string_view Seed = "Seed";
-/// Removed as a clone of a better candidate.
-inline constexpr std::string_view Clone = "Clone";
+  /// No outcome, with an empty name.
+  constexpr GbtsHeadOutcome() = default;
 
-/// Every candidate fate.
-inline constexpr std::array all = {Seed, Clone};
-}  // namespace GbtsCandidateFate
+  /// @return The name, e.g. "Candidate". It points at a string literal.
+  constexpr std::string_view name() const { return m_name; }
+
+  /// Outcomes are equal if their names are.
+  friend constexpr bool operator==(const GbtsHeadOutcome&,
+                                   const GbtsHeadOutcome&) = default;
+
+ private:
+  explicit constexpr GbtsHeadOutcome(std::string_view name) : m_name(name) {}
+
+  std::string_view m_name;
+};
+
+inline constexpr GbtsHeadOutcome GbtsHeadOutcome::Candidate{"Candidate"};
+inline constexpr GbtsHeadOutcome GbtsHeadOutcome::ChainTooLong{"ChainTooLong"};
+inline constexpr GbtsHeadOutcome GbtsHeadOutcome::ChainTooShort{
+    "ChainTooShort"};
+inline constexpr GbtsHeadOutcome GbtsHeadOutcome::FilterRejected{
+    "FilterRejected"};
+inline constexpr GbtsHeadOutcome GbtsHeadOutcome::NoPathSurvived{
+    "NoPathSurvived"};
+inline constexpr std::array<GbtsHeadOutcome, 5> GbtsHeadOutcome::all = {
+    Candidate, ChainTooLong, ChainTooShort, FilterRejected, NoPathSurvived};
+
+/// What became of a seed candidate, known by its name. Only the fates listed
+/// here exist, so that a record cannot hold a misspelt one.
+class GbtsCandidateFate {
+ public:
+  /// Output as a seed.
+  static const GbtsCandidateFate Seed;
+  /// Removed as a clone of a better candidate.
+  static const GbtsCandidateFate Clone;
+
+  /// Every candidate fate.
+  static const std::array<GbtsCandidateFate, 2> all;
+
+  /// No fate, with an empty name.
+  constexpr GbtsCandidateFate() = default;
+
+  /// @return The name, e.g. "Seed". It points at a string literal.
+  constexpr std::string_view name() const { return m_name; }
+
+  /// Fates are equal if their names are.
+  friend constexpr bool operator==(const GbtsCandidateFate&,
+                                   const GbtsCandidateFate&) = default;
+
+ private:
+  explicit constexpr GbtsCandidateFate(std::string_view name) : m_name(name) {}
+
+  std::string_view m_name;
+};
+
+inline constexpr GbtsCandidateFate GbtsCandidateFate::Seed{"Seed"};
+inline constexpr GbtsCandidateFate GbtsCandidateFate::Clone{"Clone"};
+inline constexpr std::array<GbtsCandidateFate, 2> GbtsCandidateFate::all = {
+    Seed, Clone};
 
 /// Why a check rejected a candidate, filled in by the check for the caller
 /// to record.
 struct GbtsCutFailure {
-  /// The cut it failed, one of the names above.
-  std::string_view cut;
+  /// The cut it failed.
+  GbtsCut cut;
   /// The value cut on.
   float value{};
   /// The threshold it failed, zero for a cut without one.
@@ -187,10 +262,11 @@ struct GbtsCutFailure {
 /// caller by returning no value, which a caller using the space point container
 /// overload of `createSeeds` does not see.
 ///
-/// What a doublet, triplet or path failed, or became of it, is one of the names
-/// above, e.g. `GbtsDoubletCut::Curvature`, whose kind also lists every name in
-/// `all`. Compare against those constants rather
-/// than spelled out strings, so that a misspelt name does not compile.
+/// The cut a doublet, triplet or path failed is a `GbtsCut`, e.g.
+/// `GbtsCut::Doublet::Curvature`, whose kind also lists every cut in `all`.
+/// What became of a head or a candidate is a `GbtsHeadOutcome` or a
+/// `GbtsCandidateFate`, e.g. `GbtsHeadOutcome::Candidate`, which also list
+/// every value in `all`.
 ///
 /// One busy event gives on the order of ten million rejections, so a caller
 /// processing many events should not keep all their records.
@@ -209,8 +285,8 @@ struct GbtsProfiler {
     SpacePointIndex inner{};
     /// The outer space point.
     SpacePointIndex outer{};
-    /// The cut it failed, one of `GbtsDoubletCut`.
-    std::string_view cut;
+    /// The cut it failed, one of `GbtsCut::Doublet`.
+    GbtsCut cut;
     /// The value cut on, e.g. |curvature| for the `Curvature` cut.
     float value{};
     /// The threshold it failed, zero for a cut without one.
@@ -237,8 +313,8 @@ struct GbtsProfiler {
     SpacePointIndex middle{};
     /// The outer space point.
     SpacePointIndex outer{};
-    /// The cut it failed, one of `GbtsTripletCut`.
-    std::string_view cut;
+    /// The cut it failed, one of `GbtsCut::Triplet`.
+    GbtsCut cut;
     /// The value cut on, e.g. |tau ratio| for the `TauRatio` cut.
     float value{};
     /// The threshold it failed, zero for a cut without one.
@@ -251,8 +327,8 @@ struct GbtsProfiler {
     SpacePointIndex inner{};
     /// The outer space point of the edge.
     SpacePointIndex outer{};
-    /// What became of it, one of `GbtsHeadOutcome`.
-    std::string_view outcome;
+    /// What became of it.
+    GbtsHeadOutcome outcome;
     /// Edges on the longest path from it inwards, itself included.
     std::uint32_t maxPathLength{};
   };
@@ -270,11 +346,11 @@ struct GbtsProfiler {
     SpacePointIndex inner{};
     /// The outer space point of that edge.
     SpacePointIndex outer{};
-    /// The cut it failed, one of `GbtsFilterCut`.
-    std::string_view cut;
+    /// The cut it failed, one of `GbtsCut::Filter`.
+    GbtsCut cut;
     /// Edges on the path before the failed one.
     std::uint32_t pathLength{};
-    /// The value cut on, see `GbtsFilterCut`.
+    /// The value cut on, see `GbtsCut::Filter`.
     float value{};
     /// The threshold it failed.
     float threshold{};
@@ -290,8 +366,8 @@ struct GbtsProfiler {
     std::vector<SpacePointIndex> spacePoints;
     /// The quality the clone removal ranks by, lower is better.
     float quality{};
-    /// What became of it, one of `GbtsCandidateFate`.
-    std::string_view fate;
+    /// What became of it.
+    GbtsCandidateFate fate;
     /// Its space points that better candidates own; it is a clone when
     /// more than `shareThreshold` of `spacePoints` are.
     std::uint32_t nShared{};
