@@ -180,7 +180,7 @@ def makeFixedModules(fixedLayers):
 # You can change the number of layers by resizing
 # the "bounds", "stereos" and "positions" arrays accordingly.
 #
-# By default, will be digitised as 25 x 100 pixel grid.
+# By default, will be digitised as 50 x 50 pixel grid.
 #
 # The "layer" field of the geo ID of this detector
 # will move in steps of 2 for each module (2,4,6,..,18 for 9 layers).
@@ -220,7 +220,7 @@ def addMisalignmentDeco(detector, trackingGeometry, misalignments, seq):
     seq.addContextDecorator(alignDeco)
 
 
-def addTrackingSequence(s, field, detector, outputDirPerf="."):
+def addTrackingSequence(s, field, detector, outputDirPerf=".", writePerf=True):
     u = acts.UnitConstants
 
     rnd = RandomNumbers(seed=42)
@@ -329,7 +329,7 @@ def addTrackingSequence(s, field, detector, outputDirPerf="."):
             stayOnSeed=True,
         ),
         outputDirRoot=outputDirPerf,
-        writePerformance=True,
-        writeTrackSummary=True,
-        writeTrackStates=True,
+        writePerformance=writePerf,
+        writeTrackSummary=writePerf,
+        writeTrackStates=writePerf,
     )

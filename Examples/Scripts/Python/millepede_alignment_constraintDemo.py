@@ -44,9 +44,13 @@ from alignmentExampleUtils import (
 from telescope_alignment_visualiser import plot_all_modes
 
 from alignment_visualisation import (
-    plotAlignImpacts,
-    telescopeDofLabels,
-    plotUnbiasedResiduals,
+    AlignmentResultSeries,
+    drawAlignmentResult,
+    projectOutConstraints,
+    PerformanceScenario,
+    drawResiduals,
+    drawTrackParameterResiduals,
+    drawTrackParameterVsTruth,
 )
 
 
@@ -117,181 +121,6 @@ def readEvFile(fname):
     return evs
 
 
-# package results for visualisation purposes and call
-# the dedicated plotter
-def drawResult(
-    paramsMP2,
-    constraints,
-    truthInjected: dict,
-    fname="AlignmentResults",
-    title=None,
-    xLim=None,
-    extraText=None,
-):
-    # package our dictionary of injections to a vector
-    injectedVals = np.zeros(len(paramsMP2), dtype=float)
-    for label, value in truthInjected.items():
-        injectedVals[label - 1] = value
-
-    if len(constraints) > 0:
-        # translate the injected result
-        # into the sub-space permitted
-        # by the constraints
-        blindSpace = np.zeros(shape=(len(paramsMP2), len(constraints)), dtype=float)
-        # build the matrix representing the blind
-        # directions (constraints as columns)
-        for i, constraint in enumerate(constraints):
-            for label, value in constraint.labelsAndWeights:
-                blindSpace[label - 1, i] = value
-        # and then perform the projection
-        injectedVals = injectedVals - blindSpace @ np.linalg.solve(
-            blindSpace.T @ blindSpace, blindSpace.T @ injectedVals
-        )
-    # read the fit results into a 3D array
-    mp2Info = np.array([[p.label, p.val, p.sigma] for p in paramsMP2], dtype=float)
-    # sort ascending by labels
-    mp2Info = mp2Info[np.argsort(mp2Info[:, 0])]
-    # and extract the columns with the labels / values / uncertainties.
-    # For each of those, make one 2D array holding (fit, injected)
-    labels = mp2Info[:, 0]
-    central = np.zeros(shape=(2, len(labels)), dtype=float)
-    sigma = np.zeros(shape=(2, len(labels)), dtype=float)
-
-    # column 0 = fit result
-    central[0] = mp2Info[:, 1] * -1  # sign convention different between MP2 and ACTS
-
-    # fill column 1 with the injection
-    if truthInjected is not None:
-        central[1, :] = injectedVals
-
-    # also update uncertainties, if we have any. Only for fit result
-    sigmaToUpdate = np.where(np.isfinite(mp2Info[:, 2])) and np.where(mp2Info[:, 2] > 0)
-    sigma[0, sigmaToUpdate] = mp2Info[sigmaToUpdate, 2]
-
-    # lazily hardcode an "okay-looking" format
-    formatDict = [
-        {
-            "label": "Millepede-II",
-            "fmt": "o",
-            "color": "black",
-            "markersize": 5,
-        },
-        {
-            "label": "Injected" + (", Projected" if len(constraints) > 0 else ""),
-            "marker": "s",
-            "markeredgecolor": "#f31d1d",
-            "markerfacecolor": "none",
-            "linestyle": "none",
-            "markersize": 11,
-            "markeredgewidth": 1.6,
-        },
-    ]
-    alphaNumLabels = telescopeDofLabels(labels, [])
-    # and hand over to the plotter
-    plotAlignImpacts(
-        alphaNumLabels,
-        central,
-        sigma,
-        formatDict,
-        fname=fname,
-        title=title,
-        xLim=xLim,
-        extraText=extraText,
-    )
-
-
-# plotting for unbiased residuals
-def drawResiduals(
-    resFileUncorrected,
-    resFileIdeal,
-    resFileConstrained,
-    resFileSoftMode,
-    nLayers=10,
-    plotDir=Path("UnbiasedResiduals"),
-    doSingleLayers=True,
-    doCombinedLayers=True,
-    extraText=None,
-):
-    os.makedirs(plotDir, exist_ok=True)
-    for layer in range(nLayers):
-        plotUnbiasedResiduals(
-            [
-                resFileUncorrected,
-                resFileConstrained,
-                resFileSoftMode,
-                resFileIdeal,
-            ],
-            [
-                {
-                    "label": "No Alignment",
-                    "linewidth": 1.6,
-                    "color": "r",
-                    "histtype": "step",
-                },
-                {
-                    "label": "Alignment - Constraints",
-                    "linewidth": 1.6,
-                    "color": "k",
-                    "histtype": "step",
-                },
-                {
-                    "label": "Alignment - SoftMode",
-                    "linewidth": 1.6,
-                    "color": "b",
-                    "histtype": "step",
-                },
-                {
-                    "label": "Ideal Geometry",
-                    "linewidth": 1.0,
-                    "color": "0.85",
-                    "histtype": "stepfilled",
-                    "zorder": 0,
-                },
-            ],
-            layers=[layer],
-            fname=plotDir / f"layer_{layer}",
-            extraText=extraText,
-        )
-    plotUnbiasedResiduals(
-        [
-            resFileUncorrected,
-            resFileConstrained,
-            resFileSoftMode,
-            resFileIdeal,
-        ],
-        [
-            {
-                "label": "No Alignment",
-                "linewidth": 1.6,
-                "color": "r",
-                "histtype": "step",
-            },
-            {
-                "label": "Alignment - Constraints",
-                "linewidth": 1.6,
-                "color": "k",
-                "histtype": "step",
-            },
-            {
-                "label": "Alignment - SoftMode",
-                "linewidth": 1.6,
-                "color": "b",
-                "histtype": "step",
-            },
-            {
-                "label": "Ideal Geometry",
-                "linewidth": 1.0,
-                "color": "0.85",
-                "histtype": "stepfilled",
-                "zorder": 0,
-            },
-        ],
-        layers=range(nLayers),
-        fname=plotDir / f"allLayers",
-        extraText=extraText,
-    )
-
-
 def main():
 
     logger = acts.getDefaultLogger(
@@ -328,9 +157,23 @@ def main():
         default=5.0e-4,
         help="Sigma of the random module rotations per d.o.f",
     )
+    parser.add_argument(
+        "--validPlots",
+        "-v",
+        nargs="+",
+        choices=["corrs", "res", "pars", "diffpars", "modes"],
+        default=["corrs", "res", "pars", "diffpars", "modes"],
+        help="Validation plots to produce. corrs: Alignment corrections. res: Unbiased hit residuals. pars: Track parameter validation. diffpars: Differential track parameter validation. modes: Weak mode visualisation.",
+    )
+
     parser.add_argument("--nthreads", default=8, help="Number of threads")
 
     args = parser.parse_args()
+    needResiduals = (
+        "pars" in args.validPlots
+        or "diffpars" in args.validPlots
+        or "res" in args.validPlots
+    )
 
     # generate misalignment map
     injectedMisalignments = generateRandomisedShifts(
@@ -372,7 +215,9 @@ def main():
 
     # Add single particle generation, FATRAS, and reco
     # via CKF
-    addTrackingSequence(s, field, detector, outputDirPerf=outputDir)
+    addTrackingSequence(
+        s, field, detector, outputDirPerf=outputDir, writePerf=needResiduals
+    )
 
     # And add our alignment sandbox
     addAlignmentSandbox(
@@ -458,8 +303,9 @@ def main():
         thing.prune(0.03).print()
 
     # and also make plots of the least constrained eigenmodes
-    plot_all_modes(theFilteredEv, args.nLayers)
-    print("Please see also 'alignment_mode_XYZ.png' in your working dir")
+    if "modes" in args.validPlots:
+        plot_all_modes(theFilteredEv, args.nLayers)
+        print("Please see also 'alignment_mode_XYZ.png' in your working dir")
 
     # Here, we would usually analyse the result and try to understand the Eigenmodes.
     # In this example, we pretend to have already done this.
@@ -568,35 +414,61 @@ def main():
     for injection in injectedMisalignments:
         injection.addToInjectionMap(injectionForPlots)
 
-    # visualise the outcome!
-    drawResult(
-        res_MPII_constraints,
-        constraints + constraintsStep1,
-        injectionForPlots,
-        xLim=(
-            -3.0 * args.sigmaTranslation * 1.0e3,
-            3.0 * args.sigmaTranslation * 1.0e3,
-        ),
-        fname=outputDir / "AlignmentWithConstraints",
-        extraText=[
-            f"ACTS Telescope detector, {args.events} tracks",
-            "Alignment with equality constraints",
-        ],
-    )
-    drawResult(
-        res_MPII_softMode,
-        constraintsStep1,
-        injectionForPlots,
-        xLim=(
-            -3.0 * args.sigmaTranslation * 1.0e3,
-            3.0 * args.sigmaTranslation * 1.0e3,
-        ),
-        fname=outputDir / "AlignmentWithSoftMode",
-        extraText=[
-            f"ACTS Telescope detector, {args.events} tracks",
-            "Alignment with soft mode cut",
-        ],
-    )
+    # formats for the alignment result plots
+    fmtMP2 = {"fmt": "o", "color": "black", "markersize": 5}
+    fmtInjected = {
+        "marker": "s",
+        "markeredgecolor": "#f31d1d",
+        "markerfacecolor": "none",
+        "linestyle": "none",
+        "markersize": 11,
+        "markeredgewidth": 1.6,
+    }
+
+    # Package a Millepede-II result with the injection for plotting.
+    # The fit can not see the directions blinded by the constraints,
+    # so we compare to the injection projected into the permitted sub-space.
+    def alignmentSeries(resMillepedeII, usedConstraints):
+        return [
+            # Millepede-II uses the opposite sign convention
+            AlignmentResultSeries.fromMillepede(
+                "Millepede-II", resMillepedeII, fmtMP2, sign=-1.0
+            ),
+            AlignmentResultSeries(
+                "Injected" + (", Projected" if len(usedConstraints) > 0 else ""),
+                projectOutConstraints(injectionForPlots, usedConstraints),
+                fmt=fmtInjected,
+            ),
+        ]
+
+    if "corrs" in args.validPlots:
+        # visualise the outcome!
+        drawAlignmentResult(
+            alignmentSeries(res_MPII_constraints, constraints + constraintsStep1),
+            xLim=(
+                -3.0 * args.sigmaTranslation * 1.0e3,
+                3.0 * args.sigmaTranslation * 1.0e3,
+            ),
+            fname=outputDir / "AlignmentWithConstraints",
+            extraText=[
+                f"ACTS Telescope detector, {args.events} tracks",
+                "Alignment with equality constraints",
+            ],
+        )
+        drawAlignmentResult(
+            alignmentSeries(res_MPII_softMode, constraintsStep1),
+            xLim=(
+                -3.0 * args.sigmaTranslation * 1.0e3,
+                3.0 * args.sigmaTranslation * 1.0e3,
+            ),
+            fname=outputDir / "AlignmentWithSoftMode",
+            extraText=[
+                f"ACTS Telescope detector, {args.events} tracks",
+                "Alignment with soft mode cut",
+            ],
+        )
+    if not needResiduals:
+        return
 
     ## Validation: Let's run 3 more event loops
     # - ideal geo
@@ -611,7 +483,13 @@ def main():
         outputDir=str(outputDir),
     )
 
-    addTrackingSequence(sIdeal, field, detector, outputDirPerf=outputDir / "Ideal")
+    addTrackingSequence(
+        sIdeal,
+        field,
+        detector,
+        outputDirPerf=outputDir / "Ideal",
+        writePerf=needResiduals,
+    )
     sIdeal.run()
 
     sCorrCons = Sequencer(
@@ -632,7 +510,11 @@ def main():
         -1.0,
     )
     addTrackingSequence(
-        sCorrCons, field, detector, outputDirPerf=outputDir / "CorrCons"
+        sCorrCons,
+        field,
+        detector,
+        outputDirPerf=outputDir / "CorrCons",
+        writePerf=needResiduals,
     )
     sCorrCons.run()
 
@@ -656,24 +538,63 @@ def main():
         -1.0,
     )
     addTrackingSequence(
-        sCorrSoftMode, field, detector, outputDirPerf=outputDir / "CorrSoftMode"
+        sCorrSoftMode,
+        field,
+        detector,
+        outputDirPerf=outputDir / "CorrSoftMode",
+        writePerf=needResiduals,
     )
     sCorrSoftMode.run()
 
     # now we can compare the results
-    # Collect the results from all three loops and compare
+    # Collect the results from the four loops and compare
     # tracking performance
-    drawResiduals(
-        outputDir / "trackstates_ckf.root",
-        outputDir / "Ideal" / "trackstates_ckf.root",
-        outputDir / "CorrCons" / "trackstates_ckf.root",
-        outputDir / "CorrSoftMode" / "trackstates_ckf.root",
-        args.nLayers,
-        outputDir / "UnbiasedResiduals",
-        True,
-        True,
-        extraText=["ACTS Telescope Detector", f"{args.events} Tracks"],
-    )
+    scenarios = [
+        PerformanceScenario(
+            "No Alignment",
+            outputDir,
+            {"linewidth": 1.6, "color": "r", "histtype": "step"},
+        ),
+        PerformanceScenario(
+            "Alignment - Constraints",
+            outputDir / "CorrCons",
+            {"linewidth": 1.6, "color": "k", "histtype": "step"},
+        ),
+        PerformanceScenario(
+            "Alignment - SoftMode",
+            outputDir / "CorrSoftMode",
+            {"linewidth": 1.6, "color": "b", "histtype": "step"},
+        ),
+        PerformanceScenario(
+            "Ideal Geometry",
+            outputDir / "Ideal",
+            {"linewidth": 1.0, "color": "0.85", "histtype": "stepfilled", "zorder": 0},
+        ),
+    ]
+    extraText = ["ACTS Telescope Detector", f"{args.events} Tracks"]
+
+    if "res" in args.validPlots:
+        drawResiduals(
+            scenarios,
+            args.nLayers,
+            outputDir / "UnbiasedResiduals",
+            extraText=extraText,
+        )
+    # perigee track parameters w.r.t. truth
+
+    if "pars" in args.validPlots:
+        drawTrackParameterResiduals(
+            scenarios,
+            plotDir=outputDir / "TrackParameterResiduals",
+            extraText=extraText,
+        )
+
+    if "diffpars" in args.validPlots:
+        drawTrackParameterVsTruth(
+            scenarios,
+            plotDir=outputDir / "TrackParameterVsTruth",
+            extraText=extraText,
+        )
 
 
 if __name__ == "__main__":

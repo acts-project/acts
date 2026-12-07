@@ -10,9 +10,12 @@ import acts.mille
 import acts.examples
 
 from alignment_visualisation import (
-    plotAlignImpacts,
-    telescopeDofLabels,
-    plotUnbiasedResiduals,
+    AlignmentResultSeries,
+    drawAlignmentResult,
+    PerformanceScenario,
+    drawResiduals,
+    drawTrackParameterResiduals,
+    drawTrackParameterVsTruth,
 )
 import numpy as np
 
@@ -106,160 +109,6 @@ def addSolverFromMille(
     return s
 
 
-def drawResult(
-    paramsActs,
-    paramsActsMille,
-    paramsMP2,
-    truthInjected=None,
-    fixedLayers=None,
-    fname="AlignmentResults",
-    title=None,
-    xLim=None,
-    extraText=None,
-):
-    assert len(paramsActs) == len(paramsActsMille) and len(paramsActs) == len(paramsMP2)
-
-    # sort by label index
-    actsInfo = np.array([[p.label, p.val, p.sigma] for p in paramsActs], dtype=float)
-    actsMilleInfo = np.array(
-        [[p.label, p.val, p.sigma] for p in paramsActsMille], dtype=float
-    )
-    mp2Info = np.array([[p.label, p.val, p.sigma] for p in paramsMP2], dtype=float)
-
-    actsInfo = actsInfo[np.argsort(actsInfo[:, 0])]
-    actsMilleInfo = actsMilleInfo[np.argsort(actsMilleInfo[:, 0])]
-    mp2Info = mp2Info[np.argsort(mp2Info[:, 0])]
-    labels = actsInfo[:, 0]
-    central = np.zeros(shape=(4, len(labels)), dtype=float)
-    sigma = np.zeros(shape=(4, len(labels)), dtype=float)
-    central[0] = actsInfo[:, 1]
-    central[1] = actsMilleInfo[:, 1]
-    central[3] = mp2Info[:, 1] * -1  # sign convention different
-    alphaNumLabels = telescopeDofLabels(labels, fixedLayers)
-    if truthInjected is not None:
-        for k, v in truthInjected.items():
-            central[2, np.where(labels == k)] = v
-    sigmaToUpdate = np.where(np.isfinite(actsInfo[:, 2])) and np.where(
-        actsInfo[:, 2] > 0
-    )
-    sigma[0, sigmaToUpdate] = actsInfo[sigmaToUpdate, 2]
-
-    sigmaToUpdate = np.where(np.isfinite(actsMilleInfo[:, 2])) and np.where(
-        actsMilleInfo[:, 2] > 0
-    )
-    sigma[1, sigmaToUpdate] = actsMilleInfo[sigmaToUpdate, 2]
-
-    sigmaToUpdate = np.where(np.isfinite(mp2Info[:, 2])) and np.where(mp2Info[:, 2] > 0)
-    sigma[3, sigmaToUpdate] = mp2Info[sigmaToUpdate, 2]
-
-    formatDict = [
-        {"label": "ACTS-internal", "fmt": "o", "color": "k", "markersize": 5},
-        {"label": "ACTS via Mille", "fmt": "o", "color": "blue", "markersize": 5},
-        {
-            "label": "Injected",
-            "marker": "s",
-            "markeredgecolor": "#f31d1d",
-            "markerfacecolor": "none",
-            "linestyle": "none",
-            "markersize": 11,
-            "markeredgewidth": 1.6,
-        },
-        {
-            "label": "ACTS with Millepede-II",
-            "fmt": "o",
-            "color": "red",
-            "markersize": 5,
-        },
-    ]
-    plotAlignImpacts(
-        alphaNumLabels,
-        central,
-        sigma,
-        formatDict,
-        fname,
-        title=title,
-        xLim=xLim,
-        extraText=extraText,
-    )
-
-
-# plotting for unbiased residuals
-def drawResiduals(
-    resFileUncorrected,
-    resFileCorrected,
-    resFileIdeal,
-    nLayers=10,
-    plotDir=Path("UnbiasedResiduals"),
-    doSingleLayers=True,
-    doCombinedLayers=True,
-    extraText=None,
-):
-    os.makedirs(plotDir, exist_ok=True)
-    for layer in range(nLayers):
-        plotUnbiasedResiduals(
-            [
-                resFileUncorrected,
-                resFileCorrected,
-                resFileIdeal,
-            ],
-            [
-                {
-                    "label": "Before Alignment",
-                    "linewidth": 1.6,
-                    "color": "r",
-                    "histtype": "step",
-                },
-                {
-                    "label": "After Alignment",
-                    "linewidth": 1.6,
-                    "color": "k",
-                    "histtype": "step",
-                },
-                {
-                    "label": "Ideal Geometry",
-                    "linewidth": 1.0,
-                    "color": "0.85",
-                    "histtype": "stepfilled",
-                    "zorder": 0,
-                },
-            ],
-            layers=[layer],
-            fname=plotDir / f"layer_{layer}",
-            extraText=extraText,
-        )
-    plotUnbiasedResiduals(
-        [
-            resFileUncorrected,
-            resFileCorrected,
-            resFileIdeal,
-        ],
-        [
-            {
-                "label": "Before Alignment",
-                "linewidth": 1.6,
-                "color": "r",
-                "histtype": "step",
-            },
-            {
-                "label": "After Alignment",
-                "linewidth": 1.6,
-                "color": "k",
-                "histtype": "step",
-            },
-            {
-                "label": "Ideal Geometry",
-                "linewidth": 1.0,
-                "color": "0.85",
-                "histtype": "stepfilled",
-                "zorder": 0,
-            },
-        ],
-        layers=range(nLayers),
-        fname=plotDir / f"allLayers",
-        extraText=extraText,
-    )
-
-
 def main():
 
     logger = acts.getDefaultLogger("MillePedeResultReader", acts.logging.INFO)
@@ -303,8 +152,34 @@ def main():
         default=5.0e-4,
         help="Sigma of the random module rotations per d.o.f",
     )
+    parser.add_argument(
+        "--doParResiduals",
+        default=True,
+        type=bool,
+        help="Draw 1D track parameter truth residuals",
+    )
+    parser.add_argument(
+        "--doDiffParResiduals",
+        default=False,
+        type=bool,
+        help="Draw 1D track parameter truth residuals",
+    )
     parser.add_argument("--nthreads", default=8, help="Number of threads")
+    parser.add_argument(
+        "--validPlots",
+        "-v",
+        nargs="+",
+        choices=["corrs", "res", "pars", "diffpars"],
+        default=["corrs", "res", "pars", "diffpars"],
+        help="Validation plots to produce. corrs: Alignment corrections. res: Unbiased hit residuals. pars: Track parameter validation. diffpars: Differential track parameter validation.",
+    )
     args = parser.parse_args()
+
+    needResiduals = (
+        "pars" in args.validPlots
+        or "diffpars" in args.validPlots
+        or "res" in args.validPlots
+    )
 
     # Generate random alignment offsets from the passed
     # parameters
@@ -365,7 +240,9 @@ def main():
 
     # Add single particle generation, FATRAS, and reco
     # via CKF
-    addTrackingSequence(s, field, detector, outputDirPerf=outputDir)
+    addTrackingSequence(
+        s, field, detector, outputDirPerf=outputDir, writePerf=needResiduals
+    )
 
     # Build a list of geoID for the user-fixed layers
     fixedModuleIds = makeFixedModules(args.fixLayers)
@@ -411,20 +288,50 @@ def main():
     for injection in injectedMisalignments:
         injection.addToInjectionMap(injectionForPlots)
 
+    # formats for the alignment result plots
+    fmtActs = {"fmt": "o", "color": "k", "markersize": 5}
+    fmtActsMille = {"fmt": "o", "color": "blue", "markersize": 5}
+    fmtInjected = {
+        "marker": "s",
+        "markeredgecolor": "#f31d1d",
+        "markerfacecolor": "none",
+        "linestyle": "none",
+        "markersize": 11,
+        "markeredgewidth": 1.6,
+    }
+    fmtMP2 = {"fmt": "o", "color": "red", "markersize": 5}
+
+    # package the three solver results and the injection for plotting
+    def alignmentSeries(resActsInternal, resActsViaMille, resMillepedeII):
+        return [
+            AlignmentResultSeries.fromMillepede(
+                "ACTS-internal", resActsInternal, fmtActs
+            ),
+            AlignmentResultSeries.fromMillepede(
+                "ACTS via Mille", resActsViaMille, fmtActsMille
+            ),
+            AlignmentResultSeries("Injected", injectionForPlots, fmt=fmtInjected),
+            # Millepede-II uses the opposite sign convention
+            AlignmentResultSeries.fromMillepede(
+                "ACTS with Millepede-II", resMillepedeII, fmtMP2, sign=-1.0
+            ),
+        ]
+
     # visualise the fit outcome!
-    drawResult(
-        res_actsInternal,
-        res_actsViaMille,
-        res_MillepedeII,
-        injectionForPlots,
-        args.fixLayers,
-        xLim=(-3 * args.sigmaTranslation * 1.0e3, 3 * args.sigmaTranslation * 1.0e3),
-        extraText=[
-            f"ACTS Telescope detector,  {args.events} tracks",
-            "Alignment with three fixed layers",
-        ],
-        fname=outputDir / "AlignmentResult",
-    )
+    if "corrs" in args.validPlots:
+        drawAlignmentResult(
+            alignmentSeries(res_actsInternal, res_actsViaMille, res_MillepedeII),
+            args.fixLayers,
+            xLim=(
+                -3 * args.sigmaTranslation * 1.0e3,
+                3 * args.sigmaTranslation * 1.0e3,
+            ),
+            extraText=[
+                f"ACTS Telescope detector,  {args.events} tracks",
+                "Alignment with three fixed layers",
+            ],
+            fname=outputDir / "AlignmentResult",
+        )
 
     ##### Second (of 3 event loops):
     # Misaligned simulation, alignment corrections in reco
@@ -457,7 +364,13 @@ def main():
 
     # Add single particle generation, FATRAS,
     # and reco via CKF
-    addTrackingSequence(s2, field, detector, outputDirPerf=outputDir / "postFit")
+    addTrackingSequence(
+        s2,
+        field,
+        detector,
+        outputDirPerf=outputDir / "postFit",
+        writePerf=needResiduals,
+    )
 
     # Add our alignment sandbox (Mille writer,
     # ACTS-internal alignment
@@ -493,21 +406,26 @@ def main():
     res_MillepedeII_post = readMillePedeResult(str(millePedeSolution), logger)
 
     # visualise the outcome - should now be close to zero
-    drawResult(
-        res_actsInternal_post,
-        res_actsViaMille_post,
-        res_MillepedeII_post,
-        injectionForPlots,
-        args.fixLayers,
-        xLim=(-3 * args.sigmaTranslation * 1.0e3, 3 * args.sigmaTranslation * 1.0e3),
-        extraText=[
-            f"ACTS Telescope detector,  {args.events} tracks",
-            "Alignment with three fixed layers",
-            "After alignment corrections",
-        ],
-        fname=outputDir / "AlignmentResults_PostFit",
-    )
+    if "corrs" in args.validPlots:
+        drawAlignmentResult(
+            alignmentSeries(
+                res_actsInternal_post, res_actsViaMille_post, res_MillepedeII_post
+            ),
+            args.fixLayers,
+            xLim=(
+                -3 * args.sigmaTranslation * 1.0e3,
+                3 * args.sigmaTranslation * 1.0e3,
+            ),
+            extraText=[
+                f"ACTS Telescope detector,  {args.events} tracks",
+                "Alignment with three fixed layers",
+                "After alignment corrections",
+            ],
+            fname=outputDir / "AlignmentResults_PostFit",
+        )
 
+    if not needResiduals:
+        return
     ##### Final (of 3 event loops):
     # Ideal geometry in both sim and reco
     # Used to obtain "best-case" residuals.
@@ -520,21 +438,54 @@ def main():
         outputDir=str(outputDir),
     )
 
-    addTrackingSequence(s3, field, detector, outputDirPerf=outputDir / "Ideal")
+    addTrackingSequence(
+        s3, field, detector, outputDirPerf=outputDir / "Ideal", writePerf=needResiduals
+    )
     s3.run()
 
     # Collect the results from all three loops and compare
     # tracking performance
-    drawResiduals(
-        outputDir / "trackstates_ckf.root",
-        outputDir / "postFit" / "trackstates_ckf.root",
-        outputDir / "Ideal" / "trackstates_ckf.root",
-        args.nLayers,
-        outputDir / "UnbiasedResiduals",
-        True,
-        True,
-        extraText=["ACTS Telescope Detector", f"{args.events} Tracks"],
-    )
+    scenarios = [
+        PerformanceScenario(
+            "Before Alignment",
+            outputDir,
+            {"linewidth": 1.6, "color": "r", "histtype": "step"},
+        ),
+        PerformanceScenario(
+            "After Alignment",
+            outputDir / "postFit",
+            {"linewidth": 1.6, "color": "k", "histtype": "step"},
+        ),
+        PerformanceScenario(
+            "Ideal Geometry",
+            outputDir / "Ideal",
+            {"linewidth": 1.0, "color": "0.85", "histtype": "stepfilled", "zorder": 0},
+        ),
+    ]
+    extraText = ["ACTS Telescope Detector", f"{args.events} Tracks"]
+
+    if "res" in args.validPlots:
+        drawResiduals(
+            scenarios,
+            args.nLayers,
+            outputDir / "UnbiasedResiduals",
+            extraText=extraText,
+        )
+    # perigee track parameters w.r.t. truth
+
+    if "pars" in args.validPlots:
+        drawTrackParameterResiduals(
+            scenarios,
+            plotDir=outputDir / "TrackParameterResiduals",
+            extraText=extraText,
+        )
+
+    if "diffpars" in args.validPlots:
+        drawTrackParameterVsTruth(
+            scenarios,
+            plotDir=outputDir / "TrackParameterVsTruth",
+            extraText=extraText,
+        )
 
 
 if __name__ == "__main__":
