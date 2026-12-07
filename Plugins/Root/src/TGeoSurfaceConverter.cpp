@@ -66,6 +66,12 @@ bool isFullTurn(const TGeoTubeSeg& tubeSeg) {
   return tubeSeg.GetPhi2() - tubeSeg.GetPhi1() >= 360. - 1e-9;
 }
 
+/// Whether a TGeo shape is a cut tube. Its end faces can be sloped, which is
+/// not supported.
+bool isCutTube(const TGeoShape& shape) {
+  return dynamic_cast<const TGeoCtub*>(&shape) != nullptr;
+}
+
 }  // namespace
 
 std::tuple<std::shared_ptr<const CylinderBounds>, const Transform3, double>
@@ -78,9 +84,9 @@ ActsPlugins::TGeoSurfaceConverter::cylinderComponents(
   Transform3 transform = Transform3::Identity();
   double thickness = 0.;
 
-  // Check if it's a tube (segment)
+  // Check if it's a tube (segment), but not a cut tube
   auto tube = dynamic_cast<const TGeoTube*>(&tgShape);
-  if (tube != nullptr) {
+  if (tube != nullptr && !isCutTube(tgShape)) {
     if (!boost::istarts_with(a, "XY") && !boost::istarts_with(a, "YX")) {
       throw std::invalid_argument(
           "TGeoShape -> CylinderSurface (full): can only be converted with "
@@ -242,9 +248,9 @@ ActsPlugins::TGeoSurfaceConverter::discComponents(
       }
     }
   } else {
-    // Check if it's a tube
+    // Check if it's a tube, but not a cut tube
     auto tube = dynamic_cast<const TGeoTube*>(&tgShape);
-    if (tube != nullptr) {
+    if (tube != nullptr && !isCutTube(tgShape)) {
       if (!boost::istarts_with(a, "XY") && !boost::istarts_with(a, "YX")) {
         throw std::invalid_argument(
             "TGeoShape -> DiscSurface: can only be converted with "
@@ -299,9 +305,10 @@ ActsPlugins::TGeoSurfaceConverter::lineComponents(
     const Double_t* translation, double scalor) noexcept(false) {
   auto tube = dynamic_cast<const TGeoTube*>(&tgShape);
   // A straw is a full tube; segments are not converted, unless they span a
-  // full turn
+  // full turn, nor are cut tubes
   const auto* tubeSeg = dynamic_cast<const TGeoTubeSeg*>(tube);
-  if (tube == nullptr || (tubeSeg != nullptr && !isFullTurn(*tubeSeg))) {
+  if (tube == nullptr || (tubeSeg != nullptr && !isFullTurn(*tubeSeg)) ||
+      isCutTube(tgShape)) {
     return {nullptr, Transform3::Identity(), 0.};
   }
 

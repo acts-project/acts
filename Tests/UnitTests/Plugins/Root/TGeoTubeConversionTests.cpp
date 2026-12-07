@@ -365,6 +365,28 @@ BOOST_AUTO_TEST_CASE(TGeoTubeSeg_FullTurn) {
   CHECK_CLOSE_ABS(lineBounds->get(LineBounds::eHalfLengthZ), 50., s_epsilon);
 }
 
+/// A cut tube can have sloped end faces, so it is neither a cylinder, a disc
+/// nor a straw.
+BOOST_AUTO_TEST_CASE(TGeoCtub_NotConverted) {
+  new TGeoManager("ctub", "cut tubes");
+  const double s = std::sin(10. * std::numbers::pi / 180.);
+  const double c = std::cos(10. * std::numbers::pi / 180.);
+  TGeoCtub cylinder(20., 21., 50., 0., 360., 0., -s, -c, 0., s, c);
+  TGeoCtub disc(5., 25., 1., 0., 360., 0., -s, -c, 0., s, c);
+  TGeoCtub straw(0., 0.1, 50., 0., 360., 0., -s, -c, 0., s, c);
+  const Double_t *rotation = gGeoIdentity->GetRotationMatrix();
+  const Double_t *translation = gGeoIdentity->GetTranslation();
+  BOOST_CHECK_EQUAL(std::get<0>(TGeoSurfaceConverter::cylinderComponents(
+                        cylinder, rotation, translation, "XYZ", 1.)),
+                    nullptr);
+  BOOST_CHECK_EQUAL(std::get<0>(TGeoSurfaceConverter::discComponents(
+                        disc, rotation, translation, "XYZ", 1.)),
+                    nullptr);
+  BOOST_CHECK_EQUAL(std::get<0>(TGeoSurfaceConverter::lineComponents(
+                        straw, rotation, translation, 1.)),
+                    nullptr);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 }  // namespace ActsTests
