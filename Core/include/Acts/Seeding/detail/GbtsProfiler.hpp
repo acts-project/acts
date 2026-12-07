@@ -166,6 +166,10 @@ class GbtsHeadOutcome {
   /// the connections, or it has no inner neighbour, so no path from it reaches
   /// three space points.
   static const GbtsHeadOutcome ChainTooShort;
+  /// It is further than `maxHeadsPerChain` edges from the end of its chain the
+  /// heads are counted from, so no path is searched from it. Counted from the
+  /// root, its outer space point is an outer hit, see `Candidate::nOuterHits`.
+  static const GbtsHeadOutcome BeyondMaxHeads;
   /// The tracking filter rejected the edge itself.
   static const GbtsHeadOutcome FilterRejected;
   /// No path from it was accepted: the tracking filter cut it short, it ended
@@ -174,7 +178,7 @@ class GbtsHeadOutcome {
   static const GbtsHeadOutcome NoPathSurvived;
 
   /// Every path head outcome.
-  static const std::array<GbtsHeadOutcome, 5> all;
+  static const std::array<GbtsHeadOutcome, 6> all;
 
   /// No outcome, with an empty name.
   constexpr GbtsHeadOutcome() = default;
@@ -196,12 +200,15 @@ inline constexpr GbtsHeadOutcome GbtsHeadOutcome::Candidate{"Candidate"};
 inline constexpr GbtsHeadOutcome GbtsHeadOutcome::ChainTooLong{"ChainTooLong"};
 inline constexpr GbtsHeadOutcome GbtsHeadOutcome::ChainTooShort{
     "ChainTooShort"};
+inline constexpr GbtsHeadOutcome GbtsHeadOutcome::BeyondMaxHeads{
+    "BeyondMaxHeads"};
 inline constexpr GbtsHeadOutcome GbtsHeadOutcome::FilterRejected{
     "FilterRejected"};
 inline constexpr GbtsHeadOutcome GbtsHeadOutcome::NoPathSurvived{
     "NoPathSurvived"};
-inline constexpr std::array<GbtsHeadOutcome, 5> GbtsHeadOutcome::all = {
-    Candidate, ChainTooLong, ChainTooShort, FilterRejected, NoPathSurvived};
+inline constexpr std::array<GbtsHeadOutcome, 6> GbtsHeadOutcome::all = {
+    Candidate,      ChainTooLong,   ChainTooShort,
+    BeyondMaxHeads, FilterRejected, NoPathSurvived};
 
 /// What became of a seed candidate, known by its name. Only the fates listed
 /// here exist, so that a record cannot hold a misspelt one.
@@ -368,9 +375,13 @@ struct GbtsProfiler {
     float quality{};
     /// What became of it.
     GbtsCandidateFate fate;
-    /// Its space points that better candidates own; it is a clone when
-    /// more than `shareThreshold` of `spacePoints` are.
+    /// Its space points, other than outer hits, that better candidates own.
     std::uint32_t nShared{};
+    /// Its outer hits: space points at the outer end of a `BeyondMaxHeads`
+    /// edge, which the seed from the inner hits of that edge's chain takes. The
+    /// clone removal counts each twice, so that it is a clone when `nShared +
+    /// 2 * nOuterHits` is more than `shareThreshold` of `spacePoints`.
+    std::uint32_t nOuterHits{};
     /// `hitShareThreshold`.
     float shareThreshold{};
     /// The candidate, by its index in `Record::candidates`, that owns most of

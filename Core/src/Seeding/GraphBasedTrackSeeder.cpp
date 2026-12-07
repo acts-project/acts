@@ -158,7 +158,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
   const auto recordCandidate =
       [&](const std::vector<SpacePointIndex>& nodes, const float quality,
           const detail::GbtsCandidateFate fate, const std::uint32_t nShared,
-          const std::int32_t sharedWith) {
+          const std::uint32_t nOuterHits, const std::int32_t sharedWith) {
         auto& candidate = profile->candidates.emplace_back();
         std::ranges::transform(nodes, std::back_inserter(candidate.spacePoints),
                                [&](const SpacePointIndex node) {
@@ -167,6 +167,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
         candidate.quality = quality;
         candidate.fate = fate;
         candidate.nShared = nShared;
+        candidate.nOuterHits = nOuterHits;
         candidate.shareThreshold = m_cfg.hitShareThreshold;
         candidate.sharedWith = sharedWith;
       };
@@ -239,13 +240,19 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 
   std::uint32_t trackIdx = 0;
 
-  // profiling: per candidate, the space points better ones own and the track
-  // id of the one owning most of them, zero for none
+  // profiling: per candidate, the space points better ones own, its outer
+  // hits, and the track id of the candidate owning most of the former, zero
+  // for none
+  struct Sharing {
+    std::uint32_t nShared = 0;
+    std::uint32_t nOuterHits = 0;
+    std::uint32_t owner = 0;
+  };
+  std::vector<Sharing> sharing;
   using IdCount = std::pair<std::uint32_t, std::uint32_t>;
-  std::vector<IdCount> shared;
   std::vector<IdCount> owners;
   if (profile != nullptr) {
-    shared.assign(vSeedCandidates.size(), {0, 0});
+    sharing.resize(vSeedCandidates.size());
   }
 
   for (const auto& args : vArgSort) {
@@ -254,6 +261,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     const auto nTotal = static_cast<std::uint32_t>(seed.size());
 
     std::uint32_t nOther = 0;
+    [[maybe_unused]] std::uint32_t nOuterHits = 0;
 
     trackId = trackIdx + 1;
 
@@ -272,6 +280,9 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
       // once where a better candidate took them
       if (outerHits[node] != 0) {
         nOther += 2;
+        if (profile != nullptr) {
+          ++nOuterHits;
+        }
       } else if (tid != trackId) {
         nOther++;
         if (profile != nullptr) {
@@ -294,7 +305,9 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
           nOwned = n;
         }
       }
-      shared[args.second] = {nOther, owner};
+      sharing[args.second] = {.nShared = nOther - 2 * nOuterHits,
+                              .nOuterHits = nOuterHits,
+                              .owner = owner};
     }
 
     if (nOther > m_cfg.hitShareThreshold * nTotal) {
@@ -309,14 +322,14 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     // past the position in vArgSort
     for (std::size_t k = 0; k < vSeedCandidates.size(); ++k) {
       const SeedCandidateProperties& seed = vSeedCandidates[k];
-      const auto [nShared, owner] = shared[k];
+      const auto [nShared, nOuterHits, owner] = sharing[k];
       const std::int32_t sharedWith =
           owner == 0 ? -1
                      : static_cast<std::int32_t>(vArgSort[owner - 1].second);
       using Fate = detail::GbtsCandidateFate;
       recordCandidate(seed.nodes, seed.seedQuality,
                       seed.isClone ? Fate::Clone : Fate::Seed, nShared,
-                      sharedWith);
+                      nOuterHits, sharedWith);
     }
   }
 
@@ -618,6 +631,9 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
 
     if (m_cfg.headsFromOutside) {
       if (level[head] > m_cfg.maxHeadsPerChain) {
+        if constexpr (doProfile) {
+          recordHead(head, detail::GbtsHeadOutcome::BeyondMaxHeads);
+        }
         continue;
       }
     } else if (edgesToRoot[head] - minLength >= m_cfg.maxHeadsPerChain) {
@@ -626,6 +642,9 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
       // them, and counted twice, as the chain itself would have taken its
       // neighbours.
       outerHits[headEdge.n2] = 1;
+      if constexpr (doProfile) {
+        recordHead(head, detail::GbtsHeadOutcome::BeyondMaxHeads);
+      }
       continue;
     }
 

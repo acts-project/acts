@@ -1157,6 +1157,62 @@ BOOST_AUTO_TEST_CASE(SeedsFromEitherEndOfTheChain) {
   }
 }
 
+// The heads `maxHeadsPerChain` leaves out are recorded, the seeds stay as they
+// are, and with the heads counted from the root the outer hits explain the
+// clones.
+BOOST_AUTO_TEST_CASE(ProfilerRecordsTheHeadsBeyondMaxHeads) {
+  using Fate = Experimental::detail::GbtsCandidateFate;
+  const ToyDetector detector = barrelDetector();
+  const ConnectionLevels levels{.level = kSmallestMinSeedLevel,
+                                .byInnerLayer = {}};
+  const SeederSetup setup = makeSeeder(detector, true, true, levels);
+
+  std::size_t nBeyond = 0;
+  std::size_t nOuterHits = 0;
+  for (const auto& tracks : {makeSparseTracks(), makeDenseTracks()}) {
+    const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+    for (const auto& [maxHeads, outside] :
+         {std::pair{1u, true}, std::pair{1u, false}, std::pair{2u, false}}) {
+      Experimental::GraphBasedTrackSeeder::Config config;
+      config.useClusterWidthCuts = false;
+      config.maxHeadsPerChain = maxHeads;
+      config.headsFromOutside = outside;
+      const Experimental::GraphBasedTrackSeeder seeder(
+          Experimental::GraphBasedTrackSeeder::DerivedConfig(config),
+          makeGeometry(detector, levels), getDummyLogger().clone());
+      const auto run =
+          [&](Experimental::detail::GbtsProfiler::Record* profile) {
+            SeedContainer seeds;
+            seeds.assignSpacePointContainer(spacePoints);
+            seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
+                               setup.filter, setup.options, seeds, profile);
+            return formatSeeds(seeds);
+          };
+
+      Experimental::detail::GbtsProfiler::Record record;
+      BOOST_CHECK_EQUAL(run(&record), run(nullptr));
+      BOOST_CHECK_EQUAL(record.heads.size(), record.edges.size());
+      nBeyond += static_cast<std::size_t>(std::ranges::count(
+          record.heads, Experimental::detail::GbtsHeadOutcome::BeyondMaxHeads,
+          &Experimental::detail::GbtsProfiler::Head::outcome));
+
+      for (const auto& candidate : record.candidates) {
+        if (outside) {
+          BOOST_CHECK_EQUAL(candidate.nOuterHits, 0u);
+        }
+        nOuterHits += candidate.nOuterHits;
+        const bool clone = candidate.nShared + 2 * candidate.nOuterHits >
+                           candidate.shareThreshold *
+                               static_cast<float>(candidate.spacePoints.size());
+        BOOST_CHECK_EQUAL(candidate.fate == Fate::Clone, clone);
+        BOOST_CHECK_EQUAL(candidate.nShared == 0, candidate.sharedWith < 0);
+      }
+    }
+  }
+  BOOST_CHECK_GT(nBeyond, 0u);
+  BOOST_CHECK_GT(nOuterHits, 0u);
+}
+
 // Dense tracks put several candidates per node into the sliding window.
 BOOST_AUTO_TEST_CASE(SeedsFromDenseTracks) {
   const ToyDetector detector = barrelDetector();
@@ -1600,6 +1656,7 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
   // it is a clone of among them; a kept candidate shares no more than that
   for (const auto& candidate : record.candidates) {
     const float limit = candidate.shareThreshold * candidate.spacePoints.size();
+    BOOST_CHECK_EQUAL(candidate.nOuterHits, 0u);
     if (candidate.fate == Fate::Clone) {
       BOOST_CHECK_GT(candidate.nShared, limit);
       BOOST_REQUIRE_GE(candidate.sharedWith, 0);
@@ -1979,7 +2036,8 @@ BOOST_AUTO_TEST_CASE(ProfilerAccountsForEveryPath) {
           };
           for (const auto& head : record.heads) {
             if (head.outcome != HeadOutcome::ChainTooLong &&
-                head.outcome != HeadOutcome::ChainTooShort) {
+                head.outcome != HeadOutcome::ChainTooShort &&
+                head.outcome != HeadOutcome::BeyondMaxHeads) {
               follow(follow, {head.inner, head.outer});
             }
           }
