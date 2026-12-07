@@ -185,10 +185,8 @@ std::optional<float> binPairRadLen(
 void GbtsGeometry::fillLinkFieldAndMaterial(
     const MagneticFieldProvider* field,
     const MagneticFieldContext& fieldContext,
-    const TrackingGeometry* trackingGeometry, const GeometryContext& gctx) {
-  // the navigator takes shared ownership; the caller keeps the geometry alive
-  const std::shared_ptr<const TrackingGeometry> material(
-      std::shared_ptr<const TrackingGeometry>{}, trackingGeometry);
+    const std::shared_ptr<const TrackingGeometry>& trackingGeometry,
+    const GeometryContext& gctx) {
   for (GbtsBinGroup& group : m_binGroups) {
     const GbtsLayer& inner = layerByBin(group.bin);
     const std::uint32_t innerBin = group.bin - inner.binning().firstBin;
@@ -203,7 +201,7 @@ void GbtsGeometry::fillLinkFieldAndMaterial(
       }
       if (trackingGeometry != nullptr) {
         if (const auto value = binPairRadLen(inner, innerBin, outer, outerBin,
-                                             material, gctx)) {
+                                             trackingGeometry, gctx)) {
           link.radLen = *value;
         }
       }

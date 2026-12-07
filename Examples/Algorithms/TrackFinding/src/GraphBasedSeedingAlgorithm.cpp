@@ -108,7 +108,7 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
   if (m_cfg.fillLinkFieldAndMaterial) {
     m_geometry->fillLinkFieldAndMaterial(
         m_cfg.magneticField.get(), Acts::MagneticFieldContext{},
-        m_cfg.trackingGeometry.get(),
+        m_cfg.trackingGeometry,
         Acts::GeometryContext::dangerouslyDefaultConstruct());
   }
 

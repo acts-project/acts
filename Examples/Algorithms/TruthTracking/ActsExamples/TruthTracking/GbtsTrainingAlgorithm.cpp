@@ -143,7 +143,7 @@ ProcessCode GbtsTrainingAlgorithm::finalize() {
       Acts::Experimental::GbtsZ0Range{.min = -inf, .max = inf}, logger());
   trained.fillLinkFieldAndMaterial(
       m_cfg.magneticField.get(), Acts::MagneticFieldContext{},
-      m_cfg.trackingGeometry.get(),
+      m_cfg.trackingGeometry,
       Acts::GeometryContext::dangerouslyDefaultConstruct());
   Acts::Experimental::writeGbtsConnections(
       m_cfg.outputFileDir, {.etaBinWidth = m_cfg.etaBinWidth,

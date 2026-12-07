@@ -21,6 +21,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -115,10 +116,11 @@ class GbtsGeometry final {
   /// @param trackingGeometry Tracking geometry with the material, none to keep
   ///        the radiation lengths of the links
   /// @param gctx Geometry context
-  void fillLinkFieldAndMaterial(const MagneticFieldProvider* field,
-                                const MagneticFieldContext& fieldContext,
-                                const TrackingGeometry* trackingGeometry,
-                                const GeometryContext& gctx);
+  void fillLinkFieldAndMaterial(
+      const MagneticFieldProvider* field,
+      const MagneticFieldContext& fieldContext,
+      const std::shared_ptr<const TrackingGeometry>& trackingGeometry,
+      const GeometryContext& gctx);
 
   /// Get one bin connection per bin link, with the values the link carries
   /// @return The bin connections, in the order of the bin groups
