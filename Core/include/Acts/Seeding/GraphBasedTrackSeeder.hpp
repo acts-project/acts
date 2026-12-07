@@ -51,6 +51,13 @@ class GraphBasedTrackSeeder {
     /// Longest chain of edges taken into account. Edges in longer chains take
     /// no part in the seed extraction.
     std::uint32_t maxChainLength = 15;
+    /// Number of edges of a chain a seed is searched from, inwards to the root
+    /// of the chain. No limit by default.
+    std::uint32_t maxHeadsPerChain = std::numeric_limits<std::uint32_t>::max();
+    /// Whether these are the outermost edges of the chain, which keeps the
+    /// seeds long, or the innermost ones that can make a seed, which is faster
+    /// but leaves the outer hits of a long chain out.
+    bool headsFromOutside = true;
     /// Threshold for hit sharing between seeds.
     float hitShareThreshold = 0.49;
     /// Reject a complete chain whose fitted |curvature| times this factor
@@ -210,10 +217,13 @@ class GraphBasedTrackSeeder {
   /// @param nodeView View of the node positions and layers
   /// @param graph The graph
   /// @param filter Tracking filter fitting the paths
+  /// @param outerHits Set for the outer node of each edge too far out to head
+  ///                  a path, which the clone removal counts as taken twice
   /// @return The fitted paths
   std::vector<FittedPath> extractBestPathPerEdge(
       const detail::GbtsNodeView& nodeView, const GbtsGraph& graph,
-      const GbtsTrackingFilter& filter) const;
+      const GbtsTrackingFilter& filter,
+      std::vector<std::uint8_t>& outerHits) const;
 };
 
 }  // namespace Acts::Experimental
