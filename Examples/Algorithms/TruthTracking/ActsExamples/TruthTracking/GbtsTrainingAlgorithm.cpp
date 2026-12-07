@@ -12,7 +12,7 @@
 #include "Acts/Geometry/GeometryIdentifier.hpp"
 #include "Acts/Geometry/ProtoLayer.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
-#include "Acts/Seeding/GbtsBinPair.hpp"
+#include "Acts/Seeding/detail/GbtsFieldAndMaterial.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 #include "ActsExamples/EventData/SimParticle.hpp"
@@ -134,7 +134,7 @@ ProcessCode GbtsTrainingAlgorithm::finalize() {
     connection.minSeedLevel = m_cfg.minSeedLevel;
   }
   // field and material of every connection, for the tracking filter
-  Acts::Experimental::fillBinConnectionFieldAndMaterial(
+  connections = Acts::Experimental::detail::fillBinConnectionFieldAndMaterial(
       connections, *m_geometry, m_cfg.magneticField.get(),
       Acts::MagneticFieldContext{}, m_cfg.trackingGeometry,
       Acts::GeometryContext::dangerouslyDefaultConstruct());

@@ -106,11 +106,11 @@ configured from.
 > The training also writes each pair's field (`magneticField`, @f$B_z@f$ and
 > @f$B_r@f$ in tesla), from its field map, and radiation lengths (`radLen`),
 > from the tracking geometry, for the tracking filter
-> (`Acts::Experimental::fillBinConnectionFieldAndMaterial`). The seeding fills
-> every bin link the same way when it is set up
-> (`GbtsBinPair::fillLinkFieldAndMaterial`), over the table's values; with
-> `fillLinkFieldAndMaterial` off the links keep the table's values, or the
-> `GbtsBinConnection` defaults where the table has none.
+> (`Acts::Experimental::detail::fillBinConnectionFieldAndMaterial`). The seeding fills
+> the table it reads the same way when it is set up, over the table's values,
+> with a whole-layer connection split into the bin pairs the geometry links;
+> with `fillConnectionFieldAndMaterial` off the bin links keep the table's
+> values, or the `GbtsBinConnection` defaults where the table has none.
 > The Open Data Detector table kept in the repository,
 > `Examples/Configs/odd-gbts-connection-table.json`, connects whole layers and
 > is the default of `full_chain_odd.py` and of the physics performance

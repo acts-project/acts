@@ -12,10 +12,10 @@
 #include "Acts/Geometry/GeometryIdentifier.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
-#include "Acts/Seeding/GbtsBinPair.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsTauLookupTable.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
+#include "Acts/Seeding/detail/GbtsFieldAndMaterial.hpp"
 #include "ActsExamples/EventData/IndexSourceLink.hpp"
 #include "ActsPlugins/Json/GbtsConfigJsonConverter.hpp"
 
@@ -25,6 +25,7 @@
 #include <iostream>
 #include <map>
 #include <numbers>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -101,17 +102,22 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
   const Acts::Experimental::GbtsZ0Range z0Range{
       .min = m_cfg.collisionRegionMin, .max = m_cfg.collisionRegionMax};
 
+  // field and material of every bin pair, over the table's; the fill needs
+  // the layers, so they are built once without connections
+  if (m_cfg.fillConnectionFieldAndMaterial) {
+    const Acts::Experimental::GbtsGeometry layers(
+        layerGeometry, std::span<const Acts::Experimental::GbtsBinConnection>{},
+        etaBinWidth, z0Range);
+    connections = Acts::Experimental::detail::fillBinConnectionFieldAndMaterial(
+        connections, layers, m_cfg.magneticField.get(),
+        Acts::MagneticFieldContext{}, m_cfg.trackingGeometry,
+        Acts::GeometryContext::dangerouslyDefaultConstruct());
+  }
+
   // initialise the object that holds all the geometry information needed for
   // the algorithm
   m_geometry = std::make_shared<Acts::Experimental::GbtsGeometry>(
       layerGeometry, connections, etaBinWidth, z0Range, this->logger());
-  // field and material of every bin link, over the table's
-  if (m_cfg.fillLinkFieldAndMaterial) {
-    Acts::Experimental::GbtsBinPair::fillLinkFieldAndMaterial(
-        *m_geometry, m_cfg.magneticField.get(), Acts::MagneticFieldContext{},
-        m_cfg.trackingGeometry,
-        Acts::GeometryContext::dangerouslyDefaultConstruct());
-  }
 
   // ROI file:Defines what region in detector we are interested in, currently
   // set to entire detector
@@ -274,7 +280,8 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("maxDChi2Z: " << cfg3.maxDChi2Z);
   ACTS_DEBUG("addHit: " << cfg3.addHit);
   ACTS_DEBUG("minPtFraction: " << cfg3.minPtFraction);
-  ACTS_DEBUG("fillLinkFieldAndMaterial: " << m_cfg.fillLinkFieldAndMaterial);
+  ACTS_DEBUG("fillConnectionFieldAndMaterial: "
+             << m_cfg.fillConnectionFieldAndMaterial);
   ACTS_DEBUG("link field: " << (m_cfg.magneticField != nullptr));
   ACTS_DEBUG("================================");
 }

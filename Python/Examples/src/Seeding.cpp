@@ -97,7 +97,7 @@ void addSeeding(py::module& mex) {
       useStripConnections, useAdaptiveCuts, layerMappingFile,
       connectorInputFile, lutInputFile, collisionRegionMin, collisionRegionMax,
       trackingGeometry, inputClusters, bFieldInZ, magneticField,
-      outputFreeParameters, fillLinkFieldAndMaterial);
+      outputFreeParameters, fillConnectionFieldAndMaterial);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(
       HoughTransformSeeder, mex, "HoughTransformSeeder", inputSpacePoints,

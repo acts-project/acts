@@ -61,9 +61,9 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
     float bFieldInZ = 2 * Acts::UnitConstants::T;
 
     /// Fill the field (with `magneticField`) and the material (from
-    /// `trackingGeometry`) of every bin link, over the table's; otherwise
-    /// they keep the table's, or the `GbtsBinConnection` defaults
-    bool fillLinkFieldAndMaterial = true;
+    /// `trackingGeometry`) of every bin pair of the table, over the table's;
+    /// otherwise they keep the table's, or the `GbtsBinConnection` defaults
+    bool fillConnectionFieldAndMaterial = true;
 
     /// keeps or disregards strip layers during parsing
     bool useStripConnections = false;

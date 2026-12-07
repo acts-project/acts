@@ -9,6 +9,10 @@
 #pragma once
 
 #include "Acts/Definitions/Units.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/Geometry/TrackingGeometry.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
+#include "Acts/MagneticField/MagneticFieldProvider.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsBinning.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
@@ -17,15 +21,26 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
 
 namespace Acts::Experimental {
 
+class GbtsGeometry;
 class GbtsNodeStorage;
 class GbtsTrackingFilter;
 class GraphBasedTrackSeeder;
+
+namespace detail {
+std::vector<GbtsBinConnection> fillBinConnectionFieldAndMaterial(
+    std::span<const GbtsBinConnection> connections,
+    const GbtsGeometry& geometry, const MagneticFieldProvider* field,
+    const MagneticFieldContext& fieldContext,
+    const std::shared_ptr<const TrackingGeometry>& trackingGeometry,
+    const GeometryContext& gctx);
+}  // namespace detail
 
 /// The z0 window of the seeding: it fixes the bin table, the doublet cut and
 /// the tracking filter cut. Held by the geometry, so there is one.
@@ -97,8 +112,14 @@ class GbtsGeometry final {
   friend class GbtsNodeStorage;
   friend class GbtsTrackingFilter;
   friend class GraphBasedTrackSeeder;
-  // The bin pair fills the field and material of the bin links.
-  friend class GbtsBinPair;
+  // The field and material fill reads the layers of the bin pairs.
+  friend std::vector<GbtsBinConnection>
+  detail::fillBinConnectionFieldAndMaterial(
+      std::span<const GbtsBinConnection> connections,
+      const GbtsGeometry& geometry, const MagneticFieldProvider* field,
+      const MagneticFieldContext& fieldContext,
+      const std::shared_ptr<const TrackingGeometry>& trackingGeometry,
+      const GeometryContext& gctx);
 
   /// Get layer by ID
   /// @param id Layer ID
