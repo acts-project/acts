@@ -57,9 +57,6 @@ class GbtsGeometry final {
   // The link table points into the bin groups, which a copy would not own.
   GbtsGeometry(const GbtsGeometry&) = delete;
   GbtsGeometry& operator=(const GbtsGeometry&) = delete;
-  GbtsGeometry(GbtsGeometry&&) = default;
-  GbtsGeometry& operator=(GbtsGeometry&&) = default;
-  ~GbtsGeometry() = default;
 
   /// Get the number of layers the geometry was built from
   /// @return The layer count
