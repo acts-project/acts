@@ -69,7 +69,10 @@ class telescopeLocal6Dof(telescopeMisalignment):
         self.indexShift = self.startIndex
         self.indexRot = self.startIndex + 3
 
-    def addToGenerator(self, generatorMap: dict):
+    def addToGenerator(
+        self,
+        generatorMap: dict,
+    ):
         leShift = AlignmentGeneratorLocal6Dof()
         leShift.shift = self.shift
         leShift.rot = self.rot
@@ -79,6 +82,28 @@ class telescopeLocal6Dof(telescopeMisalignment):
         for k in range(3):
             map[self.indexShift + k] = self.shift[k]
             map[self.indexRot + k] = self.rot[k]
+
+    # Example for reading back an alignment result into a set of generators
+    # to apply alignment corrections. The preferred approach would
+    # be to directly populate an IoV map, but this also works.
+    # The sign convention is used to adapt factors of "-1" between
+    # the ACTS and Millepede sign conventions for the residuals.
+    # Pass +1 for the ACTS solver and -1 for Millepede.
+    def readBackFromResults(self, alignmentResults: list, signConvention=1.0):
+        resDic = {par.label: par.val for par in alignmentResults}
+
+        def getIfFound(dic, index, signConvention):
+            try:
+                return signConvention * dic[index]
+            except KeyError:
+                return 0.0
+
+        self.shift = acts.Vector3(
+            *(getIfFound(resDic, self.indexShift + k, signConvention) for k in range(3))
+        )
+        self.rot = acts.Vector3(
+            *(getIfFound(resDic, self.indexRot + k, signConvention) for k in range(3))
+        )
 
 
 def generateRandomisedShifts(
@@ -99,6 +124,45 @@ def generateRandomisedShifts(
         for i, l in enumerate(layersToTouch)
         if not l in fixedLayerList
     ]
+
+
+# Parse a set of Millepede-parameters generated in a
+# prior alignment fit and convert them to alignment
+# generators to emulate a run with updated alignment.
+def addAlignmentCorrections(
+    s,
+    detector,
+    trackingGeometry,
+    correctionsFromFit: list,
+    nLayers=10,
+    fixedLayerList=[],
+    signConvention=1.0,
+    nDofPerLayer=6,
+):
+    generators = {}
+    for layer in range(nLayers):
+        if layer in fixedLayerList:
+            continue
+        trans = acts.Vector3(0.0, 0.0, 0.0)
+        rot = acts.Vector3(0.0, 0.0, 0.0)
+        tele = telescopeLocal6Dof(layer, trans, rot, fixedLayerList)
+        tele.readBackFromResults(correctionsFromFit, signConvention)
+        tele.addToGenerator(generators)
+
+    # now add some boilerplate code to make this happen
+    alignDecoConfig = AlignmentDecorator.Config()
+    dg = acts.GeometryContext.dangerouslyDefaultConstruct()
+    alignDecoConfig.nominalStore = GeoIdAlignmentStore(
+        trackingGeometry, acts.GeometryContext.dangerouslyDefaultConstruct()
+    )
+    alignDecoConfig.iovGenerators = [((0, 10000000), generators)]
+    # While the misalignment is injected to the sim, we apply the
+    # alignment correction to the reco, as it would be done
+    # in real life.
+    alignDecoConfig.target = AlignmentDecorator.Target.eReco
+    alignDeco = AlignmentDecorator(alignDecoConfig, acts.logging.WARNING)
+
+    s.addContextDecorator(alignDeco)
 
 
 def makeFixedModules(fixedLayers):
@@ -156,7 +220,7 @@ def addMisalignmentDeco(detector, trackingGeometry, misalignments, seq):
     seq.addContextDecorator(alignDeco)
 
 
-def addTrackingSequence(s, field, detector):
+def addTrackingSequence(s, field, detector, outputDirPerf="."):
     u = acts.UnitConstants
 
     rnd = RandomNumbers(seed=42)
@@ -194,7 +258,7 @@ def addTrackingSequence(s, field, detector):
         rnd=rnd,
     )
 
-    # digitise with the default 25x100 pixel config
+    # digitise with the default 50x50 pixel config
     srcdir = Path(__file__).resolve().parent.parent.parent.parent
     addDigitization(
         s,
@@ -264,7 +328,8 @@ def addTrackingSequence(s, field, detector):
             seedDeduplication=(True),
             stayOnSeed=True,
         ),
-        outputDirRoot=None,
-        writePerformance=False,
-        writeTrackSummary=False,
+        outputDirRoot=outputDirPerf,
+        writePerformance=True,
+        writeTrackSummary=True,
+        writeTrackStates=True,
     )
