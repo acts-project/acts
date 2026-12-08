@@ -97,7 +97,7 @@ class RecordingSeedFinder final : public IVertexSeeder {
   Result<std::vector<VertexSeed>> seed(const std::vector<InputTrack>& tracks,
                                        const VertexSeedingOptions& options,
                                        State& state) const override {
-    references.push_back(options.reference
+    references.push_back(options.reference != nullptr
                              ? std::optional<Vertex>(*options.reference)
                              : std::nullopt);
     return m_finder.seed(tracks, options, state);
