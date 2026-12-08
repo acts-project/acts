@@ -28,7 +28,6 @@
 #include "traccc/finding/device/fill_finding_propagation_sort_keys.hpp"
 #include "traccc/finding/device/find_tracks.hpp"
 #include "traccc/finding/device/geo_id_surface_comparator.hpp"
-#include "traccc/finding/device/progressive_kalman_filter.hpp"
 #include "traccc/finding/device/propagate_to_next_surface.hpp"
 #include "traccc/finding/device/remove_duplicates.hpp"
 #include "traccc/geometry/detector_buffer.hpp"
@@ -130,26 +129,6 @@ struct fill_finding_propagation_sort_keys {
     const device::global_index_t globalThreadIdx =
         ::alpaka::getIdx<::alpaka::Grid, ::alpaka::Threads>(acc)[0];
     device::fill_finding_propagation_sort_keys(globalThreadIdx, payload);
-  }
-};
-
-/// Alpaka kernel functor for @c traccc::device::progressive_kalman_filter
-template <typename propagator_t>
-struct progressive_kalman_filter {
-  template <typename TAcc>
-  ALPAKA_FN_ACC void operator()(
-      TAcc const& acc, const finding_config& cfg,
-      const typename propagator_t::detector_type::const_view_type* det_data,
-      const typename propagator_t::stepper_type::magnetic_field_type&
-          field_data,
-      vecmem::data::jagged_vector_view<
-          typename propagator_t::detector_type::surface_type>
-          sf_sequences,
-      const device::progressive_kalman_filter_payload& payload) const {
-    device::global_index_t globalThreadIdx =
-        ::alpaka::getIdx<::alpaka::Grid, ::alpaka::Threads>(acc)[0];
-    device::progressive_kalman_filter<propagator_t>(
-        globalThreadIdx, cfg, *det_data, field_data, sf_sequences, payload);
   }
 };
 
@@ -288,53 +267,6 @@ combinatorial_kalman_filter_algorithm::build_measurement_ranges_buffer(
 
         // Return the filled buffer.
         return result;
-      });
-}
-
-void combinatorial_kalman_filter_algorithm::progressive_kalman_filter_kernel(
-    unsigned int n_seeds, const finding_config& config,
-    const detector_buffer& detector, const magnetic_field& field,
-    const device::progressive_kalman_filter_payload& payload,
-    const device::kalman_fitting_algorithm::fit_payload& smoothing_payload)
-    const {
-  // Establish the kernel launch parameters.
-  const unsigned int deviceThreads = warp_size() * 4;
-  const unsigned int deviceBlocks =
-      (n_seeds + deviceThreads - 1) / deviceThreads;
-
-  // Launch the kernel for the appropriate detector and magnetic field type.
-  detector_buffer_magnetic_field_visitor<detector_type_list,
-                                         alpaka::bfield_type_list<scalar>>(
-      detector, field,
-      [&]<detray::concepts::detector detector_t, typename bfield_view_t>(
-          const detray::detector_view_t<detector_t>& det,
-          const bfield_view_t& bfield) {
-        using detector_device_t = detray::detector_device_t<detector_t>;
-        using surface_t = typename detector_t::surface_type;
-
-        // Copy the detector data to device memory.
-        vecmem::data::vector_buffer<detray::detector_view_t<detector_t>>
-            device_det(1u, mr().main);
-        copy().setup(vecmem::ignore_event, device_det);
-        copy()(vecmem::ignore_event, {1u, &det}, device_det);
-
-        // If the Kalman smoother should be run, obtain the real allocation
-        vecmem::data::jagged_vector_view<surface_t> sf_sequences;
-        if (config.run_smoother == smoother_type::e_kalman) {
-          sf_sequences =
-              smoothing_payload.surfaces
-                  .as<vecmem::data::jagged_vector_buffer<surface_t>>();
-        }
-
-        // Launch the kernel to propagate all active tracks to the next
-        // surface.
-        ::alpaka::exec<Acc>(
-            details::get_queue(queue()),
-            makeWorkDiv<Acc>(deviceBlocks, deviceThreads),
-            kernels::progressive_kalman_filter<
-                traccc::details::ckf_propagator_t<detector_device_t,
-                                                  bfield_view_t>>{},
-            config, device_det.ptr(), bfield, sf_sequences, payload);
       });
 }
 

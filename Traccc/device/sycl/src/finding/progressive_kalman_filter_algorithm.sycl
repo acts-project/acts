@@ -1,0 +1,152 @@
+// This file is part of the ACTS project.
+//
+// Copyright (C) 2016 CERN for the benefit of the ACTS project
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// SYCL include(s).
+#include <sycl/sycl.hpp>
+
+// Local include(s).
+#include "../sanity/contiguous_on.hpp"
+#include "../sanity/ordered_on.hpp"
+#include "../utils/calculate1DimNdRange.hpp"
+#include "../utils/detector_types.hpp"
+#include "../utils/get_queue.hpp"
+#include "../utils/global_index.hpp"
+#include "../utils/magnetic_field_types.hpp"
+#include "../utils/oneDPL.hpp"
+#include "traccc/sycl/finding/progressive_kalman_filter_algorithm.hpp"
+
+// Project include(s).
+#include "traccc/bfield/magnetic_field_types.hpp"
+#include "traccc/edm/device/identity_projector.hpp"
+#include "traccc/finding/details/progressive_kalman_filter_types.hpp"
+#include "traccc/finding/device/build_pkf_tracks.hpp"
+#include "traccc/finding/device/geo_id_surface_comparator.hpp"
+#include "traccc/finding/device/progressive_kalman_filter.hpp"
+#include "traccc/geometry/detector_buffer.hpp"
+#include "traccc/geometry/detector_type_list.hpp"
+#include "traccc/utils/detector_buffer_bfield_visitor.hpp"
+#include "traccc/utils/propagation.hpp"
+
+namespace traccc::sycl {
+namespace kernels {
+
+template <detray::concepts::detector detector_t, typename bfield_t>
+struct progressive_kalman_filter {};
+
+}  // namespace kernels
+
+bool progressive_kalman_filter_algorithm::input_is_valid(
+    const edm::measurement_collection::const_view& measurements) const {
+  static constexpr std::size_t GEOMID_INDEX = 6u;
+  // The measurements must be grouped by surface, and also sorted by it for
+  // the PKF to find the measurement ranges of each surface.
+  return is_contiguous_on<
+             vecmem::device_vector<const detray::geometry::identifier>>(
+             device::identity_projector{}, mr().main, copy(),
+             details::get_queue(queue()),
+             measurements.template get<GEOMID_INDEX>()) &&
+         is_ordered_on<
+             vecmem::device_vector<const detray::geometry::identifier>>(
+             device::geo_id_order_relation{}, mr().main, copy(),
+             details::get_queue(queue()),
+             measurements.template get<GEOMID_INDEX>());
+}
+
+vecmem::data::vector_buffer<edm::measurement_collection::const_view::size_type>
+progressive_kalman_filter_algorithm::build_measurement_ranges_buffer(
+    const detector_buffer& det,
+    const edm::measurement_collection::const_view::size_type n_measurements,
+    const edm::measurement_collection::const_view& measurements) const {
+  return detector_buffer_visitor<detector_type_list>(
+      det, [&]<detray::concepts::detector detector_t>(
+               const detray::detector_view_t<detector_t>& det) {
+        // Construct an appropriate device detector object.
+        detray::detector_device_t<detector_t> device_det{det};
+
+        // Create the result buffer.
+        vecmem::data::vector_buffer<
+            edm::measurement_collection::const_view::size_type>
+            result{device_det.surfaces().size(), mr().main};
+        copy().setup(vecmem::ignore_event, result);
+
+        // Create a measurement device object for convenience.
+        const edm::measurement_collection::const_device measurements_device{
+            measurements};
+
+        // Fill it with Thrust's help.
+        oneapi::dpl::upper_bound(
+            oneapi::dpl::execution::device_policy{details::get_queue(queue())},
+            measurements_device.surface_link().begin(),
+            // We have to use this ugly form here, because if the
+            // measurement collection is resizable (which it often
+            // is), the end() function cannot be used in host code.
+            measurements_device.surface_link().begin() + n_measurements,
+            device_det.surfaces().begin(), device_det.surfaces().end(),
+            result.ptr(), device::geo_id_surface_comparator{});
+
+        // Return the filled buffer.
+        return result;
+      });
+}
+
+void progressive_kalman_filter_algorithm::progressive_kalman_filter_kernel(
+    unsigned int n_seeds, const finding_config& config,
+    const detector_buffer& detector, const magnetic_field& field,
+    const device::progressive_kalman_filter_payload& payload,
+    const device::kalman_fitting_algorithm::fit_payload& smoothing_payload)
+    const {
+  ::sycl::queue& squeue = details::get_queue(queue());
+  squeue.throw_asynchronous();
+
+  detector_buffer_magnetic_field_visitor<detector_type_list,
+                                         sycl::bfield_type_list<scalar>>(
+      detector, field,
+      [&]<detray::concepts::detector detector_t, typename bfield_view_t>(
+          const detray::detector_view_t<detector_t>& det,
+          const bfield_view_t& bfield) {
+        using detector_t = detray::detector_device_t<detector_t>;
+        using surface_t = typename detector_t::surface_type;
+
+        // Copy the detector data to device memory.
+        vecmem::data::vector_buffer<detray::detector_view_t<detector_t>>
+            device_det(1u, mr().main);
+        copy().setup(vecmem::ignore_event, device_det);
+        copy()(vecmem::ignore_event, {1u, &det}, device_det);
+
+        // If the Kalman smoother should be run, obtain the real allocation
+        vecmem::data::jagged_vector_view<surface_t> sf_sequences;
+        if (config.run_smoother == smoother_type::e_kalman) {
+          sf_sequences =
+              smoothing_payload.surfaces
+                  .as<vecmem::data::jagged_vector_buffer<surface_t>>();
+        }
+
+        // Launch the kernel to propagate all active tracks to the next
+        // surface.
+        squeue.submit([&](::sycl::handler& h) {
+          h.parallel_for<kernels::progressive_kalman_filter<
+              detector_tag_selector_t<detector_t>,
+              bfield_tag_selector_t<typename bfield_view_t::backend_t>>>(
+              details::calculate1DimNdRange(n_seeds, warp_size() * 4),
+              [config, det = device_det.ptr(), bfield, sf_sequences,
+               payload](::sycl::nd_item<1> item) {
+                device::progressive_kalman_filter<
+                    traccc::details::pkf_propagator_t<detector_t,
+                                                      bfield_view_t>>(
+                    details::global_index(item), config, *det, bfield,
+                    sf_sequences, payload);
+                // Seeds are not sorted here: build the track in the same
+                // thread
+                device::build_pkf_tracks(details::global_index(item), config,
+                                         payload);
+              });
+        });
+      });
+}
+
+}  // namespace traccc::sycl

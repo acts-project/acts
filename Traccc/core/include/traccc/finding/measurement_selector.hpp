@@ -135,8 +135,14 @@ struct measurement_selector {
   /// Set the position covariance of the seed track parameters from the seed
   /// measurement
   ///
-  /// Only the coordinates measured by the measurement are set, the
-  /// covariance of an unmeasured coordinate keeps its value from the seed
+  /// The seed parameters were estimated from the seed measurement, so the
+  /// parameter vector is kept. The covariance is conditioned on the
+  /// measurement, the same as in a Kalman update (Joseph form):
+  /// C = (I - KH) P (I - KH)^T + K V K^T with K = P H^T (H P H^T + V)^-1.
+  /// For a wide seed covariance, the variance of a measured coordinate is
+  /// close to the measurement variance, and the correlations with the other
+  /// parameters stay consistent, so that the covariance remains positive
+  /// semi-definite.
   ///
   /// @param cov the covariance of the seed track parameters
   /// @param measurement the seed measurement
@@ -147,31 +153,30 @@ struct measurement_selector {
       detray::bound_matrix<algebra_t>& cov,
       const edm::measurement<measurement_backend_t>& measurement,
       const config& cfg) {
+    constexpr unsigned int D{2u};
+    const unsigned int dim{measurement.dimensions()};
+
+    // Projection onto the measured coordinates (the sign of a line
+    // measurement does not change the covariance)
+    subspace<algebra_t, e_bound_size> subs(measurement.subspace());
+    if (dim == 1u) {
+      subs.set_invalid(1);
+    }
+    const detray::dmatrix<algebra_t, D, e_bound_size> H =
+        subs.template projector<D>();
     const auto V =
-        calibrated_measurement_covariance<algebra_t, 2>(measurement, cfg);
-    const auto subs = measurement.subspace();
-    const auto meas0 = static_cast<unsigned int>(subs[0]);
-    // WARNING: This code relies on the fact that the subspace always
-    // permutes loc0 and loc1.
-    assert(meas0 == e_bound_loc0 || meas0 == e_bound_loc1);
-    if (meas0 == e_bound_loc0) {
-      getter::element(cov, e_bound_loc0, e_bound_loc0) =
-          getter::element(V, 0, 0);
-    } else {
-      getter::element(cov, e_bound_loc1, e_bound_loc1) =
-          getter::element(V, 0, 0);
-    }
-    if (measurement.dimensions() == 2u) {
-      const auto meas1 = static_cast<unsigned int>(subs[1]);
-      assert(meas1 == e_bound_loc0 || meas1 == e_bound_loc1);
-      if (meas1 == e_bound_loc0) {
-        getter::element(cov, e_bound_loc0, e_bound_loc0) =
-            getter::element(V, 1, 1);
-      } else {
-        getter::element(cov, e_bound_loc1, e_bound_loc1) =
-            getter::element(V, 1, 1);
-      }
-    }
+        calibrated_measurement_covariance<algebra_t, D>(measurement, cfg);
+
+    const detray::dmatrix<algebra_t, e_bound_size, D> PHt =
+        cov * matrix::transpose(H);
+    const detray::dmatrix<algebra_t, e_bound_size, D> K =
+        PHt * masked_inverse<algebra_t>(H * PHt + V, dim);
+    const auto i_minus_kh =
+        matrix::identity<detray::bound_matrix<algebra_t>>() - K * H;
+
+    cov = i_minus_kh * cov * matrix::transpose(i_minus_kh) +
+          K * V * matrix::transpose(K);
+    symmetrize<algebra_t, e_bound_size>(cov);
   }
 
   /// Calculate the predicted chi2

@@ -28,6 +28,8 @@ enum class smoother_type : std::uint_least8_t {
   e_none,
   e_mbf,
   e_kalman,
+  /// Kalman smoother in information form, without re-propagation (PKF only)
+  e_kalman_info,
   e_unknown,
 };
 
@@ -43,6 +45,9 @@ TRACCC_HOST inline std::ostream &operator<<(std::ostream &os,
       break;
     case e_kalman:
       os << "Kalman";
+      break;
+    case e_kalman_info:
+      os << "KalmanInfo";
       break;
     default:
       os << "unknown";
@@ -61,6 +66,8 @@ TRACCC_HOST inline std::istream &operator>>(std::istream &is,
     st = e_mbf;
   } else if (tmp_str == "Kalman") {
     st = e_kalman;
+  } else if (tmp_str == "KalmanInfo") {
+    st = e_kalman_info;
   } else {
     st = e_unknown;
   }
@@ -93,11 +100,24 @@ struct finding_config {
   /// each track that vote for it
   float min_measurement_voting_fraction = 0.5f;
 
-  /// Run the progressive Kalman filter (PKF) for track finding if branching
-  /// is turned off
-  bool run_pkf = false;
   /// The type of smoother to be run in track finding
   smoother_type run_smoother = smoother_type::e_mbf;
+
+  /// @name Seed deduplication in the progressive Kalman filter algorithm
+  /// A seed is not followed if a seed with a lower index has similar track
+  /// parameters at the point of closest approach to the z axis. The distance
+  /// of two seeds is sqrt(sum_k (delta_k / sigma_k)^2 / (2 * 4)) over phi0,
+  /// theta, q/p and z0.
+  /// @{
+  /// Maximum distance of two duplicate seeds. Zero switches the seed
+  /// deduplication off
+  float pkf_seed_dedup_max_distance = 0.f;
+  /// Resolution of the seed parameters at the z axis (scale of the distance)
+  float pkf_seed_dedup_sigma_phi0 = 6.5e-3f;
+  float pkf_seed_dedup_sigma_theta = 1.2e-3f;
+  float pkf_seed_dedup_sigma_qop = 0.025f / traccc::unit<float>::GeV;
+  float pkf_seed_dedup_sigma_z0 = 1.35f * traccc::unit<float>::mm;
+  /// @}
 
   /// Minimum step length that track should make to reach the next surface. It
   /// should be set higher than the overstep tolerance not to make it stay on

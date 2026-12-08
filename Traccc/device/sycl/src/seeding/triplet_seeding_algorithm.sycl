@@ -385,9 +385,10 @@ void triplet_seeding_algorithm::suppress_seeds_kernel(
     h.parallel_for<kernels::suppress_seeds>(
         details::calculate1DimNdRange(payload.n_seeds, warp_size() * 2),
         [seeds = payload.seeds, best_weights = payload.best_weights,
+         weight_margin = payload.weight_margin,
          out = payload.out](::sycl::nd_item<1> item) {
           device::suppress_seeds(details::global_index(item), seeds,
-                                 best_weights, out);
+                                 best_weights, weight_margin, out);
         });
   });
 }

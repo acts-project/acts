@@ -28,6 +28,9 @@ FetchContent_Declare(TBB SYSTEM ${TRACCC_TBB_SOURCE} OVERRIDE_FIND_PACKAGE)
 # Options used in the build of TBB.
 set(TBB_TEST FALSE CACHE BOOL "Turn off the TBB tests")
 set(TBB_STRICT FALSE CACHE BOOL "Do not throw errors on compiler warnings")
+# TBB is not ours to keep warning-clean. A normal variable in this directory
+# scope shadows a global CMAKE_COMPILE_WARNING_AS_ERROR=ON for TBB only.
+set(CMAKE_COMPILE_WARNING_AS_ERROR OFF)
 
 # Make TBB work without warnings with modern CMake versions.
 set(CMAKE_POLICY_VERSION_MINIMUM "3.10")

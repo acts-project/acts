@@ -56,12 +56,15 @@ add_library(
     "src/finding/combinatorial_kalman_filter_algorithm_gather_best_tips_per_measurement_kernel.hip"
     "src/finding/combinatorial_kalman_filter_algorithm_gather_measurement_votes_kernel.hip"
     "src/finding/combinatorial_kalman_filter_algorithm_input_is_valid.hip"
-    "src/finding/combinatorial_kalman_filter_algorithm_progressive_kalman_filter_kernel.hip"
     "src/finding/combinatorial_kalman_filter_algorithm_propagate_to_next_surface_kernel.hip"
     "src/finding/combinatorial_kalman_filter_algorithm_remove_duplicates_kernel.hip"
     "src/finding/combinatorial_kalman_filter_algorithm_sort_param_ids_by_keys.hip"
     "src/finding/combinatorial_kalman_filter_algorithm_sort_param_ids_by_last_measurement.hip"
     "src/finding/combinatorial_kalman_filter_algorithm_update_tip_length_buffer_kernel.hip"
+    "include/traccc/hip/finding/progressive_kalman_filter_algorithm.hpp"
+    "src/finding/progressive_kalman_filter_algorithm_build_measurement_ranges_buffer.hip"
+    "src/finding/progressive_kalman_filter_algorithm_input_is_valid.hip"
+    "src/finding/progressive_kalman_filter_algorithm_progressive_kalman_filter_kernel.hip"
     # Track fitting code.
     "include/traccc/hip/fitting/kalman_fitting_algorithm.hpp"
     "src/fitting/kalman_fitting_algorithm_fit_backward_kernel.hip"
@@ -98,6 +101,7 @@ endif()
 traccc_add_library( traccc_hip hip TYPE SHARED
    # Track finding code.
    "src/finding/combinatorial_kalman_filter_algorithm.cpp"
+   "src/finding/progressive_kalman_filter_algorithm.cpp"
    # Track fitting code.
    "src/fitting/kalman_fitting_algorithm.cpp"
    # Utility code.

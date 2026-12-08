@@ -37,6 +37,15 @@ struct progressive_kalman_filter_payload {
   bound_track_parameters_collection_types::view seeds_view;
 
   /**
+   * @brief View object to the seed indices in processing order (optional)
+   *
+   * Thread @c i processes the seed @c seed_ids[i]. The results are written
+   * at the seed index. Seeds that are not in the list are not followed. If
+   * the view is empty, thread @c i processes seed @c i
+   */
+  vecmem::data::vector_view<const unsigned int> seed_ids_view{};
+
+  /**
    * @brief View object to the vector of input measurements
    *
    * @warning Measurements on the same surface must be adjacent
@@ -61,6 +70,8 @@ struct progressive_kalman_filter_payload {
       filtered_track_cand_view;
   vecmem::data::vector_view<full_track_state_candidate<algebra_t>>
       full_track_cand_view;
+  vecmem::data::vector_view<info_track_state_candidate<algebra_t>>
+      info_track_cand_view{};
 
   /**
    * @brief View object to the vector of track candidates
@@ -69,6 +80,10 @@ struct progressive_kalman_filter_payload {
 };
 
 /// Function that runs Kalman filter based track following
+///
+/// Writes the track state candidates and the track statistics of the seed.
+/// The output track is built afterwards by
+/// @c traccc::device::build_pkf_tracks
 ///
 /// @param[in] globalIndex        The index of the current thread
 /// @param[in] cfg                Track finding config object

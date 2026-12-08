@@ -38,6 +38,10 @@ class track_finding : public interface, public config_provider<finding_config> {
   /// Return a printable set of options
   std::unique_ptr<configuration_printable> as_printable() const override;
 
+  /// Run the progressive Kalman filter algorithm instead of the
+  /// combinatorial Kalman filter algorithm
+  bool run_pkf = false;
+
  private:
   /// The internal configuration
   finding_config m_config;

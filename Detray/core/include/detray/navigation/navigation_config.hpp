@@ -36,6 +36,8 @@ struct config {
   int n_scattering_stddev{3};
   /// Add adaptive mask tolerance to navigation
   bool estimate_scattering_noise{false};
+  /// Upper limit of the estimated (external) mask tolerance
+  float max_external_mask_tolerance{5.f * unit<float>::mm};
 
   /// Print the navigation configuration
   DETRAY_HOST
@@ -48,7 +50,10 @@ struct config {
       out << "Actor configuration:\n"
           << "  Accumulated error     : " << cfg.accumulated_error * 100.f
           << " %\n"
-          << "  No. scattering stddev : " << cfg.n_scattering_stddev << "\n";
+          << "  No. scattering stddev : " << cfg.n_scattering_stddev << "\n"
+          << "  Max. ext. mask tol.   : "
+          << cfg.max_external_mask_tolerance / detray::unit<float>::mm
+          << " [mm]\n";
     }
 
     return out;
