@@ -12,6 +12,7 @@
 #include "ActsPlugins/Gnn/EdgeLayerConnector.hpp"
 #include "ActsPlugins/Gnn/GnnPipeline.hpp"
 #include "ActsPlugins/Gnn/ModuleMapCuda.hpp"
+#include "ActsPlugins/Gnn/ModuleMapCudaFast.hpp"
 #include "ActsPlugins/Gnn/OnnxEdgeClassifier.hpp"
 #include "ActsPlugins/Gnn/TensorRTEdgeClassifier.hpp"
 #include "ActsPlugins/Gnn/TorchEdgeClassifier.hpp"
@@ -100,6 +101,10 @@ PYBIND11_MODULE(ActsPluginsPythonBindingsGnn, gnn) {
 
 #ifdef ACTS_GNN_WITH_MODULEMAP
   ACTS_PYTHON_DECLARE_GNN_STAGE(ModuleMapCuda, GraphConstructionBase, gnn,
+                                moduleMapPath, rScale, phiScale, zScale,
+                                etaScale, gpuDevice, gpuBlocks, epsilon);
+
+  ACTS_PYTHON_DECLARE_GNN_STAGE(ModuleMapCudaFast, GraphConstructionBase, gnn,
                                 moduleMapPath, rScale, phiScale, zScale,
                                 etaScale, gpuDevice, gpuBlocks, epsilon,
                                 debugSynchronize, retainMemPool);
