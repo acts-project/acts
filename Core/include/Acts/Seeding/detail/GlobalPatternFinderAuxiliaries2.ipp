@@ -151,23 +151,23 @@ double pullSq2D(const LinearFit2D& line,
   const Vector3& along{hit.sensorDirection()};
   const double bendVar{hit.covariance()[toUnderlying(ResIdx::bending)]};
 
-  if (hit.isStraw()) {
-    assert(std::abs(along.x()) > s_epsilon);
-    /// The wire's point on the line's plane x = 0
-    const double t{pos.x() / along.x()};
-    const double zW{pos.z() - t * along.z()};
-    const double yW{pos.y() - t * along.y()};
-    /// Scale: turns the y difference into the true perpendicular 
-    /// distance between the two lines (= cosTheta if wire along x axis).
-    const double a{along.y() - along.z() * line.slope};
-    const double scaleSq{square(along.x()) /
-                         (square(along.x()) * (1. + square(line.slope)) + square(a))};
-    const double residual{std::abs(yW - line(zW)) * std::sqrt(scaleSq) -
-                          hit.driftRadius()};
-    return square(residual) / (bendVar + line.variance(zW) * scaleSq);
+  if (!hit.isStraw()) {
+    return square(pos.y() - line(pos.z())) /
+           (stripResidualVariance2D(hit, line.slope) + line.variance(pos.z()));
   }
-  return square(pos.y() - line(pos.z())) /
-         (stripResidualVariance2D(hit, line.slope) + line.variance(pos.z()));
+  assert(std::abs(along.x()) > s_epsilon);
+  /// The wire's point on the line's plane x = 0
+  const double t{pos.x() / along.x()};
+  const double zW{pos.z() - t * along.z()};
+  const double yW{pos.y() - t * along.y()};
+  /// Scale: turns the y difference into the true perpendicular 
+  /// distance between the two lines (= cosTheta if wire along x axis).
+  const double a{along.y() - along.z() * line.slope};
+  const double scaleSq{square(along.x()) /
+                        (square(along.x()) * (1. + square(line.slope)) + square(a))};
+  const double residual{std::abs(yW - line(zW)) * std::sqrt(scaleSq) -
+                        hit.driftRadius()};
+  return square(residual) / (bendVar + line.variance(zW) * scaleSq);
 }
 
 inline
@@ -456,28 +456,32 @@ LineMoments3D::fit() const {
 }
 
 template <CompositeSpacePoint SpacePoint_t>
-Vector2 measuredDirection(const SpacePoint_t& spacePoint,
-                          const CompSpacePointAuxiliaries::ResidualIdx idx) {
+std::pair<Vector2, double> 
+  measurementRow(const SpacePoint_t& spacePoint,
+                 const CompSpacePointAuxiliaries::ResidualIdx idx,
+                 const Vector2& slopes) {
   using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
-  const Vector3& alongSensor{idx == ResIdx::nonBending && spacePoint.measuresLoc1()
-                                 ? spacePoint.toNextSensor()
-                                 : spacePoint.sensorDirection()};
-  return Vector3::UnitZ().cross(alongSensor).template head<2>().normalized();
-}
-
-template <CompositeSpacePoint SpacePoint_t>
-double measuredVariance(const SpacePoint_t& spacePoint,
-                        const CompSpacePointAuxiliaries::ResidualIdx idx,
-                        const Vector2& slopes) {
-  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
-  const double variance{spacePoint.covariance()[toUnderlying(idx)]};
-  if (idx == ResIdx::nonBending || !spacePoint.isStraw()) {
-    return variance;
+  const Vector3 lineDir{slopes.x(), slopes.y(), 1.};
+  double variance{spacePoint.covariance()[toUnderlying(idx)]};
+  Vector2 row{};
+  if (spacePoint.isStraw() && idx == ResIdx::bending) {
+    /// The 3D distance from the wire: along the normal to wire and line
+    const Vector3 normal{spacePoint.sensorDirection().cross(lineDir).normalized()};
+    row = normal.template head<2>();
+    variance += square(spacePoint.driftRadius());
+  } else {
+    /// Across the strip (or the second strip of a 2D hit, or along a twin's
+    /// wire), at the line's crossing with the sensor's plane
+    const Vector3& planeNormal{spacePoint.planeNormal()};
+    const Vector3& strip{idx == ResIdx::nonBending && spacePoint.measuresLoc1()
+                                ? spacePoint.toNextSensor()
+                                : spacePoint.sensorDirection()};
+    const Vector3 measured{planeNormal.cross(strip)};
+    row = (measured - planeNormal * measured.dot(lineDir) / planeNormal.dot(lineDir))
+              .template head<2>();
   }
-  /// A straw is a disc: seen at fixed depth, its variance grows with
-  /// the line's slope across the wire
-  const double slope{measuredDirection(spacePoint, idx).dot(slopes)};
-  return (variance + square(spacePoint.driftRadius())) * (1. + square(slope));
+  const double norm{row.norm()};
+  return {row / norm, variance / square(norm)};
 }
 
 template <CompositeSpacePoint SpacePoint_t>
@@ -506,9 +510,8 @@ void addHitToFit(Fit_t& fit,
     if (!measures(spacePoint, idx)) {
       continue;
     }
-    const Vector2 direction{measuredDirection(spacePoint, idx)};
-    fit.add(position, Vector3{direction.x(), direction.y(), 0.},
-            measuredVariance(spacePoint, idx, slopes));
+    const auto [direction, variance] = measurementRow(spacePoint, idx, slopes);
+    fit.add(position, Vector3{direction.x(), direction.y(), 0.}, variance);
   }
 }
 
@@ -516,16 +519,22 @@ template <CompositeSpacePoint SpacePoint_t>
 bool crossesSensor(const LinearFit3D& line, 
                    const SpacePoint_t& spacePoint, 
                    const double nSigma) {
+  using ParIndex = LinearFit3D::ParIndex;
   /// A hit measuring both directions has no unmeasured direction
   assert(spacePoint.measuresLoc0() != spacePoint.measuresLoc1());
-  const Vector3& position{spacePoint.localPosition()};
-  const double z{position.z()};
-  /// The unmeasured direction: along the sensor, in its plane
-  const Vector2 sensor{spacePoint.sensorDirection().template head<2>()
-                       .normalized()};
-  const double offset{sensor.dot(
-                      (line.position(z) - position).template head<2>())};
-  const double lineVar{line.covariance(sensor, z)};
+  const Vector3& hitPos{spacePoint.localPosition()};
+  const Vector3 lineDir{line.parameters()[toUnderlying(ParIndex::phi)],
+                        line.parameters()[toUnderlying(ParIndex::theta)], 1.};
+  /// The position along the sensor of the line's crossing with its plane: moving
+  /// the line by v at the hit's depth moves it by <alongRow, v>
+  const Vector3& sensor{spacePoint.sensorDirection()};
+  const Vector3& planeNormal{spacePoint.planeNormal()};
+  const Vector2 alongRow{(sensor - 
+                         planeNormal * sensor.dot(lineDir) / planeNormal.dot(lineDir))
+                         .template head<2>()};
+  const double offset{alongRow.dot(
+                      (line.position(hitPos.z()) - hitPos).template head<2>())};
+  const double lineVar{line.covariance(alongRow, hitPos.z())};
   /// The half-length: the hit's covariance along the sensor, (half length)^2
   using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
   const ResIdx nonMeasured{spacePoint.measuresLoc1() ? ResIdx::nonBending 
@@ -543,10 +552,9 @@ HitResidual residual(const LinearFit3D& line,
                      const SpacePoint_t& spacePoint) {
   using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
   using ParIndex = LinearFit3D::ParIndex;
-  const Vector3& position{spacePoint.localPosition()};
-  const double z{position.z()};
+  const Vector3& hitPos{spacePoint.localPosition()};
   /// The line at the depth of the hit, and its slopes
-  const Vector2 offset{(position - line.position(z)).head<2>()};
+  const Vector2 offset{(hitPos - line.position(hitPos.z())).head<2>()};
   const Vector2 slopes{line.parameters()[toUnderlying(ParIndex::phi)],
                        line.parameters()[toUnderlying(ParIndex::theta)]};
   HitResidual result{};
@@ -558,20 +566,20 @@ HitResidual residual(const LinearFit3D& line,
       continue;
     }
     measIdx = toUnderlying(idx);
-    measDirs[measIdx] = measuredDirection(spacePoint, idx);
-    result.residual[measIdx] = measDirs[measIdx].dot(offset);
+    const auto [direction, variance] = measurementRow(spacePoint, idx, slopes);
+    measDirs[measIdx] = direction;
+    result.residual[measIdx] = direction.dot(offset);
     /// Add the hit's covariance
-    result.covariance(measIdx, measIdx) = 
-        measuredVariance(spacePoint, idx, slopes);
+    result.covariance(measIdx, measIdx) = variance;
     ++result.nDof;
   }
   /// Add the line's covariance
   if (result.nDof == 2u) {
     result.covariance += 
-        line.covariance(measDirs[0], measDirs[1], z);
+        line.covariance(measDirs[0], measDirs[1], hitPos.z());
   } else {
     result.covariance(measIdx, measIdx) += 
-        line.covariance(measDirs[measIdx], z);
+        line.covariance(measDirs[measIdx], hitPos.z());
   }
   return result;
 }

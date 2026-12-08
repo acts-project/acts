@@ -333,26 +333,21 @@ bool measures(const SpacePoint_t& spacePoint,
                                                                 : spacePoint.measuresLoc0();
 }
 
-/// The transverse direction a hit measures in one component, across a strip or wire:
-/// bending across sensorDirection; nonBending across toNextSensor (the second strip of a
-/// combined hit) or across sensorDirection (the strip of a phi-only hit)
-///  @param spacePoint: The hit, in the local frame of its bucket
-///  @param idx: The component (the hit must measure it)
-template <CompositeSpacePoint SpacePoint_t>
-Vector2 measuredDirection(const SpacePoint_t& spacePoint,
-                          const CompSpacePointAuxiliaries::ResidualIdx idx);
-
-/// The variance of a hit's measurement in one component, for a line of the given slopes:
-/// bending: the hit's variance, for a straw the disc (drift radius and its uncertainty) times
-/// 1 + t^2 (seen at fixed depth, t the line's slope across the wire); nonBending: the hit's
-/// covariance. At zero slopes: the hit's own variance
+/// One measured component of a hit as a measurement of the line's position at
+/// the hit's depth: residual = <direction, (hit - line(z))_xy>, with its
+/// variance. Exact for any sensor orientation, for a line of the given slopes:
+///  - a straw's drift (bending): the 3D distance of the line from the wire, its
+///    disc (drift radius and uncertainty) as variance;
+///  - a strip, or a twin straw along its wire: the offset along the measured
+///    direction m of where the line crosses the sensor's plane (normal N).
 ///  @param spacePoint: The hit, in the local frame of its bucket
 ///  @param idx: The component (the hit must measure it)
 ///  @param slopes: The line's slopes (tanAlpha, tanBeta)
+///  @return: The unit direction in x-y and the variance
 template <CompositeSpacePoint SpacePoint_t>
-double measuredVariance(const SpacePoint_t& spacePoint,
-                        const CompSpacePointAuxiliaries::ResidualIdx idx,
-                        const Vector2& slopes);
+std::pair<Vector2, double> measurementRow(const SpacePoint_t& spacePoint,
+                                          const CompSpacePointAuxiliaries::ResidualIdx idx,
+                                          const Vector2& slopes);
 
 /// An upper bound of the spread in the bending coordinate (local y, as a
 /// variance) of the lines compatible with a hit, around its stored point,
