@@ -26,6 +26,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <type_traits>
@@ -257,16 +258,26 @@ class CkfTrackStateCreatorBase {
   /// @tparam calibrated_t the calibrated measurement type
   ///
   /// @param calibrated the result of `preCalibrate`
-  /// @param predicted the predicted parameters in the measurement subspace
-  /// @param predictedCovariance the covariance of @p predicted
+  /// @param parametrization the interpretation of the predicted state
+  /// @param indices the bound indices measured on this surface
+  /// @param predicted the predicted bound parameters
+  /// @param predictedCovariance the predicted covariance projected into the measurement subspace
   ///
   /// @return the local chi2 contribution
-  template <std::size_t kSize, typename calibrated_t>
+  template <std::size_t kSize, typename calibrated_t, typename indices_t>
   double calculatePredictedChi2(
-      const calibrated_t& calibrated, const Vector<kSize>& predicted,
+      const calibrated_t& calibrated,
+      const BoundParametrization& parametrization, const indices_t& indices,
+      const BoundVector& predicted,
       const SquareMatrix<kSize>& predictedCovariance) const {
+    const auto measured = calibrated.parameters().template head<kSize>();
+    for (std::size_t i = 0; i < kSize; ++i) {
+      if (!std::isfinite(measured[i] - predicted[indices[i]])) {
+        return std::numeric_limits<double>::quiet_NaN();
+      }
+    }
     const Vector<kSize> residuals =
-        calibrated.parameters().template head<kSize>() - predicted;
+        parametrization.subspaceDifference(measured, predicted, indices);
     return (residuals.transpose() *
             (calibrated.covariance().template topLeftCorner<kSize, kSize>() +
              predictedCovariance)
@@ -320,15 +331,15 @@ class CkfTrackStateCreatorBase {
     const auto select =
         [&]<std::size_t kSize>(std::integral_constant<std::size_t, kSize>) {
           const FixedBoundSubspaceHelper<kSize> subspace(subspaceIndices);
-          const Vector<kSize> predicted =
-              subspace.projectVector(parameters.parameters());
+          const auto parametrization =
+              state.surface().boundParametrization(state.arguments.geoContext);
           const SquareMatrix<kSize> predictedCovariance =
               subspace.projectMatrix(*parameters.covariance());
 
           for (const auto& measurement : range) {
             const double chi2 = self.template calculatePredictedChi2<kSize>(
-                self.preCalibrate(state, measurement), predicted,
-                predictedCovariance);
+                self.preCalibrate(state, measurement), parametrization,
+                subspaceIndices, parameters.parameters(), predictedCovariance);
 
             // A diverging prediction can give a non-finite chi2. Check this
             // first, because a comparison with NaN raises an FPE.
