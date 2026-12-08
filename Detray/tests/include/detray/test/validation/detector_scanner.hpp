@@ -162,6 +162,74 @@ using helix_scan = brute_force_scan<detail::helix<algebra_t>>;
 /// Run a scan on detector object by shooting test particles through it
 namespace detector_scanner {
 
+/// Order the records of coincident surfaces in the same way as the navigation
+///
+/// The navigator first reaches the exit portal of the current volume and then
+/// the entry portal of the next volume. The order of records at the same path
+/// is otherwise arbitrary after sorting. Moves the records that belong to the
+/// current volume to the front of every group of coincident records.
+///
+/// @param[in,out] intersection_trace the path-sorted intersection trace
+/// @param[in] start_volume the volume in which the trajectory starts
+/// @param[in] tol maximum path difference of coincident records
+template <concepts::detector detector_t>
+inline void order_portal_crossings(
+    dvector<intersection_record<detector_t>> &intersection_trace,
+    const dindex start_volume = 0u, const float tol = 1e-4f * unit<float>::mm) {
+  using nav_link_t = typename detector_t::surface_type::navigation_link;
+
+  const std::size_t n_rec{intersection_trace.size()};
+  auto current_vol{static_cast<nav_link_t>(start_volume)};
+
+  // Skip the dummy record at the start of the trace
+  std::size_t first{1u};
+  while (first < n_rec) {
+    // Find the end of the group of coincident records
+    std::size_t last{first + 1u};
+    while (last < n_rec &&
+           math::fabs(intersection_trace[last].intersection().path() -
+                      intersection_trace[last - 1u].intersection().path()) <
+               tol) {
+      ++last;
+    }
+
+    // Move the records of the current volume to the front (stable)
+    std::size_t insert_pos{first};
+    for (std::size_t j = first; j < last; ++j) {
+      if (static_cast<nav_link_t>(
+              intersection_trace[j].intersection().surface().volume()) ==
+          current_vol) {
+        auto itr = intersection_trace.begin();
+        std::rotate(itr + static_cast<std::ptrdiff_t>(insert_pos),
+                    itr + static_cast<std::ptrdiff_t>(j),
+                    itr + static_cast<std::ptrdiff_t>(j + 1u));
+        ++insert_pos;
+      }
+    }
+
+    // Update the current volume at the first portal in the group
+    for (std::size_t j = first; j < last; ++j) {
+      const auto &intr = intersection_trace[j].intersection();
+      if (!intr.surface().is_portal()) {
+        continue;
+      }
+      const auto pt_vol{static_cast<nav_link_t>(intr.surface().volume())};
+      if (pt_vol == current_vol) {
+        // Exit portal of the current volume
+        if (!detail::is_invalid_value(intr.volume_link())) {
+          current_vol = intr.volume_link();
+        }
+      } else if (intr.volume_link() == current_vol) {
+        // Entry portal of the next volume (no exit portal in trace)
+        current_vol = pt_vol;
+      }
+      break;
+    }
+
+    first = last;
+  }
+}
+
 /// Run a scan on detector object by shooting test particles through it.
 /// @param gctx Geometry context for the scan.
 /// @param detector Detector to scan.
@@ -191,6 +259,10 @@ inline auto run(const typename detector_t::geometry_context gctx,
   };
 
   std::ranges::stable_sort(intersection_trace, sort_path);
+
+  // Deterministic order of coincident portals: exit portal before entry portal
+  // (start in volume 0, like the navigation state does for free parameters)
+  order_portal_crossings(intersection_trace);
 
   // Make sure the intersection record terminates at world portals
   auto is_world_exit = [](const record_t &r) {
