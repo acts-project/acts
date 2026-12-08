@@ -12,6 +12,7 @@
 #include "detray/definitions/algebra.hpp"
 #include "detray/definitions/detail/qualifiers.hpp"
 #include "detray/definitions/track_parametrization.hpp"
+#include "detray/definitions/units.hpp"
 #include "detray/geometry/tracking_surface.hpp"
 #include "detray/propagator/base_actor.hpp"
 #include "detray/propagator/composite_actor.hpp"
@@ -43,6 +44,8 @@ struct noise_cfg {
   int n_stddev{2};
   /// Estimate mask tolerance for navigation to for compensate scattering
   bool estimate_scattering_noise{true};
+  /// Upper limit of the estimated mask tolerance
+  float max_tol{5.f * unit<float>::mm};
 };
 
 /// State of the parameter updater. Used by two distinct steps: Transporter and
@@ -71,7 +74,8 @@ struct parameter_updater_state {
   explicit constexpr parameter_updater_state(const propagation::config& cfg)
       : m_cfg{cfg.navigation.accumulated_error,
               cfg.navigation.n_scattering_stddev,
-              cfg.navigation.estimate_scattering_noise} {}
+              cfg.navigation.estimate_scattering_noise,
+              cfg.navigation.max_external_mask_tolerance} {}
 
   /// Start from free track parameters
   /// @param cfg Propagation configuration supplying navigation noise settings.
@@ -82,7 +86,8 @@ struct parameter_updater_state {
       const free_track_parameters<algebra_t>& free_params)
       : m_cfg{cfg.navigation.accumulated_error,
               cfg.navigation.n_scattering_stddev,
-              cfg.navigation.estimate_scattering_noise} {
+              cfg.navigation.estimate_scattering_noise,
+              cfg.navigation.max_external_mask_tolerance} {
     // Set bound track parameters
     curvilinear_frame<algebra_t> cf(free_params);
     m_bound_params.set_parameter_vector(cf.m_bound_vec);
@@ -100,7 +105,8 @@ struct parameter_updater_state {
       : m_bound_params{bound_params},
         m_cfg{cfg.navigation.accumulated_error,
               cfg.navigation.n_scattering_stddev,
-              cfg.navigation.estimate_scattering_noise} {}
+              cfg.navigation.estimate_scattering_noise,
+              cfg.navigation.max_external_mask_tolerance} {}
 
   /// Initialize the state from free track parameters
   /// @param free_params Free parameters used to seed the bound state.
@@ -674,7 +680,8 @@ struct parameter_setter_base : base_actor {
         cfg.estimate_scattering_noise) {
       detail::estimate_external_mask_tolerance(
           bound_params, propagation,
-          static_cast<dscalar<algebra_t>>(cfg.n_stddev), cfg.accumulated_error);
+          static_cast<dscalar<algebra_t>>(cfg.n_stddev), cfg.accumulated_error,
+          static_cast<dscalar<algebra_t>>(cfg.max_tol));
     }
 
     DETRAY_DEBUG_HOST("Actor: Updated bound param.:\n" << bound_params);

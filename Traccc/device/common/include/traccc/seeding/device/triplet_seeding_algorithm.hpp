@@ -356,11 +356,13 @@ class triplet_seeding_algorithm
     const edm::seed_collection::const_view& seeds;
     /// The encoded best seed weight per spacepoint
     const vecmem::data::vector_view<const unsigned int>& best_weights;
+    /// The weight margin of the seed suppression
+    float weight_margin;
     /// The seed collection to fill
     edm::seed_collection::view& out;
   };
 
-  /// Seed suppression kernel launcher (seed confirmation)
+  /// Seed suppression kernel launcher
   ///
   /// @param payload The payload for the kernel
   ///

@@ -256,6 +256,8 @@ void event_data::setup_csv(bool use_acts_geom_source, const host_detector* det,
 
     // Fill measurement to truth global position and momentum map
     m_meas_to_param_map[meas] = std::make_pair(global_pos, global_mom);
+    m_meas_to_mom_after_map[meas] =
+        global_mom + vector3{iohit.deltapx, iohit.deltapy, iohit.deltapz};
 
     // Fill particle to measurement map
     auto& meas_vec = m_ptc_to_meas_map[ptc];
@@ -346,8 +348,10 @@ void event_data::fill_cca_result(
     const auto& meas_id = pr->first;
 
     if (meas_id <= std::numeric_limits<measurement_id_type>::max()) {
-      m_found_meas_to_param_map[ms] = m_meas_to_param_map
-          [m_measurement_map[static_cast<measurement_id_type>(meas_id)]];
+      const measurement_proxy& truth_meas =
+          m_measurement_map[static_cast<measurement_id_type>(meas_id)];
+      m_found_meas_to_param_map[ms] = m_meas_to_param_map[truth_meas];
+      m_found_meas_to_mom_after_map[ms] = m_meas_to_mom_after_map[truth_meas];
 
     } else {
       throw std::runtime_error("Measurement ID exceeds the bound");

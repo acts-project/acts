@@ -89,14 +89,19 @@ track_finding::track_finding() : interface("Track Finding Options") {
           ->default_value(m_config.duplicate_removal_minimum_length),
       "Minimum track length for deduplication (0 to disable) [cardinal]");
   m_desc.add_options()(
-      "finding-run-pkf",
-      po::value(&m_config.run_pkf)->default_value(m_config.run_pkf),
-      "Whether to run the progressive Kalman filter when branching is turned "
-      "off");
+      "finding-run-pkf", po::value(&run_pkf)->default_value(run_pkf),
+      "Whether to run the progressive Kalman filter algorithm instead of the "
+      "combinatorial Kalman filter algorithm");
   m_desc.add_options()(
       "finding-run-smoother",
       po::value(&m_config.run_smoother)->default_value(m_config.run_smoother),
-      "Configure the smoother [none, MBF, Kalman]");
+      "Configure the smoother [none, MBF, Kalman, KalmanInfo (PKF only)]");
+  m_desc.add_options()(
+      "finding-pkf-seed-dedup",
+      po::value(&m_config.pkf_seed_dedup_max_distance)
+          ->default_value(m_config.pkf_seed_dedup_max_distance),
+      "Maximum distance of duplicate seeds at the z axis in units of the seed "
+      "resolution, for the PKF (0: off)");
   m_desc.add_options()("initial-links-per-seed",
                        po::value(&m_config.initial_links_per_seed)
                            ->default_value(m_config.initial_links_per_seed),
@@ -162,11 +167,14 @@ std::unique_ptr<configuration_printable> track_finding::as_printable() const {
       "Minimum p",
       std::format("{} GeV", m_config.min_p / traccc::unit<float>::GeV)));
   cat->add_child(std::make_unique<configuration_kv_pair>(
-      "Run PKF", m_config.run_pkf ? "true" : "false"));
+      "Run PKF", run_pkf ? "true" : "false"));
   std::stringstream os{};
   os << m_config.run_smoother;
   cat->add_child(
       std::make_unique<configuration_kv_pair>("Run smoother", os.str()));
+  cat->add_child(std::make_unique<configuration_kv_pair>(
+      "PKF seed deduplication distance",
+      std::to_string(m_config.pkf_seed_dedup_max_distance)));
   cat->add_child(std::make_unique<configuration_kv_pair>(
       "Initial links per seed",
       std::to_string(m_config.initial_links_per_seed)));

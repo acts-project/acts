@@ -18,7 +18,6 @@
 #include "./kernels/find_tracks.cuh"
 #include "./kernels/gather_best_tips_per_measurement.cuh"
 #include "./kernels/gather_measurement_votes.cuh"
-#include "./kernels/progressive_kalman_filter.hpp"
 #include "./kernels/propagate_to_next_surface.hpp"
 #include "./kernels/remove_duplicates.cuh"
 #include "./kernels/update_tip_length_buffer.cuh"
@@ -98,43 +97,6 @@ combinatorial_kalman_filter_algorithm::build_measurement_ranges_buffer(
         // Return the filled buffer.
         return result;
       });
-}
-
-void combinatorial_kalman_filter_algorithm::progressive_kalman_filter_kernel(
-    unsigned int n_seeds, const finding_config& config,
-    const detector_buffer& detector, const magnetic_field& field,
-    const device::progressive_kalman_filter_payload& payload,
-    const device::kalman_fitting_algorithm::fit_payload& smoothing_payload)
-    const {
-  // Establish the kernel launch parameters.
-  const unsigned int deviceThreads = 128;
-  const unsigned int deviceBlocks =
-      (n_seeds + deviceThreads - 1) / deviceThreads;
-
-  detector_buffer_magnetic_field_visitor<detector_type_list,
-                                         cuda::bfield_type_list<scalar>>(
-      detector, field,
-      [&]<detray::concepts::detector detector_t, typename bfield_view_t>(
-          const detray::detector_view_t<detector_t>& det,
-          const bfield_view_t& bfield) {
-        using detector_device_t = detray::detector_device_t<detector_t>;
-        using surface_t = typename detector_t::surface_type;
-
-        // If the Kalman smoother should be run, obtain the real allocation
-        vecmem::data::jagged_vector_view<surface_t> sf_sequences;
-        if (config.run_smoother == smoother_type::e_kalman) {
-          sf_sequences =
-              smoothing_payload.surfaces
-                  .as<vecmem::data::jagged_vector_buffer<surface_t>>();
-        }
-
-        progressive_kalman_filter<traccc::details::pkf_propagator_t<
-            detector_device_t, bfield_view_t>>(
-            deviceBlocks, deviceThreads, 0u, details::get_stream(stream()),
-            config, det, bfield, sf_sequences, payload);
-      });
-
-  TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
 }
 
 void combinatorial_kalman_filter_algorithm::find_tracks_kernel(

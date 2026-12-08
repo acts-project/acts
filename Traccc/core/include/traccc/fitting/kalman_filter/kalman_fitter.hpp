@@ -16,6 +16,7 @@
 #include "traccc/edm/track_parameters.hpp"
 #include "traccc/edm/track_state_collection.hpp"
 #include "traccc/finding/measurement_selector.hpp"
+#include "traccc/fitting/details/check_covariance.hpp"
 #include "traccc/fitting/fitting_config.hpp"
 #include "traccc/fitting/kalman_filter/kalman_actor.hpp"
 #include "traccc/fitting/kalman_filter/kalman_step_aborter.hpp"
@@ -526,6 +527,15 @@ class kalman_fitter {
         if (!trk_state.is_hole() && !trk_state.is_smoothed()) {
           TRACCC_ERROR_HOST_DEVICE("Not all smoothed");
           fit_res.fit_outcome() = track_fit_outcome::FAILURE_NOT_ALL_SMOOTHED;
+          return;
+        }
+
+        // Fitting fails if a smoothed covariance is invalid
+        if (trk_state.is_smoothed() &&
+            !details::has_valid_variances<algebra_type>(
+                trk_state.smoothed_params().covariance())) {
+          TRACCC_ERROR_HOST_DEVICE("Invalid smoothed covariance");
+          fit_res.fit_outcome() = track_fit_outcome::FAILURE_SMOOTHER;
           return;
         }
       }

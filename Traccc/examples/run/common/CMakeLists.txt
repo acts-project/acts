@@ -16,6 +16,8 @@ traccc_add_library(traccc_examples_common examples_common TYPE SHARED
    "include/traccc/examples/await_strategy.hpp"
    "include/traccc/examples/print_fitted_tracks_statistics.hpp"
    "src/print_fitted_tracks_statistics.cpp"
+   "include/traccc/examples/read_truth_finding_input.hpp"
+   "src/read_truth_finding_input.cpp"
    "include/traccc/examples/throughput_mt.hpp"
    "include/traccc/examples/throughput_st.hpp"
    "include/traccc/examples/impl/throughput_mt.ipp"
@@ -24,5 +26,5 @@ traccc_add_library(traccc_examples_common examples_common TYPE SHARED
 target_link_libraries(
     traccc_examples_common
     PUBLIC traccc::core traccc::options
-    PRIVATE traccc::io
+    PRIVATE traccc::io traccc::performance
 )

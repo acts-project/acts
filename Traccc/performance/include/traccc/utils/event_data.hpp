@@ -29,6 +29,7 @@
 #include <vecmem/memory/memory_resource.hpp>
 
 // System include(s).
+#include <cmath>
 #include <map>
 #include <string>
 
@@ -82,17 +83,25 @@ struct event_data {
       seed_generator<detector_type>& sg, vecmem::memory_resource& resource,
       float pt_cut = 0.f) {
     for (auto const& [ptc, measurements] : m_ptc_to_meas_map) {
-      const auto& param = m_meas_to_param_map.at(measurements[0]);
-      const free_track_parameters<> free_param(param.first, 0.f, param.second,
-                                               ptc.charge);
-
       auto ptc_particle =
           detail::particle_from_pdg_number<scalar>(ptc.particle_type);
 
       if (ptc_particle.pdg_num() == 0) {
         // TODO: Add some debug logging here.
         continue;
-      } else if (free_param.pT(ptc_particle.charge()) <= pt_cut) {
+      }
+
+      // Skip particles without a valid momentum at their first measurement
+      // (e.g. particles that stopped in the material)
+      const auto& param = m_meas_to_param_map.at(measurements[0]);
+      const scalar p = vector::norm(param.second);
+      if (!(p > 0.f) || !std::isfinite(p)) {
+        continue;
+      }
+
+      const free_track_parameters<> free_param(param.first, 0.f, param.second,
+                                               ptc.charge);
+      if (free_param.pT(ptc_particle.charge()) <= pt_cut) {
         continue;
       }
 
@@ -136,11 +145,17 @@ struct event_data {
       m_found_meas_to_ptc_map;
   // Particle to its Measurements map
   std::map<particle, std::vector<measurement_proxy>> m_ptc_to_meas_map;
-  // Measurement to its track parameter map
+  // Measurement to its track parameter map (truth position and the momentum
+  // before the material interaction in the sensor)
   std::map<measurement_proxy, std::pair<point3, point3>> m_meas_to_param_map;
+  // Measurement to the truth momentum after the material interaction in the
+  // sensor (the reconstructed track states are defined after the material)
+  std::map<measurement_proxy, vector3> m_meas_to_mom_after_map;
   // CCA measurement to its track parameter map
   std::map<measurement_proxy, std::pair<point3, point3>>
       m_found_meas_to_param_map;
+  // CCA measurement to the truth momentum after the material interaction
+  std::map<measurement_proxy, vector3> m_found_meas_to_mom_after_map;
   // Cell to particle map
   std::map<io::csv::cell, particle> m_cell_to_particle_map;
 

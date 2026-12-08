@@ -8,6 +8,7 @@
 
 // Project include(s).
 #include "traccc/alpaka/finding/combinatorial_kalman_filter_algorithm.hpp"
+#include "traccc/alpaka/finding/progressive_kalman_filter_algorithm.hpp"
 #include "traccc/alpaka/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/alpaka/gbts_seeding/gbts_seeding_algorithm.hpp"
 #include "traccc/alpaka/seeding/seed_parameter_estimation_algorithm.hpp"
@@ -153,8 +154,17 @@ int seq_run(const traccc::opts::track_seeding& seeding_opts,
   cfg.propagation = propagation_config;
 
   // Finding algorithm object
-  traccc::alpaka::combinatorial_kalman_filter_algorithm device_finding(
-      cfg, mr, copy, queue, logger().clone("AlpakaFindingAlg"));
+  // Track finding algorithm: combinatorial or progressive Kalman filter
+  std::unique_ptr<traccc::device::track_finding_algorithm> device_finding;
+  if (finding_opts.run_pkf) {
+    device_finding =
+        std::make_unique<traccc::alpaka::progressive_kalman_filter_algorithm>(
+            cfg, mr, copy, queue, logger().clone("AlpakaFindingAlg"));
+  } else {
+    device_finding =
+        std::make_unique<traccc::alpaka::combinatorial_kalman_filter_algorithm>(
+            cfg, mr, copy, queue, logger().clone("AlpakaFindingAlg"));
+  }
 
   // Fitting algorithm object
   traccc::fitting_config fit_cfg(fitting_opts);
@@ -256,8 +266,8 @@ int seq_run(const traccc::opts::track_seeding& seeding_opts,
         traccc::performance::timer t("Track finding with CKF (alpaka)",
                                      elapsedTimes);
         track_candidates_alpaka_buffer =
-            device_finding(detector_buffer, field, measurements_alpaka_buffer,
-                           params_alpaka_buffer);
+            (*device_finding)(detector_buffer, field,
+                              measurements_alpaka_buffer, params_alpaka_buffer);
       }
 
       /*------------------------

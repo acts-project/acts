@@ -10,6 +10,7 @@
 
 // Local include(s).
 #include "traccc/examples/make_magnetic_field.hpp"
+#include "traccc/examples/read_truth_finding_input.hpp"
 
 // Project include(s)
 #include "traccc/geometry/detector.hpp"
@@ -30,6 +31,7 @@
 #include "traccc/options/track_hough_seeding.hpp"
 #include "traccc/options/track_propagation.hpp"
 #include "traccc/options/track_seeding.hpp"
+#include "traccc/options/truth_finding.hpp"
 
 // I/O include(s).
 #include "traccc/io/read_cells.hpp"
@@ -49,11 +51,13 @@
 #include "traccc/examples/indicators.hpp"
 
 // System include(s).
+#include <algorithm>
 #include <cstdlib>
 #include <ctime>
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <vector>
 
 namespace traccc {
 
@@ -74,13 +78,15 @@ int throughput_st(std::string_view description, int argc, char* argv[],
   opts::track_finding finding_opts;
   opts::track_propagation propagation_opts;
   opts::track_fitting fitting_opts;
+  opts::truth_finding truth_finding_opts;
   opts::throughput throughput_opts;
   opts::logging logging_opts;
   opts::program_options program_opts{
       description,
       {detector_opts, bfield_opts, input_opts, clusterization_opts,
        seeding_opts, seeding_gbts_opts, seeding_hough_opts, finding_opts,
-       propagation_opts, fitting_opts, throughput_opts, logging_opts},
+       propagation_opts, fitting_opts, truth_finding_opts, throughput_opts,
+       logging_opts},
       argc,
       argv,
       prelogger->cloneWithSuffix("Options")};
@@ -114,18 +120,33 @@ int throughput_st(std::string_view description, int argc, char* argv[],
   const auto field = details::make_magnetic_field(bfield_opts);
 
   // Read in all input events into memory.
+  const bool truth_finding =
+      (throughput_opts.reco_stage == opts::throughput::stage::truth_finding);
   vecmem::vector<edm::silicon_cell_collection::host> input{&unpinned_host_mr};
+  vecmem::vector<edm::measurement_collection::host> truth_measurements{
+      &unpinned_host_mr};
+  std::vector<bound_track_parameters_collection_types::host> truth_seeds;
   {
     performance::timer t{"File reading", times};
-    // Read the input cells into memory event-by-event.
+    // Read the input data into memory event-by-event.
     input.reserve(input_opts.events);
+    truth_measurements.reserve(input_opts.events);
+    truth_seeds.reserve(input_opts.events);
     for (std::size_t i = input_opts.skip;
          i < input_opts.skip + input_opts.events; ++i) {
-      input.emplace_back(input_host_mr);
-      static constexpr bool DEDUPLICATE = true;
-      io::read_cells(input.back(), i, input_opts.directory, logger().clone(),
-                     &det_cond, input_opts.format, DEDUPLICATE,
-                     input_opts.use_acts_geom_source);
+      if (truth_finding) {
+        truth_measurements.emplace_back(input_host_mr);
+        truth_seeds.emplace_back(&input_host_mr);
+        details::read_truth_finding_input(
+            truth_measurements.back(), truth_seeds.back(), i, input_opts,
+            truth_finding_opts, detector, unpinned_host_mr);
+      } else {
+        input.emplace_back(input_host_mr);
+        static constexpr bool DEDUPLICATE = true;
+        io::read_cells(input.back(), i, input_opts.directory, logger().clone(),
+                       &det_cond, input_opts.format, DEDUPLICATE,
+                       input_opts.use_acts_geom_source);
+      }
     }
   }
 
@@ -149,6 +170,8 @@ int throughput_st(std::string_view description, int argc, char* argv[],
   typename FULL_CHAIN_ALG::fitting_algorithm::config_type fitting_cfg(
       fitting_opts);
   fitting_cfg.propagation = propagation_config;
+  // The Kalman smoother of the track finding uses the same configuration
+  finding_cfg.kalman_smoother = fitting_cfg;
 
   // Set up the data used by the full-chain algorithm.
   const typename FULL_CHAIN_ALG::shared_data shared_data{
@@ -160,7 +183,7 @@ int throughput_st(std::string_view description, int argc, char* argv[],
       spacepoint_grid_config, seedfilter_config, gbts_config, hough_config,
       track_params_estimation_config, finding_cfg, fitting_cfg, shared_data,
       logger().clone("FullChainAlg"), seeding_gbts_opts.useGBTS,
-      seeding_hough_opts.useHough);
+      seeding_hough_opts.useHough, finding_opts.run_pkf);
 
   // Seed the random number generator.
   if (throughput_opts.random_seed == 0) {
@@ -170,17 +193,25 @@ int throughput_st(std::string_view description, int argc, char* argv[],
   }
 
   // Set up a lambda that calls the correct function on the algorithm.
-  std::function<std::size_t(const edm::silicon_cell_collection::host&)>
-      process_event;
+  std::function<std::size_t(std::size_t)> process_event;
   if (throughput_opts.reco_stage == opts::throughput::stage::seeding) {
-    process_event =
-        [&](const edm::silicon_cell_collection::host& cells) -> std::size_t {
-      return alg->seeding(cells).size();
+    process_event = [&](std::size_t event) -> std::size_t {
+      return alg->seeding(input[event]).size();
     };
   } else if (throughput_opts.reco_stage == opts::throughput::stage::full) {
-    process_event =
-        [&](const edm::silicon_cell_collection::host& cells) -> std::size_t {
-      return (*alg)(cells).size();
+    process_event = [&](std::size_t event) -> std::size_t {
+      return (*alg)(input[event]).size();
+    };
+  } else if (truth_finding) {
+    process_event = [&](std::size_t event) -> std::size_t {
+      const auto tracks =
+          alg->finding(truth_measurements[event], truth_seeds[event]);
+      // Count only the tracks with the minimum number of track candidates
+      // (the PKF returns a track for every seed, also for failed ones)
+      return static_cast<std::size_t>(std::ranges::count_if(
+          tracks.constituent_links(), [&](const auto& links) {
+            return links.size() >= finding_cfg.min_track_candidates_per_track;
+          }));
     };
   } else {
     throw std::invalid_argument("Unknown reconstruction stage");
@@ -213,7 +244,7 @@ int throughput_st(std::string_view description, int argc, char* argv[],
                                 input_opts.events;
 
       // Process one event.
-      rec_track_params += process_event(input[event]);
+      rec_track_params += process_event(event);
       progress_bar.tick();
     }
   }
@@ -242,7 +273,7 @@ int throughput_st(std::string_view description, int argc, char* argv[],
                                 input_opts.events;
 
       // Process one event.
-      rec_track_params += process_event(input[event]);
+      rec_track_params += process_event(event);
       progress_bar.tick();
     }
   }

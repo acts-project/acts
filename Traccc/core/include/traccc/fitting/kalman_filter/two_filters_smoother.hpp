@@ -15,10 +15,10 @@
 #include "traccc/edm/measurement_helpers.hpp"
 #include "traccc/edm/track_state_collection.hpp"
 #include "traccc/finding/measurement_selector.hpp"
-#include "traccc/fitting/details/regularize_covariance.hpp"
 #include "traccc/fitting/status_codes.hpp"
 #include "traccc/utils/logging.hpp"
 #include "traccc/utils/matrix_helpers.hpp"
+#include "traccc/utils/trigonometric_helpers.hpp"
 
 namespace traccc {
 
@@ -70,34 +70,43 @@ struct two_filters_smoother {
     const matrix_type<e_bound_size, e_bound_size>& predicted_cov =
         bound_params.covariance();
 
-    const matrix_type<e_bound_size, e_bound_size> predicted_cov_inv =
-        matrix::inverse(predicted_cov);
-    const matrix_type<e_bound_size, e_bound_size> filtered_cov_inv =
-        matrix::inverse(trk_state.filtered_params().covariance());
+    // The covariances are positive definite: Use a (scaled) Cholesky
+    // decomposition to invert them, which is stable in single precision
+    matrix_type<e_bound_size, e_bound_size> predicted_cov_inv;
+    matrix_type<e_bound_size, e_bound_size> filtered_cov_inv;
+    if (!cholesky_inverse<algebra_t, e_bound_size>(predicted_cov,
+                                                   predicted_cov_inv) ||
+        !cholesky_inverse<algebra_t, e_bound_size>(
+            trk_state.filtered_params().covariance(), filtered_cov_inv)) {
+      TRACCC_ERROR_HOST_DEVICE("Covariance not positive definite in smoother");
+      return kalman_fitter_status::ERROR_INVERSION;
+    }
 
     // Eq (3.38) of "Pattern Recognition, Tracking and Vertex
     // Reconstruction in Particle Detectors"
     const matrix_type<e_bound_size, e_bound_size> smoothed_cov_inv =
         predicted_cov_inv + filtered_cov_inv;
 
-    assert(matrix::determinant(smoothed_cov_inv) != 0.f);
-    matrix_type<e_bound_size, e_bound_size> smoothed_cov =
-        matrix::inverse(smoothed_cov_inv);
-
-    // Check the covariance for consistency
-    // @TODO: Need to understand why negative variance happens
-    if (constexpr traccc::scalar min_var{-0.01f};
-        !details::regularize_covariance<algebra_t>(smoothed_cov, min_var)) {
-      TRACCC_ERROR_HOST_DEVICE("Negative variance after smoothing");
-      return kalman_fitter_status::ERROR_SMOOTHER_INVALID_COVARIANCE;
+    matrix_type<e_bound_size, e_bound_size> smoothed_cov;
+    if (!cholesky_inverse<algebra_t, e_bound_size>(smoothed_cov_inv,
+                                                   smoothed_cov)) {
+      TRACCC_ERROR_HOST_DEVICE("Smoothed information not positive definite");
+      return kalman_fitter_status::ERROR_INVERSION;
     }
 
     // Eq (3.38) of "Pattern Recognition, Tracking and Vertex
-    // Reconstruction in Particle Detectors"
+    // Reconstruction in Particle Detectors", written as a correction to the
+    // filtered vector:
+    // x_s = C_s (C_f^-1 x_f + C_p^-1 x_p) = x_f + C_s C_p^-1 (x_p - x_f)
+    // The difference of the two vectors keeps phi correct across +-pi
+    const matrix_type<e_bound_size, 1u>& fwd_filtered_vec =
+        trk_state.filtered_params().vector();
+    matrix_type<e_bound_size, 1u> diff_vec = predicted_vec - fwd_filtered_vec;
+    getter::element(diff_vec, e_bound_phi, 0u) =
+        detail::wrap_phi(getter::element(diff_vec, e_bound_phi, 0u));
+
     matrix_type<e_bound_size, 1u> smoothed_vec =
-        smoothed_cov *
-        (filtered_cov_inv * trk_state.filtered_params().vector() +
-         predicted_cov_inv * predicted_vec);
+        fwd_filtered_vec + smoothed_cov * (predicted_cov_inv * diff_vec);
 
     // Return false if track is parallel to z-axis or phi is not finite
     if (!std::isfinite(getter::element(smoothed_vec, e_bound_theta, 0))) {
@@ -230,13 +239,9 @@ struct two_filters_smoother {
         i_minus_kh * predicted_cov * matrix::transpose(i_minus_kh) +
         K * V * matrix::transpose(K);
 
-    // Check the covariance for consistency
-    // @TODO: Need to understand why negative variance happens
-    if (constexpr traccc::scalar min_var{-0.01f};
-        !details::regularize_covariance<algebra_t>(filtered_cov, min_var)) {
-      TRACCC_ERROR_HOST_DEVICE("Negative variance after filtering");
-      return kalman_fitter_status::ERROR_SMOOTHER_INVALID_COVARIANCE;
-    }
+    // Remove the asymmetry from rounding. The validity of the covariance is
+    // checked once at the end of the fit
+    symmetrize<algebra_t, e_bound_size>(filtered_cov);
 
     // Residual between measurement and (projected) filtered vector
     const matrix_type<D, 1> residual = meas_local - H * filtered_vec;

@@ -25,6 +25,7 @@
 // System include(s).
 #include <iostream>
 #include <stdexcept>
+#include <type_traits>
 
 namespace traccc::hip {
 
@@ -92,7 +93,7 @@ full_chain_algorithm::full_chain_algorithm(
     const finding_algorithm::config_type& finding_config,
     const fitting_algorithm::config_type& fitting_config,
     const shared_data& data, std::unique_ptr<const traccc::Logger> logger,
-    bool useGBTS, bool useHough, await_strategy await_mode)
+    bool useGBTS, bool useHough, bool run_pkf, await_strategy await_mode)
     : messaging(logger->clone()),
       m_host_mr(host_mr),
       m_pinned_host_mr(),
@@ -129,9 +130,21 @@ full_chain_algorithm::full_chain_algorithm(
           track_params_estimation_config,
           {m_cached_device_mr, &m_cached_pinned_host_mr}, m_copy, m_stream,
           logger->cloneWithSuffix("TrackParEstAlg"), m_await_function),
-      m_finding(finding_config, {m_cached_device_mr, &m_cached_pinned_host_mr},
-                m_copy, m_stream, logger->cloneWithSuffix("TrackFindingAlg"),
-                nullptr, m_await_function),
+      m_finding([&]() -> std::unique_ptr<device::track_finding_algorithm> {
+        // Both track finding algorithms take the same arguments
+        auto make = [&]<typename algorithm_t>(std::type_identity<algorithm_t>) {
+          return std::make_unique<algorithm_t>(
+              finding_config,
+              traccc::memory_resource{m_cached_device_mr,
+                                      &m_cached_pinned_host_mr},
+              m_copy, m_stream, logger->cloneWithSuffix("TrackFindingAlg"),
+              nullptr, m_await_function);
+        };
+        if (run_pkf) {
+          return make(std::type_identity<pkf_finding_algorithm>{});
+        }
+        return make(std::type_identity<finding_algorithm>{});
+      }()),
       m_fitting(fitting_config, {m_cached_device_mr, &m_cached_pinned_host_mr},
                 m_copy, m_stream, logger->cloneWithSuffix("TrackFittingAlg"),
                 m_await_function),
@@ -183,7 +196,7 @@ full_chain_algorithm::output_type full_chain_algorithm::operator()(
 
     // Run the track finding (asynchronously).
     const finding_algorithm::output_type track_candidates =
-        m_finding(m_device_detector, m_field, measurements, track_params);
+        (*m_finding)(m_device_detector, m_field, measurements, track_params);
 
     // Copy a limited amount of result data back to the host.
     const auto host_tracks =
@@ -257,6 +270,36 @@ bound_track_parameters_collection_types::host full_chain_algorithm::seeding(
     // Return an empty object.
     return {};
   }
+}
+
+full_chain_algorithm::output_type full_chain_algorithm::finding(
+    const edm::measurement_collection::host& measurements,
+    const bound_track_parameters_collection_types::host& seeds) const {
+  if (m_detector == nullptr) {
+    throw std::invalid_argument("Track finding requires a Detray detector");
+  }
+
+  // Create device copies of the input collections
+  edm::measurement_collection::buffer measurements_buffer(
+      static_cast<unsigned int>(measurements.size()), m_cached_device_mr);
+  m_copy(vecmem::ignore_event, vecmem::get_data(measurements),
+         measurements_buffer);
+  bound_track_parameters_collection_types::buffer seeds_buffer(
+      static_cast<unsigned int>(seeds.size()), m_cached_device_mr);
+  m_copy(vecmem::ignore_event, vecmem::get_data(seeds), seeds_buffer);
+
+  // Run the track finding (asynchronously).
+  const finding_algorithm::output_type track_candidates = (*m_finding)(
+      m_device_detector, m_field, measurements_buffer, seeds_buffer);
+
+  // Copy a limited amount of result data back to the host.
+  const auto host_tracks =
+      m_copy.to(track_candidates.tracks, m_cached_pinned_host_mr, nullptr,
+                vecmem::copy::type::device_to_host);
+  output_type result{m_host_mr};
+  vecmem::copy host_copy;
+  host_copy(host_tracks, result)->wait();
+  return result;
 }
 
 }  // namespace traccc::hip

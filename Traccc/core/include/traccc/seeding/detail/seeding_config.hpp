@@ -342,6 +342,13 @@ struct seedfilter_config {
   unsigned int maxSeedsPerSpMConf = 5;
   unsigned int maxQualitySeedsPerSpMConf = 5;
 
+  // Seed suppression: drop a seed when all three of its spacepoints belong to
+  // seeds of a higher weight. Always done with seed confirmation.
+  bool seedSuppression = false;
+  // a seed is only dropped if the weights of these seeds are higher by more
+  // than this margin
+  float seedSuppressionWeightMargin = 0.f;
+
   // Number of triplets the seed selection keeps per middle spacepoint
   TRACCC_HOST_DEVICE
   unsigned int seed_candidates_per_spM(unsigned int maxSeedsPerSpM) const {

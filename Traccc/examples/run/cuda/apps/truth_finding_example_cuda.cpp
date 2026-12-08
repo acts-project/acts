@@ -8,6 +8,7 @@
 
 // Project include(s).
 #include "traccc/cuda/finding/combinatorial_kalman_filter_algorithm.hpp"
+#include "traccc/cuda/finding/progressive_kalman_filter_algorithm.hpp"
 #include "traccc/cuda/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/cuda/utils/make_magnetic_field.hpp"
 #include "traccc/cuda/utils/stream_wrapper.hpp"
@@ -136,8 +137,17 @@ int seq_run(const traccc::opts::track_finding& finding_opts,
   cfg.propagation = propagation_config;
 
   // Finding algorithm object
-  traccc::cuda::combinatorial_kalman_filter_algorithm device_finding(
-      cfg, mr, async_copy, stream, logger().clone("CudaFindingAlg"));
+  // Track finding algorithm: combinatorial or progressive Kalman filter
+  std::unique_ptr<traccc::device::track_finding_algorithm> device_finding;
+  if (finding_opts.run_pkf) {
+    device_finding =
+        std::make_unique<traccc::cuda::progressive_kalman_filter_algorithm>(
+            cfg, mr, async_copy, stream, logger().clone("CudaFindingAlg"));
+  } else {
+    device_finding =
+        std::make_unique<traccc::cuda::combinatorial_kalman_filter_algorithm>(
+            cfg, mr, async_copy, stream, logger().clone("CudaFindingAlg"));
+  }
 
   // Fitting algorithm object
   traccc::fitting_config fit_cfg(fitting_opts);
@@ -191,10 +201,11 @@ int seq_run(const traccc::opts::track_finding& finding_opts,
 
     // Read measurements
     traccc::edm::measurement_collection::host measurements_per_event{host_mr};
+    static constexpr bool SORT_MEASUREMENTS = true;
     traccc::io::read_measurements(
         measurements_per_event, event, input_opts.directory,
         (input_opts.use_acts_geom_source ? &polymorphic_detector : nullptr),
-        nullptr, nullptr, input_opts.format);
+        nullptr, nullptr, SORT_MEASUREMENTS, input_opts.format);
 
     traccc::edm::measurement_collection::buffer measurements_cuda_buffer(
         static_cast<unsigned int>(measurements_per_event.size()), mr.main);
@@ -212,8 +223,8 @@ int seq_run(const traccc::opts::track_finding& finding_opts,
 
       // Run finding
       track_candidates_cuda_buffer =
-          device_finding(detector_buffer, device_field,
-                         measurements_cuda_buffer, seeds_buffer);
+          (*device_finding)(detector_buffer, device_field,
+                            measurements_cuda_buffer, seeds_buffer);
     }
 
     traccc::edm::track_container<traccc::default_algebra>::host

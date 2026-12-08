@@ -105,7 +105,7 @@ progressive_kalman_filter(
   typename detray::actor::momentum_aborter<scalar_t>::state
       momentum_aborter_state{};
   // Track parameter transporter
-  typename detray::actor::parameter_updater_state<algebra_t> updater_state{
+  typename detray::actor::parameter_updater_mbf_state<algebra_t> updater_state{
       cfg.propagation, seed};
   // Material interactor
   typename detray::actor::pointwise_material_interactor<algebra_t>::state
@@ -114,12 +114,15 @@ progressive_kalman_filter(
   typename traccc::measurement_updater<algebra_t>::state meas_updater_state{
       measurements, measurement_ranges_view, track_state_candidate_ptr,
       cfg.run_smoother};
-  // Collect the surface geometry identifiers for the Kalman smoother
-  typename detray::actor::surface_sequencer<
-      typename detector_t::surface_type>::state sequencer_state{
-      vecmem::device_vector<typename detector_t::surface_type>(
-          *(surfaces_view.ptr() +
-            (cfg.run_smoother == smoother_type::e_kalman ? seed_idx : 0u)))};
+  // Collect the surface geometry identifiers for the Kalman smoother. Without
+  // the Kalman smoother, no sequence buffer is allocated: use an empty
+  // sequence, which the sequencer skips
+  using surface_t = typename detector_t::surface_type;
+  typename detray::actor::surface_sequencer<surface_t>::state sequencer_state{
+      vecmem::device_vector<surface_t>(
+          cfg.run_smoother == smoother_type::e_kalman
+              ? *(surfaces_view.ptr() + seed_idx)
+              : vecmem::data::vector_view<surface_t>{})};
 
   path_aborter_state.set_path_limit(cfg.propagation.stepping.path_limit);
   momentum_aborter_state.min_pT(static_cast<scalar_t>(cfg.min_pT));
@@ -134,6 +137,25 @@ progressive_kalman_filter(
       static_cast<std::uint_least16_t>(cfg.max_num_consecutive_skipped);
   meas_updater_state.m_calib_cfg = cfg.meas_calibration;
 
+  // MBF smoother: accumulate the full Jacobian between two measurements in
+  // the track state candidate of the next measurement
+  if (cfg.run_smoother == smoother_type::e_mbf) {
+    auto& first_cand = meas_updater_state.mbf_candidate(0u);
+    first_cand.jacobian = matrix::identity<bound_matrix<algebra_t>>();
+    updater_state.set_full_jacobian(&first_cand.jacobian);
+    meas_updater_state.m_jacobian_state = &updater_state;
+  }
+
+  // Kalman smoother in information form: accumulate the full Jacobian
+  // between two measurements in the track state candidate of the next
+  // measurement
+  if (cfg.run_smoother == smoother_type::e_kalman_info) {
+    auto& first_cand = meas_updater_state.info_candidate(0u);
+    first_cand.jacobian = matrix::identity<bound_matrix<algebra_t>>();
+    updater_state.set_full_jacobian(&first_cand.jacobian);
+    meas_updater_state.m_jacobian_state = &updater_state;
+  }
+
   auto actor_states =
       detray::tie(path_aborter_state, sequencer_state, updater_state,
                   interactor_state, meas_updater_state, momentum_aborter_state);
@@ -145,22 +167,14 @@ progressive_kalman_filter(
   // Do not rerun measurement selection when resuming
   updater_state.notify_on_initial(true);
   propagator.propagate(propagation, actor_states);
+  // Make the recorded surface sequence visible to the Kalman smoother
+  sequencer_state.finalize();
 
-  bool good_track = propagator.finished(propagation);
-
-  // Check if the track should be continued
-  const auto& free_param = propagation.stepping()();
-  const scalar_t q_new{propagation.stepping().particle_hypothesis().charge()};
-  if (good_track && free_param.pT(q_new) <= static_cast<scalar_t>(cfg.min_pT)) {
-    TRACCC_WARNING_HOST_DEVICE(
-        "Track below min. transverse momentum: |pT| = %f MeV",
-        free_param.pT(q_new));
-    return {};
-  }
-  if (good_track && free_param.p(q_new) <= static_cast<scalar_t>(cfg.min_p)) {
-    TRACCC_WARNING_HOST_DEVICE("Track below min. momentum: |p| = %f MeV",
-                               free_param.p(q_new));
-    return {};
+  // Same as in the CKF: Independent of why the propagation stopped, keep the
+  // track states that were found until then, if they make a valid track
+  if (!propagator.finished(propagation)) {
+    TRACCC_VERBOSE_HOST_DEVICE(
+        "Propagation aborted: Keep the track states found so far");
   }
 
   TRACCC_VERBOSE_HOST_DEVICE("Track following finished. Building track...");
@@ -174,7 +188,8 @@ progressive_kalman_filter(
       n_track_states, trk_stats.n_holes);
 
   assert(n_track_states <= cfg.max_track_candidates_per_track);
-  if (good_track && n_track_states < cfg.min_track_candidates_per_track) {
+  bool good_track{true};
+  if (n_track_states < cfg.min_track_candidates_per_track) {
     TRACCC_WARNING_HOST_DEVICE("Short track (%d track states): discarding",
                                n_track_states);
     good_track = false;

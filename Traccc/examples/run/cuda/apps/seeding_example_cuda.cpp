@@ -8,6 +8,7 @@
 
 // Project include(s).
 #include "traccc/cuda/finding/combinatorial_kalman_filter_algorithm.hpp"
+#include "traccc/cuda/finding/progressive_kalman_filter_algorithm.hpp"
 #include "traccc/cuda/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/cuda/seeding/seed_parameter_estimation_algorithm.hpp"
 #include "traccc/cuda/seeding/triplet_seeding_algorithm.hpp"
@@ -179,9 +180,19 @@ int seq_run(const traccc::opts::track_seeding& seeding_opts,
       std::make_unique<traccc::cuda::kalman_fitting_algorithm>(
           cfg.kalman_smoother, mr, async_copy, stream,
           logger().clone("CudaFittingAlg"));
-  traccc::cuda::combinatorial_kalman_filter_algorithm device_finding(
-      cfg, mr, async_copy, stream, logger().clone("CudaFindingAlg"),
-      std::move(device_fitting));
+  // Track finding algorithm: combinatorial or progressive Kalman filter
+  std::unique_ptr<traccc::device::track_finding_algorithm> device_finding;
+  if (finding_opts.run_pkf) {
+    device_finding =
+        std::make_unique<traccc::cuda::progressive_kalman_filter_algorithm>(
+            cfg, mr, async_copy, stream, logger().clone("CudaFindingAlg"),
+            std::move(device_fitting));
+  } else {
+    device_finding =
+        std::make_unique<traccc::cuda::combinatorial_kalman_filter_algorithm>(
+            cfg, mr, async_copy, stream, logger().clone("CudaFindingAlg"),
+            std::move(device_fitting));
+  }
 
   traccc::performance::timing_info elapsedTimes;
 
@@ -270,8 +281,8 @@ int seq_run(const traccc::opts::track_seeding& seeding_opts,
         traccc::performance::timer t("Track finding with CKF (cuda)",
                                      elapsedTimes);
         track_candidates_cuda_buffer =
-            device_finding(detector_buffer, device_field,
-                           measurements_cuda_buffer, params_cuda_buffer);
+            (*device_finding)(detector_buffer, device_field,
+                              measurements_cuda_buffer, params_cuda_buffer);
       }
     }  // Stop measuring wall time
 

@@ -179,8 +179,9 @@ __global__ void mark_seed_weights(
 __global__ void suppress_seeds(
     edm::seed_collection::const_view seeds,
     vecmem::data::vector_view<const unsigned int> best_weights,
-    edm::seed_collection::view out) {
-  device::suppress_seeds(details::global_index1(), seeds, best_weights, out);
+    const float weight_margin, edm::seed_collection::view out) {
+  device::suppress_seeds(details::global_index1(), seeds, best_weights,
+                         weight_margin, out);
 }
 
 }  // namespace kernels
@@ -348,7 +349,8 @@ void triplet_seeding_algorithm::suppress_seeds_kernel(
   const unsigned int n_blocks = (payload.n_seeds + n_threads - 1) / n_threads;
   kernels::
       suppress_seeds<<<n_blocks, n_threads, 0, details::get_stream(stream())>>>(
-          payload.seeds, payload.best_weights, payload.out);
+          payload.seeds, payload.best_weights, payload.weight_margin,
+          payload.out);
   TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
 }
 

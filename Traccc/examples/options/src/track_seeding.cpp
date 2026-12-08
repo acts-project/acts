@@ -97,6 +97,17 @@ track_seeding::track_seeding() : interface("Track Seeding Options") {
                        po::value(&m_seedfilter.compatSeedLimit)
                            ->default_value(m_seedfilter.compatSeedLimit),
                        "Maximum weighted compatible seeds [cardinal]");
+  m_desc.add_options()("seedfilter-suppression",
+                       po::value(&m_seedfilter.seedSuppression)
+                           ->default_value(m_seedfilter.seedSuppression),
+                       "Drop the seeds whose spacepoints all belong to seeds "
+                       "of a higher weight");
+  m_desc.add_options()(
+      "seedfilter-suppression-weight-margin",
+      po::value(&m_seedfilter.seedSuppressionWeightMargin)
+          ->default_value(m_seedfilter.seedSuppressionWeightMargin),
+      "Minimum weight difference to the seeds that suppress a seed "
+      "[unitless]");
 }
 
 track_seeding::operator seedfinder_config() const {
@@ -192,6 +203,11 @@ std::unique_ptr<configuration_printable> track_seeding::as_printable() const {
   cat->add_child(std::make_unique<configuration_kv_pair>(
       "Maximum weighted compatible seed",
       std::format("{:d}", m_seedfilter.compatSeedLimit)));
+  cat->add_child(std::make_unique<configuration_kv_pair>(
+      "Seed suppression", m_seedfilter.seedSuppression ? "true" : "false"));
+  cat->add_child(std::make_unique<configuration_kv_pair>(
+      "Seed suppression weight margin",
+      std::format("{:.2f}", m_seedfilter.seedSuppressionWeightMargin)));
 
   return cat;
 }

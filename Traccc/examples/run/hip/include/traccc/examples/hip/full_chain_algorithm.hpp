@@ -10,6 +10,7 @@
 
 // Project include(s).
 #include "traccc/clusterization/clustering_config.hpp"
+#include "traccc/edm/measurement_collection.hpp"
 #include "traccc/edm/silicon_cell_collection.hpp"
 #include "traccc/edm/track_collection.hpp"
 #include "traccc/edm/track_parameters.hpp"
@@ -20,6 +21,7 @@
 #include "traccc/hip/clusterization/clusterization_algorithm.hpp"
 #include "traccc/hip/clusterization/measurement_sorting_algorithm.hpp"
 #include "traccc/hip/finding/combinatorial_kalman_filter_algorithm.hpp"
+#include "traccc/hip/finding/progressive_kalman_filter_algorithm.hpp"
 #include "traccc/hip/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/hip/gbts_seeding/gbts_seeding_algorithm.hpp"
 #include "traccc/hip/seeding/seed_parameter_estimation_algorithm.hpp"
@@ -66,6 +68,9 @@ class full_chain_algorithm
   using clustering_algorithm = traccc::hip::clusterization_algorithm;
   /// Track finding algorithm type
   using finding_algorithm = traccc::hip::combinatorial_kalman_filter_algorithm;
+  /// Track finding algorithm type with the progressive Kalman filter
+  using pkf_finding_algorithm =
+      traccc::hip::progressive_kalman_filter_algorithm;
   /// Track fitting algorithm type
   using fitting_algorithm = traccc::hip::kalman_fitting_algorithm;
 
@@ -120,7 +125,7 @@ class full_chain_algorithm
       const finding_algorithm::config_type& finding_config,
       const fitting_algorithm::config_type& fitting_config,
       const shared_data& data, std::unique_ptr<const traccc::Logger> logger,
-      bool useGBTS = false, bool useHough = false,
+      bool useGBTS = false, bool useHough = false, bool run_pkf = false,
       await_strategy = await_strategy::sync_event);
 
   /// Algorithm destructor
@@ -141,6 +146,16 @@ class full_chain_algorithm
   ///
   bound_track_parameters_collection_types::host seeding(
       const edm::silicon_cell_collection::host& cells) const;
+
+  /// Run only the track finding, from the given measurements and seeds
+  ///
+  /// @param measurements The (sorted) measurements of the event
+  /// @param seeds The seed track parameters (e.g. truth seeds)
+  /// @return The track candidates found
+  ///
+  output_type finding(
+      const edm::measurement_collection::host& measurements,
+      const bound_track_parameters_collection_types::host& seeds) const;
 
  private:
   /// Host memory resource
@@ -189,8 +204,8 @@ class full_chain_algorithm
   /// Track parameter estimation algorithm
   seed_parameter_estimation_algorithm m_track_parameter_estimation;
 
-  /// Track finding algorithm
-  finding_algorithm m_finding;
+  /// Track finding algorithm (combinatorial or progressive Kalman filter)
+  std::unique_ptr<device::track_finding_algorithm> m_finding;
   /// Track fitting algorithm
   fitting_algorithm m_fitting;
 

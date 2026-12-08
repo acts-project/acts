@@ -27,7 +27,8 @@ static const char* stage_option = "reco-stage";
 throughput::throughput() : interface("Throughput Measurement Options") {
   m_desc.add_options()(stage_option,
                        po::value<stage_type>()->default_value("full"),
-                       "Reconstruction stage to run (\"seeding\" or \"full\")");
+                       "Reconstruction stage to run (\"seeding\", \"full\" or "
+                       "\"truth_finding\")");
   m_desc.add_options()(
       "processed-events",
       po::value(&processed_events)->default_value(processed_events),
@@ -56,6 +57,8 @@ void throughput::read(const po::variables_map& vm) {
       reco_stage = stage::full;
     } else if (stage_string == "seeding") {
       reco_stage = stage::seeding;
+    } else if (stage_string == "truth_finding") {
+      reco_stage = stage::truth_finding;
     } else {
       throw std::invalid_argument("Unknown reconstruction stage");
     }
@@ -72,6 +75,9 @@ std::unique_ptr<configuration_printable> throughput::as_printable() const {
       break;
     case stage::full:
       reco_stage_string = "full";
+      break;
+    case stage::truth_finding:
+      reco_stage_string = "truth_finding";
       break;
     default:
       reco_stage_string = "unknown";

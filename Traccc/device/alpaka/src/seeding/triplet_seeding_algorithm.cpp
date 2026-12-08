@@ -241,10 +241,11 @@ struct suppress_seeds {
   ALPAKA_FN_ACC void operator()(
       TAcc const& acc, edm::seed_collection::const_view seeds,
       vecmem::data::vector_view<const unsigned int> best_weights,
-      edm::seed_collection::view out) const {
+      const float weight_margin, edm::seed_collection::view out) const {
     auto const globalThreadIdx =
         ::alpaka::getIdx<::alpaka::Grid, ::alpaka::Threads>(acc)[0u];
-    device::suppress_seeds(globalThreadIdx, seeds, best_weights, out);
+    device::suppress_seeds(globalThreadIdx, seeds, best_weights, weight_margin,
+                           out);
   }
 };
 
@@ -432,7 +433,7 @@ void triplet_seeding_algorithm::suppress_seeds_kernel(
   ::alpaka::exec<Acc>(details::get_queue(queue()),
                       makeWorkDiv<Acc>(n_blocks, n_threads),
                       kernels::suppress_seeds{}, payload.seeds,
-                      payload.best_weights, payload.out);
+                      payload.best_weights, payload.weight_margin, payload.out);
 }
 
 }  // namespace traccc::alpaka

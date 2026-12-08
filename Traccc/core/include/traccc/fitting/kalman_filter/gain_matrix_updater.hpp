@@ -14,7 +14,6 @@
 #include "traccc/definitions/track_parametrization.hpp"
 #include "traccc/edm/measurement_helpers.hpp"
 #include "traccc/finding/measurement_selector.hpp"
-#include "traccc/fitting/details/regularize_covariance.hpp"
 #include "traccc/fitting/status_codes.hpp"
 #include "traccc/utils/logging.hpp"
 #include "traccc/utils/matrix_helpers.hpp"
@@ -158,13 +157,9 @@ struct gain_matrix_updater {
 
     TRACCC_DEBUG_HOST("-> Filtered cov:\n" << filtered_cov);
 
-    // Check the covariance for consistency
-    // @TODO: Need to understand why negative variance happens
-    if (constexpr traccc::scalar min_var{-0.01f};
-        !details::regularize_covariance<algebra_t>(filtered_cov, min_var)) {
-      TRACCC_ERROR_HOST_DEVICE("Negative variance after filtering");
-      return kalman_fitter_status::ERROR_UPDATER_INVALID_COVARIANCE;
-    }
+    // Remove the asymmetry from rounding. The validity of the covariance is
+    // checked once at the end of the fit
+    symmetrize<algebra_t, e_bound_size>(filtered_cov);
 
     // Set the chi2 for this track and measurement
     filtered_params.set_vector(filtered_vec);

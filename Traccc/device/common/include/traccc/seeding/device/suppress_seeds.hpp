@@ -50,7 +50,7 @@ inline void suppress_seeds(
     global_index_t globalIndex,
     const edm::seed_collection::const_view& seeds_view,
     const vecmem::data::vector_view<const unsigned int>& best_weight_view,
-    edm::seed_collection::view out_view);
+    float weight_margin, edm::seed_collection::view out_view);
 
 }  // namespace traccc::device
 

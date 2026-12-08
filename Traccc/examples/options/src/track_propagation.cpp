@@ -69,31 +69,23 @@ track_propagation::track_propagation()
       po::value(&(m_config.navigation.n_scattering_stddev))
           ->default_value(m_config.navigation.n_scattering_stddev),
       "Number of angle standard deviations to use for the noise modelling");
+  m_desc.add_options()(
+      "estimate-scattering-noise",
+      po::value(&(m_config.navigation.estimate_scattering_noise))
+          ->default_value(m_config.navigation.estimate_scattering_noise),
+      "Open the mask tolerances according to the track parameter "
+      "uncertainties");
+  m_desc.add_options()(
+      "max-external-mask-tolerance-mm",
+      po::value(&(m_config.navigation.max_external_mask_tolerance))
+          ->default_value(m_config.navigation.max_external_mask_tolerance /
+                          traccc::unit<float>::mm),
+      "Upper limit of the estimated mask tolerance [mm]");
 
   m_desc.add_options()(
       "search-window",
       po::value(&m_search_window)->default_value(m_search_window),
       "Size of the grid surface search window");
-  m_desc.add_options()(
-      "mask-tolerance-scaling",
-      po::value(&(m_config.navigation.intersection.mask_tolerance_scalor))
-          ->default_value(
-              m_config.navigation.intersection.mask_tolerance_scalor),
-      "Scale factor between min. and max. mask tolerance with surface "
-      "distance");
-
-  m_desc.add_options()(
-      "accumulated-noise-factor",
-      po::value(&(m_config.navigation.accumulated_error))
-          ->default_value(m_config.navigation.accumulated_error),
-      "Scale factor on the total track path length to model accumulated "
-      "noise [%]");
-
-  m_desc.add_options()(
-      "scattering-stddevs",
-      po::value(&(m_config.navigation.n_scattering_stddev))
-          ->default_value(m_config.navigation.n_scattering_stddev),
-      "Number of angle standard deviations to use for the noise modelling");
   m_desc.add_options()("rk-tolerance-mm",
                        po::value(&(m_config.stepping.rk_error_tol))
                            ->default_value(m_config.stepping.rk_error_tol /
@@ -144,6 +136,7 @@ void track_propagation::read(const po::variables_map &) {
       traccc::unit<float>::mm;
   m_config.navigation.intersection.max_mask_tolerance *=
       traccc::unit<float>::mm;
+  m_config.navigation.max_external_mask_tolerance *= traccc::unit<float>::mm;
   m_config.navigation.search_window = m_search_window;
   m_config.navigation.accumulated_error /= 100.f;
 
@@ -183,6 +176,14 @@ std::unique_ptr<configuration_printable> track_propagation::as_printable()
   cat_nav->add_child(std::make_unique<configuration_kv_pair>(
       "# scattering stddevs to assume",
       std::to_string(m_config.navigation.n_scattering_stddev)));
+  cat_nav->add_child(std::make_unique<configuration_kv_pair>(
+      "Estimate scattering noise",
+      m_config.navigation.estimate_scattering_noise ? "true" : "false"));
+  cat_nav->add_child(std::make_unique<configuration_kv_pair>(
+      "Max external mask tolerance",
+      std::to_string(m_config.navigation.max_external_mask_tolerance /
+                     traccc::unit<float>::mm) +
+          " mm"));
   cat_nav->add_child(std::make_unique<configuration_kv_pair>(
       "Overstep tolerance",
       std::to_string(m_config.navigation.intersection.overstep_tolerance /

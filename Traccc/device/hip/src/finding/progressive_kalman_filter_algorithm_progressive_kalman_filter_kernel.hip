@@ -11,11 +11,12 @@
 #include "../utils/hip_error_handling.hpp"
 #include "../utils/magnetic_field_types.hpp"
 #include "../utils/utils.hpp"
-#include "traccc/hip/finding/combinatorial_kalman_filter_algorithm.hpp"
+#include "traccc/hip/finding/progressive_kalman_filter_algorithm.hpp"
 
 // Project include(s).
 #include "traccc/bfield/magnetic_field_types.hpp"
 #include "traccc/finding/details/progressive_kalman_filter_types.hpp"
+#include "traccc/finding/device/build_pkf_tracks.hpp"
 #include "traccc/finding/device/progressive_kalman_filter.hpp"
 #include "traccc/geometry/detector.hpp"
 #include "traccc/geometry/detector_buffer.hpp"
@@ -41,11 +42,13 @@ __global__ __launch_bounds__(128) void progressive_kalman_filter(
   device::progressive_kalman_filter<propagator_t>(details::global_index1(), cfg,
                                                   det_data, field_data,
                                                   surfaces_view, payload);
+  // Seeds are not sorted here: build the track in the same thread
+  device::build_pkf_tracks(details::global_index1(), cfg, payload);
 }
 
 }  // namespace kernels
 
-void combinatorial_kalman_filter_algorithm::progressive_kalman_filter_kernel(
+void progressive_kalman_filter_algorithm::progressive_kalman_filter_kernel(
     unsigned int n_seeds, const finding_config& config,
     const detector_buffer& detector, const magnetic_field& field,
     const device::progressive_kalman_filter_payload& payload,

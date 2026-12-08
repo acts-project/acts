@@ -98,6 +98,10 @@ class fitting_performance_writer : public messaging {
     const std::map<event_data::measurement_proxy, std::pair<point3, point3>>&
         meas_to_param_map = use_found ? evt_data.m_found_meas_to_param_map
                                       : evt_data.m_meas_to_param_map;
+    const std::map<event_data::measurement_proxy, vector3>&
+        meas_to_mom_after_map =
+            use_found ? evt_data.m_found_meas_to_mom_after_map
+                      : evt_data.m_meas_to_mom_after_map;
 
     const edm::measurement meas =
         measurements.at(trk_state.measurement_index());
@@ -109,9 +113,11 @@ class fitting_performance_writer : public messaging {
 
     const particle ptc = contributing_particles.begin()->first;
 
-    // Find the truth global position and momentum
+    // Find the truth global position and momentum. The track states are
+    // defined after the material interaction on the surface, so use the
+    // momentum after the hit
     const point3 global_pos = meas_to_param_map.at(meas).first;
-    const vector3 global_mom = meas_to_param_map.at(meas).second;
+    const vector3 global_mom = meas_to_mom_after_map.at(meas);
 
     const detray::tracking_surface sf{det, meas.surface_link()};
     const point2 truth_bound =

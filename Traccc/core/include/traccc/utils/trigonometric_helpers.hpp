@@ -14,35 +14,39 @@
 #include "traccc/definitions/primitives.hpp"
 #include "traccc/definitions/qualifiers.hpp"
 
+// System include(s).
+#include <concepts>
+#include <utility>
+
 /// @see
 /// https://github.com/acts-project/acts/blob/8098e6953ac35771c34a4e3b13dbfee50869a0c1/Core/include/Acts/Utilities/detail/periodic.hpp
 namespace traccc::detail {
 
 /// Wrap a periodic value back into the nominal range.
-TRACCC_HOST_DEVICE
-constexpr traccc::scalar wrap_periodic(traccc::scalar value,
-                                       traccc::scalar start,
-                                       traccc::scalar range) {
+template <std::floating_point scalar_t>
+TRACCC_HOST_DEVICE constexpr scalar_t wrap_periodic(scalar_t value,
+                                                    scalar_t start,
+                                                    scalar_t range) {
   // only wrap if really necessary
-  const traccc::scalar diff{value - start};
+  const scalar_t diff{value - start};
   return ((0 <= diff) && (diff < range))
              ? value
              : (value - range * math::floor(diff / range));
 }
 
 /// Calculate the equivalent angle in the [-pi, pi) range.
-TRACCC_HOST_DEVICE
-constexpr traccc::scalar wrap_phi(traccc::scalar phi) {
-  constexpr traccc::scalar PI{traccc::constant<traccc::scalar>::pi};
-  constexpr traccc::scalar TWOPI{2.f * traccc::constant<traccc::scalar>::pi};
+template <std::floating_point scalar_t>
+TRACCC_HOST_DEVICE constexpr scalar_t wrap_phi(scalar_t phi) {
+  constexpr scalar_t PI{traccc::constant<scalar_t>::pi};
+  constexpr scalar_t TWOPI{2 * traccc::constant<scalar_t>::pi};
   return wrap_periodic(phi, -PI, TWOPI);
 }
 
 /// Calculate the equivalent angle in the [0, 2*pi) range.
-TRACCC_HOST_DEVICE
-constexpr traccc::scalar wrap_theta(traccc::scalar theta) {
-  constexpr traccc::scalar TWOPI{2.f * traccc::constant<traccc::scalar>::pi};
-  return wrap_periodic(theta, 0.f, TWOPI);
+template <std::floating_point scalar_t>
+TRACCC_HOST_DEVICE constexpr scalar_t wrap_theta(scalar_t theta) {
+  constexpr scalar_t TWOPI{2 * traccc::constant<scalar_t>::pi};
+  return wrap_periodic(theta, scalar_t{0}, TWOPI);
 }
 
 /// Ensure both phi and theta direction angles are within the allowed range.
@@ -61,10 +65,11 @@ constexpr traccc::scalar wrap_theta(traccc::scalar theta) {
 /// their nominal range, both phi and theta need to be updated; when moving over
 /// the poles, phi needs to be flipped by 180degree to allow theta to remain
 /// within its nominal range.
-constexpr std::pair<traccc::scalar, traccc::scalar> wrap_phi_theta(
-    traccc::scalar phi, traccc::scalar theta) {
-  constexpr traccc::scalar PI{traccc::constant<traccc::scalar>::pi};
-  constexpr traccc::scalar TWOPI{2.f * traccc::constant<traccc::scalar>::pi};
+template <std::floating_point scalar_t>
+constexpr std::pair<scalar_t, scalar_t> wrap_phi_theta(scalar_t phi,
+                                                       scalar_t theta) {
+  constexpr scalar_t PI{traccc::constant<scalar_t>::pi};
+  constexpr scalar_t TWOPI{2 * traccc::constant<scalar_t>::pi};
 
   // wrap to [0,2pi). while the nominal range of theta is [0,pi], it is
   // periodic, i.e. describes identical positions, in the full [0,2pi) range.

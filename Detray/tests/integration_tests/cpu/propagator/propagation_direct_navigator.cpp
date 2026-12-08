@@ -143,6 +143,7 @@ TEST_P(PropagatorWithRkStepperDirectNavigatorToyDetector, direct_navigator) {
     // Propagate the entire detector
     ASSERT_TRUE(p.propagate(state, actor_states))
         << navigation.inspector().to_string();
+    sequencer_state.finalize();
 
     if (!seqs_device.empty()) {
       auto direct_forward_actor_states = detray::tie(
@@ -155,6 +156,7 @@ TEST_P(PropagatorWithRkStepperDirectNavigatorToyDetector, direct_navigator) {
 
       ASSERT_TRUE(direct_p.propagate(direct_forward_state,
                                      direct_forward_actor_states));
+      sequencer_forward_state.finalize();
 
       // Check if all surfaces in the sequence are encountered
       ASSERT_TRUE(direct_forward_state.navigation().finished());
@@ -186,6 +188,7 @@ TEST_P(PropagatorWithRkStepperDirectNavigatorToyDetector, direct_navigator) {
 
       ASSERT_TRUE(direct_p.propagate(direct_backward_state,
                                      direct_backward_actor_states));
+      sequencer_backward_state.finalize();
       // Check if all surfaces in the sequence are encountered
       ASSERT_TRUE(direct_backward_state.navigation().finished());
       ASSERT_EQ(sequencer_state.sequence().size(),
@@ -322,6 +325,7 @@ TEST_P(PropagatorWithRkStepperDirectNavigatorWireChamber, direct_navigator) {
     // Propagate the entire detector
     ASSERT_TRUE(p.propagate(state, actor_states))
         << navigation.inspector().to_string();
+    sequencer_state.finalize();
 
     if (!seqs_device.empty()) {
       auto direct_forward_actor_states = detray::tie(
@@ -334,6 +338,7 @@ TEST_P(PropagatorWithRkStepperDirectNavigatorWireChamber, direct_navigator) {
 
       ASSERT_TRUE(direct_p.propagate(direct_forward_state,
                                      direct_forward_actor_states));
+      sequencer_forward_state.finalize();
 
       // Check if all surfaces in the sequence are encountered
       ASSERT_TRUE(direct_forward_state.navigation().finished());
@@ -365,6 +370,7 @@ TEST_P(PropagatorWithRkStepperDirectNavigatorWireChamber, direct_navigator) {
 
       ASSERT_TRUE(direct_p.propagate(direct_backward_state,
                                      direct_backward_actor_states));
+      sequencer_backward_state.finalize();
 
       // Check if all surfaces in the sequence are encountered
       ASSERT_TRUE(direct_backward_state.navigation().finished());

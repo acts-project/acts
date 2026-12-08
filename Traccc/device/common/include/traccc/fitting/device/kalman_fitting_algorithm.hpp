@@ -133,6 +133,17 @@ class kalman_fitting_algorithm
   virtual void fit_backward_kernel(const fitting_config& config,
                                    const fit_payload& payload) const = 0;
 
+  /// Prepare a buffer with the index order with which to fit the tracks
+  ///
+  /// @param[in] tracks The tracks to be fitted
+  /// @param[out] track_sort_keys Buffer storing temporary sorting keys
+  /// @param[out] track_indices The buffer to write the fitting order into
+  ///
+  virtual void prepare_track_fit_order(
+      const edm::track_collection<default_algebra>::const_view& tracks,
+      vecmem::data::vector_view<sort_key>& track_sort_keys,
+      vecmem::data::vector_view<unsigned int>& track_indices) const = 0;
+
  protected:
   /// @name Type(s)/function(s) used internally by the algorithm
   /// @{
@@ -166,17 +177,6 @@ class kalman_fitting_algorithm
 
   /// @name Function(s) to be implemented by derived classes
   /// @{
-
-  /// Prepare a buffer with the index order with which to fit the tracks
-  ///
-  /// @param[in] tracks The tracks to be fitted
-  /// @param[out] track_sort_keys Buffer storing temporary sorting keys
-  /// @param[out] track_indices The buffer to write the fitting order into
-  ///
-  virtual void prepare_track_fit_order(
-      const edm::track_collection<default_algebra>::const_view& tracks,
-      vecmem::data::vector_view<sort_key>& track_sort_keys,
-      vecmem::data::vector_view<unsigned int>& track_indices) const = 0;
 
   /// Kernel to prepare the fitting payloads
   ///

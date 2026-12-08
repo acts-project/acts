@@ -21,6 +21,7 @@
 #include "traccc/sycl/clusterization/clusterization_algorithm.hpp"
 #include "traccc/sycl/clusterization/measurement_sorting_algorithm.hpp"
 #include "traccc/sycl/finding/combinatorial_kalman_filter_algorithm.hpp"
+#include "traccc/sycl/finding/progressive_kalman_filter_algorithm.hpp"
 #include "traccc/sycl/gbts_seeding/gbts_seeding_algorithm.hpp"
 #include "traccc/sycl/seeding/seed_parameter_estimation_algorithm.hpp"
 #include "traccc/sycl/seeding/silicon_pixel_spacepoint_formation_algorithm.hpp"
@@ -181,8 +182,19 @@ int seq_run(const traccc::opts::detector& detector_opts,
   traccc::sycl::seed_parameter_estimation_algorithm tp_sycl(
       track_params_estimation_config, mr, copy, traccc_queue,
       logger().clone("SyclTrackParEstAlg"));
-  traccc::sycl::combinatorial_kalman_filter_algorithm finding_alg_sycl{
-      finding_cfg, mr, copy, traccc_queue, logger().clone("SyclFindingAlg")};
+  // Track finding algorithm: combinatorial or progressive Kalman filter
+  std::unique_ptr<traccc::device::track_finding_algorithm> finding_alg_sycl;
+  if (finding_opts.run_pkf) {
+    finding_alg_sycl =
+        std::make_unique<traccc::sycl::progressive_kalman_filter_algorithm>(
+            finding_cfg, mr, copy, traccc_queue,
+            logger().clone("SyclFindingAlg"));
+  } else {
+    finding_alg_sycl =
+        std::make_unique<traccc::sycl::combinatorial_kalman_filter_algorithm>(
+            finding_cfg, mr, copy, traccc_queue,
+            logger().clone("SyclFindingAlg"));
+  }
 
   // performance writer
   traccc::seeding_performance_writer sd_performance_writer(
@@ -273,8 +285,8 @@ int seq_run(const traccc::opts::detector& detector_opts,
       {
         traccc::performance::timer timer{"Track finding (sycl)", elapsedTimes};
         track_candidates_sycl_buffer =
-            finding_alg_sycl(detector_buffer, device_field,
-                             measurements_sycl_buffer, params_sycl_buffer);
+            (*finding_alg_sycl)(detector_buffer, device_field,
+                                measurements_sycl_buffer, params_sycl_buffer);
         vecmem_queue.synchronize();
       }
     }  // stop measuring wall time

@@ -44,6 +44,12 @@ combinatorial_kalman_filter_algorithm::combinatorial_kalman_filter_algorithm(
         "smoother is enabled");
   }
 
+  if (config.run_smoother == smoother_type::e_kalman_info) {
+    throw std::invalid_argument(
+        "The Kalman smoother in information form is only available for the "
+        "progressive Kalman filter algorithm");
+  }
+
   if (config.min_step_length_for_next_surface <=
       math::fabs(
           config.propagation.navigation.intersection.overstep_tolerance)) {
@@ -62,7 +68,6 @@ auto combinatorial_kalman_filter_algorithm::operator()(
     const bound_track_parameters_collection_types::const_view& seeds) const
     -> output_type {
   using algebra_t = default_algebra;
-  using scalar_t = detray::dscalar<algebra_t>;
 
   assert(m_data);
   assert(input_is_valid(measurements_view));
@@ -149,86 +154,10 @@ auto combinatorial_kalman_filter_algorithm::operator()(
   }
 
   /*****************************************************************
-   * Progressive Kalman Filter
-   *****************************************************************/
-
-  if (cfg.run_pkf && (cfg.max_num_branches_per_seed == 1 ||
-                      cfg.max_num_branches_per_surface == 1)) {
-    // Create track candidate buffer
-    vecmem::vector<unsigned int> n_constituent_links(mr().host);
-    n_constituent_links.resize(n_seeds, cfg.max_track_candidates_per_track);
-
-    track_candidates_buffer = typename edm::track_container<algebra_t>::buffer(
-        {n_constituent_links, mr().main, mr().host,
-         vecmem::data::buffer_type::resizable},
-        {cfg.run_smoother == smoother_type::e_none
-             ? 0u
-             : n_seeds * cfg.max_track_candidates_per_track,
-         mr().main, vecmem::data::buffer_type::resizable},
-        measurements_view);
-    copy().setup(vecmem::ignore_event, track_candidates_buffer.tracks);
-    copy().setup(vecmem::ignore_event, track_candidates_buffer.states);
-
-    smoothing_payload.payload.tracks = track_candidates_buffer;
-
-    // Get output track statistics
-    vecmem::data::vector_buffer<track_stats<scalar_t>> track_stats_buffer{
-        n_seeds, mr().main};
-    copy().setup(vecmem::ignore_event, track_stats_buffer);
-
-    // Get the output track state data, depending on which data is
-    // required
-    vecmem::data::vector_buffer<track_state_candidate> track_cand_buffer{
-        0, mr().main};
-    vecmem::data::vector_buffer<filtered_track_state_candidate<algebra_t>>
-        filtered_track_cand_buffer{0, mr().main};
-    vecmem::data::vector_buffer<full_track_state_candidate<algebra_t>>
-        full_track_cand_buffer{0, mr().main};
-
-    // Allocate memory for the required data collection mode
-    const unsigned int max_cands{seeds.size() *
-                                 cfg.max_track_candidates_per_track};
-    if (cfg.run_smoother == smoother_type::e_none) {
-      track_cand_buffer = vecmem::data::vector_buffer<track_state_candidate>{
-          max_cands, mr().main};
-    } else if (cfg.run_smoother == smoother_type::e_kalman) {
-      filtered_track_cand_buffer = vecmem::data::vector_buffer<
-          filtered_track_state_candidate<algebra_t>>{max_cands, mr().main};
-    } else if (cfg.run_smoother == smoother_type::e_mbf) {
-      full_track_cand_buffer =
-          vecmem::data::vector_buffer<full_track_state_candidate<algebra_t>>{
-              max_cands, mr().main};
-    }
-
-    progressive_kalman_filter_kernel(
-        n_seeds, cfg, det, bfield,
-        {
-            .seeds_view =
-                get_sized_view(in_params_buffer_size, in_params_buffer),
-            .measurements_view = measurements_view,
-            .measurement_ranges_view = meas_ranges_buffer,
-            .track_stats_view = track_stats_buffer,
-            .track_cand_view = track_cand_buffer,
-            .filtered_track_cand_view = filtered_track_cand_buffer,
-            .full_track_cand_view = full_track_cand_buffer,
-            .tracks_view = {track_candidates_buffer},
-        },
-        smoothing_payload);
-
-    // Finish before releasing the progressive filter scratch buffers.
-    synchronize();
-
-    // Neither the seed copy nor the measurement ranges are needed by the
-    // fitting below.
-    in_params_buffer = {};
-    meas_ranges_buffer = {};
-  }
-
-  /*****************************************************************
    * Combinatorial Kalman Filter
    *****************************************************************/
 
-  else {
+  {
     vecmem::data::vector_buffer<unsigned int> in_params_liveness_buffer =
         vecmem::data::vector_buffer<unsigned int>(in_params_buffer_size,
                                                   mr().main);
@@ -777,12 +706,26 @@ auto combinatorial_kalman_filter_algorithm::operator()(
   if (cfg.run_smoother == smoother_type::e_kalman) {
     assert(m_kf_fitter != nullptr);
 
+    // Smooth the tracks in the order of their length, to reduce the thread
+    // divergence (tracks without states are not smoothed)
+    const unsigned int n_tracks{
+        copy().get_size(track_candidates_buffer.tracks)};
+    vecmem::data::vector_buffer<device::sort_key> track_sort_keys{n_tracks,
+                                                                  mr().main};
+    vecmem::data::vector_buffer<unsigned int> track_indices{n_tracks,
+                                                            mr().main};
+    vecmem::data::vector_view<device::sort_key> track_sort_keys_view{
+        track_sort_keys};
+    vecmem::data::vector_view<unsigned int> track_indices_view{track_indices};
+    m_kf_fitter->prepare_track_fit_order(track_candidates_buffer.tracks,
+                                         track_sort_keys_view,
+                                         track_indices_view);
+    smoothing_payload.payload.track_indices = track_indices;
+
     m_kf_fitter->fit_backward_kernel(cfg.kalman_smoother, smoothing_payload);
 
-  } else if (cfg.run_pkf && cfg.run_smoother == smoother_type::e_mbf) {
-    std::cout << "FATAL: MBF smoother not implemented for "
-                 "progressive filter!"
-              << std::endl;
+    // The sort buffers must stay valid until the smoothing is finished
+    synchronize();
   }
 
   synchronize();

@@ -82,6 +82,32 @@ struct measurement_updater : detray::base_actor {
     /// Calibration configuration
     traccc::measurement_selector::config m_calib_cfg{};
 
+    /// MBF and information smoother: parameter updater state that
+    /// accumulates the full Jacobian into the next track state candidate
+    /// (not set otherwise)
+    detray::actor::parameter_updater_mbf_state<algebra_t>* m_jacobian_state{
+        nullptr};
+
+    /// @returns the track state candidate with index @param idx for the MBF
+    /// smoother
+    TRACCC_HOST_DEVICE
+    full_track_state_candidate<algebra_t>& mbf_candidate(
+        const unsigned int idx) const {
+      assert(m_run_smoother == smoother_type::e_mbf);
+      return static_cast<full_track_state_candidate<algebra_t>*>(
+          m_cand_ptr)[idx];
+    }
+
+    /// @returns the track state candidate with index @param idx for the
+    /// information smoother
+    TRACCC_HOST_DEVICE
+    info_track_state_candidate<algebra_t>& info_candidate(
+        const unsigned int idx) const {
+      assert(m_run_smoother == smoother_type::e_kalman_info);
+      return static_cast<info_track_state_candidate<algebra_t>*>(
+          m_cand_ptr)[idx];
+    }
+
     /// Measurement container
     typename edm::measurement_collection::const_device m_measurements{
         typename edm::measurement_collection::const_view{}};
@@ -106,6 +132,15 @@ struct measurement_updater : detray::base_actor {
 
     // Measurements are only available on sensitive surfaces
     if (!navigation.is_on_sensitive()) {
+      return;
+    }
+
+    // The surface was only reached due to the mask tolerance: the predicted
+    // track does not cross it. Do not select a measurement here, which can
+    // be wrong while the track parameters are still imprecise, and do not
+    // count a hole
+    if (navigation.is_edge_candidate()) {
+      TRACCC_VERBOSE_HOST_DEVICE("Edge candidate: Continue propagation");
       return;
     }
 
@@ -140,17 +175,26 @@ struct measurement_updater : detray::base_actor {
     }
 
     // Run the KF update and add the track state
-    const scalar_t max_chi2{
-        navigation.is_edge_candidate() ? 1.f : updater_state.max_chi2};
+    const scalar_t max_chi2{updater_state.max_chi2};
 
     kalman_fitter_status res{kalman_fitter_status::ERROR_OTHER};
 
     if (cand.chi2 <= max_chi2) {
       const auto meas = measurements.at(cand.meas_idx);
 
-      // No Kalman update needed (first measurement of the seed)
-      if (cand.chi2 <= std::numeric_limits<scalar_t>::epsilon() &&
-          !sf.has_material()) {
+      // Information smoother: record the predicted parameters (point of
+      // linearization of the transport and process noise to this surface)
+      if (updater_state.m_run_smoother == smoother_type::e_kalman_info) {
+        updater_state.info_candidate(updater_state.m_stats.n_track_states)
+            .predicted_params = bound_param;
+      }
+
+      // No Kalman update on the seed surface (first sensitive surface), the
+      // same as in the CKF: keep the seed parameters and use the measurement
+      // covariance for the position
+      const bool on_seed_surface{updater_state.m_stats.n_track_states == 0u &&
+                                 updater_state.m_stats.n_holes == 0u};
+      if (on_seed_surface && !sf.has_material()) {
         // Update measurement covariance
         measurement_selector::set_seed_measurement_covariance<algebra_t>(
             bound_param.covariance(), meas, updater_state.m_calib_cfg);
@@ -159,6 +203,33 @@ struct measurement_updater : detray::base_actor {
 
         res = kalman_fitter_status::SUCCESS;
       } else {
+        // Predicted position on the surface
+        const scalar_t pred_loc0{bound_param.bound_local()[0]};
+        const scalar_t pred_loc1{bound_param.bound_local()[1]};
+
+        // MBF smoother: record the predicted residual information, which
+        // cannot be recovered precisely from the filtered parameters
+        if (updater_state.m_run_smoother == smoother_type::e_mbf &&
+            updater_state.m_jacobian_state != nullptr) {
+          auto& mbf_cand =
+              updater_state.mbf_candidate(updater_state.m_stats.n_track_states);
+          const auto H = measurement_selector::observation_model<algebra_t, 2>(
+              meas, bound_param, is_line);
+          const auto V =
+              measurement_selector::calibrated_measurement_covariance<algebra_t,
+                                                                      2>(
+                  meas, updater_state.m_calib_cfg);
+          const auto m =
+              measurement_selector::calibrated_measurement_position<algebra_t,
+                                                                    2>(
+                  meas, updater_state.m_calib_cfg);
+          mbf_cand.inv_residual_cov = masked_inverse<algebra_t>(
+              H * bound_param.covariance() * matrix::transpose(H) + V,
+              meas.dimensions());
+          mbf_cand.weighted_residual =
+              mbf_cand.inv_residual_cov * (m - H * bound_param.vector());
+        }
+
         // Run the Kalman update on the bound track params (in place!)
         constexpr gain_matrix_updater<algebra_t> kalman_updater{};
         res = kalman_updater(bound_param, meas, bound_param,
@@ -177,7 +248,20 @@ struct measurement_updater : detray::base_actor {
 
         // Flag renavigation of the current candidate (unless overlap)
         if (math::fabs(navigation()) > 1.f * unit<scalar_t>::um) {
-          navigation.set_high_trust();
+          // The navigation cache was built for the predicted track: if the
+          // update moved the track by more than 1 mm, surfaces might be
+          // missing from the cache -> re-initialize the volume
+          constexpr scalar_t max_shift{1.f * unit<scalar_t>::mm};
+          const scalar_t d_loc0{bound_param.bound_local()[0] - pred_loc0};
+          const scalar_t d_loc1{bound_param.bound_local()[1] - pred_loc1};
+          if (d_loc0 * d_loc0 + d_loc1 * d_loc1 > max_shift * max_shift) {
+            TRACCC_VERBOSE_HOST_DEVICE(
+                "-> Large Kalman update (shift %f mm): Re-navigate",
+                math::sqrt(d_loc0 * d_loc0 + d_loc1 * d_loc1));
+            navigation.set_no_trust();
+          } else {
+            navigation.set_high_trust();
+          }
         } else {
           TRACCC_DEBUG_HOST_DEVICE(
               "-> Encountered overlap, jump to next surface");
@@ -186,9 +270,7 @@ struct measurement_updater : detray::base_actor {
     }
 
     // Abandon measurement in case of filter failure or no measurement found
-    if (res != kalman_fitter_status::SUCCESS && !navigation.is_edge_candidate())
-        [[unlikely]] {
-      // If the surface was only hit due to tolerances, don't count holes
+    if (res != kalman_fitter_status::SUCCESS) [[unlikely]] {
       if (cand.chi2 > max_chi2) {
         TRACCC_WARNING_HOST_DEVICE(
             "Found hole: Continue propagation without update");
@@ -239,6 +321,26 @@ struct measurement_updater : detray::base_actor {
       } else {
         // Add the new measurement and track data to the track candidate
         TRACCC_VERBOSE_HOST_DEVICE("Assigned measurement: %d", cand.meas_idx);
+
+        // MBF smoother: accumulate the Jacobian to the next measurement in
+        // the next candidate
+        const unsigned int next_idx{updater_state.m_stats.n_track_states};
+        if (updater_state.m_run_smoother == smoother_type::e_mbf &&
+            updater_state.m_jacobian_state != nullptr) {
+          auto& next_cand = updater_state.mbf_candidate(next_idx);
+          next_cand.jacobian = matrix::identity<bound_matrix<algebra_t>>();
+          updater_state.m_jacobian_state->set_full_jacobian(
+              &next_cand.jacobian);
+        }
+        // Information smoother: accumulate the Jacobian to the next
+        // measurement in the next candidate
+        if (updater_state.m_run_smoother == smoother_type::e_kalman_info &&
+            updater_state.m_jacobian_state != nullptr) {
+          auto& next_cand = updater_state.info_candidate(next_idx);
+          next_cand.jacobian = matrix::identity<bound_matrix<algebra_t>>();
+          updater_state.m_jacobian_state->set_full_jacobian(
+              &next_cand.jacobian);
+        }
       }
     }
 

@@ -52,7 +52,10 @@ struct filtered_track_state_candidate : public track_state_candidate {
   bound_parameters_t filtered_params{};
 };
 
-/// Full Kalman data payload
+/// Full Kalman data payload (for the MBF smoother)
+///
+/// The MBF smoother only needs the filtered track parameters and the full
+/// Jacobian from the previous measurement surface
 template <detray::concepts::algebra algebra_t>
 struct full_track_state_candidate
     : public filtered_track_state_candidate<algebra_t> {
@@ -65,21 +68,44 @@ struct full_track_state_candidate
   TRACCC_HOST_DEVICE
   full_track_state_candidate(unsigned int meas_idx, scalar_t chi2,
                              const bound_parameters_t& flt_params,
-                             const bound_parameters_t& pred_params,
                              const full_jacobian_t& jac)
       : filtered_track_state_candidate<algebra_t>(meas_idx, chi2, flt_params),
-        predicted_params{pred_params},
         jacobian{jac} {
     assert(!flt_params.is_invalid());
-    assert(!pred_params.is_invalid());
     assert(jac != matrix::zero<full_jacobian_t>());
   }
 
-  // The predicted track parameters at the measurement surface
-  bound_parameters_t predicted_params{};
-
   // The full Jacobian from the previous sensitive surface to the current one
   full_jacobian_t jacobian{};
+
+  // Inverse of the predicted residual covariance S^-1 = (H P H^T + V)^-1
+  detray::dmatrix<algebra_t, 2, 2> inv_residual_cov{};
+
+  // Predicted residual weighted by its inverse covariance S^-1 (m - H x)
+  detray::dmatrix<algebra_t, 2, 1> weighted_residual{};
+};
+
+/// Kalman data payload for the Kalman smoother in information form
+///
+/// The backward information filter runs on the stored transport, instead of
+/// propagating the track again: It needs the filtered track parameters, the
+/// full Jacobian from the previous measurement surface and the predicted
+/// track parameters (point of linearization). The process noise between the
+/// measurements follows from the predicted covariance:
+/// Q = P_pred - J F_prev J^T
+template <detray::concepts::algebra algebra_t>
+struct info_track_state_candidate
+    : public filtered_track_state_candidate<algebra_t> {
+  using bound_matrix_t = traccc::bound_matrix<algebra_t>;
+  using bound_parameters_t = traccc::bound_track_parameters<algebra_t>;
+
+  constexpr info_track_state_candidate() = default;
+
+  // The full Jacobian from the previous measurement surface to this one
+  bound_matrix_t jacobian{};
+
+  // The predicted track parameters (before the Kalman update)
+  bound_parameters_t predicted_params{};
 };
 
 /// Struct to simplify the handling of different data recording modes during
@@ -93,16 +119,25 @@ struct track_state_candidate_data {
       vecmem::data::vector_view<filtered_track_state_candidate<algebra_t>>
           filtered_track_cand_view,
       vecmem::data::vector_view<full_track_state_candidate<algebra_t>>
-          full_track_cand_view)
+          full_track_cand_view,
+      vecmem::data::vector_view<info_track_state_candidate<algebra_t>>
+          info_track_cand_view)
       : m_track_cands{track_cand_view},
         m_filtered_track_cands{filtered_track_cand_view},
-        m_full_track_cands{full_track_cand_view} {
+        m_full_track_cands{full_track_cand_view},
+        m_info_track_cands{info_track_cand_view} {
     // Set the data pointer according to the offset
     switch (mode) {
       case smoother_type::e_mbf: {
         assert(offset < m_full_track_cands.capacity());
         m_track_cand_ptr = static_cast<void*>(
             detray::ranges::detail::next(m_full_track_cands.data(), offset));
+        break;
+      }
+      case smoother_type::e_kalman_info: {
+        assert(offset < m_info_track_cands.capacity());
+        m_track_cand_ptr = static_cast<void*>(
+            detray::ranges::detail::next(m_info_track_cands.data(), offset));
         break;
       }
       case smoother_type::e_kalman: {
@@ -139,6 +174,8 @@ struct track_state_candidate_data {
       m_filtered_track_cands;
   vecmem::device_vector<full_track_state_candidate<algebra_t>>
       m_full_track_cands;
+  vecmem::device_vector<info_track_state_candidate<algebra_t>>
+      m_info_track_cands;
   /// @}
 };
 
@@ -155,11 +192,24 @@ TRACCC_HOST_DEVICE inline void make_track_state_candidate(
       detray::ranges::detail::advance(data_ptr, idx);
       assert(data_ptr);
 
-      // TODO: Get proper Jacobian
-      traccc::bound_track_parameters<algebra_t> predicted_params{};
-      traccc::bound_matrix<algebra_t> full_jac{};
-      *data_ptr = {cand.meas_idx, cand.chi2, bound_param, predicted_params,
-                   full_jac};
+      // The Jacobian is written into the candidate during the propagation:
+      // do not overwrite it
+      data_ptr->measurement_index = cand.meas_idx;
+      data_ptr->filtered_chi2 = cand.chi2;
+      data_ptr->filtered_params = bound_param;
+      break;
+    }
+    case smoother_type::e_kalman_info: {
+      auto* data_ptr =
+          static_cast<info_track_state_candidate<algebra_t>*>(track_cand_ptr);
+      detray::ranges::detail::advance(data_ptr, idx);
+      assert(data_ptr);
+
+      // The Jacobian and the predicted parameters are written into the
+      // candidate during the propagation: do not overwrite
+      data_ptr->measurement_index = cand.meas_idx;
+      data_ptr->filtered_chi2 = cand.chi2;
+      data_ptr->filtered_params = bound_param;
       break;
     }
     case smoother_type::e_kalman: {

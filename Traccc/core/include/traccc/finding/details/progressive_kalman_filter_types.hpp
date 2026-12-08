@@ -26,7 +26,9 @@ namespace traccc::details {
 template <typename bfield_t>
 using pkf_stepper_t = detray::rk_stepper<bfield_t, traccc::default_algebra>;
 
-using parameter_updater_t = detray::actor::parameter_updater<
+/// Parameter updater: can accumulate the full Jacobian between measurements
+/// for the MBF smoother (only if a Jacobian storage is set)
+using parameter_updater_t = detray::actor::parameter_updater_mbf<
     traccc::default_algebra,
     detray::actor::pointwise_material_interactor<traccc::default_algebra>,
     traccc::measurement_updater<traccc::default_algebra>>;

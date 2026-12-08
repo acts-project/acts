@@ -15,6 +15,7 @@
 #include "traccc/edm/track_parameters.hpp"
 #include "traccc/edm/track_state_helpers.hpp"
 #include "traccc/finding/measurement_selector.hpp"
+#include "traccc/fitting/details/check_covariance.hpp"
 #include "traccc/utils/matrix_helpers.hpp"
 #include "traccc/utils/prob.hpp"
 #include "traccc/utils/subspace.hpp"
@@ -79,6 +80,8 @@ TRACCC_HOST_DEVICE inline void build_tracks(
       matrix::identity<bound_matrix<default_algebra>>();
 
   bool mbf_first_processed = false;
+  // All smoothed covariances have valid variances
+  bool valid_smoothed_cov = true;
 
   // Reversely iterate to fill the track candidates
   for (auto it = track.constituent_links().rbegin();
@@ -172,6 +175,10 @@ TRACCC_HOST_DEVICE inline void build_tracks(
       track_state.smoothed_params().covariance() =
           predicted_covariance -
           (predicted_covariance * big_lambda_tilde * predicted_covariance);
+      valid_smoothed_cov =
+          valid_smoothed_cov &&
+          traccc::details::has_valid_variances<default_algebra>(
+              track_state.smoothed_params().covariance());
 
       track_state.filtered_params() = filtered_params;
 
@@ -193,7 +200,9 @@ TRACCC_HOST_DEVICE inline void build_tracks(
     // seed and track quality
     if (it == track.constituent_links().rend() - 1) {
       if (run_mbf) {
-        track.fit_outcome() = track_fit_outcome::SUCCESS;
+        track.fit_outcome() = valid_smoothed_cov
+                                  ? track_fit_outcome::SUCCESS
+                                  : track_fit_outcome::FAILURE_SMOOTHER;
         track.params() = track_states.at(it->index).smoothed_params();
       } else {
         track.fit_outcome() = track_fit_outcome::UNKNOWN;
