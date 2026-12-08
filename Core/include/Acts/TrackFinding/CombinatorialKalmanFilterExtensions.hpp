@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "Acts/Definitions/Direction.hpp"
 #include "Acts/EventData/BoundTrackParameters.hpp"
 #include "Acts/EventData/Types.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
@@ -68,6 +69,8 @@ struct TrackStateCreatorArguments {
   TrackIndexType prevTip{};
   /// The trajectory the new track states are added to
   std::reference_wrapper<traj_t> trajectory;
+  /// The direction of the propagation with respect to the momentum
+  Direction propagationDirection = Direction::Forward();
 };
 
 }  // namespace CkfTypes
@@ -124,7 +127,10 @@ struct CombinatorialKalmanFilterExtensions {
   ///         @ref CombinatorialKalmanFilterError::UnsupportedTrackState. An
   ///         empty list means that the CKF creates a hole, the error
   ///         @ref CombinatorialKalmanFilterError::NoMeasurementExpected that it
-  ///         creates a state without an expected measurement.
+  ///         creates a state without an expected measurement. A track state
+  ///         may be on another surface ahead in the propagation direction, in
+  ///         which case the CKF restarts the propagation there if it continues
+  ///         with that state.
   using TrackStateCreator =
       Delegate<Result<CkfTypes::BranchVector<TrackIndexType>>(
           const CkfTypes::TrackStateCreatorArguments<traj_t>& args,

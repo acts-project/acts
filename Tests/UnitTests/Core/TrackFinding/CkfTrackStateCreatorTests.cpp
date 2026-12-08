@@ -33,6 +33,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -71,6 +72,9 @@ struct TestCreator final : public CkfTrackStateCreatorBase<TrackContainer> {
   using Base::Base;
 
   std::vector<TestMeasurement> measurements;
+  /// If set, a neighbour of every other surface
+  const Surface* neighbour = nullptr;
+  std::vector<TestMeasurement> neighbourMeasurements;
   /// If set, only the measurement with this id is passed to the selection
   std::optional<std::size_t> preselected;
 
@@ -89,8 +93,17 @@ struct TestCreator final : public CkfTrackStateCreatorBase<TrackContainer> {
   /// chi2 and once to fill the track state.
   mutable std::vector<std::size_t> calibrated;
 
-  auto measurementRange(const State& /*state*/) const {
-    return std::ranges::subrange(measurements.begin(), measurements.end());
+  auto measurementRange(const State& state) const {
+    const auto& range =
+        &state.surface() == neighbour ? neighbourMeasurements : measurements;
+    return std::ranges::subrange(range.begin(), range.end());
+  }
+
+  std::span<const Surface* const> neighbourSurfaces(const State& state) const {
+    if (neighbour == nullptr || &state.surface() == neighbour) {
+      return {};
+    }
+    return {&neighbour, 1};
   }
 
   SourceLink sourceLink(const State& /*state*/,
@@ -252,6 +265,19 @@ struct Fixture {
 
   Result<CkfTypes::BranchVector<TrackIndexType>> run() {
     return creator.createTrackStates(arguments(), *logger);
+  }
+
+  /// Predict along x instead, since the transport of the covariance is
+  /// singular along z
+  void predictAlongX() {
+    surface =
+        CurvilinearSurface(Vector3::Zero(), Vector3::UnitX()).planeSurface();
+    BoundVector parameters = BoundVector::Zero();
+    parameters[eBoundDir1] = std::numbers::pi / 2;
+    parameters[eBoundQOverP] = 1;
+    boundState.parameters =
+        BoundTrackParameters(surface, parameters, BoundMatrix::Identity(),
+                             ParticleHypothesis::pion());
   }
 
   /// The result must be the only track state, without a measurement and with
@@ -622,6 +648,58 @@ BOOST_AUTO_TEST_CASE(TrackStateIsFullyPopulated) {
 
   BOOST_CHECK_EQUAL(trackState.getUncalibratedSourceLink().get<std::size_t>(),
                     7u);
+}
+
+/// The selection runs on the neighbour surface as on the current one. The
+/// track states share the prediction only on the same surface.
+BOOST_AUTO_TEST_CASE(NeighbourSurfaceTrackStates) {
+  Fixture f(2u, 10., 100.);
+  f.predictAlongX();
+  const auto neighbour =
+      CurvilinearSurface(Vector3{10., 0., 0.}, Vector3::UnitX()).planeSurface();
+  f.creator.neighbour = neighbour.get();
+  f.creator.measurements = {{1., 1., 0u}, {2., 1., 1u}};
+  f.creator.neighbourMeasurements = {{1., 1., 2u}, {2., 1., 3u}};
+
+  const auto result = f.run();
+
+  BOOST_REQUIRE(result.ok());
+  BOOST_REQUIRE_EQUAL(result->size(), 4u);
+  std::vector<VectorMultiTrajectory::TrackStateProxy> trackStates;
+  for (const TrackIndexType index : *result) {
+    trackStates.push_back(f.trajectory.getTrackState(index));
+    BOOST_CHECK_EQUAL(
+        trackStates.back().getUncalibratedSourceLink().get<std::size_t>(),
+        trackStates.size() - 1);
+  }
+  BOOST_CHECK_EQUAL(&trackStates[0].referenceSurface(), f.surface.get());
+  BOOST_CHECK_EQUAL(&trackStates[2].referenceSurface(), neighbour.get());
+  BOOST_CHECK_EQUAL(&trackStates[3].referenceSurface(), neighbour.get());
+  BOOST_CHECK_CLOSE(trackStates[2].pathLength(), 11.5, 1e-9);
+  BOOST_CHECK_EQUAL(trackStates[0].predicted().data(),
+                    trackStates[1].predicted().data());
+  BOOST_CHECK_EQUAL(trackStates[2].predicted().data(),
+                    trackStates[3].predicted().data());
+  BOOST_CHECK_NE(trackStates[0].predicted().data(),
+                 trackStates[2].predicted().data());
+
+  // nothing on either surface makes a hole on the current one
+  f.creator.measurements.clear();
+  f.creator.neighbourMeasurements.clear();
+  f.checkHole(f.run());
+}
+
+/// A neighbour behind the current surface is skipped.
+BOOST_AUTO_TEST_CASE(NeighbourSurfaceBehindIsSkipped) {
+  Fixture f(1u, 10., 100.);
+  f.predictAlongX();
+  const auto neighbour =
+      CurvilinearSurface(Vector3{-10., 0., 0.}, Vector3::UnitX())
+          .planeSurface();
+  f.creator.neighbour = neighbour.get();
+  f.creator.neighbourMeasurements = {{1., 1., 0u}};
+
+  f.checkHole(f.run());
 }
 
 /// An override can run the default selection on a part of the measurements.

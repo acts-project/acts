@@ -660,7 +660,8 @@ class CombinatorialKalmanFilter {
                  .calibrationContext = *calibrationContextPtr,
                  .boundState = boundState,
                  .prevTip = prevTip,
-                 .trajectory = *result.trackStates};
+                 .trajectory = *result.trackStates,
+                 .propagationDirection = state.options.direction};
         tsRes = extensions.createTrackStates(args, logger());
       }
 
@@ -750,6 +751,17 @@ class CombinatorialKalmanFilter {
       }
 
       auto currentState = currentBranch.outermostTrackState();
+
+      if (&currentState.referenceSurface() != &surface) {
+        // The creator put the track state on a surface ahead. Continue from
+        // there as for a branch switch, which also applies the material of
+        // that surface.
+        ACTS_VERBOSE("Track state with tip = "
+                     << currentState.index() << " is on surface "
+                     << currentState.referenceSurface().geometryId()
+                     << ", continue from there");
+        return reset(state, stepper, navigator, result);
+      }
 
       if (currentState.typeFlags().isOutlier()) {
         // We don't need to update the stepper given an outlier state
