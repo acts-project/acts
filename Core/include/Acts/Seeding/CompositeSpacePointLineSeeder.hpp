@@ -10,6 +10,7 @@
 
 #include "Acts/EventData/CompositeSpacePoint.hpp"
 #include "Acts/Seeding/detail/CompSpacePointAuxiliaries.hpp"
+#include "Acts/Seeding/detail/CompSpacePointFitPlane.hpp"
 #include "Acts/Utilities/CalibrationContext.hpp"
 #include "Acts/Utilities/Delegate.hpp"
 #include "Acts/Utilities/OstreamFormatter.hpp"
@@ -172,15 +173,7 @@ class CompositeSpacePointLineSeeder {
 
   /// Helper struct describing the line parameters that are
   /// tangential to a pair of straw measurements
-  struct TwoCircleTangentPars {
-    /// Estimated angle
-    double theta{0.};
-    /// Estimated intercept
-    double y0{0.};
-    /// Uncertainty on the angle
-    double dTheta{0.};
-    /// Uncertainty on the intercept
-    double dY0{0.};
+  struct TwoCircleTangentPars : detail::FitPlane {
     /// Flag indicating which solution is constructed
     TangentAmbi ambi{TangentAmbi::LL};
     /// Default destructor
@@ -269,20 +262,6 @@ class CompositeSpacePointLineSeeder {
   static TwoCircleTangentPars constructTangentSeed(const Sp_t& topHit,
                                                    const Sp_t& bottomHit,
                                                    const TangentAmbi ambi);
-  /// Creates the direction vector from the reference hit used to
-  /// construct the tangent seed and the result on theta
-  /// @param refHit Reference hit to define the local axes (Bottom hit)
-  /// @param tanAngle Theta value from the TwoCircleTangentPars
-  /// @return Direction vector
-  template <CompositeSpacePoint Spt_t>
-  static Vector makeDirection(const Spt_t& refHit, const double tanAngle);
-  /// Creates the pair of intercept and direction vector representing the line
-  /// @param refHit Reference hit to define the local axes (Bottom hit)
-  /// @param seed Seed from which the intercept shall be made
-  /// @return Intercept vector at z=0
-  template <CompositeSpacePoint Spt_t>
-  static Line_t makeLineFromSeed(const Spt_t& refHit,
-                                 const TwoCircleTangentPars& seed);
 
  private:
   /// Cache object of a constructed & valid seed solution.

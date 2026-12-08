@@ -850,8 +850,8 @@ class MeasurementGenerator {
 ParamVec_t startParameters(const Line_t& line, const Container_t& hits) {
   ParamVec_t pars{};
 
-  double tanAlpha{0.};
-  double tanBeta{0.};
+  FitPlane etaPlane{.eY = Vector3::UnitY()};
+  FitPlane phiPlane{.eY = Vector3::UnitX()};
   /// Setup the seed parameters in x0 && phi
   auto firstPhi = std::ranges::find_if(
       hits, [](const auto& sp) { return sp->measuresLoc0(); });
@@ -860,13 +860,20 @@ ParamVec_t startParameters(const Line_t& line, const Container_t& hits) {
                            [](const auto& sp) { return sp->measuresLoc0(); });
 
   if (firstPhi != hits.end() && lastPhi != hits.rend()) {
-    const Vector3 firstToLastPhi =
-        (**lastPhi).localPosition() - (**firstPhi).localPosition();
-    tanAlpha = firstToLastPhi.x() / firstToLastPhi.z();
-    /// -> x = tanPhi * z + x_{0} ->
-    pars[toUnderlying(FitParIndex::x0)] =
-        (**lastPhi).localPosition().x() -
-        (**lastPhi).localPosition().z() * tanAlpha;
+    const auto& first{**firstPhi};
+    const auto& last{**lastPhi};
+    /// The plane through the two phi measurements, in the frame of the first:
+    /// the direction measured by the phi strip and its plane normal
+    phiPlane.eZ = first.planeNormal();
+    phiPlane.eY = first.measuresLoc1()
+                      ? first.toNextSensor().cross(phiPlane.eZ)
+                      : first.toNextSensor();
+    const Vector3 firstToLast{last.localPosition() - first.localPosition()};
+    const double tanT{firstToLast.dot(phiPlane.eY) /
+                      firstToLast.dot(phiPlane.eZ)};
+    phiPlane.theta = std::atan(tanT);
+    phiPlane.y0 = last.localPosition().dot(phiPlane.eY) -
+                  tanT * last.localPosition().dot(phiPlane.eZ);
   }
   /// Setup the seed parameters in y0 && theta
   auto firstTube =
@@ -880,13 +887,9 @@ ParamVec_t startParameters(const Line_t& line, const Container_t& hits) {
         CompSpacePointAuxiliaries::strawSign(line, **firstTube);
     const int signLast = CompSpacePointAuxiliaries::strawSign(line, **lastTube);
 
-    auto seedPars = CompositeSpacePointLineSeeder::constructTangentSeed(
+    etaPlane = CompositeSpacePointLineSeeder::constructTangentSeed(
         **lastTube, **firstTube,
         CompositeSpacePointLineSeeder::encodeAmbiguity(signLast, signFirst));
-    const auto seedDir = CompositeSpacePointLineSeeder::makeDirection(
-        **firstTube, seedPars.theta);
-    tanBeta = seedDir.y() / seedDir.z();
-    pars[toUnderlying(FitParIndex::y0)] = seedPars.y0;
   } else {
     auto firstEta = std::ranges::find_if(hits, [](const auto& sp) {
       return !sp->isStraw() && sp->measuresLoc1();
@@ -896,19 +899,22 @@ ParamVec_t startParameters(const Line_t& line, const Container_t& hits) {
         [](const auto& sp) { return !sp->isStraw() && sp->measuresLoc1(); });
 
     if (firstEta != hits.end() && lastEta != hits.rend()) {
-      const Vector3 firstToLastEta =
-          (**lastEta).localPosition() - (**firstEta).localPosition();
-      tanBeta = firstToLastEta.y() / firstToLastEta.z();
-      /// -> y = tanTheta * z + y_{0} ->
-      pars[toUnderlying(FitParIndex::y0)] =
-          (**lastEta).localPosition().y() -
-          (**lastEta).localPosition().z() * tanBeta;
+      const auto& first{**firstEta};
+      const auto& last{**lastEta};
+      /// The plane through the two eta measurements, in the frame of the first:
+      /// the direction measured by the eta strip and its plane normal
+      etaPlane.eZ = first.planeNormal();
+      etaPlane.eY = etaPlane.eZ.cross(first.sensorDirection());
+      const Vector3 firstToLast{last.localPosition() - first.localPosition()};
+      const double tanT{firstToLast.dot(etaPlane.eY) /
+                        firstToLast.dot(etaPlane.eZ)};
+      etaPlane.y0 = last.localPosition().dot(etaPlane.eY) -
+                    tanT * last.localPosition().dot(etaPlane.eZ);
+      etaPlane.theta = std::atan(tanT);
     }
   }
-  const Vector3 seedDir = makeDirectionFromAxisTangents(tanAlpha, tanBeta);
-
-  pars[toUnderlying(FitParIndex::theta)] = theta(seedDir);
-  pars[toUnderlying(FitParIndex::phi)] = phi(seedDir);
+  const auto [seedPars, _] = FitPlane::intersect(etaPlane, phiPlane);
+  std::ranges::copy(seedPars, pars.begin());
   return pars;
 }
 
