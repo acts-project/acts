@@ -12,6 +12,7 @@
 #include "Acts/Definitions/Units.hpp"
 #include "Acts/EventData/MultiTrajectoryHelpers.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/MagneticField/ConstantBField.hpp"
 #include "ActsExamples/Digitization/MeasurementCreation.hpp"
 #include "ActsExamples/EventData/Index.hpp"
 #include "ActsExamples/EventData/Measurement.hpp"
@@ -245,6 +246,9 @@ void EDM4hepUtil::writeTrajectory(
   to.setChi2(trajectoryState.chi2Sum / trajectoryState.NDF);
   to.setNdf(trajectoryState.NDF);
 
+  const Acts::ConstantBField magneticField{Acts::Vector3{0, 0, Bz}};
+  auto fieldCache = magneticField.makeCache({});
+
   multiTrajectory.visitBackwards(fromIndex, [&](const auto& state) {
     // we only fill the track states with non-outlier measurement
     auto typeFlags = state.typeFlags();
@@ -252,51 +256,12 @@ void EDM4hepUtil::writeTrajectory(
       return true;
     }
 
-    edm4hep::TrackState trackState;
-
     Acts::BoundTrackParameters parObj{state.referenceSurface().getSharedPtr(),
                                       state.parameters(), state.covariance(),
                                       particleHypothesis};
 
-    // Convert to LCIO track parametrization expected by EDM4hep
-    // This will create an ad-hoc perigee surface if the input parameters are
-    // not bound on a perigee surface already
-    ActsPlugins::EDM4hepUtil::detail::Parameters converted =
-        ActsPlugins::EDM4hepUtil::detail::convertTrackParametersToEdm4hep(
-            gctx, Bz, parObj);
-
-    trackState.D0 = converted.values[0];
-    trackState.Z0 = converted.values[1];
-    trackState.phi = converted.values[2];
-    trackState.tanLambda = converted.values[3];
-    trackState.omega = converted.values[4];
-    trackState.time = converted.values[5];
-
-    // Converted parameters are relative to an ad-hoc perigee surface created
-    // at the hit location
-    auto center = converted.surface->center(gctx);
-    trackState.referencePoint.x = center.x();
-    trackState.referencePoint.y = center.y();
-    trackState.referencePoint.z = center.z();
-
-    if (converted.covariance) {
-      auto c = [&](std::size_t row, std::size_t col) {
-        return static_cast<float>(converted.covariance.value()(row, col));
-      };
-
-      // clang-format off
-      trackState.covMatrix = edm4hep::CovMatrix6f{
-        c(0, 0),
-        c(1, 0), c(1, 1),
-        c(2, 0), c(2, 1), c(2, 2),
-        c(3, 0), c(3, 1), c(3, 2), c(3, 3),
-        c(4, 0), c(4, 1), c(4, 2), c(4, 3), c(4, 4),
-        c(5, 0), c(5, 1), c(5, 2), c(5, 3), c(5, 4), c(5, 5)
-      };
-      // clang-format on
-    }
-
-    to.addToTrackStates(trackState);
+    to.addToTrackStates(ActsPlugins::EDM4hepUtil::writeTrackState(
+        gctx, edm4hep::TrackState::AtOther, parObj, magneticField, fieldCache));
 
     return true;
   });
