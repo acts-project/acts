@@ -9,15 +9,16 @@
 #pragma once
 
 #include "Acts/Definitions/Units.hpp"
+#include "Acts/Seeding/GbtsEdge.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
 #include "Acts/Seeding/GbtsRoiDescriptor.hpp"
-#include "Acts/Seeding/detail/GbtsGraphTypes.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -26,10 +27,23 @@ namespace Acts::Experimental {
 /// The doublet graph of the GBTS workflow, as built by `GbtsGraphBuilder`.
 struct GbtsGraph {
   /// The graph edges, i.e. the doublets.
-  std::vector<detail::GbtsEdge> edgeStorage;
+  std::vector<GbtsEdge> edgeStorage;
 
-  /// Number of links between edges.
-  std::uint32_t nConnections = 0;
+  /// The inner neighbours of edge `e` are `neighbours[neighbourOffsets[e]]` up
+  /// to, not including, `neighbours[neighbourOffsets[e + 1]]`, in the order
+  /// they were linked.
+  std::vector<std::uint32_t> neighbourOffsets;
+  /// Inner neighbour edges of all edges, see `neighbourOffsets`.
+  std::vector<std::uint32_t> neighbours;
+
+  /// The inner neighbour edges of an edge
+  /// @param edge Index of the edge in `edgeStorage`
+  /// @return The indices of its inner neighbours
+  std::span<const std::uint32_t> innerNeighbours(std::uint32_t edge) const {
+    return std::span(neighbours)
+        .subspan(neighbourOffsets[edge],
+                 neighbourOffsets[edge + 1] - neighbourOffsets[edge]);
+  }
 };
 
 /// Builds the doublet graph of the GBTS workflow.
@@ -52,7 +66,7 @@ class GbtsGraphBuilder {
     bool validateTriplets = true;
 
     /// Tau ratio scale of the `validateTriplets` high-pT check. The linking cut
-    /// comes from the layer pairs, see `GbtsLayerConnection`.
+    /// comes from the bin pairs, see `GbtsBinConnection`.
     float tauRatioCut = 0.007f;
 
     /// Tau ratio precut threshold.
@@ -101,12 +115,6 @@ class GbtsGraphBuilder {
     /// Threshold of the summed ratios, between 1 (only one difference
     /// can use its full cut) and 3 (no effect beyond the individual cuts).
     float sumRatioCutMax = 1.3f;
-
-    /// Minimum z0 value. In pixel mode the value is picked from the RoI.
-    float minZ0 = -600.0f;
-
-    /// Maximum z0 value. In pixel mode the value is picked from the RoI.
-    float maxZ0 = 600.0f;
 
     /// pT at which the default cut coefficients were tuned; they scale by
     /// `tuningPt / minPt`.
@@ -188,7 +196,7 @@ class GbtsGraphBuilder {
   /// @param roi Region of interest descriptor
   /// @param nodeStorage Data storage containing nodes
   /// @param bFieldInZ Magnetic field in z, in GeV/(e*mm)
-  /// @return The graph, with its edges and their link counts
+  /// @return The graph, with its edges and the links between them
   GbtsGraph buildTheGraph(const GbtsRoiDescriptor& roi,
                           GbtsNodeStorage& nodeStorage, float bFieldInZ) const;
 
@@ -196,6 +204,10 @@ class GbtsGraphBuilder {
   Config m_cfg;
 
   std::shared_ptr<const GbtsGeometry> m_geometry;
+
+  /// Per eta bin, the lowest level an edge whose inner node is in it needs to
+  /// be on a chain long enough for a seed.
+  std::vector<std::uint32_t> m_binMinEdgeLevel;
 
   std::unique_ptr<const Acts::Logger> m_logger;
 

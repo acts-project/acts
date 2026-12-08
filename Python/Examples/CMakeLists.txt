@@ -141,6 +141,7 @@ target_sources(
         src/Propagation.cpp
         src/PythonSpecific.cpp
         src/TrackFinding.cpp
+        src/Seeding.cpp
         src/TrackFitting.cpp
         src/TruthTracking.cpp
         src/HelloWorld.cpp
@@ -304,6 +305,37 @@ add_examples_binding_if(
     FLAG ACTS_BUILD_EXAMPLES_FASTJET
     PLUGIN_IMPORT FALSE
 )
+
+add_examples_binding_if(
+    NAME Traccc
+    LINK_LIBRARIES
+        Acts::ExamplesTraccc
+        Acts::PluginDetray
+        Acts::PluginCovfie
+        traccc::io
+    FLAG ACTS_BUILD_PLUGIN_TRACCC
+    PLUGIN_IMPORT FALSE
+)
+if(ACTS_BUILD_PLUGIN_TRACCC AND ACTS_ENABLE_CUDA)
+    target_link_libraries(
+        ActsExamplesPythonBindingsTraccc
+        PUBLIC Acts::ExamplesTracccCuda
+    )
+    target_compile_definitions(
+        ActsExamplesPythonBindingsTraccc
+        PRIVATE ACTS_EXAMPLES_TRACCC_CUDA
+    )
+endif()
+if(ACTS_BUILD_PLUGIN_TRACCC AND ACTS_TRACCC_BUILD_HIP)
+    target_link_libraries(
+        ActsExamplesPythonBindingsTraccc
+        PUBLIC Acts::ExamplesTracccHip
+    )
+    target_compile_definitions(
+        ActsExamplesPythonBindingsTraccc
+        PRIVATE ACTS_EXAMPLES_TRACCC_HIP
+    )
+endif()
 
 # Special case for HepMC3 as it a hard dependency
 pybind11_add_module(ActsExamplesPythonBindingsHepMC3 src/plugins/HepMC3.cpp)

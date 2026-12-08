@@ -13,6 +13,7 @@
 #include "Acts/Utilities/Helpers.hpp"
 
 #include <cmath>
+#include <optional>
 #include <utility>
 
 namespace Acts {
@@ -80,11 +81,9 @@ void Acts::EventDataView3D::drawCovarianceAngular(
 void Acts::EventDataView3D::drawTrack(IVisualization3D& helper,
                                       const AnyConstTrackProxy& track,
                                       const GeometryContext& gctx) {
-  /// auto track = trackcontainer.getTrack(itrack); /// Need to change this to
-  /// tacke ConstTrackProxy directly
   auto tparams = track.parameters();
-  auto tphi = tparams[eBoundPhi];
-  auto ttheta = tparams[eBoundTheta];
+  auto tphi = tparams[eBoundDir0];
+  auto ttheta = tparams[eBoundDir1];
   Vector2 tlocpos{tparams[eBoundLoc0], tparams[eBoundLoc1]};
   Vector3 tlocdir{std::sin(ttheta) * std::cos(tphi),
                   std::sin(ttheta) * std::sin(tphi), std::cos(ttheta)};
@@ -92,19 +91,25 @@ void Acts::EventDataView3D::drawTrack(IVisualization3D& helper,
   auto& rs = track.referenceSurface();
   auto tglobpos = rs.localToGlobal(gctx, tlocpos, tlocdir);
 
-  auto previouspos = tglobpos;
+  std::optional<Vector3> previouspos;
 
   for (auto ts : track.trackStatesReversed()) {
     auto params = ts.parameters();
-    auto phi = params[eBoundPhi];
-    auto theta = params[eBoundTheta];
+    auto phi = params[eBoundDir0];
+    auto theta = params[eBoundDir1];
     Vector2 locpos{params[eBoundLoc0], params[eBoundLoc1]};
     Vector3 locdir{std::sin(theta) * std::cos(phi),
                    std::sin(theta) * std::sin(phi), std::cos(theta)};
     auto& s = ts.referenceSurface();
     auto currentpos = s.localToGlobal(gctx, locpos, locdir);
 
-    helper.line(previouspos, currentpos);
+    if (previouspos.has_value()) {
+      helper.line(*previouspos, currentpos);
+    }
     previouspos = currentpos;
+  }
+
+  if (previouspos.has_value()) {
+    helper.line(*previouspos, tglobpos);
   }
 }

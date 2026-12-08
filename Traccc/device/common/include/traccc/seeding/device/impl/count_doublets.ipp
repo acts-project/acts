@@ -10,6 +10,7 @@
 
 // Project include(s).
 #include "traccc/seeding/doublet_finding_helper.hpp"
+#include "traccc/seeding/spacepoint_binning_helper.hpp"
 
 // VecMem include(s).
 #include <vecmem/memory/device_atomic_ref.hpp>
@@ -19,10 +20,12 @@
 
 namespace traccc::device {
 
-TRACCC_HOST_DEVICE
-inline void count_doublets(
+template <bool use_dphi_cut, bool use_strip_doublet_cut>
+TRACCC_HOST_DEVICE inline void count_doublets(
     const global_index_t globalIndex, const seedfinder_config& config,
     const edm::spacepoint_collection::const_view& spacepoints_view,
+    const strip_spacepoint_calibration_collection_types::const_view&
+        strip_calibrations_view,
     const traccc::details::spacepoint_grid_types::const_view& sp_view,
     const vecmem::data::vector_view<const prefix_sum_element_t>& sp_ps_view,
     doublet_counter_collection_types::view doublet_view, unsigned int& nMidBot,
@@ -43,8 +46,18 @@ inline void count_doublets(
 
   // Get the spacepoint that we're evaluating in this thread, and treat that
   // as the "middle" spacepoint.
+  const strip_spacepoint_calibration_collection_types::const_device
+      strip_calibrations(strip_calibrations_view);
+
+  const unsigned int middle_global_idx =
+      sp_grid.bin(middle_sp_idx.first).at(middle_sp_idx.second);
   const edm::spacepoint_collection::const_device::const_proxy_type middle_sp =
-      spacepoints.at(sp_grid.bin(middle_sp_idx.first).at(middle_sp_idx.second));
+      spacepoints.at(middle_global_idx);
+
+  // Only consider spacepoints in the configured middle spacepoint range.
+  if (!is_valid_middle_sp(config, middle_sp)) {
+    return;
+  }
 
   // The the IDs of the neighbouring bins along the phi and Z axes of the
   // grid.
@@ -93,18 +106,28 @@ inline void count_doublets(
         const edm::spacepoint_collection::const_device::const_proxy_type
             other_sp = spacepoints.at(other_sp_idx);
 
+        // Reject the pair outright if its chord misses either strip pair.
+        if constexpr (use_strip_doublet_cut) {
+          if (!doublet_finding_helper::isCompatibleStripDoublet(
+                  middle_sp, other_sp, strip_calibrations.at(middle_global_idx),
+                  strip_calibrations.at(other_sp_idx),
+                  config.doubletStripCalibrationTolerance)) {
+            continue;
+          }
+        }
+
         // Check if this spacepoint is a compatible "bottom" spacepoint
         // to the thread's "middle" spacepoint.
         if (doublet_finding_helper::isCompatible<
-                traccc::details::spacepoint_type::bottom>(middle_sp, other_sp,
-                                                          config)) {
+                traccc::details::spacepoint_type::bottom, use_dphi_cut>(
+                middle_sp, other_sp, config)) {
           ++n_mb_cand;
         }
         // Check if this spacepoint is a compatible "top" spacepoint to
         // the thread's "middle" spacepoint.
         if (doublet_finding_helper::isCompatible<
-                traccc::details::spacepoint_type::top>(middle_sp, other_sp,
-                                                       config)) {
+                traccc::details::spacepoint_type::top, use_dphi_cut>(
+                middle_sp, other_sp, config)) {
           ++n_mt_cand;
         }
       }

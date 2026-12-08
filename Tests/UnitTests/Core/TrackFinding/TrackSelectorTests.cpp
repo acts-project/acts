@@ -77,6 +77,7 @@ struct MockTrack {
   unsigned int nHoles() const { return m_nHoles; }
   unsigned int nOutliers() const { return m_nOutliers; }
   unsigned int nSharedHits() const { return m_nSharedHits; }
+  unsigned int nSplitHits() const { return m_nSplitHits; }
   float chi2() const { return m_chi2; }
   unsigned int nDoF() const { return m_nDoF; }
 
@@ -140,8 +141,8 @@ struct MockTrack {
     m_parameterBuffer[eBoundLoc0] = m_loc0;
     m_parameterBuffer[eBoundLoc1] = m_loc1;
     m_parameterBuffer[eBoundTime] = m_time;
-    m_parameterBuffer[eBoundPhi] = m_phi;
-    m_parameterBuffer[eBoundTheta] = m_theta;
+    m_parameterBuffer[eBoundDir0] = m_phi;
+    m_parameterBuffer[eBoundDir1] = m_theta;
     m_parameterBuffer[eBoundQOverP] = m_qOverP;
   }
 
@@ -159,6 +160,7 @@ struct MockTrack {
   unsigned int m_nHoles = 0;
   unsigned int m_nOutliers = 0;
   unsigned int m_nSharedHits = 0;
+  unsigned int m_nSplitHits = 0;
   float m_chi2 = 0.F;
   unsigned int m_nDoF = 0;
   double m_qOverP = 1.;
