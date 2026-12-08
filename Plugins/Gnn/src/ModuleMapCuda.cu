@@ -9,43 +9,42 @@
 #include "ActsPlugins/Gnn/ModuleMapCuda.hpp"
 #include "ActsPlugins/Gnn/detail/CudaUtils.cuh"
 #include "ActsPlugins/Gnn/detail/CudaUtils.hpp"
+#include "ActsPlugins/Gnn/detail/ModuleMapKernels.cuh"
 #include "ActsPlugins/Gnn/detail/ModuleMapUtils.cuh"
 
 #include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <cstddef>
+#include <limits>
 #include <map>
-#include <memory_resource>
-#include <numbers>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
-#include <MMG/CUDA_graph_creator>
 #include <MMG/CUDA_module_map_doublet>
 #include <MMG/CUDA_module_map_triplet>
-#include <thrust/execution_policy.h>
-#include <thrust/functional.h>
-#include <thrust/scan.h>
-#include <thrust/sort.h>
-#include <thrust/transform_scan.h>
+#include <cub/device/device_scan.cuh>
+#include <thrust/iterator/transform_iterator.h>
 #include <vecmem/containers/data/vector_buffer.hpp>
 #include <vecmem/containers/data/vector_view.hpp>
 #include <vecmem/memory/cuda/device_memory_resource.hpp>
+#include <vecmem/utils/copy.hpp>
 #include <vecmem/utils/cuda/copy.hpp>
 
 #include "CudaStream.hpp"
 
-using Clock = std::chrono::high_resolution_clock;
+// The double-precision reference arithmetic in ModuleMapKernels.cuh matches
+// the module map's data_type2
+static_assert(std::is_same_v<data_type2, double>);
 
 namespace {
 
 template <typename T>
 struct CUDA_hit_data {
-  std::size_t m_size;
   T *m_cuda_x;
   T *m_cuda_y;
   T *m_cuda_R;
@@ -53,7 +52,6 @@ struct CUDA_hit_data {
   T *m_cuda_z;
   T *m_cuda_eta;
 
-  std::size_t size() { return m_size; }
   T *cuda_x() { return m_cuda_x; }
   T *cuda_y() { return m_cuda_y; }
   T *cuda_z() { return m_cuda_z; }
@@ -62,29 +60,62 @@ struct CUDA_hit_data {
   T *cuda_eta() { return m_cuda_eta; }
 };
 
-/// Source nodes followed by target nodes
-struct CUDA_edge_data {
-  std::size_t nEdges = 0;
-  vecmem::data::vector_buffer<int> edges;
-};
-
 struct CastBoolToInt {
-  int __device__ operator()(bool b) { return static_cast<int>(b); }
+  int __host__ __device__ operator()(bool b) const {
+    return static_cast<int>(b);
+  }
 };
 
-std::string debugPrintEdges(std::size_t nbEdges, const int *cudaSrc,
-                            const int *cudaDst, const vecmem::copy &copy) {
+/// Uninitialised device buffer with n elements. The memory resource of the
+/// execution context is stream-ordered, so neither the allocation nor the
+/// release synchronizes.
+template <typename T>
+vecmem::data::vector_buffer<T> makeDeviceBuffer(std::size_t n,
+                                                vecmem::memory_resource &mr) {
+  return vecmem::data::vector_buffer<T>(static_cast<unsigned int>(n), mr);
+}
+
+/// Starts the copy of one int from device to host. Wait on the returned event
+/// before reading the value. Copies issued together on the stream are waited
+/// for with a single synchronization.
+vecmem::copy::event_type copyToHost(const int *devicePtr, int &hostValue,
+                                    const vecmem::copy &copy) {
+  return copy(vecmem::data::vector_view<const int>(1u, devicePtr),
+              vecmem::data::vector_view<int>(1u, &hostValue),
+              vecmem::copy::type::device_to_host);
+}
+
+/// Exclusive prefix sum with CUB. Unlike thrust with the default policy, this
+/// takes its scratch memory from the given (stream-ordered) memory resource
+/// and does not synchronize the stream. In-place operation (in == out) is
+/// supported.
+template <typename InputIt, typename OutputIt>
+void exclusiveSum(InputIt in, OutputIt out, std::size_t n,
+                  vecmem::memory_resource &mr, cudaStream_t stream) {
+  std::size_t tmpBytes = 0;
+  ACTS_CUDA_CHECK(
+      cub::DeviceScan::ExclusiveSum(nullptr, tmpBytes, in, out, n, stream));
+  // A null scratch pointer would make CUB only query the size again
+  auto tmp =
+      makeDeviceBuffer<unsigned char>(std::max<std::size_t>(tmpBytes, 1), mr);
+  ACTS_CUDA_CHECK(
+      cub::DeviceScan::ExclusiveSum(tmp.ptr(), tmpBytes, in, out, n, stream));
+}
+
+template <typename T>
+std::string debugPrintEdges(std::size_t nbEdges, const T *cudaSrc,
+                            const T *cudaDst, const vecmem::copy &copy) {
   std::stringstream ss;
   if (nbEdges == 0) {
     return "zero edges remained";
   }
   nbEdges = std::min(10ul, nbEdges);
-  std::vector<int> src(nbEdges), dst(nbEdges);
+  std::vector<T> src(nbEdges), dst(nbEdges);
   const auto n = static_cast<unsigned int>(nbEdges);
-  copy(vecmem::data::vector_view<const int>(n, cudaSrc), vecmem::get_data(src),
+  copy(vecmem::data::vector_view<const T>(n, cudaSrc), vecmem::get_data(src),
        vecmem::copy::type::device_to_host)
       ->wait();
-  copy(vecmem::data::vector_view<const int>(n, cudaDst), vecmem::get_data(dst),
+  copy(vecmem::data::vector_view<const T>(n, cudaDst), vecmem::get_data(dst),
        vecmem::copy::type::device_to_host)
       ->wait();
   for (std::size_t i = 0; i < nbEdges; ++i) {
@@ -114,11 +145,12 @@ class ModuleMapCuda::Impl {
   vecmem::data::vector_buffer<int> cudaModuleMapVals;
   std::size_t cudaModuleMapSize{};
 
-  CUDA_edge_data makeEdges(CUDA_hit_data<float> cuda_TThits,
-                           int *cuda_hit_indice, vecmem::memory_resource &mr,
-                           const vecmem::copy &copy, cudaStream_t stream,
-                           const ModuleMapCuda::Config &cfg,
-                           const Logger &logger) const;
+  /// Returns the [2, nEdges] edge index and the [nEdges, 6] edge features
+  std::pair<Tensor<std::int64_t>, Tensor<float>> makeEdges(
+      CUDA_hit_data<float> cuda_TThits, int *cuda_hit_indice,
+      const float *cudaNodeFeatures, std::size_t nNodeFeatures,
+      const ExecutionContext &execContext, const ModuleMapCuda::Config &cfg,
+      const Logger &logger) const;
 };
 
 ModuleMapCuda::ModuleMapCuda(const Config &cfg,
@@ -126,6 +158,13 @@ ModuleMapCuda::ModuleMapCuda(const Config &cfg,
     : m_impl(std::make_unique<Impl>()),
       m_cfg(cfg),
       m_logger(std::move(logger_)) {
+  if (m_cfg.gpuBlocks <= 0 || m_cfg.gpuBlocks > detail::kMaxBlockSize) {
+    throw std::invalid_argument(
+        "ModuleMapCuda: gpuBlocks (threads per block) must be in [1, " +
+        std::to_string(detail::kMaxBlockSize) + "], got " +
+        std::to_string(m_cfg.gpuBlocks));
+  }
+
   module_map_triplet<float> moduleMapCpu;
   moduleMapCpu.read_TTree(cfg.moduleMapPath.c_str());
   if (!moduleMapCpu) {
@@ -134,6 +173,17 @@ ModuleMapCuda::ModuleMapCuda(const Config &cfg,
   }
 
   ACTS_DEBUG("ModuleMap GPU block dim: " << m_cfg.gpuBlocks);
+
+  if (m_cfg.retainMemPool) {
+    // By default the stream-ordered memory pool returns all free memory to the
+    // system at every synchronization, so each cudaMallocAsync after a sync
+    // becomes a real allocation. Keep the memory in the pool instead.
+    cudaMemPool_t memPool{};
+    ACTS_CUDA_CHECK(cudaDeviceGetDefaultMemPool(&memPool, m_cfg.gpuDevice));
+    std::uint64_t threshold = std::numeric_limits<std::uint64_t>::max();
+    ACTS_CUDA_CHECK(cudaMemPoolSetAttribute(
+        memPool, cudaMemPoolAttrReleaseThreshold, &threshold));
+  }
 
   m_impl->cudaModuleMapDoublet =
       std::make_unique<CUDA_module_map_doublet<float>>(moduleMapCpu);
@@ -225,21 +275,16 @@ PipelineTensors ModuleMapCuda::operator()(
       ->ignore();
 
   // Module IDs to device
-  vecmem::data::vector_buffer<std::uint64_t> cudaModuleIds(
-      static_cast<unsigned int>(nHits), mr);
-  copy.setup(cudaModuleIds)->ignore();
+  auto cudaModuleIds = makeDeviceBuffer<std::uint64_t>(nHits, mr);
   copy(vecmem::get_data(moduleIds), cudaModuleIds,
        vecmem::copy::type::host_to_device)
       ->ignore();
 
   // Allocate memory for transposed node features that are needed for the
   // module map kernels in one block
-  vecmem::data::vector_buffer<float> cudaNodeFeaturesTransposed(
-      static_cast<unsigned int>(6 * nHits), mr);
-  copy.setup(cudaNodeFeaturesTransposed)->ignore();
+  auto cudaNodeFeaturesTransposed = makeDeviceBuffer<float>(6 * nHits, mr);
 
   CUDA_hit_data<float> inputData{};
-  inputData.m_size = nHits;
   inputData.m_cuda_R = cudaNodeFeaturesTransposed.ptr() + 0 * nHits;
   inputData.m_cuda_phi = cudaNodeFeaturesTransposed.ptr() + 1 * nHits;
   inputData.m_cuda_z = cudaNodeFeaturesTransposed.ptr() + 2 * nHits;
@@ -247,51 +292,15 @@ PipelineTensors ModuleMapCuda::operator()(
   inputData.m_cuda_y = cudaNodeFeaturesTransposed.ptr() + 4 * nHits;
   inputData.m_cuda_eta = cudaNodeFeaturesTransposed.ptr() + 5 * nHits;
 
-  // Node features for module map graph
-  constexpr std::size_t rOffset = 0;
-  constexpr std::size_t phiOffset = 1;
-  constexpr std::size_t zOffset = 2;
-  constexpr std::size_t etaOffset = 3;
-
-  // Column copies, which vecmem does not provide
-  const auto srcStride = sizeof(float) * nFeatures;
-  const auto dstStride = sizeof(float);  // contiguous in destination
-  const auto width = sizeof(float);      // only copy 1 column
-  const auto height = nHits;
-
-  ACTS_CUDA_CHECK(cudaMemcpy2DAsync(
-      inputData.cuda_R(), dstStride, cudaNodeFeaturePtr + rOffset, srcStride,
-      width, height, cudaMemcpyDeviceToDevice, stream));
-  ACTS_CUDA_CHECK(cudaMemcpy2DAsync(
-      inputData.cuda_phi(), dstStride, cudaNodeFeaturePtr + phiOffset,
-      srcStride, width, height, cudaMemcpyDeviceToDevice, stream));
-  ACTS_CUDA_CHECK(cudaMemcpy2DAsync(
-      inputData.cuda_z(), dstStride, cudaNodeFeaturePtr + zOffset, srcStride,
-      width, height, cudaMemcpyDeviceToDevice, stream));
-  ACTS_CUDA_CHECK(cudaMemcpy2DAsync(
-      inputData.cuda_eta(), dstStride, cudaNodeFeaturePtr + etaOffset,
-      srcStride, width, height, cudaMemcpyDeviceToDevice, stream));
-
   // Allocate helper nb hits memory
-  vecmem::data::vector_buffer<int> cudaNbHits(
-      static_cast<unsigned int>(m_impl->cudaModuleMapSize + 1), mr);
-  copy.setup(cudaNbHits)->ignore();
+  auto cudaNbHits = makeDeviceBuffer<int>(m_impl->cudaModuleMapSize + 1, mr);
   copy.memset(cudaNbHits, 0)->ignore();
 
-  // Preprocess features
-  detail::rescaleFeature<<<gridDimHits, blockDim, 0, stream>>>(
-      nHits, inputData.cuda_z(), m_cfg.zScale);
-  ACTS_CUDA_CHECK(cudaGetLastError());
-  detail::rescaleFeature<<<gridDimHits, blockDim, 0, stream>>>(
-      nHits, inputData.cuda_R(), m_cfg.rScale);
-  ACTS_CUDA_CHECK(cudaGetLastError());
-  detail::rescaleFeature<<<gridDimHits, blockDim, 0, stream>>>(
-      nHits, inputData.cuda_phi(), m_cfg.phiScale);
-  ACTS_CUDA_CHECK(cudaGetLastError());
-
-  detail::computeXandY<<<gridDimHits, blockDim, 0, stream>>>(
-      nHits, inputData.cuda_x(), inputData.cuda_y(), inputData.cuda_R(),
-      inputData.cuda_phi());
+  detail::preprocessHitFeatures<<<gridDimHits, blockDim, 0, stream>>>(
+      nHits, nFeatures, cudaNodeFeaturePtr, inputData.cuda_R(),
+      inputData.cuda_phi(), inputData.cuda_z(), inputData.cuda_eta(),
+      inputData.cuda_x(), inputData.cuda_y(), m_cfg.rScale, m_cfg.phiScale,
+      m_cfg.zScale);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   detail::mapModuleIdsToNbHits<<<gridDimHits, blockDim, 0, stream>>>(
@@ -299,63 +308,36 @@ PipelineTensors ModuleMapCuda::operator()(
       m_impl->cudaModuleMapKeys.ptr(), m_impl->cudaModuleMapVals.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  thrust::exclusive_scan(
-      thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream),
-      cudaNbHits.ptr(), cudaNbHits.ptr() + m_impl->cudaModuleMapSize + 1,
-      cudaNbHits.ptr());
-  ACTS_CUDA_CHECK(cudaGetLastError());
+  exclusiveSum(cudaNbHits.ptr(), cudaNbHits.ptr(),
+               m_impl->cudaModuleMapSize + 1, mr, stream);
   int *cudaHitIndice = cudaNbHits.ptr();
 
   ///////////////////////////////////
   // Perform module map inference
   ////////////////////////////////////
 
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+  if (m_cfg.debugSynchronize) {
+    ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+  }
   auto t1 = std::chrono::high_resolution_clock::now();
 
-  const auto edgeData = m_impl->makeEdges(inputData, cudaHitIndice, mr, copy,
-                                          stream, m_cfg, logger());
+  // Builds the edges, and in its final pass writes the edge index and edge
+  // features directly
+  auto [edgeIndex, edgeFeatures] =
+      m_impl->makeEdges(inputData, cudaHitIndice, cudaNodeFeaturePtr, nFeatures,
+                        execContext, m_cfg, logger());
   ACTS_CUDA_CHECK(cudaGetLastError());
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
-
-  auto t2 = std::chrono::high_resolution_clock::now();
-
-  if (edgeData.nEdges == 0) {
-    throw NoEdgesError{};
+  if (m_cfg.debugSynchronize) {
+    ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
   }
 
-  dim3 gridDimEdges = (edgeData.nEdges + blockDim.x - 1) / blockDim.x;
-  ACTS_DEBUG("gridDimEdges: " << gridDimEdges.x
-                              << ", blockDim: " << blockDim.x);
-
-  // Make edge features
-  auto edgeFeatures = Tensor<float>::Create({edgeData.nEdges, 6}, execContext);
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
-
-  detail::makeEdgeFeatures<<<gridDimEdges, blockDim, 0, stream>>>(
-      edgeData.nEdges, edgeData.edges.ptr(),
-      edgeData.edges.ptr() + edgeData.nEdges, nFeatures, cudaNodeFeaturePtr,
-      edgeFeatures.data());
-  ACTS_CUDA_CHECK(cudaGetLastError());
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
-
-  auto edgeIndex =
-      Tensor<std::int64_t>::Create({2, edgeData.nEdges}, execContext);
-  thrust::transform(
-      thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream),
-      edgeData.edges.ptr(), edgeData.edges.ptr() + 2 * edgeData.nEdges,
-      edgeIndex.data(), [] __device__(int i) -> std::int64_t { return i; });
-
-  ACTS_CUDA_CHECK(cudaGetLastError());
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
-  auto t3 = std::chrono::high_resolution_clock::now();
+  auto t2 = std::chrono::high_resolution_clock::now();
 
   auto ms = [](auto a, auto b) {
     return std::chrono::duration<double, std::milli>(b - a).count();
   };
   ACTS_DEBUG("Preparation: " << ms(t0, t1));
-  ACTS_DEBUG("Inference: " << ms(t1, t2));
-  ACTS_DEBUG("Postprocessing: " << ms(t2, t3));
+  ACTS_DEBUG("Inference + postprocessing: " << ms(t1, t2));
 
   return {std::move(nodeFeatures),
           std::move(edgeIndex),
@@ -363,73 +345,42 @@ PipelineTensors ModuleMapCuda::operator()(
           {}};
 }
 
-CUDA_edge_data ModuleMapCuda::Impl::makeEdges(
+std::pair<Tensor<std::int64_t>, Tensor<float>> ModuleMapCuda::Impl::makeEdges(
     CUDA_hit_data<float> cuda_TThits, int *cuda_hit_indice,
-    vecmem::memory_resource &mr, const vecmem::copy &copy, cudaStream_t stream,
-    const ModuleMapCuda::Config &cfg, const Logger &logger) const {
+    const float *cudaNodeFeatures, std::size_t nNodeFeatures,
+    const ExecutionContext &execContext, const ModuleMapCuda::Config &cfg,
+    const Logger &logger) const {
+  vecmem::memory_resource &mr = *execContext.memoryResource;
+  const vecmem::copy &copy = *execContext.copy;
+  const cudaStream_t stream = detail::getCudaStream(execContext);
+
   const dim3 block_dim = cfg.gpuBlocks;
-  // ----------------------------------
-  // memory allocation for hits + edges
-  // ----------------------------------
+  auto gridFor = [&](std::size_t nThreads) {
+    return dim3(
+        static_cast<unsigned int>((nThreads + block_dim.x - 1) / block_dim.x));
+  };
+
+  // ---------------------------------------------
+  // count source hits per module doublet (sync 1)
+  // ---------------------------------------------
   const int nb_doublets = cudaModuleMapDoublet->size();
   ACTS_DEBUG("nb doublets " << nb_doublets);
-  dim3 grid_dim = ((nb_doublets + block_dim.x - 1) / block_dim.x);
 
-  // hit buffer pointers need to be visible outside the scope
-  // Should be definitively filled after the if block
-  vecmem::data::vector_buffer<int> cuda_reduced_M1_hits, cuda_reduced_M2_hits;
+  auto cuda_nb_src_hits_per_doublet =
+      makeDeviceBuffer<int>(nb_doublets + 1, mr);
 
-  vecmem::data::vector_buffer<int> cuda_edge_sum(
-      static_cast<unsigned int>(nb_doublets + 1), mr);
-  copy.setup(cuda_edge_sum)->ignore();
-
-  int nb_doublet_edges{};
-
-  // Algorithm to build edges parallel for each hit+doublet combination
-  // ==================================================================
-  //
-  // The motivation for this is the work imbalance for different doublets
-  // By essentially pulling out the outer loop over the hits on a module
-  // we have a better change that the work is more evenly distributed
-  //
-  // a) Assume hit ids
-  // 0 1 2 3 4 5
-  //
-  // b) Assume module ids for hits
-  // 0 0 1 1 2 3
-  //
-  // c) Assume doublet module map
-  // 0: 0 -> 1
-  // 1: 0 -> 2
-  // 2: 1 -> 2
-  // 3: 2 -> 3
-  //
-  // d) Count start hits per doublet
-  // 2 2 2 1
-  //
-  // e) Prefix sum
-  // 0 2 4 6 7
-
-  vecmem::data::vector_buffer<int> cuda_nb_src_hits_per_doublet(
-      static_cast<unsigned int>(nb_doublets + 1), mr);
-  copy.setup(cuda_nb_src_hits_per_doublet)->ignore();
-
-  count_source_hits_per_doublet<<<grid_dim, block_dim, 0, stream>>>(
-      cuda_nb_src_hits_per_doublet.ptr(), cudaModuleMapDoublet->cuda_module1(),
-      cuda_hit_indice, nb_doublets);
+  detail::
+      countSourceHitsPerDoublet<<<gridFor(nb_doublets), block_dim, 0, stream>>>(
+          cuda_nb_src_hits_per_doublet.ptr(),
+          cudaModuleMapDoublet->cuda_module1(), cuda_hit_indice, nb_doublets);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  thrust::exclusive_scan(
-      thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream),
-      cuda_nb_src_hits_per_doublet.ptr(),
-      cuda_nb_src_hits_per_doublet.ptr() + nb_doublets + 1,
-      cuda_nb_src_hits_per_doublet.ptr());
+  exclusiveSum(cuda_nb_src_hits_per_doublet.ptr(),
+               cuda_nb_src_hits_per_doublet.ptr(), nb_doublets + 1, mr, stream);
 
   int sum_nb_src_hits_per_doublet{};
-  copy(vecmem::data::vector_view<const int>(
-           1u, cuda_nb_src_hits_per_doublet.ptr() + nb_doublets),
-       vecmem::data::vector_view<int>(1u, &sum_nb_src_hits_per_doublet),
-       vecmem::copy::type::device_to_host)
+  copyToHost(cuda_nb_src_hits_per_doublet.ptr() + nb_doublets,
+             sum_nb_src_hits_per_doublet, copy)
       ->wait();
   ACTS_DEBUG("sum_nb_hits_per_doublet: " << sum_nb_src_hits_per_doublet);
 
@@ -437,235 +388,318 @@ CUDA_edge_data ModuleMapCuda::Impl::makeEdges(
     throw NoEdgesError{};
   }
 
-  vecmem::data::vector_buffer<int> cuda_edge_sum_per_src_hit(
-      static_cast<unsigned int>(sum_nb_src_hits_per_doublet + 1), mr);
-  copy.setup(cuda_edge_sum_per_src_hit)->ignore();
-
-  dim3 grid_dim_shpd =
-      ((sum_nb_src_hits_per_doublet + block_dim.x - 1) / block_dim.x);
-  count_doublet_edges<float><<<grid_dim_shpd, block_dim, 0, stream>>>(
-      cuda_edge_sum_per_src_hit.ptr(), nb_doublets,
-      cuda_nb_src_hits_per_doublet.ptr(), cudaModuleMapDoublet->cuda_module1(),
-      cudaModuleMapDoublet->cuda_module2(), cuda_TThits.cuda_R(),
-      cuda_TThits.cuda_z(), cuda_TThits.cuda_eta(), cuda_TThits.cuda_phi(),
-      cudaModuleMapDoublet->cuda_z0_min(),
-      cudaModuleMapDoublet->cuda_deta_min(),
-      cudaModuleMapDoublet->cuda_phi_slope_min(),
-      cudaModuleMapDoublet->cuda_dphi_min(),
-      cudaModuleMapDoublet->cuda_z0_max(),
-      cudaModuleMapDoublet->cuda_deta_max(),
-      cudaModuleMapDoublet->cuda_phi_slope_max(),
-      cudaModuleMapDoublet->cuda_dphi_max(), cuda_hit_indice,
-      std::numbers::pi_v<float>, cfg.epsilon, sum_nb_src_hits_per_doublet);
+  // ------------------------------------------------------------
+  // count doublet edges and triplet work items together (sync 2)
+  // ------------------------------------------------------------
+  auto cuda_src_work_to_doublet =
+      makeDeviceBuffer<int>(sum_nb_src_hits_per_doublet, mr);
+  constexpr int kThreadsPerDoublet = 32;
+  detail::buildWorkToItem<kThreadsPerDoublet>
+      <<<gridFor(static_cast<std::size_t>(nb_doublets) * kThreadsPerDoublet),
+         block_dim, 0, stream>>>(cuda_src_work_to_doublet.ptr(),
+                                 cuda_nb_src_hits_per_doublet.ptr(),
+                                 nb_doublets);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  thrust::exclusive_scan(
-      thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream),
-      cuda_edge_sum_per_src_hit.ptr(),
-      cuda_edge_sum_per_src_hit.ptr() + sum_nb_src_hits_per_doublet + 1,
-      cuda_edge_sum_per_src_hit.ptr());
-
-  copy(vecmem::data::vector_view<const int>(
-           1u, cuda_edge_sum_per_src_hit.ptr() + sum_nb_src_hits_per_doublet),
-       vecmem::data::vector_view<int>(1u, &nb_doublet_edges),
-       vecmem::copy::type::device_to_host)
-      ->wait();
-  ACTS_DEBUG("nb_doublet_edges: " << nb_doublet_edges);
-  ACTS_DEBUG("Allocate " << (2ul * nb_doublet_edges * sizeof(int)) * 1.0e-6
-                         << " MB for edges");
-  cuda_reduced_M1_hits = vecmem::data::vector_buffer<int>(
-      static_cast<unsigned int>(nb_doublet_edges), mr);
-  copy.setup(cuda_reduced_M1_hits)->ignore();
-  cuda_reduced_M2_hits = vecmem::data::vector_buffer<int>(
-      static_cast<unsigned int>(nb_doublet_edges), mr);
-  copy.setup(cuda_reduced_M2_hits)->ignore();
-
-  build_doublet_edges<float><<<grid_dim_shpd, block_dim, 0, stream>>>(
-      cuda_reduced_M1_hits.ptr(), cuda_reduced_M2_hits.ptr(), nb_doublets,
-      cuda_nb_src_hits_per_doublet.ptr(), cuda_hit_indice,
-      cuda_edge_sum_per_src_hit.ptr(), cudaModuleMapDoublet->cuda_module1(),
-      cudaModuleMapDoublet->cuda_module2(), cuda_TThits.cuda_R(),
-      cuda_TThits.cuda_z(), cuda_TThits.cuda_eta(), cuda_TThits.cuda_phi(),
-      cudaModuleMapDoublet->cuda_z0_min(),
-      cudaModuleMapDoublet->cuda_deta_min(),
-      cudaModuleMapDoublet->cuda_phi_slope_min(),
-      cudaModuleMapDoublet->cuda_dphi_min(),
-      cudaModuleMapDoublet->cuda_z0_max(),
-      cudaModuleMapDoublet->cuda_deta_max(),
-      cudaModuleMapDoublet->cuda_phi_slope_max(),
-      cudaModuleMapDoublet->cuda_dphi_max(), std::numbers::pi_v<float>,
-      cfg.epsilon, sum_nb_src_hits_per_doublet);
+  auto cuda_edge_sum_per_src_hit =
+      makeDeviceBuffer<int>(sum_nb_src_hits_per_doublet + 1, mr);
+  // Accepted hit pairs per source hit, filled by the count pass and reused by
+  // the build pass
+  auto cuda_pair_masks =
+      makeDeviceBuffer<std::uint64_t>(sum_nb_src_hits_per_doublet, mr);
+  detail::countDoubletEdges<float>
+      <<<gridFor(sum_nb_src_hits_per_doublet), block_dim, 0, stream>>>(
+          cuda_edge_sum_per_src_hit.ptr(), cuda_pair_masks.ptr(),
+          cuda_src_work_to_doublet.ptr(), cuda_nb_src_hits_per_doublet.ptr(),
+          cudaModuleMapDoublet->cuda_module1(),
+          cudaModuleMapDoublet->cuda_module2(), cuda_TThits.cuda_R(),
+          cuda_TThits.cuda_z(), cuda_TThits.cuda_eta(), cuda_TThits.cuda_phi(),
+          cudaModuleMapDoublet->cuda_z0_min(),
+          cudaModuleMapDoublet->cuda_deta_min(),
+          cudaModuleMapDoublet->cuda_phi_slope_min(),
+          cudaModuleMapDoublet->cuda_dphi_min(),
+          cudaModuleMapDoublet->cuda_z0_max(),
+          cudaModuleMapDoublet->cuda_deta_max(),
+          cudaModuleMapDoublet->cuda_phi_slope_max(),
+          cudaModuleMapDoublet->cuda_dphi_max(), cuda_hit_indice, detail::g_pi,
+          cfg.epsilon, sum_nb_src_hits_per_doublet);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  doublet_edge_sum<<<grid_dim, block_dim, 0, stream>>>(
+  exclusiveSum(cuda_edge_sum_per_src_hit.ptr(), cuda_edge_sum_per_src_hit.ptr(),
+               sum_nb_src_hits_per_doublet + 1, mr, stream);
+
+  auto cuda_active_src_flags =
+      makeDeviceBuffer<int>(sum_nb_src_hits_per_doublet + 1, mr);
+  auto cuda_active_src_offsets =
+      makeDeviceBuffer<int>(sum_nb_src_hits_per_doublet + 1, mr);
+  detail::markActiveSrcWork<<<gridFor(sum_nb_src_hits_per_doublet), block_dim,
+                              0, stream>>>(cuda_active_src_flags.ptr(),
+                                           cuda_edge_sum_per_src_hit.ptr(),
+                                           sum_nb_src_hits_per_doublet);
+  ACTS_CUDA_CHECK(cudaGetLastError());
+  exclusiveSum(cuda_active_src_flags.ptr(), cuda_active_src_offsets.ptr(),
+               sum_nb_src_hits_per_doublet + 1, mr, stream);
+
+  // Edge offsets per module doublet. These only depend on the edge counts, so
+  // the triplet work can be counted before the doublet edges are built.
+  auto cuda_edge_sum = makeDeviceBuffer<int>(nb_doublets + 1, mr);
+  detail::doubletEdgeSum<<<gridFor(nb_doublets + 1), block_dim, 0, stream>>>(
       cuda_edge_sum.ptr(), cuda_nb_src_hits_per_doublet.ptr(),
       cuda_edge_sum_per_src_hit.ptr(), nb_doublets);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  ACTS_VERBOSE("First 10 doublet edges:\n"
-               << debugPrintEdges(nb_doublet_edges, cuda_reduced_M1_hits.ptr(),
-                                  cuda_reduced_M2_hits.ptr(), copy));
-  if (nb_doublet_edges == 0) {
-    throw NoEdgesError{};
-  }
-
-  // -----------------------------
-  // build doublets geometric cuts
-  // -----------------------------
-
-  vecmem::data::vector_buffer<float> cuda_z0(
-      static_cast<unsigned int>(nb_doublet_edges), mr);
-  copy.setup(cuda_z0)->ignore();
-  vecmem::data::vector_buffer<float> cuda_phi_slope(
-      static_cast<unsigned int>(nb_doublet_edges), mr);
-  copy.setup(cuda_phi_slope)->ignore();
-  vecmem::data::vector_buffer<float> cuda_deta(
-      static_cast<unsigned int>(nb_doublet_edges), mr);
-  copy.setup(cuda_deta)->ignore();
-  vecmem::data::vector_buffer<float> cuda_dphi(
-      static_cast<unsigned int>(nb_doublet_edges), mr);
-  copy.setup(cuda_dphi)->ignore();
-  grid_dim = ((nb_doublet_edges + block_dim.x - 1) / block_dim.x);
-  hits_geometric_cuts<<<grid_dim, block_dim, 0, stream>>>(
-      cuda_z0.ptr(), cuda_phi_slope.ptr(), cuda_deta.ptr(), cuda_dphi.ptr(),
-      cuda_reduced_M1_hits.ptr(), cuda_reduced_M2_hits.ptr(),
-      cuda_TThits.cuda_R(), cuda_TThits.cuda_z(), cuda_TThits.cuda_eta(),
-      cuda_TThits.cuda_phi(), std::numbers::pi_v<float>, cfg.epsilon,
-      nb_doublet_edges);
-  ACTS_CUDA_CHECK(cudaGetLastError());
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
-
-  // vecmem has no bool containers, the flags are bytes for the MMG kernels
-  vecmem::data::vector_buffer<unsigned char> cuda_mask_bytes(
-      static_cast<unsigned int>(nb_doublet_edges + 1), mr);
-  copy.setup(cuda_mask_bytes)->ignore();
-  copy.memset(cuda_mask_bytes, 0)->ignore();
-  bool *cuda_mask = reinterpret_cast<bool *>(cuda_mask_bytes.ptr());
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
-
-  // -------------------------
-  // loop over module triplets
-  // -------------------------
-  int nb_triplets = cudaModuleMapTriplet->size();
-  grid_dim = ((nb_triplets + block_dim.x - 1) / block_dim.x);
-
-  vecmem::data::vector_buffer<unsigned char> cuda_vertices_bytes(
-      static_cast<unsigned int>(cuda_TThits.size()), mr);
-  copy.setup(cuda_vertices_bytes)->ignore();
-  copy.memset(cuda_vertices_bytes, 0)->ignore();
-  bool *cuda_vertices = reinterpret_cast<bool *>(cuda_vertices_bytes.ptr());
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
-
-  // Allocate memory for the number of hits per triplet
-  vecmem::data::vector_buffer<int> cuda_src_hits_per_triplet(
-      static_cast<unsigned int>(nb_triplets + 1), mr);
-  copy.setup(cuda_src_hits_per_triplet)->ignore();
-
-  count_triplet_hits<<<grid_dim, block_dim, 0, stream>>>(
+  const int nb_triplets = cudaModuleMapTriplet->size();
+  auto cuda_src_hits_per_triplet = makeDeviceBuffer<int>(nb_triplets + 1, mr);
+  detail::countTripletHits<<<gridFor(nb_triplets), block_dim, 0, stream>>>(
       cuda_src_hits_per_triplet.ptr(),
       cudaModuleMapTriplet->cuda_module12_map(),
       cudaModuleMapTriplet->cuda_module23_map(), cuda_edge_sum.ptr(),
       nb_triplets);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  // Perform prefix sum to get the offset for each triplet
-  thrust::exclusive_scan(
-      thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream),
-      cuda_src_hits_per_triplet.ptr(),
-      cuda_src_hits_per_triplet.ptr() + nb_triplets + 1,
-      cuda_src_hits_per_triplet.ptr());
+  exclusiveSum(cuda_src_hits_per_triplet.ptr(), cuda_src_hits_per_triplet.ptr(),
+               nb_triplets + 1, mr, stream);
 
+  int nb_doublet_edges{};
+  int nb_active_src{};
   int nb_src_hits_per_triplet_sum{};
-  copy(vecmem::data::vector_view<const int>(
-           1u, cuda_src_hits_per_triplet.ptr() + nb_triplets),
-       vecmem::data::vector_view<int>(1u, &nb_src_hits_per_triplet_sum),
-       vecmem::copy::type::device_to_host)
-      ->wait();
+  {
+    auto doubletEdgesCopied = copyToHost(
+        cuda_edge_sum_per_src_hit.ptr() + sum_nb_src_hits_per_doublet,
+        nb_doublet_edges, copy);
+    auto activeSrcCopied =
+        copyToHost(cuda_active_src_offsets.ptr() + sum_nb_src_hits_per_doublet,
+                   nb_active_src, copy);
+    auto tripletHitsCopied =
+        copyToHost(cuda_src_hits_per_triplet.ptr() + nb_triplets,
+                   nb_src_hits_per_triplet_sum, copy);
+    doubletEdgesCopied->wait();
+    activeSrcCopied->wait();
+    tripletHitsCopied->wait();
+  }
+  ACTS_DEBUG("nb_doublet_edges: " << nb_doublet_edges);
+  ACTS_DEBUG("nb_active_src: " << nb_active_src);
   ACTS_DEBUG("nb_src_hits_per_triplet_sum: " << nb_src_hits_per_triplet_sum);
-  if (nb_src_hits_per_triplet_sum == 0) {
+
+  if (nb_doublet_edges == 0 || nb_src_hits_per_triplet_sum == 0) {
     throw NoEdgesError{};
   }
 
-  dim3 grid_dim_shpt =
-      ((nb_src_hits_per_triplet_sum + block_dim.x - 1) / block_dim.x);
+  // ------------------
+  // build doublet edges
+  // ------------------
+  ACTS_DEBUG("Allocate " << (2ul * nb_doublet_edges * sizeof(int)) * 1.0e-6
+                         << " MB for edges");
+  auto cuda_reduced_M1_hits = makeDeviceBuffer<int>(nb_doublet_edges, mr);
+  auto cuda_reduced_M2_hits = makeDeviceBuffer<int>(nb_doublet_edges, mr);
 
-  triplet_cuts<float><<<grid_dim_shpt, block_dim, 0, stream>>>(
-      cuda_vertices, cuda_mask, nb_triplets, cuda_src_hits_per_triplet.ptr(),
-      cudaModuleMapTriplet->cuda_module12_map(),
-      cudaModuleMapTriplet->cuda_module23_map(), cuda_TThits.cuda_x(),
-      cuda_TThits.cuda_y(), cuda_TThits.cuda_z(), cuda_TThits.cuda_R(),
-      cuda_z0.ptr(), cuda_phi_slope.ptr(), cuda_deta.ptr(), cuda_dphi.ptr(),
-      cudaModuleMapTriplet->module12().cuda_z0_min(),
-      cudaModuleMapTriplet->module12().cuda_phi_slope_min(),
-      cudaModuleMapTriplet->module12().cuda_deta_min(),
-      cudaModuleMapTriplet->module12().cuda_dphi_min(),
-      cudaModuleMapTriplet->module12().cuda_z0_max(),
-      cudaModuleMapTriplet->module12().cuda_phi_slope_max(),
-      cudaModuleMapTriplet->module12().cuda_deta_max(),
-      cudaModuleMapTriplet->module12().cuda_dphi_max(),
-      cudaModuleMapTriplet->module23().cuda_z0_min(),
-      cudaModuleMapTriplet->module23().cuda_phi_slope_min(),
-      cudaModuleMapTriplet->module23().cuda_deta_min(),
-      cudaModuleMapTriplet->module23().cuda_dphi_min(),
-      cudaModuleMapTriplet->module23().cuda_z0_max(),
-      cudaModuleMapTriplet->module23().cuda_phi_slope_max(),
-      cudaModuleMapTriplet->module23().cuda_deta_max(),
-      cudaModuleMapTriplet->module23().cuda_dphi_max(),
-      cudaModuleMapTriplet->cuda_diff_dydx_min(),
-      cudaModuleMapTriplet->cuda_diff_dydx_max(),
-      cudaModuleMapTriplet->cuda_diff_dzdr_min(),
-      cudaModuleMapTriplet->cuda_diff_dzdr_max(), cuda_reduced_M1_hits.ptr(),
-      cuda_reduced_M2_hits.ptr(), cuda_edge_sum.ptr(),
-      std::numbers::pi_v<float>, cfg.epsilon, nb_src_hits_per_triplet_sum);
+  // nb_doublet_edges > 0 implies nb_active_src > 0
+  auto cuda_active_src_work = makeDeviceBuffer<int>(nb_active_src, mr);
+  detail::compactActiveDoublets<<<gridFor(sum_nb_src_hits_per_doublet),
+                                  block_dim, 0, stream>>>(
+      cuda_active_src_work.ptr(), cuda_active_src_flags.ptr(),
+      cuda_active_src_offsets.ptr(), sum_nb_src_hits_per_doublet);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  //----------------
-  // edges reduction
-  //----------------
-  vecmem::data::vector_buffer<int> cuda_mask_sum(
-      static_cast<unsigned int>(nb_doublet_edges + 1), mr);
-  copy.setup(cuda_mask_sum)->ignore();
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
-  thrust::transform_exclusive_scan(
-      thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream),
-      cuda_mask, cuda_mask + (nb_doublet_edges + 1), cuda_mask_sum.ptr(),
-      CastBoolToInt{}, 0, thrust::plus<int>());
+  detail::buildDoubletEdgesActive<float>
+      <<<gridFor(nb_active_src), block_dim, 0, stream>>>(
+          cuda_reduced_M1_hits.ptr(), cuda_reduced_M2_hits.ptr(), nb_active_src,
+          cuda_pair_masks.ptr(), cuda_active_src_work.ptr(),
+          cuda_src_work_to_doublet.ptr(), cuda_nb_src_hits_per_doublet.ptr(),
+          cuda_hit_indice, cuda_edge_sum_per_src_hit.ptr(),
+          cudaModuleMapDoublet->cuda_module1(),
+          cudaModuleMapDoublet->cuda_module2(), cuda_TThits.cuda_R(),
+          cuda_TThits.cuda_z(), cuda_TThits.cuda_eta(), cuda_TThits.cuda_phi(),
+          cudaModuleMapDoublet->cuda_z0_min(),
+          cudaModuleMapDoublet->cuda_deta_min(),
+          cudaModuleMapDoublet->cuda_phi_slope_min(),
+          cudaModuleMapDoublet->cuda_dphi_min(),
+          cudaModuleMapDoublet->cuda_z0_max(),
+          cudaModuleMapDoublet->cuda_deta_max(),
+          cudaModuleMapDoublet->cuda_phi_slope_max(),
+          cudaModuleMapDoublet->cuda_dphi_max(), detail::g_pi, cfg.epsilon);
+  ACTS_CUDA_CHECK(cudaGetLastError());
+
+  ACTS_VERBOSE("First 10 doublet edges:\n"
+               << debugPrintEdges(nb_doublet_edges, cuda_reduced_M1_hits.ptr(),
+                                  cuda_reduced_M2_hits.ptr(), copy));
+
+  // -----------------------------
+  // build doublets geometric cuts
+  // -----------------------------
+  auto cuda_geo = makeDeviceBuffer<float4>(nb_doublet_edges, mr);
+  auto cuda_edge_slope = makeDeviceBuffer<float4>(nb_doublet_edges, mr);
+
+  detail::hitsGeometricCutsPacked<<<gridFor(nb_doublet_edges), block_dim, 0,
+                                    stream>>>(
+      cuda_geo.ptr(), cuda_edge_slope.ptr(), cuda_reduced_M1_hits.ptr(),
+      cuda_reduced_M2_hits.ptr(), cuda_TThits.cuda_R(), cuda_TThits.cuda_z(),
+      cuda_TThits.cuda_x(), cuda_TThits.cuda_y(), cuda_TThits.cuda_eta(),
+      cuda_TThits.cuda_phi(), detail::g_pi, cfg.epsilon, nb_doublet_edges);
+  ACTS_CUDA_CHECK(cudaGetLastError());
+  if (cfg.debugSynchronize) {
+    ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+  }
+
+  // vecmem has no bool containers, the mask is stored as bytes
+  auto cuda_mask_bytes =
+      makeDeviceBuffer<unsigned char>(nb_doublet_edges + 1, mr);
+  copy.memset(cuda_mask_bytes, 0)->ignore();
+  bool *cuda_mask = reinterpret_cast<bool *>(cuda_mask_bytes.ptr());
+
+  // -------------------------
+  // loop over module triplets
+  // -------------------------
+  auto cuda_work_to_triplet =
+      makeDeviceBuffer<int>(nb_src_hits_per_triplet_sum, mr);
+  constexpr int kThreadsPerTriplet = 8;
+  detail::buildWorkToItem<kThreadsPerTriplet>
+      <<<gridFor(static_cast<std::size_t>(nb_triplets) * kThreadsPerTriplet),
+         block_dim, 0, stream>>>(cuda_work_to_triplet.ptr(),
+                                 cuda_src_hits_per_triplet.ptr(), nb_triplets);
+  ACTS_CUDA_CHECK(cudaGetLastError());
+
+  // Pairs whose cuts cannot be decided from the float geometry are queued by
+  // the triplet kernel and resolved by tripletPairCutsFallback
+  auto cuda_fallback_pairs = makeDeviceBuffer<detail::TripletFallbackPair>(
+      detail::kTripletFallbackCapacity, mr);
+  auto cuda_fallback_count = makeDeviceBuffer<int>(1, mr);
+  copy.memset(cuda_fallback_count, 0)->ignore();
+
+  auto launch_triplet_cuts = [&](auto defer_fallback) {
+    constexpr bool kDefer = decltype(defer_fallback)::value;
+    detail::tripletPairCutsFusedM23<float, kDefer>
+        <<<gridFor(nb_src_hits_per_triplet_sum), block_dim, 0, stream>>>(
+            cuda_mask, nb_src_hits_per_triplet_sum,
+            cuda_src_hits_per_triplet.ptr(), cuda_work_to_triplet.ptr(),
+            cudaModuleMapTriplet->cuda_module12_map(),
+            cudaModuleMapTriplet->cuda_module23_map(), cuda_geo.ptr(),
+            cuda_edge_slope.ptr(),
+            cudaModuleMapTriplet->module12().cuda_z0_min(),
+            cudaModuleMapTriplet->module12().cuda_phi_slope_min(),
+            cudaModuleMapTriplet->module12().cuda_deta_min(),
+            cudaModuleMapTriplet->module12().cuda_dphi_min(),
+            cudaModuleMapTriplet->module12().cuda_z0_max(),
+            cudaModuleMapTriplet->module12().cuda_phi_slope_max(),
+            cudaModuleMapTriplet->module12().cuda_deta_max(),
+            cudaModuleMapTriplet->module12().cuda_dphi_max(),
+            cudaModuleMapTriplet->module23().cuda_z0_min(),
+            cudaModuleMapTriplet->module23().cuda_phi_slope_min(),
+            cudaModuleMapTriplet->module23().cuda_deta_min(),
+            cudaModuleMapTriplet->module23().cuda_dphi_min(),
+            cudaModuleMapTriplet->module23().cuda_z0_max(),
+            cudaModuleMapTriplet->module23().cuda_phi_slope_max(),
+            cudaModuleMapTriplet->module23().cuda_deta_max(),
+            cudaModuleMapTriplet->module23().cuda_dphi_max(),
+            cudaModuleMapTriplet->cuda_diff_dydx_min(),
+            cudaModuleMapTriplet->cuda_diff_dydx_max(),
+            cudaModuleMapTriplet->cuda_diff_dzdr_min(),
+            cudaModuleMapTriplet->cuda_diff_dzdr_max(),
+            cuda_reduced_M1_hits.ptr(), cuda_reduced_M2_hits.ptr(),
+            cuda_edge_sum.ptr(), cuda_nb_src_hits_per_doublet.ptr(),
+            cudaModuleMapDoublet->cuda_module1(), cuda_hit_indice,
+            cuda_edge_sum_per_src_hit.ptr(), cuda_TThits.cuda_R(),
+            cuda_TThits.cuda_z(), cuda_TThits.cuda_x(), cuda_TThits.cuda_y(),
+            cuda_TThits.cuda_phi(), detail::g_pi, cfg.epsilon,
+            cuda_fallback_pairs.ptr(), cuda_fallback_count.ptr(),
+            detail::kTripletFallbackCapacity);
+    ACTS_CUDA_CHECK(cudaGetLastError());
+  };
+
+  launch_triplet_cuts(std::true_type{});
+
+  constexpr int kFallbackBlocks = 64;
+  constexpr int kFallbackThreads = 256;
+  detail::tripletPairCutsFallback<float>
+      <<<kFallbackBlocks, kFallbackThreads, 0, stream>>>(
+          cuda_mask, cuda_fallback_pairs.ptr(), cuda_fallback_count.ptr(),
+          detail::kTripletFallbackCapacity, cuda_geo.ptr(),
+          cudaModuleMapTriplet->module12().cuda_z0_min(),
+          cudaModuleMapTriplet->module12().cuda_phi_slope_min(),
+          cudaModuleMapTriplet->module12().cuda_deta_min(),
+          cudaModuleMapTriplet->module12().cuda_dphi_min(),
+          cudaModuleMapTriplet->module12().cuda_z0_max(),
+          cudaModuleMapTriplet->module12().cuda_phi_slope_max(),
+          cudaModuleMapTriplet->module12().cuda_deta_max(),
+          cudaModuleMapTriplet->module12().cuda_dphi_max(),
+          cudaModuleMapTriplet->module23().cuda_z0_min(),
+          cudaModuleMapTriplet->module23().cuda_phi_slope_min(),
+          cudaModuleMapTriplet->module23().cuda_deta_min(),
+          cudaModuleMapTriplet->module23().cuda_dphi_min(),
+          cudaModuleMapTriplet->module23().cuda_z0_max(),
+          cudaModuleMapTriplet->module23().cuda_phi_slope_max(),
+          cudaModuleMapTriplet->module23().cuda_deta_max(),
+          cudaModuleMapTriplet->module23().cuda_dphi_max(),
+          cudaModuleMapTriplet->cuda_diff_dydx_min(),
+          cudaModuleMapTriplet->cuda_diff_dydx_max(),
+          cudaModuleMapTriplet->cuda_diff_dzdr_min(),
+          cudaModuleMapTriplet->cuda_diff_dzdr_max(),
+          cuda_reduced_M1_hits.ptr(), cuda_reduced_M2_hits.ptr(),
+          cuda_TThits.cuda_R(), cuda_TThits.cuda_z(), cuda_TThits.cuda_x(),
+          cuda_TThits.cuda_y(), cuda_TThits.cuda_phi(), detail::g_pi,
+          cfg.epsilon);
+  ACTS_CUDA_CHECK(cudaGetLastError());
+
+  //------------------------
+  // edges reduction (sync 3)
+  //------------------------
+  auto cuda_mask_sum = makeDeviceBuffer<int>(nb_doublet_edges + 1, mr);
+  auto scan_mask = [&]() {
+    exclusiveSum(thrust::make_transform_iterator(cuda_mask, CastBoolToInt{}),
+                 cuda_mask_sum.ptr(), nb_doublet_edges + 1, mr, stream);
+  };
+  scan_mask();
 
   int nb_graph_edges{};
-  copy(vecmem::data::vector_view<const int>(
-           1u, cuda_mask_sum.ptr() + nb_doublet_edges),
-       vecmem::data::vector_view<int>(1u, &nb_graph_edges),
-       vecmem::copy::type::device_to_host)
-      ->wait();
+  int nb_fallback_pairs{};
+  {
+    auto graphEdgesCopied = copyToHost(cuda_mask_sum.ptr() + nb_doublet_edges,
+                                       nb_graph_edges, copy);
+    auto fallbackPairsCopied =
+        copyToHost(cuda_fallback_count.ptr(), nb_fallback_pairs, copy);
+    graphEdgesCopied->wait();
+    fallbackPairsCopied->wait();
+  }
+  ACTS_DEBUG("nb_fallback_pairs: " << nb_fallback_pairs);
+
+  if (nb_fallback_pairs > detail::kTripletFallbackCapacity) {
+    // Some queued pairs were dropped. All tags set so far are correct (they
+    // are only set for pairs that pass), so rerunning the triplet cuts with
+    // inline fallback completes the mask.
+    ACTS_WARNING("Triplet fallback queue overflow ("
+                 << nb_fallback_pairs << " > "
+                 << detail::kTripletFallbackCapacity
+                 << "), rerunning triplet cuts with inline fallback");
+    launch_triplet_cuts(std::false_type{});
+    scan_mask();
+    copyToHost(cuda_mask_sum.ptr() + nb_doublet_edges, nb_graph_edges, copy)
+        ->wait();
+  }
+
   ACTS_DEBUG("nb_graph_edges: " << nb_graph_edges);
   if (nb_graph_edges == 0) {
     throw NoEdgesError{};
   }
 
-  CUDA_edge_data edge_data;
-  edge_data.nEdges = nb_graph_edges;
-  edge_data.edges = vecmem::data::vector_buffer<int>(
-      static_cast<unsigned int>(2 * nb_graph_edges), mr);
-  copy.setup(edge_data.edges)->ignore();
-  int *cuda_graph_M1_hits = edge_data.edges.ptr();
-  int *cuda_graph_M2_hits = edge_data.edges.ptr() + nb_graph_edges;
+  // Compact the surviving edges straight into the output tensors and compute
+  // the edge features in the same pass
+  const auto nEdges = static_cast<std::size_t>(nb_graph_edges);
+  auto edgeIndex = Tensor<std::int64_t>::Create({2, nEdges}, execContext);
+  auto edgeFeatures = Tensor<float>::Create(
+      {nEdges, static_cast<std::size_t>(detail::g_nEdgeFeatures)}, execContext);
 
-  grid_dim = ((nb_doublet_edges + block_dim.x - 1) / block_dim.x);
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
-  compact_stream<<<grid_dim, block_dim, 0, stream>>>(
-      cuda_graph_M1_hits, cuda_reduced_M1_hits.ptr(), cuda_mask,
-      cuda_mask_sum.ptr(), nb_doublet_edges);
-  ACTS_CUDA_CHECK(cudaGetLastError());
-  compact_stream<<<grid_dim, block_dim, 0, stream>>>(
-      cuda_graph_M2_hits, cuda_reduced_M2_hits.ptr(), cuda_mask,
-      cuda_mask_sum.ptr(), nb_doublet_edges);
+  detail::compactEdgesAndMakeFeatures<<<gridFor(nb_doublet_edges), block_dim, 0,
+                                        stream>>>(
+      nb_doublet_edges, cuda_mask, cuda_mask_sum.ptr(),
+      cuda_reduced_M1_hits.ptr(), cuda_reduced_M2_hits.ptr(), nEdges,
+      nNodeFeatures, cudaNodeFeatures, edgeIndex.data(), edgeFeatures.data());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  ACTS_VERBOSE("First 10 doublet edges:\n"
-               << debugPrintEdges(nb_graph_edges, cuda_graph_M1_hits,
-                                  cuda_graph_M2_hits, copy));
+  ACTS_VERBOSE("First 10 graph edges:\n"
+               << debugPrintEdges(nEdges, edgeIndex.data(),
+                                  edgeIndex.data() + nEdges, copy));
 
-  return edge_data;
+  return {std::move(edgeIndex), std::move(edgeFeatures)};
 }
 
 }  // namespace ActsPlugins
