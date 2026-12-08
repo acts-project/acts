@@ -76,8 +76,20 @@ torch::Tensor ActsPlugins::detail::buildEdgesFRNN(torch::Tensor &embedFeatures,
 
     gridParamsCuda.index_put_({i, grid_delta_idx}, 1 / cell_size);
 
+    torch::Tensor num_cells = floor(grid_size / cell_size) + 1;
+
+    // FRNN's PrefixSumCUDA launches its scan kernel with zero threads if the
+    // grid has a single cell, which fails with cudaErrorInvalidConfiguration.
+    // FRNN does not check that launch, so the error only surfaces at the next
+    // CUDA call. This happens when all points lie within half the radius of
+    // each other, e.g. for a small graph. Pad such a grid with a second, empty
+    // cell along the first axis to keep the number of cells above one.
+    if (num_cells.prod().item().to<float>() < 2) {
+      num_cells.index_put_({0}, 2);
+    }
+
     gridParamsCuda.index_put_({i, Slice(1 + grid_delta_idx, grid_total_idx)},
-                              floor(grid_size / cell_size) + 1);
+                              num_cells);
 
     gridParamsCuda.index_put_(
         {i, grid_total_idx},

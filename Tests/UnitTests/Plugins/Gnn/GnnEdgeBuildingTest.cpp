@@ -153,6 +153,41 @@ BOOST_AUTO_TEST_CASE(test_random_graph_edge_building_cuda,
   test_random_graph(emb_dim, n_nodes, r, knn, cudaEdgeBuilder);
 }
 
+BOOST_AUTO_TEST_CASE(test_single_cell_graph_edge_building_cuda,
+                     *boost::unit_test::precondition([](auto) {
+                       return torch::cuda::is_available();
+                     })) {
+  torch::manual_seed(seed);
+
+  // All points lie within r / 2 of each other, so the FRNN grid consists of a
+  // single cell. All pairs must be connected.
+  const int n_small = 5;
+  auto features = 0.01f * at::rand({n_small, emb_dim});
+  auto features_cuda = features.to(torch::kCUDA);
+
+  auto edges = buildEdgesFRNN(features_cuda, r, knn).to(torch::kCPU);
+
+  std::vector<CantorPair> edges_test;
+  for (int i = 0; i < edges.size(1); ++i) {
+    const auto a = edges[0][i].item<int>();
+    const auto b = edges[1][i].item<int>();
+    edges_test.push_back(a < b ? CantorPair(a, b) : CantorPair(b, a));
+  }
+  std::ranges::sort(edges_test, std::less<CantorPair>{});
+
+  std::vector<CantorPair> edges_ref;
+  for (int i = 0; i < n_small; ++i) {
+    for (int j = i + 1; j < n_small; ++j) {
+      edges_ref.emplace_back(i, j);
+    }
+  }
+  std::ranges::sort(edges_ref, std::less<CantorPair>{});
+
+  BOOST_CHECK_EQUAL(edges_ref.size(), edges_test.size());
+  BOOST_CHECK(std::equal(edges_test.begin(), edges_test.end(),
+                         edges_ref.begin(), edges_ref.end()));
+}
+
 BOOST_AUTO_TEST_CASE(test_random_graph_edge_building_kdtree) {
   torch::manual_seed(seed);
 
