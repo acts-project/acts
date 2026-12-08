@@ -90,8 +90,7 @@ SpacePointContainer makeContainer() {
       SpacePointColumns::StripCalibrationDetails);
 }
 
-// Adds a pixel space point at (x, y), with z on a line of cotTheta 0.5 from
-// the origin
+// Adds a pixel space point at (x, y) on a line of cotTheta 0.5 from the origin
 void addPixelSpacePoint(SpacePointContainer& container, float x, float y) {
   auto sp = container.createSpacePoint();
   const float r = std::hypot(x, y);
@@ -101,8 +100,8 @@ void addPixelSpacePoint(SpacePointContainer& container, float x, float y) {
   sp.varianceR() = 0.01_mm;
 }
 
-// Finds the doublets of the first space point among those from `first` to
-// before `last`, with the interaction point cut
+// The doublets of space point 0 with the candidates [first, last), with the
+// interaction point cut
 DoubletsForMiddleSp findPixelDoublets(const SpacePointContainer& container,
                                       Direction direction,
                                       SpacePointIndex first,
@@ -150,12 +149,14 @@ BOOST_AUTO_TEST_CASE(DoubletStripCalibrationRejectsMissedStrips) {
 }
 
 BOOST_AUTO_TEST_CASE(DoubletInteractionPointCutsOverBlocks) {
-  // more candidates than two blocks of the finder, every third far from the
-  // interaction point and too curved, the others on lines through it: one
-  // call over all of them gives the same doublets in the same order as one
-  // call per candidate
+  // more than two blocks of candidates: every third off the lines through the
+  // interaction point, the others on them. All of them in one call give the
+  // same doublets as one call per candidate
   constexpr std::size_t nCandidates = 600;
   for (const bool isBottom : {false, true}) {
+    // all off-line top candidates are too curved; of the bottom ones, those
+    // below r = 130 mm fail deltaRMax and 11 above r = 320 mm are not
+    const std::size_t nExpected = isBottom ? 309 : 400;
     const float rM = isBottom ? 400_mm : 100_mm;
     SpacePointContainer container(
         SpacePointColumns::PackedXY | SpacePointColumns::PackedZR |
@@ -188,10 +189,8 @@ BOOST_AUTO_TEST_CASE(DoubletInteractionPointCutsOverBlocks) {
       }
     }
 
-    BOOST_CHECK_GT(together.size(), 0u);
-    BOOST_CHECK_LT(together.size(), 2 * nCandidates / 3 + 1);
+    BOOST_CHECK_EQUAL(together.size(), nExpected);
     BOOST_REQUIRE_EQUAL(together.size(), alone.size());
-    // exact: the same expressions on the same inputs, so the same bits
     for (DoubletsForMiddleSp::Index k = 0; k < together.size(); ++k) {
       BOOST_CHECK_EQUAL(together[k].spacePointIndex(),
                         alone[k].spacePointIndex());
