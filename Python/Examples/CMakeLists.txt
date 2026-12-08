@@ -151,6 +151,11 @@ target_sources(
         src/Obj.cpp
         src/Utilities.cpp
 )
+acts_mark_heavy_sources(
+    ActsExamplesPythonBindings
+    src/Output.cpp
+    src/Propagation.cpp
+)
 
 install(
     TARGETS ActsExamplesPythonBindings
@@ -281,6 +286,9 @@ add_examples_binding_if(
     FLAG ACTS_BUILD_EXAMPLES_ROOT
     PLUGIN_IMPORT TRUE
 )
+if(TARGET ActsExamplesPythonBindingsRoot)
+    acts_mark_heavy_sources(ActsExamplesPythonBindingsRoot src/plugins/Root.cpp)
+endif()
 add_examples_binding_if(
     NAME Svg
     LINK_LIBRARIES Acts::ExamplesIoSvg
