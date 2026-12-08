@@ -155,7 +155,7 @@ class TGeoBlueprintBuilderBackend {
   /// @ref Acts::BlueprintBuilder::makePassiveElement.
   /// @param element Element describing the passive tube, disc or assembly.
   /// @throws std::runtime_error if the shape is neither tube- nor disc-like
-  ///         nor an assembly of such shapes on the z axis.
+  ///         nor an assembly of such shapes on a common axis.
   /// @return Volume with the element's placement and cylinder volume bounds.
   Acts::Volume passiveVolume(const Element& element) const;
 

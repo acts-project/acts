@@ -618,6 +618,9 @@ ActsPlugins::TGeoSurfaceConverter::enclosingCylinderVolume(
 
   // The daughter volumes only carry their nominal placement
   const auto gctx = Acts::GeometryContext::dangerouslyDefaultConstruct();
+  // The daughters have to lie on a common axis parallel to z, which is given
+  // by the x/y position of the first daughter
+  std::optional<Acts::Vector2> axis;
   double rMin = std::numeric_limits<double>::max();
   double rMax = 0.;
   double zMin = std::numeric_limits<double>::max();
@@ -637,8 +640,11 @@ ActsPlugins::TGeoSurfaceConverter::enclosingCylinderVolume(
     }
     const Acts::Transform3& transform = volume->localToGlobalTransform(gctx);
     const Acts::Vector3 center = transform.translation();
+    if (!axis.has_value()) {
+      axis = center.head<2>();
+    }
     const bool onAxis =
-        std::hypot(center.x(), center.y()) <= Acts::s_onSurfaceTolerance;
+        (center.head<2>() - *axis).norm() <= Acts::s_onSurfaceTolerance;
     const auto* bounds = dynamic_cast<const Acts::CylinderVolumeBounds*>(
         &volume->volumeBounds());
     if (!onAxis || bounds == nullptr) {
@@ -658,8 +664,8 @@ ActsPlugins::TGeoSurfaceConverter::enclosingCylinderVolume(
     zMin = std::min(zMin, center.z() - halfZ);
     zMax = std::max(zMax, center.z() + halfZ);
   }
-  return Acts::Volume(
-      Acts::Transform3{Acts::Translation3(0., 0., 0.5 * (zMin + zMax))},
-      std::make_shared<Acts::CylinderVolumeBounds>(rMin, rMax,
-                                                   0.5 * (zMax - zMin)));
+  return Acts::Volume(Acts::Transform3(Acts::Translation3(axis->x(), axis->y(),
+                                                          0.5 * (zMin + zMax))),
+                      std::make_shared<Acts::CylinderVolumeBounds>(
+                          rMin, rMax, 0.5 * (zMax - zMin)));
 }

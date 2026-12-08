@@ -8,6 +8,7 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Geometry/BlueprintOptions.hpp"
 #include "Acts/Geometry/CylinderVolumeBounds.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
@@ -37,8 +38,9 @@ static_assert(detail::HasPassiveVolume<TGeoBlueprintBuilderBackend>);
 namespace {
 
 /// Builds a small TGeo world (in cm) with a support tube, an endplate disc,
-/// a box, an assembly of two support rings, an assembly with a tube off the
-/// z axis and two assemblies with a slightly tilted disc or tube.
+/// a box, an assembly of two support rings, an assembly of two pipes on a
+/// common axis off the z axis, an assembly of two pipes on different axes and
+/// two assemblies with a slightly tilted disc or tube.
 void buildPassiveGeometry() {
   new TGeoManager("passive", "passive elements");
   auto* mat = new TGeoMaterial("Al", 26.98, 13, 2.7);
@@ -68,11 +70,18 @@ void buildPassiveGeometry() {
   ringHolder->AddNode(rings, 1);
   top->AddNode(ringHolder, 1, new TGeoTranslation(0., 0., -200.));
 
-  // Assembly with a tube that does not lie on the z axis.
-  TGeoVolume* pipe = gGeoManager->MakeTube("Pipe", med, 0., 0.5, 50.);
+  // Assembly of two pipes on a common axis at x = 10 cm, off the z axis.
+  TGeoVolume* pipe = gGeoManager->MakeTube("Pipe", med, 0., 0.5, 20.);
   auto* offAxis = new TGeoVolumeAssembly("OffAxis");
-  offAxis->AddNode(pipe, 1, new TGeoTranslation(10., 0., 0.));
+  offAxis->AddNode(pipe, 1, new TGeoTranslation(10., 0., -30.));
+  offAxis->AddNode(pipe, 2, new TGeoTranslation(10., 0., 30.));
   top->AddNode(offAxis, 1, new TGeoTranslation(0., 0., 300.));
+
+  // Assembly of two pipes on different axes.
+  auto* misaligned = new TGeoVolumeAssembly("Misaligned");
+  misaligned->AddNode(pipe, 1);
+  misaligned->AddNode(pipe, 2, new TGeoTranslation(10., 0., 0.));
+  top->AddNode(misaligned, 1, new TGeoTranslation(0., 0., 400.));
 
   // Assemblies with a slightly tilted daughter. A flat, wide disc tilted by
   // 0.001 degree: its faces move by only 2e-5 mm, but its rim by 7e-3 mm. A
@@ -166,14 +175,23 @@ BOOST_AUTO_TEST_CASE(TGeoBlueprintBuilderPassiveElement) {
   CHECK_CLOSE_ABS(ringsVolume.localToGlobalTransform(gctx).translation().z(),
                   -2000., 1e-9);
 
-  // An assembly with a daughter off the z axis is rejected.
+  // The enclosing cylinder follows the common axis of the daughters, also off
+  // the z axis: r = [0, 5], z = [2500, 3500] mm at x = 100 mm.
   auto offAxisElement = builder.findDetElementByName("OffAxis");
   BOOST_REQUIRE(offAxisElement.has_value());
-  BOOST_CHECK_THROW(builder.makePassiveElement(*offAxisElement),
-                    std::runtime_error);
+  auto offAxisNode = builder.makePassiveElement(*offAxisElement);
+  const Volume& offAxisVolume = offAxisNode->build(BlueprintOptions{}, gctx);
+  const auto* offAxisBounds =
+      dynamic_cast<const CylinderVolumeBounds*>(&offAxisVolume.volumeBounds());
+  BOOST_REQUIRE(offAxisBounds != nullptr);
+  CHECK_CLOSE_ABS(offAxisBounds->get(CylinderVolumeBounds::eMaxR), 5., 1e-9);
+  CHECK_CLOSE_ABS(offAxisBounds->get(CylinderVolumeBounds::eHalfLengthZ), 500.,
+                  1e-9);
+  CHECK_CLOSE_ABS(offAxisVolume.localToGlobalTransform(gctx).translation(),
+                  Vector3(100., 0., 3000.), 1e-9);
 
-  // So are assemblies with a slightly tilted daughter.
-  for (const char* name : {"FlatTilted", "LongTilted"}) {
+  // Daughters on different axes, or tilted to the z axis, are rejected.
+  for (const char* name : {"Misaligned", "FlatTilted", "LongTilted"}) {
     BOOST_TEST_CONTEXT(name) {
       auto tiltedElement = builder.findDetElementByName(name);
       BOOST_REQUIRE(tiltedElement.has_value());
