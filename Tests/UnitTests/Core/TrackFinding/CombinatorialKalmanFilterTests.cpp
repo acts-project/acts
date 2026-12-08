@@ -407,18 +407,10 @@ BOOST_AUTO_TEST_CASE(FollowBranchesOneByOne) {
   auto options = f.makeCkfOptions();
   options.propagatorPlainOptions.maxSteps = 100000;
 
-  MeasurementSelector measSel{MeasurementSelector::Config{
-      {GeometryIdentifier(), {{}, {std::numeric_limits<double>::max()}, {2u}}},
-  }};
+  TestTrackStateCreator trackStateCreator(2);
+  trackStateCreator.container = &f.sourceLinks;
 
-  Fixture::TestSourceLinkAccessor slAccessor;
-  slAccessor.container = &f.sourceLinks;
-
-  auto trackStateCreator = makeTrackStateCreator(slAccessor, measSel);
-
-  options.extensions.createTrackStates
-      .template connect<&decltype(trackStateCreator)::createTrackStates>(
-          &trackStateCreator);
+  trackStateCreator.connect(options.extensions.createTrackStates);
 
   TrackContainer tcAll{VectorTrackContainer{}, VectorMultiTrajectory{}};
   auto all = f.ckf.findTracks(f.startParameters.front(), options, tcAll);
