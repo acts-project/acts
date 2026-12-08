@@ -330,12 +330,12 @@ BOOST_AUTO_TEST_CASE(NonFiniteChi2IsRejected) {
 BOOST_AUTO_TEST_CASE(SelectionWrapsAngularResidual) {
   Fixture f(1u, 1., 2.);
   f.creator.measuredIndex = eBoundDir0;
-  f.creator.measurements = {{2. * std::numbers::pi - 0.1, 1., 0u}};
+  f.creator.measurements = {{2. * std::numbers::pi - 0.125, 1., 0u}};
   const auto result = f.run();
   BOOST_REQUIRE(result.ok());
   BOOST_REQUIRE_EQUAL(result->size(), 1u);
-  BOOST_CHECK_CLOSE(f.trajectory.getTrackState(result->front()).chi2(), 0.005,
-                    1e-9);
+  BOOST_CHECK_CLOSE(f.trajectory.getTrackState(result->front()).chi2(),
+                    0.125 * 0.125 / 2., 1e-9);
 }
 
 /// The chi2 cut depends on the measurement dimension.
