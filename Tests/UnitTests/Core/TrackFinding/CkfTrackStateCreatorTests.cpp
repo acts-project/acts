@@ -33,6 +33,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -73,6 +74,7 @@ struct TestCreator final : public CkfTrackStateCreatorBase<TrackContainer> {
   using Base::Base;
 
   std::vector<TestMeasurement> measurements;
+  std::uint8_t measuredIndex = eBoundLoc0;
   /// If set, only the measurement with this id is passed to the selection
   std::optional<std::size_t> preselected;
 
@@ -102,7 +104,7 @@ struct TestCreator final : public CkfTrackStateCreatorBase<TrackContainer> {
 
   std::array<std::uint8_t, 1> subspaceIndices(
       const State& /*state*/, const TestMeasurement& /*measurement*/) const {
-    return {eBoundLoc0};
+    return {measuredIndex};
   }
 
   CalibratedTestMeasurement preCalibrate(
@@ -323,6 +325,17 @@ BOOST_AUTO_TEST_CASE(NonFiniteChi2IsRejected) {
     BOOST_CHECK_EQUAL(trackState.typeFlags().isOutlier(), value == 6.);
     BOOST_CHECK_CLOSE(trackState.chi2(), value * value / 2., 1e-9);
   }
+}
+
+BOOST_AUTO_TEST_CASE(SelectionWrapsAngularResidual) {
+  Fixture f(1u, 1., 2.);
+  f.creator.measuredIndex = eBoundDir0;
+  f.creator.measurements = {{2. * std::numbers::pi - 0.1, 1., 0u}};
+  const auto result = f.run();
+  BOOST_REQUIRE(result.ok());
+  BOOST_REQUIRE_EQUAL(result->size(), 1u);
+  BOOST_CHECK_CLOSE(f.trajectory.getTrackState(result->front()).chi2(), 0.005,
+                    1e-9);
 }
 
 /// The chi2 cut depends on the measurement dimension.
