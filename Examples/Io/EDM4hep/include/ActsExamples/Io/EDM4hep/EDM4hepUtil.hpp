@@ -132,6 +132,10 @@ VariableBoundMeasurementProxy readMeasurement(
 /// Inpersistent information:
 /// - trajectory state incomplete
 /// - relation to the particles
+///
+/// @deprecated Pass the fitted track proxy to ActsPlugins::EDM4hepUtil::writeTrack.
+[[deprecated(
+    "Pass the fitted track proxy to ActsPlugins::EDM4hepUtil::writeTrack")]]
 void writeTrajectory(const Acts::GeometryContext& gctx, double Bz,
                      const Trajectories& from, edm4hep::MutableTrack to,
                      std::size_t fromIndex,
