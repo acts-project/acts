@@ -39,12 +39,15 @@ DETRAY_HOST constexpr auto get_global_vertices(
   auto vertices = sf.template visit_mask<vertexer<point2_t, point3_t>>(n_seg);
   const auto &trf = sf.transform(ctx);
 
-  const std::size_t n_vertices{vertices.size()};
-  for (std::size_t i = 0u; i < n_vertices; ++i) {
-    vertices[i] = trf.point_to_global(vertices[i]);
+  // the vertexer gives the vertices of every mask of the surface separately
+  dvector<point3_t> global_vertices;
+  for (const auto &mask_vertices : vertices) {
+    for (const point3_t &vertex : mask_vertices) {
+      global_vertices.push_back(trf.point_to_global(vertex));
+    }
   }
 
-  return vertices;
+  return global_vertices;
 }
 
 /// Generate phi values along an arc
