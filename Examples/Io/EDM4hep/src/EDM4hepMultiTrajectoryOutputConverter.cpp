@@ -8,7 +8,6 @@
 
 #include "ActsExamples/Io/EDM4hep/EDM4hepMultiTrajectoryOutputConverter.hpp"
 
-#include "Acts/Utilities/Diagnostics.hpp"
 #include "ActsExamples/Io/EDM4hep/EDM4hepUtil.hpp"
 #include "ActsExamples/Validation/TrackClassification.hpp"
 
@@ -54,11 +53,9 @@ ProcessCode EDM4hepMultiTrajectoryOutputConverter::execute(
   for (const auto& from : trajectories) {
     for (const auto& trackTip : from.tips()) {
       auto to = trackCollection.create();
-      ACTS_PUSH_IGNORE_DEPRECATED()
       EDM4hepUtil::writeTrajectory(context.recoGeoContext, m_cfg.Bz, from, to,
                                    trackTip, m_cfg.particleHypothesis,
                                    hitParticlesMap);
-      ACTS_POP_IGNORE_DEPRECATED()
     }
   }
 
