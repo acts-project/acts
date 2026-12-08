@@ -79,6 +79,7 @@ TRACCC_HOST_DEVICE inline void build_tracks(
       matrix::identity<bound_matrix<default_algebra>>();
 
   bool mbf_first_processed = false;
+  bool is_valid = true;  // Check the whether all smoothed parameters are valid
 
   // Reversely iterate to fill the track candidates
   for (auto it = track.constituent_links().rbegin();
@@ -101,7 +102,6 @@ TRACCC_HOST_DEVICE inline void build_tracks(
       auto track_state = track_states.at(track_state_index);
 
       track_state.set_hole(false);
-      track_state.set_smoothed(true);
 
       // TODO: The fact that we store the chi2 three times is nonsense.
       track_state.filtered_chi2() = L.chi2;
@@ -177,6 +177,42 @@ TRACCC_HOST_DEVICE inline void build_tracks(
 
       accumulated_jacobian = payload.jacobian_ptr[L.previous_candidate_idx];
 
+      // Return false if track is parallel to z-axis or phi is not finite
+      if (!std::isfinite(track_state.smoothed_params()[e_bound_theta])) {
+        TRACCC_ERROR_DEVICE("Theta is infinite after smoothing");
+        is_valid = false;
+      }
+
+      if (!std::isfinite(track_state.smoothed_params()[e_bound_phi])) {
+        TRACCC_ERROR_DEVICE("Phi is infinite after smoothing");
+        is_valid = false;
+      }
+
+      if (math::fabs(track_state.smoothed_params()[e_bound_qoverp]) == 0.f) {
+        TRACCC_ERROR_DEVICE("q/p is zero after smoothing");
+        is_valid = false;
+      }
+
+      // Wrap the phi and theta angles in their valid ranges
+      if (!normalize_angles<traccc::default_algebra>(
+              track_state.smoothed_params())) {
+        TRACCC_ERROR_DEVICE("Hit theta pole after smoothing!");
+        is_valid = false;
+      }
+
+      // Check the diagonal elements of the covariance
+      for (unsigned int i = 0u; i < e_bound_size; ++i) {
+        const traccc::scalar var{
+            getter::element(track_state.smoothed_params().covariance(), i, i)};
+        if ((var < 0.f) || !std::isfinite(var)) {
+          TRACCC_ERROR_DEVICE("Invalid variance after smoothing: i = " << i);
+          is_valid = false;
+          break;
+        }
+      }
+
+      track_state.set_smoothed(is_valid);
+
       *it = {edm::track_constituent_link::track_state, track_state_index};
     } else {
       *it = {edm::track_constituent_link::measurement, L.meas_idx};
@@ -193,7 +229,8 @@ TRACCC_HOST_DEVICE inline void build_tracks(
     // seed and track quality
     if (it == track.constituent_links().rend() - 1) {
       if (run_mbf) {
-        track.fit_outcome() = track_fit_outcome::SUCCESS;
+        track.fit_outcome() = is_valid ? track_fit_outcome::SUCCESS
+                                       : track_fit_outcome::FAILURE_SMOOTHER;
         track.params() = track_states.at(it->index).smoothed_params();
       } else {
         track.fit_outcome() = track_fit_outcome::UNKNOWN;
