@@ -380,19 +380,12 @@ class Impl final : public DoubletSeedFinder {
           zO = calibratedO[2];
           const float rOd = fastHypot(xO, yO);
 
-          deltaR = outerMinusInner(rMd, rOd);
-          deltaZ = outerMinusInner(calibratedM[2], zO);
+          const float deltaR = outerMinusInner(rMd, rOd);
+          const float deltaZ = outerMinusInner(calibratedM[2], zO);
 
-          // if interactionPointCut is false we apply z cuts before coordinate
-          // transformation to avoid unnecessary calculations. If
-          // interactionPointCut is true we apply the curvature cut first
-          // because it is more frequent but requires the coordinate
-          // transformation
-          if constexpr (!interactionPointCut) {
-            // the cotTheta cut, after the calibration moved deltaZ and deltaR
-            if (std::abs(deltaZ) > m_cfg.cotThetaMax * deltaR) {
-              continue;
-            }
+          // the cotTheta cut of the z-r pass, on the calibrated positions
+          if (std::abs(deltaZ) > m_cfg.cotThetaMax * deltaR) {
+            continue;
           }
 
           // transform SP coordinates to the u-v reference frame
@@ -404,27 +397,12 @@ class Impl final : public DoubletSeedFinder {
           const float yNewFrame =
               deltaY * middleSpInfo.cosPhiM - deltaX * middleSpInfo.sinPhiM;
 
-          const float deltaR2 = deltaX * deltaX + deltaY * deltaY;
-          const float iDeltaR2 = 1 / deltaR2;
+          const float iDeltaR2 = 1 / (deltaX * deltaX + deltaY * deltaY);
 
           if constexpr (interactionPointCut) {
-            const float uT = xNewFrame * iDeltaR2;
-            const float vT = yNewFrame * iDeltaR2;
-
-            // the interaction point and curvature cuts as above, with the
-            // calibrated middle space point
-            if (std::abs(rMd * yNewFrame) > impactMax * xNewFrame) {
-              const float vIP = (yNewFrame > 0) ? -vIPAbsD : vIPAbsD;
-              const float aCoef = (vT - vIP) / (uT - uIP);
-              const float bCoef = vIP - aCoef * uIP;
-              if ((bCoef * bCoef) * m_cfg.minHelixDiameter2 >
-                  1 + aCoef * aCoef) {
-                continue;
-              }
-            }
-
-            // the cotTheta cut, after the calibration moved deltaZ and deltaR
-            if (std::abs(deltaZ) > m_cfg.cotThetaMax * deltaR) {
+            const float uIP = -1 / rMd;
+            if (failsFrameCuts(xNewFrame, yNewFrame, iDeltaR2, rMd, uIP,
+                               impactMax * uIP * uIP)) {
               continue;
             }
           }
