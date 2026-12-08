@@ -285,11 +285,11 @@ struct MultiStepperTester {
       // Single stepper
       auto single_result =
           single_stepper.step(single_state, defaultNDir, nullptr);
-      single_stepper.transportToCurvilinear(single_state);
+      BOOST_REQUIRE(single_stepper.transportToCurvilinear(single_state).ok());
 
       // Multi stepper;
       auto multi_result = multi_stepper.step(multi_state, defaultNDir, nullptr);
-      multi_stepper.transportToCurvilinear(multi_state);
+      BOOST_REQUIRE(multi_stepper.transportToCurvilinear(multi_state).ok());
 
       // Check equality
       BOOST_REQUIRE(multi_result.ok());
@@ -434,10 +434,10 @@ struct MultiStepperTester {
         particleHypothesis);
 
     BOOST_REQUIRE(std::get<1>(multi_pars[0])
-                      .direction()
+                      .direction(geoCtx)
                       .isApprox(Vector3{1.0, 0.0, 0.0}, 1.e-10));
     BOOST_REQUIRE(std::get<1>(multi_pars[1])
-                      .direction()
+                      .direction(geoCtx)
                       .isApprox(Vector3{-1.0, 0.0, 0.0}, 1.e-10));
 
     MultiState multi_state = multi_stepper.makeState(options);
@@ -643,10 +643,10 @@ struct MultiStepperTester {
         particleHypothesis);
 
     BOOST_REQUIRE(std::get<1>(multi_pars[0])
-                      .direction()
+                      .direction(geoCtx)
                       .isApprox(Vector3{1.0, 0.0, 0.0}, 1.e-10));
     BOOST_REQUIRE(std::get<1>(multi_pars[1])
-                      .direction()
+                      .direction(geoCtx)
                       .isApprox(Vector3{-1.0, 0.0, 0.0}, 1.e-10));
 
     MultiState multi_state = multi_stepper.makeState(options);
@@ -740,7 +740,8 @@ struct MultiStepperTester {
     auto res = multi_stepper.boundParameters(multi_state, *surface);
     BOOST_REQUIRE(res.ok());
 
-    const auto single_bound_pars = res->merge(ComponentMergeMethod::eMean);
+    const auto single_bound_pars =
+        res->merge(geoCtx, ComponentMergeMethod::eMean);
 
     // all components are equal, so the jacobian is the one of a single state
     SingleStepper single_stepper(defaultBField);
@@ -792,12 +793,13 @@ struct MultiStepperTester {
     multi_stepper.initialize(multi_state, multi_pars);
 
     const auto curv_pars = multi_stepper.curvilinearParameters(multi_state);
-    const auto single_curv_pars = curv_pars.merge(ComponentMergeMethod::eMean);
+    const auto single_curv_pars =
+        curv_pars.merge(geoCtx, ComponentMergeMethod::eMean);
 
     BOOST_CHECK(single_curv_pars.fourPosition(geoCtx).isApprox(
         check_pars.fourPosition(geoCtx), 1.e-8));
-    BOOST_CHECK(
-        single_curv_pars.direction().isApprox(check_pars.direction(), 1.e-8));
+    BOOST_CHECK(single_curv_pars.direction(geoCtx).isApprox(
+        check_pars.direction(geoCtx), 1.e-8));
     BOOST_CHECK_CLOSE(single_curv_pars.absoluteMomentum(),
                       check_pars.absoluteMomentum(), 1.e-8);
     BOOST_CHECK_CLOSE(single_curv_pars.charge(), check_pars.charge(), 1.e-8);

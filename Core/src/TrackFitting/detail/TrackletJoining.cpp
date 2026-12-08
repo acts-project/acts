@@ -11,7 +11,6 @@
 #include "Acts/EventData/BoundParametrization.hpp"
 #include "Acts/EventData/MeasurementHelpers.hpp"
 #include "Acts/TrackFitting/KalmanFitterError.hpp"
-#include "Acts/Utilities/detail/periodic.hpp"
 
 #include <cstddef>
 
@@ -21,13 +20,13 @@ namespace {
 
 using namespace Acts;
 
-Result<BoundVector> checkedSphericalResidual(BoundVector residual) {
-  if (!residual.allFinite()) {
+Result<BoundVector> checkedResidual(const BoundParametrization& parametrization,
+                                    const BoundVector& lhs,
+                                    const BoundVector& rhs) {
+  if (!(lhs - rhs).allFinite()) {
     return Result<BoundVector>::failure(KalmanFitterError::SmoothFailed);
   }
-  Acts::detail::wrapPhiThetaResidual(residual[eBoundDir0],
-                                     residual[eBoundDir1]);
-  return Result<BoundVector>::success(residual);
+  return Result<BoundVector>::success(parametrization.difference(lhs, rhs));
 }
 
 /// Inverse residual covariance and Kalman gain of a measurement state
@@ -65,8 +64,10 @@ void setSmoothedWithoutSharing(AnyMutableTrackStateProxy ts, BoundVector mean,
 }
 
 Result<std::pair<BoundVector, BoundMatrix>> smoothPriorNode(
-    const AnyConstTrackStateProxy& first, const BoundVector& priorMean,
-    const BoundMatrix& priorCov, const Logger& logger) {
+    const GeometryContext& gctx, const AnyConstTrackStateProxy& first,
+    const BoundParametrization& priorParametrization,
+    const BoundVector& priorMean, const BoundMatrix& priorCov,
+    const Logger& logger) {
   const BoundMatrix predictedCov = first.predictedCovariance();
   if (!predictedCov.allFinite()) {
     return KalmanFitterError::SmoothFailed;
@@ -82,9 +83,9 @@ Result<std::pair<BoundVector, BoundMatrix>> smoothPriorNode(
   const BoundMatrix jacobian = first.jacobian();
   const BoundMatrix g = ldlt.solve(jacobian * priorCov).transpose();
 
-  constexpr auto parametrization = BoundParametrization::globalSpherical();
   const auto residual =
-      checkedSphericalResidual(first.smoothed() - first.predicted());
+      checkedResidual(trackletStateParametrization(gctx, first),
+                      first.smoothed(), first.predicted());
   if (!residual.ok()) {
     return residual.error();
   }
@@ -96,13 +97,14 @@ Result<std::pair<BoundVector, BoundMatrix>> smoothPriorNode(
     ACTS_DEBUG("Prior node estimate is not finite");
     return KalmanFitterError::SmoothFailed;
   }
-  return std::pair{parametrization.canonicalize(mean),
-                   BoundMatrix(0.5 * (cov + cov.transpose()))};
+  return priorParametrization.canonicalize(
+      mean, BoundMatrix(0.5 * (cov + cov.transpose())));
 }
 
 Result<SharedStateCondition> makeSharedStateCondition(
-    const AnyConstTrackStateProxy& shared, const BoundVector& newMean,
-    const BoundMatrix& newCov, const Logger& logger) {
+    const GeometryContext& gctx, const AnyConstTrackStateProxy& shared,
+    const BoundVector& newMean, const BoundMatrix& newCov,
+    const Logger& logger) {
   const BoundMatrix smoothedCov = shared.smoothedCovariance();
   if (!smoothedCov.allFinite()) {
     return KalmanFitterError::SmoothFailed;
@@ -116,7 +118,8 @@ Result<SharedStateCondition> makeSharedStateCondition(
   // Z = Pp Ps^-1, applied to the change of the shared state
   const BoundMatrix predictedCov = shared.predictedCovariance();
   const BoundMatrix z = ldlt.solve(predictedCov).transpose();
-  const auto deltaMean = checkedSphericalResidual(newMean - shared.smoothed());
+  const auto deltaMean = checkedResidual(
+      trackletStateParametrization(gctx, shared), newMean, shared.smoothed());
   if (!deltaMean.ok()) {
     return deltaMean.error();
   }
@@ -145,7 +148,8 @@ BoundMatrix filteredSensitivity(const AnyConstTrackStateProxy& ts,
   return df;
 }
 
-Result<void> conditionTrackState(AnyMutableTrackStateProxy ts,
+Result<void> conditionTrackState(const GeometryContext& gctx,
+                                 AnyMutableTrackStateProxy ts,
                                  const BoundMatrix& dp, const BoundMatrix& df,
                                  BoundMatrix& psiHat,
                                  const SharedStateCondition& condition,
@@ -163,9 +167,12 @@ Result<void> conditionTrackState(AnyMutableTrackStateProxy ts,
     ACTS_DEBUG("Conditioned state " << ts.index() << " is not finite");
     return KalmanFitterError::SmoothFailed;
   }
-  setSmoothedWithoutSharing(
-      ts, BoundParametrization::globalSpherical().canonicalize(mean),
-      0.5 * (cov + cov.transpose()));
+  const auto canonical = trackletStateParametrization(gctx, ts).canonicalize(
+      mean, BoundMatrix(0.5 * (cov + cov.transpose())));
+  if (!canonical.ok()) {
+    return canonical.error();
+  }
+  setSmoothedWithoutSharing(ts, canonical->first, canonical->second);
 
   // Psi~ = H^T S^-1 H Dp + (I - K H)^T Psi^, then transport to the previous
   BoundMatrix psiTilde = psiHat;

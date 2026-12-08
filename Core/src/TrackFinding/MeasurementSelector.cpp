@@ -123,7 +123,8 @@ MeasurementSelector::InternalCutBins MeasurementSelector::convertCutBins(
 }
 
 double MeasurementSelector::calculateChi2(
-    const double* fullCalibrated, const double* fullCalibratedCovariance,
+    const BoundParametrization& parametrization, const double* fullCalibrated,
+    const double* fullCalibratedCovariance,
     TrackStateTraits<kMeasurementSizeMax, false>::Parameters predicted,
     TrackStateTraits<kMeasurementSizeMax, false>::Covariance
         predictedCovariance,
@@ -131,8 +132,8 @@ double MeasurementSelector::calculateChi2(
   return visit_measurement(
       calibratedSize,
       [&fullCalibrated, &fullCalibratedCovariance, &predicted,
-       &predictedCovariance,
-       &projector]<std::size_t kMeasurementSize>() -> double {
+       &predictedCovariance, &projector,
+       &parametrization]<std::size_t kMeasurementSize>() -> double {
         typename TrackStateTraits<kMeasurementSize, true>::Calibrated
             calibrated{fullCalibrated};
 
@@ -146,9 +147,13 @@ double MeasurementSelector::calculateChi2(
         FixedBoundSubspaceHelper<kMeasurementSize> subspaceHelper(
             validSubspaceIndices);
 
-        // Get the residuals
-        ParametersVector res =
-            calibrated - subspaceHelper.projectVector(predicted);
+        // Reject diverged measurements before invoking finite-input
+        // operations. The caller has already checked the prediction.
+        if (!calibrated.allFinite()) {
+          return std::numeric_limits<double>::quiet_NaN();
+        }
+        const ParametersVector res = parametrization.subspaceDifference(
+            calibrated, predicted, validSubspaceIndices);
 
         // Get the chi2
         return (res.transpose() *
