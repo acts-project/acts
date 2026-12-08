@@ -56,7 +56,9 @@ struct CkfTrackStateCreatorConfig {
 /// derived creator with `creator.connect(extensions.createTrackStates)`.
 ///
 /// The selection runs on whatever the derived class calls a measurement, and
-/// only the selected ones become track states.
+/// only the selected ones become track states. If it selects none, the creator
+/// makes one track state without a measurement: a hole, or a state with no
+/// expected hit if `isMeasurementExpected` is false.
 ///
 /// The derived class has to provide
 /// - `measurementRange(state)`: the measurements on `state.surface()`
@@ -194,11 +196,13 @@ class CkfTrackStateCreatorBase {
       return candidates.error();
     }
 
-    if (candidates->empty() && !self.isMeasurementExpected(state)) {
-      return CombinatorialKalmanFilterError::NoMeasurementExpected;
+    CkfTypes::BranchVector<TrackIndexType> trackStates;
+    if (candidates->empty()) {
+      trackStates.push_back(
+          createHoleTrackState(state, self.isMeasurementExpected(state)));
+      return trackStates;
     }
 
-    CkfTypes::BranchVector<TrackIndexType> trackStates;
     trackStates.reserve(candidates->size());
     for (const auto& candidate : *candidates) {
       trackStates.push_back(
@@ -209,6 +213,8 @@ class CkfTrackStateCreatorBase {
 
   /// Whether a measurement is expected on this surface if none is selected,
   /// e.g. false for a dead module or a prediction outside of the active area.
+  /// Without one, the track state on the surface is a hole if this is true and
+  /// a state with no expected hit otherwise.
   ///
   /// @return true, i.e. a missing measurement is a hole
   bool isMeasurementExpected(const State& /*state*/) const { return true; }
@@ -370,13 +376,12 @@ class CkfTrackStateCreatorBase {
   Chi2Cuts m_chi2CutMeasurement{};
   Chi2Cuts m_chi2CutOutlier{};
 
-  /// Create the track state for a selected measurement. The predicted
-  /// parameters and the jacobian are shared with the @p previous ones on this
-  /// surface.
-  template <typename measurement_t>
-  TrackIndexType createTrackState(
-      this const auto& self, const State& state,
-      const Candidate<measurement_t>& candidate,
+  /// Make a track state on the surface with the prediction, the path length,
+  /// and the flags which do not depend on a measurement. The first track state
+  /// on the surface owns the predicted parameters and the jacobian, the
+  /// @p previous ones on this surface share them.
+  static auto makeTrackState(
+      const State& state, TrackStatePropMask mask,
       const CkfTypes::BranchVector<TrackIndexType>& previous) {
     using PM = TrackStatePropMask;
 
@@ -384,12 +389,12 @@ class CkfTrackStateCreatorBase {
         state.arguments.boundState.get();
     auto& trajectory = state.arguments.trajectory.get();
 
-    // The filtered parameters are deliberately left unallocated. Outliers
-    // never get their own, and the caller allocates them right before the
-    // Kalman update writes them.
-    const PM mask = previous.empty()
-                        ? PM::Calibrated | PM::Predicted | PM::Jacobian
-                        : PM::Calibrated;
+    // The filtered parameters are deliberately left unallocated. The caller
+    // allocates them right before the Kalman update writes them, or shares
+    // the predicted ones.
+    if (previous.empty()) {
+      mask |= PM::Predicted | PM::Jacobian;
+    }
     auto trackState = trajectory.makeTrackState(mask, state.arguments.prevTip);
 
     if (previous.empty()) {
@@ -405,22 +410,52 @@ class CkfTrackStateCreatorBase {
     }
 
     trackState.pathLength() = pathLength;
-    trackState.chi2() = candidate.chi2;
     trackState.setReferenceSurface(state.surface().getSharedPtr());
+
+    auto typeFlags = trackState.typeFlags();
+    typeFlags.setHasParameters();
+    if (state.surface().hasMaterial()) {
+      typeFlags.setHasMaterial();
+    }
+
+    return trackState;
+  }
+
+  /// Create the track state for a selected measurement
+  template <typename measurement_t>
+  TrackIndexType createTrackState(
+      this const auto& self, const State& state,
+      const Candidate<measurement_t>& candidate,
+      const CkfTypes::BranchVector<TrackIndexType>& previous) {
+    auto trackState =
+        makeTrackState(state, TrackStatePropMask::Calibrated, previous);
+
+    trackState.chi2() = candidate.chi2;
     trackState.setUncalibratedSourceLink(
         self.sourceLink(state, candidate.measurement));
 
     auto typeFlags = trackState.typeFlags();
-    typeFlags.setHasParameters();
     typeFlags.setHasMeasurement();
-    if (state.surface().hasMaterial()) {
-      typeFlags.setHasMaterial();
-    }
     if (candidate.isOutlier) {
       typeFlags.setIsOutlier();
     }
 
     self.postCalibrate(state, candidate.measurement, trackState);
+
+    return trackState.index();
+  }
+
+  /// Create the only track state on a surface without a selected measurement
+  static TrackIndexType createHoleTrackState(const State& state,
+                                             bool isMeasurementExpected) {
+    auto trackState = makeTrackState(state, TrackStatePropMask::None, {});
+
+    auto typeFlags = trackState.typeFlags();
+    if (isMeasurementExpected) {
+      typeFlags.setIsHole();
+    } else {
+      typeFlags.setHasNoExpectedHit();
+    }
 
     return trackState.index();
   }

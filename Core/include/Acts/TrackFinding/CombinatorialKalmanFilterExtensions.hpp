@@ -118,8 +118,9 @@ struct CombinatorialKalmanFilterExtensions {
   ///        contexts
   /// @param logger a logger for messages
   /// @return indices of new track states which extend the trajectory given by
-  ///         `args.prevTip`. Each one must be a measurement or an outlier,
-  ///         otherwise the CKF fails with
+  ///         `args.prevTip`, each of which makes its own branch. Each one must
+  ///         be a measurement, an outlier, or a state with parameters flagged
+  ///         as a hole or with no expected hit, otherwise the CKF fails with
   ///         @ref CombinatorialKalmanFilterError::UnsupportedTrackState. An
   ///         empty list means that the CKF creates a hole, the error
   ///         @ref CombinatorialKalmanFilterError::NoMeasurementExpected that it
