@@ -69,61 +69,105 @@ LineMoments2D::fit() const {
 }
 
 inline LinearFit2D 
-makeLine2D(const CompositeSpacePointLineSeeder::TwoCircleTangentPars& pars) {
-  /// d tan(theta) / d theta = 1 + tan^2(theta)
-  const double slope{std::tan(pars.theta)};
-  const double dSlope{1. + square(slope)};
-  const double varSlope{square(pars.dTheta * dSlope)};
-  const double cov{pars.covThetaY0 * dSlope};
-  /// Stored at the point where the intercept
-  /// and the slope are uncorrelated
-  const double u0{-cov / varSlope};
-  
+makeLine2D(const FitPlane& plane) {
+  const auto [pars, cov] = FitPlane::makeLine2D(plane);
+  /// Stored at the point where the intercept and the slope are uncorrelated
+  const double u0{-cov(0, 1) / cov(1, 1)};
   LinearFit2D line{};
-  line.point = Vector2{u0, pars.y0 + slope * u0};
-  line.slope = slope;
-  line.varIntercept = square(pars.dY0) - square(cov) / varSlope;
-  line.varSlope = varSlope;
+  line.point = Vector2{u0, pars[0] + pars[1] * u0};
+  line.slope = pars[1];
+  line.varIntercept = cov(0, 0) - square(cov(0, 1)) / cov(1, 1);
+  line.varSlope = cov(1, 1);
   return line;
 }
 
 template <CompositeSpacePoint SpacePoint_t>
-SpacePoint2D makeSpacePoint2D(const SpacePoint_t& spacePoint) {
-  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
-  assert(spacePoint.measuresLoc1());
-  SpacePoint2D hit{};
-  hit.z = spacePoint.localPosition().z();
-  hit.y = spacePoint.localPosition().y();
-  const double bendCov{
-    spacePoint.covariance()[toUnderlying(ResIdx::bending)]};
-  if (spacePoint.isStraw()) {
-    hit.driftR = spacePoint.driftRadius();
-    hit.sigmaSq = bendCov;
-  } else {
-    if (spacePoint.measuresLoc0()) {
-      hit.sigmaSq = bendCov;
-    } else {
-      const Vector2 n{measuredDirection(spacePoint, ResIdx::bending)};
-      hit.sigmaSq =  bendCov / square(n.y()) + square(n.x()) * 
-        spacePoint.covariance()[toUnderlying(ResIdx::nonBending)];
-    }
-  }
-  return hit;
+LinearFit2D makeStripLine2D(const SpacePoint_t& first, const SpacePoint_t& second) {
+  assert(!first.isStraw() && !second.isStraw());
+  const Vector3& p1{first.localPosition()};
+  const Vector3& p2{second.localPosition()};
+  assert(std::abs(p2.z() - p1.z()) > s_epsilon);
+  /// Two points fix the line; their spreads, seen along it, its uncertainty
+  const double slope{(p2.y() - p1.y()) / (p2.z() - p1.z())};
+  LineMoments2D pair{};
+  pair.add(Vector2{p1.z(), p1.y()}, 1. / stripResidualVariance2D(first, slope));
+  pair.add(Vector2{p2.z(), p2.y()}, 1. / stripResidualVariance2D(second, slope));
+  return *pair.fit();
 }
 
-inline double 
-pullSq2D(const LinearFit2D& line, 
-         const SpacePoint2D& hit) {
-  const double deltaY{hit.y - line(hit.z)};
-  const double lineVar{line.variance(hit.z)};
-  if (!hit.isStraw()) {
-    return square(deltaY) / (hit.sigmaSq + lineVar);
+template <CompositeSpacePoint SpacePoint_t>
+double sensorCrossing2D(const SpacePoint_t& hit, 
+                        const Vector2& linePoint,
+                        const Vector2& slopes) {
+  /// A 2D hit is a point: no position along a sensor
+  if (!hit.isStraw() && hit.measuresLoc0()) {
+    return linePoint.y();
   }
-  const double cosInvSq{1. + square(line.slope)};
-  const double residual{
-    std::abs(deltaY) / std::sqrt(cosInvSq) - *hit.driftR};
-  return square(residual) / 
-            (hit.sigmaSq + lineVar / cosInvSq);
+  const Vector3& pos{hit.localPosition()};
+  const Vector3& s{hit.sensorDirection()};
+  return linePoint.y() + (pos.x() - linePoint.x()) *
+      (s.y() - s.z() * slopes.y()) / (s.x() - s.z() * slopes.x());
+}
+
+template <CompositeSpacePoint SpacePoint_t>
+double stripResidualVariance2D(const SpacePoint_t& hit, 
+                               const double slope) {
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  assert(!hit.isStraw() && hit.measuresLoc1());
+
+  const Vector3& along{hit.sensorDirection()};
+  const Vector3& normal{hit.planeNormal()};
+  const double firstVar{hit.covariance()[toUnderlying(ResIdx::bending)]};
+  const double secondVar{hit.covariance()[toUnderlying(ResIdx::nonBending)]};
+
+  /// Across the strip, in its plane: the first measured direction
+  const Vector3 first{along.cross(normal)};
+  /// The second measured direction: along the strip for a 1D strip
+  /// (its length), across the second strip for a 2D one
+  const Vector3 second{hit.measuresLoc0() ? Vector3{normal.cross(hit.toNextSensor())}
+                                          : along};
+  /// The crossing's offset is alpha across + beta along: the bending
+  /// measurement fixes alpha, the second one <second, offset> = c alpha + k beta
+  const double c{second.dot(first)};
+  const double k{second.dot(along)};
+  assert(std::abs(k) > s_epsilon);
+  /// The change of the residual when the crossing moves by v: its y changes
+  /// by v_y, and the line's y at its depth by slope v_z
+  auto residualShift = [&](const Vector3& v) { return v.y() - slope * v.z(); };
+  const double shiftAcross{residualShift(first)};
+  const double shiftAlong{residualShift(along)};
+  const double varStrip{firstVar * square(shiftAcross - c * shiftAlong / k) +
+                        secondVar * square(shiftAlong / k)};
+  return varStrip;
+}
+
+template <CompositeSpacePoint SpacePoint_t> 
+double pullSq2D(const LinearFit2D& line, 
+                const SpacePoint_t& hit) {
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  assert(hit.measuresLoc1());
+
+  const Vector3& pos{hit.localPosition()};
+  const Vector3& along{hit.sensorDirection()};
+  const double bendVar{hit.covariance()[toUnderlying(ResIdx::bending)]};
+
+  if (hit.isStraw()) {
+    assert(std::abs(along.x()) > s_epsilon);
+    /// The wire's point on the line's plane x = 0
+    const double t{pos.x() / along.x()};
+    const double zW{pos.z() - t * along.z()};
+    const double yW{pos.y() - t * along.y()};
+    /// Scale: turns the y difference into the true perpendicular 
+    /// distance between the two lines (= cosTheta if wire along x axis).
+    const double a{along.y() - along.z() * line.slope};
+    const double scaleSq{square(along.x()) /
+                         (square(along.x()) * (1. + square(line.slope)) + square(a))};
+    const double residual{std::abs(yW - line(zW)) * std::sqrt(scaleSq) -
+                          hit.driftRadius()};
+    return square(residual) / (bendVar + line.variance(zW) * scaleSq);
+  }
+  return square(pos.y() - line(pos.z())) /
+         (stripResidualVariance2D(hit, line.slope) + line.variance(pos.z()));
 }
 
 inline
@@ -175,22 +219,24 @@ BeamspotStraw::isCrossedBy(const LinearFit2D& line,
             bendingHalfWidth(line, lineNSigma);
 }
 
-inline std::pair<double, double>
-BeamspotStraw::pairWindow(const SpacePoint2D& hit, 
-                          const double z,
-                          const double maxSigma, 
-                          const double lineNSigma) const {
+template <CompositeSpacePoint SpacePoint_t>
+std::pair<double, double> BeamspotStraw::pairWindow(const SpacePoint_t& hit, 
+                                                    const double z,
+                                                    const double maxSigma, 
+                                                    const double lineNSigma) const {
   /// The line from the beam spot through the hit, with the uncertainty at the beam
   /// spot's depth of the line through the two hits
-  const double t{(m_position.z() - hit.z) / (z - hit.z)};
+  const Vector3& hitPos{hit.localPosition()};
+  const double t{(m_position.z() - hitPos.z()) / (z - hitPos.z())};
   LinearFit2D toHit{};
   toHit.point = Vector2{m_position.z(), m_position.y()};
-  toHit.slope = (hit.y - m_position.y()) / (hit.z - m_position.z());
-  toHit.varIntercept = hit.discVariance() * square(1. - t) + square(maxSigma * t);
+  toHit.slope = (hitPos.y() - m_position.y()) / (hitPos.z() - m_position.z());
+  toHit.varIntercept = bendingSpreadBound(hit) * square(1. - t) + 
+                       square(maxSigma * t);
   /// The half-width of the region for that line
   const double halfWidth{bendingHalfWidth(toHit, lineNSigma)};
   /// Distance in local z from the beamspot to the hit
-  const double depth{std::abs(m_position.z() - hit.z)};
+  const double depth{std::abs(m_position.z() - hitPos.z())};
   /// The region grows by growth d: the derivative of its part along the beam,
   /// m_beamHalfLength |axis_y - axis_z slope|, with respect to the slope
   const double growth{-m_beamHalfLength * m_axis.z() *
@@ -200,8 +246,8 @@ BeamspotStraw::pairWindow(const SpacePoint2D& hit,
   const double slopeLow{toHit.slope - halfWidth / (depth + growth)};
   const double slopeHigh{toHit.slope + halfWidth / std::max(depth - growth, s_epsilon)};
   /// The window of the second hit: the y of those lines at its depth
-  const double yLow{hit.y + slopeLow * (z - hit.z)};
-  const double yHigh{hit.y + slopeHigh * (z - hit.z)};
+  const double yLow{hitPos.y() + slopeLow * (z - hitPos.z())};
+  const double yHigh{hitPos.y() + slopeHigh * (z - hitPos.z())};
   return {0.5 * (yLow + yHigh), 0.5 * std::abs(yHigh - yLow)};
 }
 
@@ -432,6 +478,20 @@ double measuredVariance(const SpacePoint_t& spacePoint,
   /// the line's slope across the wire
   const double slope{measuredDirection(spacePoint, idx).dot(slopes)};
   return (variance + square(spacePoint.driftRadius())) * (1. + square(slope));
+}
+
+template <CompositeSpacePoint SpacePoint_t>
+double bendingSpreadBound(const SpacePoint_t& spacePoint) {
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  assert(spacePoint.measuresLoc1());
+  const auto& cov{spacePoint.covariance()};
+  const Vector3& dir{spacePoint.sensorDirection()};
+  if (spacePoint.isStraw()) {
+    return (cov[toUnderlying(ResIdx::bending)] + square(spacePoint.driftRadius())) /
+           square(dir.x());
+  }
+  return cov[toUnderlying(ResIdx::bending)] +
+         square(dir.y()) * cov[toUnderlying(ResIdx::nonBending)];
 }
 
 template <typename Fit_t, CompositeSpacePoint SpacePoint_t>

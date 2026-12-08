@@ -24,7 +24,6 @@
 #include <algorithm>
 #include <array>
 #include <functional>
-#include <span>
 
 namespace Acts::Experimental::detail::v2 {
 using namespace UnitLiterals;
@@ -185,9 +184,7 @@ auto GlobalPatternFinder<Bucket_t>::prepareEvent(
       if (!sp->measuresLoc1()) {
         continue;
       }
-      BucketHit hit {makeSpacePoint2D(*sp), 
-        std::addressof(*sp), std::addressof(info), nEventHits++};
-      const double sigmaY{std::sqrt(hit.discVariance())};
+      const double sigmaY{std::sqrt(bendingSpreadBound(*sp))};
       lo.y() = std::min(lo.y(), pos.y() - sigmaY);
       hi.y() = std::max(hi.y(), pos.y() + sigmaY);
       info.maxSigma = std::max(info.maxSigma, sigmaY);
@@ -200,7 +197,7 @@ auto GlobalPatternFinder<Bucket_t>::prepareEvent(
         info.layerBegin.push_back(info.hits.size());
         lastLayer = layer;
       }
-      info.hits.emplace_back(std::move(hit));
+      info.hits.emplace_back(std::addressof(*sp), std::addressof(info), nEventHits++);
     }
     info.layerBegin.push_back(info.hits.size());
     /// A bucket of phi-only hits has no bending extent: use the hit positions
@@ -246,11 +243,11 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
     return {};
   }
   const bool seedFromStraws{std::ranges::any_of(bucketInfo.hits, 
-      [](const BucketHit& hit) { return hit.isStraw(); })};
+      [](const BucketHit& hit) { return hit.sp->isStraw(); })};
   /// In a bucket with straw and strip layers, a seed line may need a strip hit
   const bool needsStrip{m_cfg.seedLineRequiresStrip && 
       seedFromStraws && std::ranges::any_of(bucketInfo.hits, 
-          [](const BucketHit& hit) { return !hit.isStraw(); })};
+          [](const BucketHit& hit) { return !hit.sp->isStraw(); })};
   /// A hit on an accepted line is not paired again
   std::vector<std::uint8_t> onLine(bucketInfo.hits.size(), 0u);
   auto positionOf = [&](const BucketHit& hit) { 
@@ -291,21 +288,22 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
   /// Loop over the seeding layers, from which the pair lines are built
   for (unsigned la = 0; la < nLayers; ++la) {
     const auto lowerHits{bucketInfo.layerHits(la)};
-    if (seedFromStraws && !lowerHits.front().isStraw()) {
+    if (seedFromStraws && !lowerHits.front().sp->isStraw()) {
       continue;
     }
     if (++nLower > nPairLayers) {
       break;
     }
+    const double lowerZ{lowerHits.front().sp->localPosition().z()};
     unsigned nUpper{0u};
     for (unsigned lb = nLayers - 1u; lb > la; --lb) {
       const auto upperHits{bucketInfo.layerHits(lb)};
-      if (seedFromStraws && !upperHits.front().isStraw()) {
+      if (seedFromStraws && !upperHits.front().sp->isStraw()) {
         continue;
       }
+      const double upperZ{upperHits.front().sp->localPosition().z()};
       if (++nUpper > nPairLayers ||
-            upperHits.front().z - lowerHits.front().z 
-              < m_cfg.seedMinPairSeparation) {
+            upperZ - lowerZ < m_cfg.seedMinPairSeparation) {
         break;
       }
       for (const BucketHit& a : lowerHits) {
@@ -315,8 +313,8 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
         std::span<const BucketHit> partners{upperHits};
         /// Collision mode: only pairs making a line through the beam spot
         if (bsLocal) {
-          const auto [centre, halfWidth]{bsLocal->straw.pairWindow(a,
-              upperHits.front().z, bucketInfo.maxSigma, m_cfg.nSigma)};
+          const auto [centre, halfWidth]{bsLocal->straw.pairWindow(*a.sp,
+              upperZ, bucketInfo.maxSigma, m_cfg.nSigma)};
           partners = hitsInWindow(partners, centre, halfWidth);
         }
         for (const BucketHit& b : partners) {
@@ -328,17 +326,14 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
           std::array<LinearFit2D, 4> pairLines{};
           unsigned nLines{0u};
           if (seedFromStraws) {
-            using enum CompositeSpacePointLineSeeder::TangentAmbi;
+            using LineSeeder = CompositeSpacePointLineSeeder;
+            using enum LineSeeder::TangentAmbi;
             for (const auto ambi : {RR, RL, LR, LL}) {
-              using LineSeeder = CompositeSpacePointLineSeeder;
               pairLines[nLines++] = makeLine2D(
-                  LineSeeder::constructTangentLine(*b.sp, *a.sp, ambi));
+                  LineSeeder::constructTangentSeed(*b.sp, *a.sp, ambi));
             }
           } else {
-            LineMoments2D pair{};
-            pair.add(Vector2{a.z, a.y}, 1. / a.sigmaSq);
-            pair.add(Vector2{b.z, b.y}, 1. / b.sigmaSq);
-            pairLines[nLines++] = *pair.fit();
+            pairLines[nLines++] = makeStripLine2D(*a.sp, *b.sp);
           }
           /// Each line takes the closest hit of every layer within nSigma; the line of
           /// the pair with the most hits, then the smallest chi2, is kept
@@ -358,25 +353,34 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
                 break;
               }
               const auto inLayer{bucketInfo.layerHits(l)};
-              const double z{inLayer.front().z};
-              /// Window: an upper bound for all the hits of the layer
-              const auto inWindow{hitsInWindow(inLayer, line.bendLine(z), m_cfg.nSigma *
-                  std::sqrt(square(bucketInfo.maxSigma) * (1. + square(line.bendLine.slope)) + line.bendLine.variance(z)))};
-              const auto closest{std::ranges::min_element(inWindow, {},
-                [&](const BucketHit& h) { return pullSq2D(line.bendLine, h); 
-              })};
-              if (closest == inWindow.end()) {
+              const double layZ{inLayer.front().sp->localPosition().z()};
+              /// Window: an upper bound in local y for all the hits of the layer
+              const double halfWidth{m_cfg.nSigma * std::sqrt(
+                square(bucketInfo.maxSigma) * (1. + square(line.bendLine.slope)) + 
+                line.bendLine.variance(layZ))};
+              /// The centre of the window: the intersection of the line with the sensor
+              const double centre{sensorCrossing2D(*inLayer.front().sp, 
+                                                   Vector2{0., line.bendLine(layZ)},
+                                                   Vector2{0., line.bendLine.slope})};
+              /// The closest hit of the layer: chosen by the pull in the bending plane
+              const BucketHit* closest{nullptr};
+              double pull{std::numeric_limits<double>::max()};
+              for(const BucketHit& h : hitsInWindow(inLayer, centre, halfWidth)) {
+                const double p{pullSq2D(line.bendLine, *h.sp)};
+                if (p < pull) {
+                  closest = std::addressof(h);
+                  pull = p;
+                }
+              }
+              if (closest == nullptr || pull >= square(m_cfg.nSigma)) {
                 continue;
               }
-              const double pull{pullSq2D(line.bendLine, *closest)};
-              if (pull < square(m_cfg.nSigma)) {
-                line.hits.push_back(std::addressof(*closest));
-                line.chi2 += pull;
-              }
+              line.hits.push_back(closest);
+              line.chi2 += pull;
             }
             if (line.hits.size() < minLayers || (needsStrip &&
                 std::ranges::all_of(line.hits, 
-                  [](const BucketHit* hit) { return hit->isStraw(); }))) {
+                  [](const BucketHit* hit) { return hit->sp->isStraw(); }))) {
               continue;
             }
             if (!best || (line.hits.size() > best->hits.size() || 
@@ -499,7 +503,7 @@ auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
     const Vector3 pos{rotT * (linePoint - target.localToGlobal.translation()) - target.centre};
     const Vector3 dir{rotT * lineDir};
     /// Where the line crosses the middle plane of the box (local z = 0 around the centre)
-    const Intersection3D isec{PlanarHelper::intersectPlane(pos, dir, 
+    const Intersection3D isec{Acts::detail::PlanarHelper::intersectPlane(pos, dir, 
                                                            Vector3::UnitZ(), 0.)};
     if (!isec.isValid()) {
       continue;
@@ -659,7 +663,7 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
 
   for (std::size_t k = 0; k < nLayers; ++k) {
     const auto layer{target.layerHits(upwards ? k : nLayers - 1 - k)};
-    const double zLayer{layer.front().z};
+    const double zLayer{layer.front().sp->localPosition().z()};
     next.clear();
     for (Branch& branch : branches) {
       const LinearFit3D& line{branch.line};
@@ -669,8 +673,11 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
       const double halfWidth{m_cfg.nSigma *
                              std::sqrt(line.covariance(AxisDirection::AxisY, zLayer) +
                                        square(target.maxSigma) * (1. + square(slopes.y())))};
+      const Vector3 linePos{line.position(zLayer)};
+      /// The centre of the window: the intersection of the line with the sensor
+      const double centre{sensorCrossing2D(*layer.front().sp, linePos.head<2>(), slopes)};
       compatible.clear();
-      for (const BucketHit& hit : hitsInWindow(layer, line.position(zLayer).y(), halfWidth)) {
+      for (const BucketHit& hit : hitsInWindow(layer, centre, halfWidth)) {
         const HitResidual res{residual(line, *hit.sp)};
         const double chi2{res.chi2()};
         /// A 1D hit: the line must also cross its sensor within the length
@@ -808,5 +815,19 @@ auto GlobalPatternFinder<Bucket_t>::toOutputPattern(
   output.nDof = pattern.nDof;
   return output;
 }
+
+template <CompositeSpacePointContainer Bucket_t>
+auto GlobalPatternFinder<Bucket_t>::hitsInWindow(
+  std::span<const BucketHit> layer,
+  const double yPred,
+  const double halfWidth) -> std::span<const BucketHit>
+{
+  auto yOf = [](const BucketHit& hit) { return hit.sp->localPosition().y(); };
+  const auto first{std::ranges::lower_bound(layer, yPred - halfWidth, {}, yOf)};
+  const auto last{std::ranges::upper_bound(first, layer.end(), yPred + halfWidth,
+                                           {}, yOf)};
+  return {first, last};
+}
+
 
 }  // namespace Acts::Experimental::detail::v2

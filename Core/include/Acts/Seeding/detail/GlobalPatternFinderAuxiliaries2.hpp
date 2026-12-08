@@ -11,7 +11,7 @@
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/EventData/CompositeSpacePoint.hpp"
 #include "Acts/Seeding/detail/CompSpacePointAuxiliaries.hpp"
-#include "Acts/Seeding/CompositeSpacePointLineSeeder.hpp"
+#include "Acts/Seeding/detail/CompSpacePointFitPlane.hpp"
 #include "Acts/Utilities/AxisDefinitions.hpp"
 #include "Acts/Utilities/detail/Line3DWithPartialDerivatives.hpp"
 
@@ -19,7 +19,6 @@
 #include <cstdint>
 #include <optional>
 #include <ostream>
-#include <span>
 
 /// Auxiliary data structures and concepts used by the Global Pattern Finder.
 ///
@@ -31,22 +30,6 @@
 namespace Acts::Experimental::detail::v2 {
 
 /// to-do: add namespace
-
-/// The hits of a layer (ordered by y) within a window around a predicted y
-///  @param layer: The hits of the layer, ordered by y
-///  @param yPred: The predicted y of the line at the layer
-///  @param halfWidth: The half-width of the window around yPred
-template <typename Hit_t>
-constexpr std::span<const Hit_t> 
-  hitsInWindow(std::span<const Hit_t> layer,
-               const double yPred, 
-               const double halfWidth) {
-  const auto first{std::ranges::lower_bound(layer, yPred - halfWidth, {}, 
-                                                  &Hit_t::y)};
-  const auto last{std::ranges::upper_bound(first, layer.end(), yPred + halfWidth, {},
-                                                 &Hit_t::y)};
-  return {first, last};
-}
 
 /// Result of a weighted least-squares line fit v = v0 + slope * (u - u0), 
 /// expressed at the weighted centroid of the points, where v0 and the slope
@@ -83,40 +66,42 @@ class LineMoments2D {
   std::uint32_t m_n{0u};
 };
 
-/// The line tangent to two drift circles, with its uncertainty. This line
-/// model is faster to evaluate the line at many hit positions, since no
-/// trigonometric functions are needed, and the line is expressed at the point
-/// where the intercept and slope are uncorrelated.
-///  @param pars: The parameters of the tangent line
-LinearFit2D makeLine2D(
-  const CompositeSpacePointLineSeeder::TwoCircleTangentPars& pars);
+/// The line of a fit plane in the bending plane of the bucket frame, with 
+/// its uncertainty: on the plane where the coordinate not measured by the fit
+/// plane is zero, exact for any orientation of the sensors. Expressed at the 
+/// point where the intercept and the slope are uncorrelated.
+///  @param plane: The fit plane, in the local frame of the bucket
+LinearFit2D makeLine2D(const FitPlane& plane);
 
-/// A measurement in the bending plane of a bucket: its position (local y at
-/// depth z), uncertainty along y and, if straw, also its drift radius. These
-/// objectes are used during the seeding stage, where seed lines are built from
-/// straws accouting for L/R ambiguity. For 1D strips not perpendicular to the
-/// bending plane, their variance has a contribution from the unknown position
-/// along their sensor direction.
-struct SpacePoint2D {
-  /// Local depth and bending coordinate
-  double z{0.};
-  double y{0.};
-  /// Variance along y: a strip across itself (plus its length if rotated from
-  /// the local x axis, for a 1D strip)
-  double sigmaSq{0.};
-  /// Whether the hit is a straw, its drift radius
-  std::optional<double> driftR{std::nullopt};
-  /// Whether the hit is a straw
-  bool isStraw() const { return driftR.has_value(); }
-  /// Variance along y of the whole hit, for the search windows: straws as discs
-  double discVariance() const { 
-    return sigmaSq + (driftR ? square(*driftR) : 0.); }
-};
-
-/// The bending-plane measurement of a space point in its bucket frame
-///  @param spacePoint: The space point, in the local frame of its bucket
+/// The line through two strips in the bending plane of the bucket frame, with
+/// its uncertainty: through their stored points, each weighted by the spread of
+/// its crossing seen along the line. Exact for any orientation of the strips.
+///  @param first: The first strip, in the local frame of the bucket
+///  @param second: The second strip, at a different depth
 template <CompositeSpacePoint SpacePoint_t>
-SpacePoint2D makeSpacePoint2D(const SpacePoint_t& spacePoint);
+LinearFit2D makeStripLine2D(const SpacePoint_t& first, const SpacePoint_t& second);
+
+/// The stored y at which a hit's sensor (a wire or a 1D strip) crosses a line:
+/// the hit is slid along its sensor to the line's x.
+///  @param hit: The hit, in the local frame of the bucket
+///  @param linePoint: The line's (x, y) at the hit's depth
+///  @param slopes: The line's slopes (dx/dz, dy/dz)
+///  @return: The stored y for which the hit's sensor crosses the line
+template <CompositeSpacePoint SpacePoint_t>
+double sensorCrossing2D(const SpacePoint_t& hit, const Vector2& linePoint,
+                        const Vector2& slopes);
+
+/// The variance of a strip's residual from a 2D line in the bending plane, at the
+/// strip's stored point (dy = y - line(z) at its depth), from the hit alone (the
+/// line's own uncertainty is not included). The track crosses the strip's plane
+/// within the strip's spread around the stored point: across the strip by its
+/// bending variance, and along a second direction by its non-bending variance.
+/// Exact for any orientation of the strips.
+///  @param hit: The strip (1D or 2D), in the local frame of its bucket
+///  @param slope: The line's slope dy/dz in the bending plane
+///  @return: The variance of the residual dy
+template <CompositeSpacePoint SpacePoint_t>
+double stripResidualVariance2D(const SpacePoint_t& hit, const double slope);
 
 /// Pull squared of a hit from a 2D line in the bending plane, including the line's
 /// uncertainty: a strip along y, a straw by the distance of the line from its wire
@@ -124,8 +109,9 @@ SpacePoint2D makeSpacePoint2D(const SpacePoint_t& spacePoint);
 /// seeding, where seed lines are built from straws accounting for L/R ambiguity.
 ///  @param line: The line, in the local frame of the hit's bucket
 ///  @param hit: The hit, in the same frame
+template <CompositeSpacePoint SpacePoint_t>
 double pullSq2D(const LinearFit2D& line, 
-                const SpacePoint2D& hit);
+                const SpacePoint_t& hit);
 
 /// Beamspot of the event: a Gaussian around its axis, whose sizes include the
 /// inner detector effects (scattering, secondary magnetic fields, ...) but not 
@@ -203,7 +189,8 @@ class BeamspotStraw {
   ///  @param lineNSigma: The number of standard deviations accepted across the wire,
   ///                     for the beam spot's radius and the line's uncertainty together
   ///  @return: The centre and the half-width of the window in y
-  std::pair<double, double> pairWindow(const SpacePoint2D& hit,
+  template <CompositeSpacePoint SpacePoint_t>
+  std::pair<double, double> pairWindow(const SpacePoint_t& hit,
                                        const double z,
                                        const double maxSigma,
                                        const double lineNSigma) const;
@@ -366,6 +353,16 @@ template <CompositeSpacePoint SpacePoint_t>
 double measuredVariance(const SpacePoint_t& spacePoint,
                         const CompSpacePointAuxiliaries::ResidualIdx idx,
                         const Vector2& slopes);
+
+/// An upper bound of the spread in the bending coordinate (local y, as a
+/// variance) of the lines compatible with a hit, around its stored point,
+/// independent of any line, for the search windows: a straw as a disc (drift
+/// radius and its uncertainty, stretched by 1 / w_x for a wire not along x), a
+/// strip by its measured position (bending variance, plus its spread along
+/// itself seen in y). Exact for sensors along x, growing with their rotation.
+///  @param spacePoint: The hit, in the local frame of its bucket
+template <CompositeSpacePoint SpacePoint_t>
+double bendingSpreadBound(const SpacePoint_t& spacePoint);
 
 /// Adds a hit to a line fit, the moments of a fit (LineMoments3D) or a fitted line
 /// (LinearFit3D): a measurement per measured component.

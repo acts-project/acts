@@ -16,6 +16,7 @@
 
 #include <optional>
 #include <utility>
+#include <span>
 #include <vector>
 
 /// The Global Pattern Finder (GPF) is a fast reconstruction algorithm whose
@@ -68,6 +69,8 @@
 /// (GlobalHit) the first time a seed reaches the bucket.
 /// The space points of a bucket must be ordered by their layer and, inside a
 /// layer, by their bending coordinate (local y).
+////
+//// Remove Acts::detail from calls after removing v2 from namespace
 namespace Acts::Experimental::detail::v2 {
 
 template <CompositeSpacePointContainer Bucket_t>
@@ -189,7 +192,7 @@ class GlobalPatternFinder {
   /// A reduced representation of a space point of a bucket measuring
   /// the bending coordinate. This is used in the hot loop of seeding,
   /// where seeds are build in the bending plane.
-  struct BucketHit : SpacePoint2D {
+  struct BucketHit {
     /// The user's space point
     const SpacePoint_t* sp{nullptr};
     /// The bucket of the hit
@@ -311,6 +314,15 @@ class GlobalPatternFinder {
   ///  @param pattern: The pattern
   ///  @return: The output pattern with the user's space points
   OutputPattern toOutputPattern(const Pattern& pattern) const;
+
+  /// The hits of a layer (ordered by y) within a window around a predicted y
+  ///  @param layer: The hits of the layer, ordered by y
+  ///  @param yPred: The predicted y of the line at the layer
+  ///  @param halfWidth: The half-width of the window around yPred
+  static std::span<const BucketHit> 
+    hitsInWindow(std::span<const BucketHit> layer,
+                 const double yPred, 
+                 const double halfWidth);
 
   /// Configuration
   Config m_cfg;
