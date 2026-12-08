@@ -91,7 +91,7 @@ propagation results propagate those errors. Exactly axial canonical directions
 return @ref Acts::BoundParametrizationError::SingularDirection when an inverse
 derivative is required. Value-only transport remains available without a
 covariance. The transport path introduces no additional conditioning cutoff;
-use @ref Acts::BoundParametrization::directionCoordinatesJacobian for an
+use @ref Acts::BoundParametrization::directionCoordinatesJacobianFromUnitDirection for an
 explicit threshold. Normalized-direction Jacobians avoid normalization and
 angle reconstruction in the propagation path.
 
