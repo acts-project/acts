@@ -18,6 +18,7 @@
 #include "Acts/Surfaces/RectangleBounds.hpp"
 #include "Acts/Utilities/TrackHelpers.hpp"
 
+#include <cstddef>
 #include <iostream>
 #include <numeric>
 #include <random>
@@ -137,16 +138,14 @@ int main(int /*argc*/, char** /*argv[]*/) {
           trackState.predicted() = predicted;
           trackState.predictedCovariance() = covariance;
 
-          visit_measurement(
-              measdim,
-              [&]<std::size_t N>(std::integral_constant<std::size_t, N> /*d*/) {
-                trackState.allocateCalibrated(Vector<N>::Ones(),
-                                              SquareMatrix<N>::Identity());
+          visit_measurement(measdim, [&]<std::size_t N>() {
+            trackState.allocateCalibrated(Vector<N>::Ones(),
+                                          SquareMatrix<N>::Identity());
 
-                std::array<std::uint8_t, eBoundSize> indices{0};
-                std::iota(indices.begin(), indices.end(), 0);
-                trackState.setProjectorSubspaceIndices(indices);
-              });
+            std::array<std::uint8_t, eBoundSize> indices{0};
+            std::iota(indices.begin(), indices.end(), 0);
+            trackState.setProjectorSubspaceIndices(indices);
+          });
 
           trackState.typeFlags().setHasMeasurement();
           if (crit < 0.4) {

@@ -23,51 +23,56 @@ namespace Acts::Experimental {
 class GbtsGeometry;
 class GraphBasedTrackSeeder;
 
-/// Tracking filter operating on the GBTS edge graph.
+/// Kalman filter that follows a chain of the GBTS edge graph inwards, node by
+/// node. Transverse: a circle in a frame with its x axis along the chain's head
+/// edge, fitting the offset across that edge (edgeFrameY), the sine of the
+/// direction against it and q/pT. Longitudinal: z linear in the transverse arc
+/// length, fitting z and cot(theta).
 class GbtsTrackingFilter final {
  public:
   /// Configuration for the tracking filter.
   struct Config {
-    /// Multiple scattering sigma (for 900 MeV track at eta=0).
-    float sigmaMS = 0.016;
-    /// Radiation length fraction per layer (2.5% per layer).
-    float radLen = 0.025;
+    /// Measurement uncertainty of a pixel node in edgeFrameY.
+    float sigmaTransverse = 0.08 * Acts::UnitConstants::mm;
+    /// Measurement uncertainty of a pixel node in z (barrel) or r (endcap).
+    float sigmaLongitudinal = 0.25 * Acts::UnitConstants::mm;
 
-    /// Measurement uncertainty in x direction.
-    float sigmaX = 0.08 * Acts::UnitConstants::mm;
-    /// Measurement uncertainty in y direction.
-    float sigmaY = 0.25 * Acts::UnitConstants::mm;
+    /// Across the strips; along them it follows from the node's strip.
+    float sigmaTransverseStrip = 0.03 * Acts::UnitConstants::mm;
 
-    /// Across the strips only. The along-strip resolution is not configured:
-    /// it is derived per node from the node's own strip. See `update`.
-    float sigmaXStrip = 0.03 * Acts::UnitConstants::mm;
+    /// Weight of the edgeFrameY chi2 in the score.
+    float weightTransverse = 0.5;
+    /// Weight of the z chi2 in the score.
+    float weightLongitudinal = 0.5;
 
-    /// Measurement weight in x direction.
-    float weightX = 0.5;
-    /// Measurement weight in y direction.
-    float weightY = 0.5;
-
-    /// Maximum delta chi2 in x direction.
-    float maxDChi2X = 5.0;
-    /// Maximum delta chi2 in y direction.
-    float maxDChi2Y = 6.0;
+    /// Maximum delta chi2 in edgeFrameY.
+    float maxDChi2Transverse = 5.0;
+    /// Maximum delta chi2 in z.
+    float maxDChi2Longitudinal = 6.0;
 
     /// Score a hit adds to a path before its weighted chi2 is subtracted.
     float addHit = 14.0;
 
-    /// Maximum track curvature.
-    float maxCurvature = 1e-3f / Acts::UnitConstants::mm;
-    /// Initial variance of the transverse state (y, dy/dx, d2y/dx2).
-    std::array<float, 3> initialVarianceX = {0.25f, 0.001f, 0.001f};
-    /// Initial variance of the longitudinal state (z, dz/dr).
-    std::array<float, 2> initialVarianceY = {1.5f, 0.001f};
+    /// Softest track kept, as a fraction of `GbtsGraphBuilder::Config::minPt`.
+    float minPtFraction = 0.5f;
+    /// Initial variance of (y' (edgeFrameY), sin(phi), q/pT):
+    /// - y' (edgeFrameY): 0.25 mm^2
+    /// - sin(phi): 0.001
+    /// - q/pT: 55.6 (e/GeV)^2
+    std::array<float, 3> initialVarianceTransverse = {0.25f, 0.001f, 55.6f};
+    /// Initial variance of (z, cot(theta)):
+    /// - z: 1.5 mm^2
+    /// - cot(theta): 0.001
+    std::array<float, 2> initialVarianceLongitudinal = {1.5f, 0.001f};
   };
 
   /// @param config Configuration for seed finder
   /// @param geometry GBTS geometry for layer information
+  /// @param minPt `GbtsGraphBuilder::Config::minPt` of the graph builder
   /// @param logger Logging instance
   GbtsTrackingFilter(const Config& config,
                      const std::shared_ptr<const GbtsGeometry>& geometry,
+                     float minPt,
                      std::unique_ptr<const Logger> logger = getDefaultLogger(
                          "GbtsTrackingFilter", Logging::Level::INFO));
 
@@ -81,6 +86,9 @@ class GbtsTrackingFilter final {
   /// GBTS geometry for layer information
   std::shared_ptr<const GbtsGeometry> m_geometry;
 
+  /// Largest |q/pT| kept, from `minPt` and `Config::minPtFraction`
+  float m_maxQOverPt{};
+
   /// Logging instance
   std::unique_ptr<const Logger> m_logger;
 
@@ -88,13 +96,13 @@ class GbtsTrackingFilter final {
   /// @return Logger reference
   const Logger& logger() const { return *m_logger; }
 
-  /// Update edge state with edge
+  /// Step the state to the inner node of the edge and update it with that node.
   /// @param nodeView View of the node positions and layers
-  /// @param pS Edge to update with
-  /// @param ts Edge state to update
-  /// @return Success flag
-  bool update(const detail::GbtsNodeView& nodeView, const GbtsEdge& pS,
-              detail::GbtsEdgeState& ts) const;
+  /// @param edge Edge whose inner node is added
+  /// @param state State at the outer node of the edge
+  /// @return False if the node is rejected
+  bool update(const detail::GbtsNodeView& nodeView, const GbtsEdge& edge,
+              detail::GbtsEdgeState& state) const;
 
   /// Get layer type from layer index
   /// @param layerIndex Layer index

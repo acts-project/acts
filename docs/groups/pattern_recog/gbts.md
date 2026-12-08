@@ -103,6 +103,14 @@ configured from.
 > table.
 > `ActsExamples::GraphBasedSeedingAlgorithm` reads the resulting table, from a
 > JSON file, and hands the pairs it lists to the geometry.
+> The training also writes each pair's field (`magneticField`, @f$B_z@f$ and
+> @f$B_r@f$ in tesla), from its field map, and radiation lengths (`radLen`),
+> from the tracking geometry, for the tracking filter
+> (`Acts::Experimental::GbtsGeometry::fillLinkFieldAndMaterial` on a geometry
+> of the trained pairs, written with `GbtsGeometry::binConnections`). The
+> seeding fills every bin link the same way when it is set up, over the
+> table's values; with `fillLinkFieldAndMaterial` off the links keep the
+> table's values, or the `GbtsBinConnection` defaults where the table has none.
 > The Open Data Detector table kept in the repository,
 > `Examples/Configs/odd-gbts-connection-table.json`, connects whole layers and
 > is the default of `full_chain_odd.py` and of the physics performance
@@ -250,36 +258,49 @@ belongs to a longer chain outwards elsewhere and does not continue the chain.
 
 ## Seed extraction {#gbts-extraction}
 
-Every edge yields at most one seed candidate: the best fitted path from it
-inwards to a root, each step going to an edge one level up, i.e. along the
+Up to `maxHeadsPerChain` edges of a chain yield at most one seed candidate each:
+the best fitted path from the edge inwards to a root, each step going to an edge one level up, i.e. along the
 longest chain outwards of that root. The paths are found by a depth first
-search from every edge, fitted on the way by
+search from each of these edges, fitted on the way by
 @ref Acts::Experimental::GbtsTrackingFilter, and edges and branches that cannot
 reach a root far enough in are skipped. A path is complete when it has the
 `minSeedLevel` of the connection of its root edge.
 
+With `headsFromOutside` these are the outermost edges, so that the seeds keep
+their outer hits. Otherwise they are the innermost ones that can make a seed,
+and a long chain is seeded from its inner hits only. The outer hits beyond then
+count twice as lost in the clone removal below, so that a shorter chain through
+them is dropped.
+
 The filter is a small Kalman filter over the chain. It carries a state of two
-independent parts — a quadratic in the bending plane and a linear @f$z@f$ versus
-@f$r@f$ model — and at each step extrapolates to the next node, forms a
+independent parts — a circle in the bending plane, as a position, the sine of
+the direction @f$\sin\phi@f$ and @f$q/p_T@f$, and @f$z@f$ with @f$\cot\theta@f$, linear in the
+arc length along the circle — and at each step extrapolates to the next node, forms a
 @f$\chi^2@f$ residual for each part and rejects the branch if either exceeds its
-threshold (`maxDChi2X`, `maxDChi2Y`).
+threshold (`maxDChi2Transverse`, `maxDChi2Longitudinal`).
+
+The third variable of the circle is @f$q/p_T@f$, so a step bends with
+@f$q/p_T@f$ times the field, and the multiple scattering and the minimum
+@f$p_T@f$ cut read the momentum directly. With a field map that field is the local bending
+field @f$B_z - \cot\theta\,B_r@f$ of the bin link the edge of the step was
+made in, averaged along lines from its inner to its outer eta bin, so one
+@f$q/p_T@f$ describes the chain also where the field drops at the ends of a
+solenoid; otherwise it is the table's field of the link, 2 T by default.
+A table field of zero makes the steps straight lines. Likewise a step scatters with the
+radiation lengths crossed along its bin link, taken from the tracking
+geometry's material, or the table's `radLen`, 0.025 by default.
 
 Every accepted hit adds a fixed reward `addHit` to the branch score, minus its
-two @f$\chi^2@f$ increments weighted by `weightX` and `weightY`. The score
+two @f$\chi^2@f$ increments weighted by `weightTransverse` and `weightLongitudinal`. The score
 therefore counts the hits on the chain, discounted by how badly they fit the
-circle and the @f$z@f$ versus @f$r@f$ line. Of the complete paths from an
+circle and the @f$z@f$ versus arc length line. Of the complete paths from an
 edge, the one with the best score per space point wins, and a path that fails
 the filter is dropped.
 
-The result is a set of seed candidates. These are reduced in two passes:
-
-- **Clone removal.** Candidates are ranked by quality, and each space point is
-  assigned to the best candidate claiming it. A candidate that has lost more than
-  `hitShareThreshold` of its hits to better candidates is dropped.
-- **Seed splitting.** Short, central candidates are checked for self-consistency
-  by fitting the circle through three different hit subsets. If the three
-  curvature estimates disagree by more than `maxInvRadDiff`, the candidate is
-  emitted as two shorter "drop-out" seeds instead of one.
+The result is a set of seed candidates, reduced by clone removal: candidates
+are ranked by quality, and each space point is assigned to the best candidate
+claiming it. A candidate that has lost more than `hitShareThreshold` of its hits
+to better candidates is dropped.
 
 The surviving candidates are written to the output @ref Acts::SeedContainer, with
 node indices translated back to the caller's own space point indices.
@@ -331,9 +352,9 @@ The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackS
 | --- | --- | --- |
 | `nMaxPhiSlice` | @ref gbts-nodes | sets the @f$\phi@f$ slice width, and with it the base sliding-window width the graph uses |
 | `maxChainLength` | @ref gbts-levels | longest chain of edges taken into account |
-| `postFitCurvatureFactor` | @ref gbts-extraction | tighter curvature bound on the fitted chain, as a factor on the filter's `maxCurvature`; values below 1 does nothing |
+| `maxHeadsPerChain`, `headsFromOutside` | @ref gbts-extraction | how many edges of a chain a seed is searched from, and from which end; no limit by default |
+| `postFitQOverPtFactor` | @ref gbts-extraction | tighter @f$\lvert q/p_T\rvert@f$ bound on the fitted chain: rejects it if the fitted @f$\lvert q/p_T\rvert@f$ times this factor exceeds the filter's largest @f$\lvert q/p_T\rvert@f$; values below 1 do nothing |
 | `hitShareThreshold` | @ref gbts-extraction | fraction of shared hits above which a candidate is a clone |
-| `maxSeedSplitEta`, `maxInvRadDiff` | @ref gbts-extraction | seed splitting |
 | `useClusterWidthCuts`, `tauLookupTable` | @ref gbts-cluster-width | cluster-width based @f$\tau@f$ windows |
 | `maxEndcapClusterWidth`, `moduleHalfLengthY`, `moduleEdgeTolerance` | @ref gbts-cluster-width | cluster-width acceptance and module-edge handling |
 
@@ -346,11 +367,10 @@ separately controls the chain-following filter of @ref gbts-extraction "seed ext
 
 | Option | Effect |
 | --- | --- |
-| `sigmaX`, `sigmaY` | measurement resolution in the bending plane and along @f$z@f$ |
-| `maxDChi2X`, `maxDChi2Y` | per-step @f$\chi^2@f$ ceilings; a branch exceeding either is dropped |
-| `addHit`, `weightX`, `weightY` | the reward and the two @f$\chi^2@f$ weights in the branch score |
-| `sigmaMS`, `radLen` | multiple-scattering inflation added before each extrapolation |
-| `maxCurvature` | track-level bounds checked after each update, with @f$z_0@f$ against the geometry's `GbtsZ0Range` |
+| `sigmaTransverse`, `sigmaLongitudinal` | measurement resolution across the head edge (edgeFrameY) and along @f$z@f$ (@f$r@f$ in an endcap) |
+| `maxDChi2Transverse`, `maxDChi2Longitudinal` | per-step @f$\chi^2@f$ ceilings; a branch exceeding either is dropped |
+| `addHit`, `weightTransverse`, `weightLongitudinal` | the reward and the two @f$\chi^2@f$ weights in the branch score |
+| `minPtFraction` | softest track kept, as a fraction of the graph builder's `minPt`: a state with larger @f$\lvert q/p_T\rvert@f$ is dropped after each update, with @f$z_0@f$ against the geometry's `GbtsZ0Range` |
 
 ## Implementation pointers {#gbts-implementation}
 

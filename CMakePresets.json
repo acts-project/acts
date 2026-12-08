@@ -251,6 +251,7 @@
                 "ACTS_BUILD_EXAMPLES": "OFF",
                 "ACTS_BUILD_EXAMPLES_GNN": "OFF",
                 "ACTS_BUILD_PYTHON_BINDINGS": "ON",
+                "ACTS_USE_SYSTEM_VECMEM": "ON",
                 "ACTS_USE_SYSTEM_NLOHMANN_JSON": "ON",
                 "ACTS_USE_SYSTEM_PYBIND11": "ON"
             }
