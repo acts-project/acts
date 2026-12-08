@@ -8,6 +8,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon
 from scipy.spatial.transform import Rotation
+from pathlib import Path
+import os
 
 # ============================================================
 # Configuration
@@ -105,7 +107,7 @@ def transform_plane(alignment, layer):
 # ============================================================
 
 
-def plot_mode(mode, nLayers, mode_index):
+def plot_mode(mode, nLayers, mode_index, destDir):
     alignment = unpack_eigenvector(mode, nLayers)
 
     # Compute each plane only once; reuse for plotting and bounds.
@@ -232,9 +234,9 @@ def plot_mode(mode, nLayers, mode_index):
     )
 
     fig.tight_layout(rect=[0, 0.08, 1, 0.89])
-
+    os.makedirs(destDir, exist_ok=True)
     fig.savefig(
-        f"alignment_mode_{mode_index + 1:03d}.png",
+        str(destDir / f"alignment_mode_{mode_index + 1:03d}.png"),
         dpi=180,
         bbox_inches="tight",
     )
@@ -245,6 +247,6 @@ def plot_mode(mode, nLayers, mode_index):
 # ============================================================
 
 
-def plot_all_modes(eigenvectors, nLayers):
+def plot_all_modes(eigenvectors, nLayers, destDir=Path(".")):
     for i, mode in enumerate(eigenvectors):
-        plot_mode(mode, nLayers, i)
+        plot_mode(mode, nLayers, i, destDir=destDir)

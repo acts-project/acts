@@ -67,8 +67,12 @@ def addAlignmentSandbox(
         magneticField=magField,
         fixModules=fixModules,
         discardUnconstrainedTrackPar=discardUnconstrainedTrackPar,
-        outFileInternalSolving=outFileInternalSolving,
-        outFileDecomposition=outFileDecomposition,
+        outFileInternalSolving=(
+            outFileInternalSolving if outFileInternalSolving is not None else ""
+        ),
+        outFileDecomposition=(
+            outFileDecomposition if outFileDecomposition is not None else ""
+        ),
     )
     s.addAlgorithm(sandbox)
     return s
@@ -204,7 +208,7 @@ def main():
     # For this example, we use the defaults for everything and
     # only touch the file names
     solverCfg = MillePedeSolverConfig(
-        steeringFile="mpsteer.txt",
+        steeringFile=str(outputDir / "mpsteer.txt"),
         workDir="mpTmp",
         resFileName=str(millePedeSolution),
         redirectStdout=str(outputDir / "MillepedeAlignment.log"),

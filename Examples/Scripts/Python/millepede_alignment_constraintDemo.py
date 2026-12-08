@@ -226,6 +226,8 @@ def main():
         field,
         fixModules=set(),
         milleOutput=str(milleBinaryName),
+        outFileInternalSolving=None,
+        outFileDecomposition=None,
     )
 
     # We do not schedule the solver algorithm.
@@ -273,7 +275,7 @@ def main():
         constraints=constraintsStep1,
     )
     # generate the steering file
-    fnameSteerStep1 = "steerStep1.txt"
+    fnameSteerStep1 = outputDir / "steerStep1.txt"
     generateMillePedeSteeringFile(fnameSteerStep1, steerCfgStep1, logger)
 
     # and configure the solver to use our steering.
@@ -281,7 +283,7 @@ def main():
     # the eigenvector file to a place where
     # we can pick it up for analysis.
     solverCfgStep1 = MillePedeSolverConfig(
-        steeringFile=fnameSteerStep1,
+        steeringFile=str(fnameSteerStep1),
         workDir="mpTmpConstraints/Step1",
         evFileName=str(millePedeEigenvectors),
         redirectStdout=str(outputDir / "MillepedeAlignmentStep1.log"),
@@ -304,7 +306,7 @@ def main():
 
     # and also make plots of the least constrained eigenmodes
     if "modes" in args.validPlots:
-        plot_all_modes(theFilteredEv, args.nLayers)
+        plot_all_modes(theFilteredEv, args.nLayers, outputDir / "WeakModes")
         print("Please see also 'alignment_mode_XYZ.png' in your working dir")
 
     # Here, we would usually analyse the result and try to understand the Eigenmodes.
@@ -340,12 +342,12 @@ def main():
         constraints=constraints + constraintsStep1,
     )
     # generate the steering file
-    fnameSteerStep2 = "steerStep2.txt"
+    fnameSteerStep2 = outputDir / "steerStep2.txt"
     generateMillePedeSteeringFile(fnameSteerStep2, steerCfgStep2, logger)
 
     # and configure the solver
     solverCfgStep2 = MillePedeSolverConfig(
-        steeringFile=fnameSteerStep2,
+        steeringFile=str(fnameSteerStep2),
         workDir="mpTmpConstraints/Step2",
         resFileName=str(millePedeSolution),
         redirectStdout=str(outputDir / "MillepedeAlignmentStep2.log"),
@@ -392,12 +394,12 @@ def main():
         seeds=preSigmas,
     )
     # generate the steering file
-    fnameSteerSoftModeCut = "steerSoftModeCut.txt"
+    fnameSteerSoftModeCut = outputDir / "steerSoftModeCut.txt"
     generateMillePedeSteeringFile(fnameSteerSoftModeCut, steerCfgSoftModeCut, logger)
 
     # and configure the solver
     solverCfgSoftMode = MillePedeSolverConfig(
-        steeringFile=fnameSteerSoftModeCut,
+        steeringFile=str(fnameSteerSoftModeCut),
         workDir="mpTmpConstraints/SoftModeCut",
         resFileName=str(millePedeSolutionSoftMode),
         redirectStdout=str(outputDir / "MillepedeAlignmentSoftMode.log"),
