@@ -21,6 +21,7 @@
 #include "traccc/seeding/device/populate_grid.hpp"
 #include "traccc/seeding/device/reduce_triplet_counts.hpp"
 #include "traccc/seeding/device/select_seeds.hpp"
+#include "traccc/seeding/device/suppress_seeds.hpp"
 #include "traccc/seeding/device/update_triplet_weights.hpp"
 
 namespace traccc::alpaka {
@@ -59,12 +60,14 @@ struct populate_grid {
 };
 
 /// Kernel for running @c traccc::device::count_doublets
-template <bool use_dphi_cut>
+template <bool use_dphi_cut, bool use_strip_doublet_cut>
 struct count_doublets {
   template <typename TAcc>
   ALPAKA_FN_ACC void operator()(
       TAcc const& acc, seedfinder_config config,
       const edm::spacepoint_collection::const_view spacepoints,
+      strip_spacepoint_calibration_collection_types::const_view
+          strip_calibrations,
       const traccc::details::spacepoint_grid_types::const_view sp_grid,
       const vecmem::data::vector_view<const device::prefix_sum_element_t>
           sp_prefix_sum,
@@ -72,28 +75,30 @@ struct count_doublets {
       unsigned int* nMidBot, unsigned int* nMidTop) const {
     auto const globalThreadIdx =
         ::alpaka::getIdx<::alpaka::Grid, ::alpaka::Threads>(acc)[0u];
-    device::count_doublets<use_dphi_cut>(globalThreadIdx, config, spacepoints,
-                                         sp_grid, sp_prefix_sum,
-                                         doublet_counter, *nMidBot, *nMidTop);
+    device::count_doublets<use_dphi_cut, use_strip_doublet_cut>(
+        globalThreadIdx, config, spacepoints, strip_calibrations, sp_grid,
+        sp_prefix_sum, doublet_counter, *nMidBot, *nMidTop);
   }
 };
 
 /// Kernel for running @c traccc::device::find_doublets
-template <bool use_dphi_cut>
+template <bool use_dphi_cut, bool use_strip_doublet_cut>
 struct find_doublets {
   template <typename TAcc>
   ALPAKA_FN_ACC void operator()(
       TAcc const& acc, seedfinder_config config,
       edm::spacepoint_collection::const_view spacepoints,
+      strip_spacepoint_calibration_collection_types::const_view
+          strip_calibrations,
       traccc::details::spacepoint_grid_types::const_view sp_grid,
       device::doublet_counter_collection_types::view doublet_counter,
       device::device_doublet_collection_types::view mb_doublets,
       device::device_doublet_collection_types::view mt_doublets) const {
     auto const globalThreadIdx =
         ::alpaka::getIdx<::alpaka::Grid, ::alpaka::Threads>(acc)[0u];
-    device::find_doublets<use_dphi_cut>(globalThreadIdx, config, spacepoints,
-                                        sp_grid, doublet_counter, mb_doublets,
-                                        mt_doublets);
+    device::find_doublets<use_dphi_cut, use_strip_doublet_cut>(
+        globalThreadIdx, config, spacepoints, strip_calibrations, sp_grid,
+        doublet_counter, mb_doublets, mt_doublets);
   }
 };
 
@@ -209,11 +214,37 @@ struct select_seeds {
 
     // Each thread uses max_triplets_per_spM elements of the array
     device::device_triplet* dataPos =
-        &data[localThreadIdx * finder_config.maxSeedsPerSpM];
+        &data[localThreadIdx * filter_config.seed_candidates_per_spM(
+                                   finder_config.maxSeedsPerSpM)];
 
     device::select_seeds(globalThreadIdx, finder_config, filter_config,
                          spacepoints, sp_view, spM_tc, midBot_tc, triplet_view,
                          dataPos, seed_view);
+  }
+};
+
+/// Kernel running @c traccc::device::mark_seed_weights
+struct mark_seed_weights {
+  template <typename TAcc>
+  ALPAKA_FN_ACC void operator()(
+      TAcc const& acc, edm::seed_collection::const_view seeds,
+      vecmem::data::vector_view<unsigned int> best_weights) const {
+    auto const globalThreadIdx =
+        ::alpaka::getIdx<::alpaka::Grid, ::alpaka::Threads>(acc)[0u];
+    device::mark_seed_weights(globalThreadIdx, seeds, best_weights);
+  }
+};
+
+/// Kernel running @c traccc::device::suppress_seeds
+struct suppress_seeds {
+  template <typename TAcc>
+  ALPAKA_FN_ACC void operator()(
+      TAcc const& acc, edm::seed_collection::const_view seeds,
+      vecmem::data::vector_view<const unsigned int> best_weights,
+      edm::seed_collection::view out) const {
+    auto const globalThreadIdx =
+        ::alpaka::getIdx<::alpaka::Grid, ::alpaka::Threads>(acc)[0u];
+    device::suppress_seeds(globalThreadIdx, seeds, best_weights, out);
   }
 };
 
@@ -257,18 +288,28 @@ void triplet_seeding_algorithm::count_doublets_kernel(
   const unsigned int n_threads = warp_size() * 2;
   const unsigned int n_blocks =
       (payload.n_spacepoints + n_threads - 1) / n_threads;
-  // The azimuthal separation cut is compiled into its own kernel instance
+  // The azimuthal separation and strip doublet cuts are compiled into their
+  // own kernel instances
   const auto launch = [&](auto kernel) {
-    ::alpaka::exec<Acc>(details::get_queue(queue()),
-                        makeWorkDiv<Acc>(n_blocks, n_threads), kernel,
-                        payload.config, payload.spacepoints, payload.grid,
-                        payload.grid_prefix_sum, payload.doublet_counter,
-                        &(payload.nMidBot), &(payload.nMidTop));
+    ::alpaka::exec<Acc>(
+        details::get_queue(queue()), makeWorkDiv<Acc>(n_blocks, n_threads),
+        kernel, payload.config, payload.spacepoints, payload.strip_calibrations,
+        payload.grid, payload.grid_prefix_sum, payload.doublet_counter,
+        &(payload.nMidBot), &(payload.nMidTop));
   };
+  const bool strip_cut = payload.config.doubletStripCalibrationCut;
   if (payload.config.doubletDPhiCut) {
-    launch(kernels::count_doublets<true>{});
+    if (strip_cut) {
+      launch(kernels::count_doublets<true, true>{});
+    } else {
+      launch(kernels::count_doublets<true, false>{});
+    }
   } else {
-    launch(kernels::count_doublets<false>{});
+    if (strip_cut) {
+      launch(kernels::count_doublets<false, true>{});
+    } else {
+      launch(kernels::count_doublets<false, false>{});
+    }
   }
 }
 
@@ -277,17 +318,28 @@ void triplet_seeding_algorithm::find_doublets_kernel(
   const unsigned int n_threads = warp_size() * 2;
   const unsigned int n_blocks =
       (payload.n_doublets + n_threads - 1) / n_threads;
-  // The azimuthal separation cut is compiled into its own kernel instance
+  // The azimuthal separation and strip doublet cuts are compiled into their
+  // own kernel instances
   const auto launch = [&](auto kernel) {
     ::alpaka::exec<Acc>(
         details::get_queue(queue()), makeWorkDiv<Acc>(n_blocks, n_threads),
-        kernel, payload.config, payload.spacepoints, payload.grid,
-        payload.doublet_counter, payload.mb_doublets, payload.mt_doublets);
+        kernel, payload.config, payload.spacepoints, payload.strip_calibrations,
+        payload.grid, payload.doublet_counter, payload.mb_doublets,
+        payload.mt_doublets);
   };
+  const bool strip_cut = payload.config.doubletStripCalibrationCut;
   if (payload.config.doubletDPhiCut) {
-    launch(kernels::find_doublets<true>{});
+    if (strip_cut) {
+      launch(kernels::find_doublets<true, true>{});
+    } else {
+      launch(kernels::find_doublets<true, false>{});
+    }
   } else {
-    launch(kernels::find_doublets<false>{});
+    if (strip_cut) {
+      launch(kernels::find_doublets<false, true>{});
+    } else {
+      launch(kernels::find_doublets<false, false>{});
+    }
   }
 }
 
@@ -364,8 +416,23 @@ void triplet_seeding_algorithm::select_seeds_kernel(
       payload.triplets, payload.seeds);
 }
 
-void triplet_seeding_algorithm::synchronize() const {
-  queue().synchronize();
+void triplet_seeding_algorithm::mark_seed_weights_kernel(
+    const mark_seed_weights_kernel_payload& payload) const {
+  const unsigned int n_threads = warp_size() * 2;
+  const unsigned int n_blocks = (payload.n_seeds + n_threads - 1) / n_threads;
+  ::alpaka::exec<Acc>(
+      details::get_queue(queue()), makeWorkDiv<Acc>(n_blocks, n_threads),
+      kernels::mark_seed_weights{}, payload.seeds, payload.best_weights);
+}
+
+void triplet_seeding_algorithm::suppress_seeds_kernel(
+    const suppress_seeds_kernel_payload& payload) const {
+  const unsigned int n_threads = warp_size() * 2;
+  const unsigned int n_blocks = (payload.n_seeds + n_threads - 1) / n_threads;
+  ::alpaka::exec<Acc>(details::get_queue(queue()),
+                      makeWorkDiv<Acc>(n_blocks, n_threads),
+                      kernels::suppress_seeds{}, payload.seeds,
+                      payload.best_weights, payload.out);
 }
 
 }  // namespace traccc::alpaka
@@ -394,10 +461,12 @@ struct BlockSharedMemDynSizeBytes<traccc::alpaka::kernels::select_seeds, TAcc> {
   ALPAKA_FN_HOST_ACC static auto getBlockSharedMemDynSizeBytes(
       traccc::alpaka::kernels::select_seeds const& /* kernel */,
       TVec const& blockThreadExtent, TVec const& /* threadElemExtent */,
-      traccc::seedfinder_config config, TArgs const&... /* args */
+      traccc::seedfinder_config config, traccc::seedfilter_config filter_config,
+      TArgs const&... /* args */
       ) -> std::size_t {
-    return static_cast<std::size_t>(config.maxSeedsPerSpM *
-                                    blockThreadExtent.prod()) *
+    return static_cast<std::size_t>(
+               filter_config.seed_candidates_per_spM(config.maxSeedsPerSpM) *
+               blockThreadExtent.prod()) *
            sizeof(traccc::device::device_triplet);
   }
 };

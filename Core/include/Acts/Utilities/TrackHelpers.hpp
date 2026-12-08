@@ -20,13 +20,13 @@
 #include "Acts/EventData/TrackStateType.hpp"
 #include "Acts/EventData/TransformationHelpers.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
-#include "Acts/Propagator/StandardAborters.hpp"
 #include "Acts/Surfaces/BoundaryTolerance.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 #include "Acts/TrackFitting/GainMatrixSmoother.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 
+#include <cstddef>
 #include <optional>
 #include <utility>
 
@@ -360,8 +360,7 @@ Result<void> extrapolateTrackToReferenceSurface(
                << " with starting parameters " << parameters);
 
   auto propagateResult =
-      propagator.template propagate<propagator_options_t, ForcedSurfaceReached>(
-          parameters, referenceSurface, options);
+      propagator.propagate(parameters, referenceSurface, options);
 
   if (!propagateResult.ok()) {
     ACTS_DEBUG("failed to extrapolate track: " << propagateResult.error());
@@ -686,9 +685,7 @@ double calculatePredictedChi2(track_state_proxy_t trackState) {
   }
 
   return visit_measurement(
-      trackState.calibratedSize(),
-      [&]<std::size_t measdim>(
-          std::integral_constant<std::size_t, measdim>) -> double {
+      trackState.calibratedSize(), [&]<std::size_t measdim>() -> double {
         auto [residual, residualCovariance] =
             calculatePredictedResidual<measdim>(trackState);
 
@@ -711,9 +708,7 @@ double calculateFilteredChi2(track_state_proxy_t trackState) {
   }
 
   return visit_measurement(
-      trackState.calibratedSize(),
-      [&]<std::size_t measdim>(
-          std::integral_constant<std::size_t, measdim>) -> double {
+      trackState.calibratedSize(), [&]<std::size_t measdim>() -> double {
         auto [residual, residualCovariance] =
             calculateFilteredResidual<measdim>(trackState);
 
@@ -736,9 +731,7 @@ double calculateSmoothedChi2(track_state_proxy_t trackState) {
   }
 
   return visit_measurement(
-      trackState.calibratedSize(),
-      [&]<std::size_t measdim>(
-          std::integral_constant<std::size_t, measdim>) -> double {
+      trackState.calibratedSize(), [&]<std::size_t measdim>() -> double {
         auto [residual, residualCovariance] =
             calculateSmoothedResidual<measdim>(trackState);
 

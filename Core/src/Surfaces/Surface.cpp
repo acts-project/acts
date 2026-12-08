@@ -41,6 +41,11 @@ std::ostream& operator<<(std::ostream& os, Surface::SurfaceType type) {
   return os << Surface::s_surfaceTypeNames[static_cast<std::size_t>(type)];
 }
 
+bool Surface::contains(const GeometryContext& /*gctx*/,
+                       const Surface& /*other*/, double /*tolerance*/) const {
+  return false;
+}
+
 bool Surface::isOnSurface(const GeometryContext& gctx, const Vector3& position,
                           const Vector3& direction,
                           const BoundaryTolerance& boundaryTolerance,
@@ -229,6 +234,13 @@ double Surface::distanceToBoundary(const Vector2& lposition) const {
   return bounds().distance(lposition);
 }
 
+MultiIntersection3D Surface::intersect(
+    const GeometryContext& gctx, const Vector3& position,
+    const Vector3& direction, const Vector3& /*curvature*/,
+    const BoundaryTolerance& boundaryTolerance, double tolerance) const {
+  return intersect(gctx, position, direction, boundaryTolerance, tolerance);
+}
+
 bool Surface::insideBounds(const Vector2& lposition,
                            const BoundaryTolerance& boundaryTolerance) const {
   return bounds().inside(lposition, boundaryTolerance);
@@ -255,7 +267,7 @@ BoundToFreeMatrix Surface::boundToFreeJacobian(const GeometryContext& gctx,
   // the time component
   jacToGlobal(eFreeTime, eBoundTime) = 1;
   // the momentum components
-  jacToGlobal.block<3, 2>(eFreeDir0, eBoundPhi) =
+  jacToGlobal.block<3, 2>(eFreeDir0, eBoundDir0) =
       sphericalToFreeDirectionJacobian(direction);
   jacToGlobal(eFreeQOverP, eBoundQOverP) = 1;
   return jacToGlobal;
@@ -277,7 +289,7 @@ FreeToBoundMatrix Surface::freeToBoundJacobian(const GeometryContext& gctx,
   // Time component
   jacToLocal(eBoundTime, eFreeTime) = 1;
   // Directional and momentum elements for reference frame surface
-  jacToLocal.block<2, 3>(eBoundPhi, eFreeDir0) =
+  jacToLocal.block<2, 3>(eBoundDir0, eFreeDir0) =
       freeToSphericalDirectionJacobian(direction);
   jacToLocal(eBoundQOverP, eFreeQOverP) = 1;
   return jacToLocal;

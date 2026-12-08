@@ -16,9 +16,10 @@ EXCLUDE_PATHS = (
     "Detray/detectors",
     # CLI tools
     "Detray/tests/tools",
-    "Detray/python/Io/tests",
-    "Detray/python/Tests/tests",
-    "Detray/python/Plugins/tests",
+    "Detray/python/core/tests",
+    "Detray/python/io/tests",
+    "Detray/python/tests/tests",
+    "Detray/python/plugins/tests",
     # TODO: Remove the traccc part.
     "Traccc",
     "git",
@@ -28,6 +29,7 @@ EXCLUDE_PATHS = (
     "Tests/UnitTests/Plugins/DD4hep",
     "thirdparty",
     "white_papers/figures",
+    "figures/white_papers",
 )
 EXCLUDE_FILES = (
     ".gersemirc",
@@ -94,6 +96,8 @@ EXCLUDE_FILES = (
     "Detray/codegen/detray-sympy/uv.lock",
     # Generated PyPI readme, checked by Python/Examples/tests/test_pypi_readme.py
     "CI/pypi_readme.md",
+    # Remove once the first in-tree user includes this header.
+    "Core/include/Acts/Utilities/CompilerAttributes.hpp",
     # TODO: remove after file is gone
     "Core/include/Acts/Utilities/ProtoAxisHelpers.hpp",
 )

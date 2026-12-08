@@ -18,8 +18,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <numbers>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -47,6 +47,10 @@ struct SlidingWindow {
   /// Tau ratio cuts of the bin's layer pair, as inner and as outer pair
   float tauRatioCutInner{};
   float tauRatioCutOuter{};
+  /// Minimum seed level of the bin's layer pair.
+  std::uint8_t minSeedLevel{};
+  /// Index of the window's bin link, for the field and material of its edges.
+  std::uint32_t linkIndex{};
   /// Type of the bin's layer.
   GbtsLayerType type{};
   /// Technology of the bin's layer.
@@ -222,10 +226,41 @@ GbtsGraphBuilder::GbtsGraphBuilder(const Config& config,
     : m_cfg(config),
       m_geometry(std::move(geometry)),
       m_logger(std::move(logger)) {
-  m_binHasInnerLink.assign(m_geometry->numBins(), false);
+  // An edge whose inner node is in a bin is the root of its chain at the
+  // lowest level of the connections leaving the bin outwards.
+  std::vector<std::uint32_t> rootLevel(
+      m_geometry->numBins(), std::numeric_limits<std::uint8_t>::max());
   for (const GbtsBinGroup& bg : m_geometry->binGroups()) {
     for (const GbtsBinLink& link : bg.links) {
-      m_binHasInnerLink[link.bin] = true;
+      rootLevel[bg.bin] =
+          std::min<std::uint32_t>(rootLevel[bg.bin], link.minSeedLevel);
+    }
+  }
+
+  // Cap at one more than the root level of each outer bin, so dropping an
+  // edge never turns an outer edge into a new root. A chain can still grow
+  // inwards, so each connection step further in lowers the level by one.
+  m_binMinEdgeLevel = rootLevel;
+  for (const GbtsBinGroup& bg : m_geometry->binGroups()) {
+    for (const GbtsBinLink& link : bg.links) {
+      m_binMinEdgeLevel[bg.bin] =
+          std::min(m_binMinEdgeLevel[bg.bin], rootLevel[link.bin] + 1);
+    }
+  }
+  // the groups come outside-in, so going through them inside-out settles a
+  // bin graph without loops in one sweep
+  for (bool changed = true; changed;) {
+    changed = false;
+    for (const GbtsBinGroup& bg :
+         m_geometry->binGroups() | std::views::reverse) {
+      // one edge less one step outwards, minimum of 1 (a single edge)
+      const std::uint32_t outer = std::max(m_binMinEdgeLevel[bg.bin] - 1, 1u);
+      for (const GbtsBinLink& link : bg.links) {
+        if (outer < m_binMinEdgeLevel[link.bin]) {
+          m_binMinEdgeLevel[link.bin] = outer;
+          changed = true;
+        }
+      }
     }
   }
 }
@@ -234,7 +269,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
                                           GbtsNodeStorage& nodeStorage,
                                           const float bFieldInZ) const {
   GbtsGraph graph;
-  std::vector<detail::GbtsEdge>& edgeStorage = graph.edgeStorage;
+  std::vector<GbtsEdge>& edgeStorage = graph.edgeStorage;
 
   // the one z0 window of the seeding, held by the geometry
   const float minZ0 = m_geometry->z0Range().min;
@@ -282,9 +317,14 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
 
   KeptContainer kept;
 
-  // per window: the nodes of its bin that the z0 histogram or dropDeadEnds
+  // per window: the nodes of its bin that the z0 histogram or the chain pruning
   // keeps; reused across bin groups as the windows are
   std::vector<std::vector<std::pair<float, SpacePointIndex>>> connectedPhiNodes;
+
+  // per edge its level, the longest chain outwards, saturated; per node the
+  // highest level of its edges
+  std::vector<std::uint8_t> edgeLevel;
+  std::vector<std::uint8_t> nodeLevel(nodeStorage.numberOfNodes(), 0);
 
   const bool calibrate = m_cfg.calibrateStrips && nodeStorage.hasStrips();
 
@@ -326,11 +366,11 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
         m_cfg.matchBeforeCreate && barrelOrder1 >= 0 &&
         barrelOrder1 <= m_cfg.matchBeforeCreateMaxBarrelOrder;
 
-    // Nothing extends an edge of this bin inwards, so one that links to no
-    // outer edge, or whose outer node has no edges, stays a chain of its own,
-    // too short for a seed. Relies on the outer bins being built first, as the
-    // groups are ordered.
-    const bool dropDeadEnds = m_cfg.dropDeadEnds && !m_binHasInnerLink[bg.bin];
+    // An edge of this bin below this level is on no chain long enough for a
+    // seed. Its level is final once it is linked, as the outer bins are built
+    // first. Every edge has level 1, so 1 prunes nothing.
+    const std::uint32_t minLevel1 = m_binMinEdgeLevel[bg.bin];
+    const bool pruneGroup = minLevel1 > 1;
 
     // prepare a sliding window for each non-empty bin2 in the group
 
@@ -369,24 +409,22 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
       window.barrelOrder = B2.barrelOrder;
       window.tauRatioCutInner = link.tauRatioCutInner;
       window.tauRatioCutOuter = link.tauRatioCutOuter;
+      window.minSeedLevel = link.minSeedLevel;
+      window.linkIndex =
+          bg.firstLink + static_cast<std::uint32_t>(&link - bg.links.data());
       window.type = B2.type;
       window.technology = B2.technology;
       window.minRadius = B2.minRadius;
       window.maxRadius = B2.maxRadius;
-      // the bin keeps its radial extent but not its z extent
-      window.minZ = std::numeric_limits<float>::max();
-      window.maxZ = std::numeric_limits<float>::lowest();
-      for (SpacePointIndex n2Idx = B2.nodes.first; n2Idx < B2.nodes.second;
-           ++n2Idx) {
-        window.minZ = std::min(window.minZ, params[n2Idx].z);
-        window.maxZ = std::max(window.maxZ, params[n2Idx].z);
-      }
+      window.minZ = B2.minZ;
+      window.maxZ = B2.maxZ;
 
       // Isolated n2 nodes are skipped below for every n1 of this group, and
       // the branch is unpredictable. Filter them out of the window once
-      // instead, and with dropDeadEnds the n2 nodes without edges. Not for the
-      // group's own bin: its nodes gain connections as n1 is processed.
-      if ((useZ0Histogram || dropDeadEnds) && link.bin != bg.bin) {
+      // instead, and with the chain pruning the n2 nodes whose chains are too
+      // short. Not for the group's own bin: its nodes gain connections as n1
+      // is processed.
+      if ((useZ0Histogram || pruneGroup) && link.bin != bg.bin) {
         const std::size_t windowIdx = phiSlidingWindow.size() - 1;
         // growing the outer vector moves the inner ones, which keeps their
         // buffers, so earlier windows' pointers stay valid
@@ -398,7 +436,10 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
         connected.clear();
         for (const auto& phiNode : B2.phiNodes) {
           const detail::GbtsNodeEdgeInfo& n2Info = edgeInfo[phiNode.second];
-          if (useZ0Histogram ? n2Info.isConnected != 0 : n2Info.numEdges != 0) {
+          const bool keep =
+              (!useZ0Histogram || n2Info.isConnected != 0) &&
+              (!pruneGroup || nodeLevel[phiNode.second] + 1u >= minLevel1);
+          if (keep) {
             connected.push_back(phiNode);
           }
         }
@@ -416,6 +457,8 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
 
       // the counter for the incoming graph edges created for n1
       std::uint16_t numCreatedEdges = 0;
+
+      std::uint8_t maxLevel1 = 0;
 
       bool isConnected = false;
 
@@ -515,9 +558,9 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
       float x1 = 0.f;
       float y1 = 0.f;
       if (calibrate) {
-        const std::array<float, 4>& position = nodeView.positions[n1Idx];
-        x1 = position[0];
-        y1 = position[1];
+        const detail::GbtsNodePosition& position = nodeView.positions[n1Idx];
+        x1 = position.x;
+        y1 = position.y;
       }
 
       // the intermediate loop over sliding windows
@@ -613,9 +656,10 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
 
             // A circle's chord bisects the tangent directions, so turning the
             // chord by the pair's own azimuth difference gives each tangent.
-            const std::array<float, 4>& position = nodeView.positions[n2Idx];
-            const float dx = position[0] - x1;
-            const float dy = position[1] - y1;
+            const detail::GbtsNodePosition& position =
+                nodeView.positions[n2Idx];
+            const float dx = position.x - x1;
+            const float dy = position.y - y1;
             const float dzc = z2 - z1;
             const float turn = phi2 - phi1;
 
@@ -714,8 +758,9 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
                 static_cast<std::uint32_t>(edgeStorage.size());
 
             edgeStorage.emplace_back(n1Idx, n2Idx, slw.tauRatioCutOuter,
-                                     isPixelBarrel2, expEta, curv,
-                                     phi1 + dPhi1);
+                                     isPixelBarrel2, slw.minSeedLevel, expEta,
+                                     curv, phi1 + dPhi1);
+            edgeStorage.back().linkIndex = slw.linkIndex;
 
             ++numCreatedEdges;
 
@@ -723,12 +768,13 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
             const float phi2u = phi2 + dPhi2;
             const float curv2 = curv;
 
-            bool isLinked = false;
+            const std::size_t numLinks = links.size();
+            std::uint8_t level = 1;
 
             // looking for neighbours of the new edge
             for (std::uint32_t outerEdgeIdx = n2FirstEdge;
                  outerEdgeIdx < n2LastEdge; ++outerEdgeIdx) {
-              detail::GbtsEdge* pS = &edgeStorage[outerEdgeIdx];
+              GbtsEdge* pS = &edgeStorage[outerEdgeIdx];
 
               const float absTauRatio = std::abs(pS->p[0] * uat2 - 1.0f);
 
@@ -784,8 +830,14 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
 
               links.emplace_back(outerEdgeIdx, newEdgeIdx);
 
+              if (edgeLevel[outerEdgeIdx] >= level) {
+                const std::uint8_t outerLevel = edgeLevel[outerEdgeIdx];
+                level = outerLevel == std::numeric_limits<std::uint8_t>::max()
+                            ? outerLevel
+                            : static_cast<std::uint8_t>(outerLevel + 1);
+              }
+
               isConnected = true;  // there is at least one good match
-              isLinked = true;
 
               // edge confirmed - update z0 histogram. Only doubletFilterRZ
               // holds z0 to the histogram range, and it is optional.
@@ -797,9 +849,15 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
               }
             }
 
-            if (dropDeadEnds && !isLinked) {
+            if (pruneGroup && level < minLevel1) {
+              // A pruned edge's z0 stays in the histogram, so that the z0 cut
+              // further in is the same as without the pruning.
+              links.resize(numLinks);
               edgeStorage.pop_back();
               --numCreatedEdges;
+            } else {
+              edgeLevel.push_back(level);
+              maxLevel1 = std::max(maxLevel1, level);
             }
           }
         }  // loop over n2 (outer) nodes inside a sliding window on n2 bin
@@ -808,6 +866,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
       // updating the n1 node attributes
 
       edgeInfo[n1Idx].numEdges = numCreatedEdges;
+      nodeLevel[n1Idx] = maxLevel1;
       if (isConnected) {
         std::uint16_t z0BitMask = 0x0;
 

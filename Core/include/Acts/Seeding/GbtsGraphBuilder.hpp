@@ -9,11 +9,11 @@
 #pragma once
 
 #include "Acts/Definitions/Units.hpp"
+#include "Acts/Seeding/GbtsEdge.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
 #include "Acts/Seeding/GbtsRoiDescriptor.hpp"
-#include "Acts/Seeding/detail/GbtsGraphTypes.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
 #include <cstdint>
@@ -27,7 +27,7 @@ namespace Acts::Experimental {
 /// The doublet graph of the GBTS workflow, as built by `GbtsGraphBuilder`.
 struct GbtsGraph {
   /// The graph edges, i.e. the doublets.
-  std::vector<detail::GbtsEdge> edgeStorage;
+  std::vector<GbtsEdge> edgeStorage;
 
   /// The inner neighbours of edge `e` are `neighbours[neighbourOffsets[e]]` up
   /// to, not including, `neighbours[neighbourOffsets[e + 1]]`, in the order
@@ -66,7 +66,7 @@ class GbtsGraphBuilder {
     bool validateTriplets = true;
 
     /// Tau ratio scale of the `validateTriplets` high-pT check. The linking cut
-    /// comes from the layer pairs, see `GbtsLayerConnection`.
+    /// comes from the bin pairs, see `GbtsBinConnection`.
     float tauRatioCut = 0.007f;
 
     /// Tau ratio precut threshold.
@@ -89,13 +89,6 @@ class GbtsGraphBuilder {
 
     /// Maximum number of GBTS edges/doublets per space point.
     float maxEdgesPerSP = 30.0f;
-
-    /// Leave out edges whose chain cannot grow beyond the edge itself, too
-    /// short for a seed. An edge of an inner bin that no connection leads into
-    /// is never extended inwards, so it is kept only if it links to an outer
-    /// edge, and outer nodes without edges are not tried for it. The seeds are
-    /// unchanged unless the edge array reaches `maxEdgesPerSP`.
-    bool dropDeadEnds = true;
 
     /// Minimum delta radius between layers.
     float minDeltaRadius = 2.0f * Acts::UnitConstants::mm;
@@ -212,8 +205,9 @@ class GbtsGraphBuilder {
 
   std::shared_ptr<const GbtsGeometry> m_geometry;
 
-  /// Per eta bin, whether a connection leads into it from an inner bin.
-  std::vector<bool> m_binHasInnerLink;
+  /// Per eta bin, the lowest level an edge whose inner node is in it needs to
+  /// be on a chain long enough for a seed.
+  std::vector<std::uint32_t> m_binMinEdgeLevel;
 
   std::unique_ptr<const Acts::Logger> m_logger;
 

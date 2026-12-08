@@ -8,21 +8,23 @@
 
 #include "TruthVertexSeeder.hpp"
 
+#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
+
 namespace ActsExamples {
 
 TruthVertexSeeder::TruthVertexSeeder(const Config &cfg) : m_cfg(cfg) {}
 
-Acts::Result<VertexContainer> TruthVertexSeeder::find(
+Acts::Result<std::vector<Acts::VertexSeed>> TruthVertexSeeder::seed(
     const std::vector<Acts::InputTrack> & /*trackVector*/,
-    const Acts::VertexingOptions &vertexingOptions,
+    const Acts::VertexSeedingOptions &options,
     Acts::IVertexFinder::State &anyState) const {
   auto &state = anyState.template as<State>();
 
   if (state.nextVertexIndex >= state.truthVertices.size()) {
-    return VertexContainer();
+    return std::vector<Acts::VertexSeed>{};
   }
 
-  VertexContainer seeds;
+  std::vector<Acts::VertexSeed> seeds;
   for (std::size_t i = 0; i < m_cfg.simultaneousSeeds; ++i) {
     if (state.nextVertexIndex >= state.truthVertices.size()) {
       break;
@@ -31,23 +33,39 @@ Acts::Result<VertexContainer> TruthVertexSeeder::find(
     const auto &truthVertex = state.truthVertices[state.nextVertexIndex];
     ++state.nextVertexIndex;
 
-    Acts::Vertex converted;
-    converted.fullPosition().z() = truthVertex.position().z();
+    Acts::VertexSeed converted;
+    converted.position.z() = truthVertex.position().z();
     if (m_cfg.useXY) {
-      converted.fullPosition().x() = truthVertex.position().x();
-      converted.fullPosition().y() = truthVertex.position().y();
+      converted.position.x() = truthVertex.position().x();
+      converted.position.y() = truthVertex.position().y();
     }
     if (m_cfg.useTime) {
-      converted.setTime(truthVertex.time());
+      converted.position[Acts::eTime] = truthVertex.time();
     }
 
-    Acts::SquareMatrix4 seedCov = vertexingOptions.constraint.fullCovariance();
-    converted.setFullCovariance(seedCov);
+    if (options.reference != nullptr) {
+      converted.covariance = options.reference->fullCovariance();
+    }
 
     seeds.push_back(converted);
   }
 
   return seeds;
+}
+
+Acts::Result<VertexContainer> TruthVertexSeeder::find(
+    const std::vector<Acts::InputTrack> &tracks,
+    const Acts::VertexingOptions &options, IVertexFinder::State &state) const {
+  // The legacy truth seeder populated the position of a default vertex,
+  // leaving its separately stored seed position at the origin.
+  auto result = seed(tracks, Acts::detail::seedingOptions(options), state)
+                    .transform(Acts::detail::seedVertices);
+  if (result.ok()) {
+    for (auto &vertex : *result) {
+      vertex.fullSeedPosition().setZero();
+    }
+  }
+  return result;
 }
 
 Acts::IVertexFinder::State TruthVertexSeeder::makeState(
