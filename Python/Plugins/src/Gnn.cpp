@@ -107,7 +107,7 @@ PYBIND11_MODULE(ActsPluginsPythonBindingsGnn, gnn) {
   ACTS_PYTHON_DECLARE_GNN_STAGE(ModuleMapCudaFast, GraphConstructionBase, gnn,
                                 moduleMapPath, rScale, phiScale, zScale,
                                 etaScale, gpuDevice, gpuBlocks, epsilon,
-                                debugSynchronize, retainMemPool);
+                                syncForStepTimings, retainMemPool);
 
   ACTS_PYTHON_DECLARE_GNN_STAGE(EdgeLayerConnector, TrackBuildingBase, gnn,
                                 blockSize, maxHitsPerTrack, minHits,

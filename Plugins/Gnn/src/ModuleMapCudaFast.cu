@@ -326,7 +326,7 @@ PipelineTensors ModuleMapCudaFast::operator()(
   // Perform module map inference
   ////////////////////////////////////
 
-  if (m_cfg.debugSynchronize) {
+  if (m_cfg.syncForStepTimings) {
     ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
   }
   auto t1 = std::chrono::high_resolution_clock::now();
@@ -337,7 +337,7 @@ PipelineTensors ModuleMapCudaFast::operator()(
       m_impl->makeEdges(inputData, cudaHitIndice, cudaNodeFeaturePtr, nFeatures,
                         execContext, m_cfg, logger());
   ACTS_CUDA_CHECK(cudaGetLastError());
-  if (m_cfg.debugSynchronize) {
+  if (m_cfg.syncForStepTimings) {
     ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
   }
 
@@ -550,7 +550,7 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
       cuda_TThits.cuda_x(), cuda_TThits.cuda_y(), cuda_TThits.cuda_eta(),
       cuda_TThits.cuda_phi(), detail::g_pi, cfg.epsilon, nb_doublet_edges);
   ACTS_CUDA_CHECK(cudaGetLastError());
-  if (cfg.debugSynchronize) {
+  if (cfg.syncForStepTimings) {
     ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
   }
 

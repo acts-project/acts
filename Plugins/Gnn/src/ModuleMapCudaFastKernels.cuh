@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "ActsPlugins/Gnn/ModuleMapCudaFast.hpp"
 #include "ActsPlugins/Gnn/detail/ModuleMapUtils.cuh"
 
 #include <algorithm>
@@ -37,9 +38,14 @@ namespace ActsPlugins::detail {
 //    of a cut edge; only those rare cases are evaluated in double precision.
 
 // Maximum number of threads per block of the graph construction kernels
-// (their launch bound), i.e. the maximum of
-// ModuleMapCudaFast::Config::gpuBlocks
-constexpr int kMaxBlockSize = 512;
+// (their launch bound), see ModuleMapCudaFast::s_maxGpuBlocks
+constexpr int kMaxBlockSize = ModuleMapCudaFast::s_maxGpuBlocks;
+
+// Minimum number of resident blocks per multiprocessor requested from the
+// compiler for the graph construction kernels (the second launch bound). With
+// kMaxBlockSize threads per block this caps the register use per thread, so
+// that the occupancy does not drop when gpuBlocks is at its maximum.
+constexpr int kMinBlocksPerSM = 3;
 
 // Relative error margin for the float approximations (12 float ulps). The
 // error bounds it has to cover are given next to each use.
@@ -69,7 +75,7 @@ __device__ EdgeGeoReference<T> edgeGeoReference(
   double dr = R2 - R1;
   double dz = z2 - z1;
   double dphiLoc = phi[SP2] - phi[SP1];
-  T pipi = 2 * pi;
+  T pipi = static_cast<T>(2 * pi);
 
   if (dphiLoc > pi) {
     dphiLoc -= pipi;
@@ -107,19 +113,20 @@ __device__ EdgeGeoReference<T> edgeGeoReference(
 //  - slope: (dydx, dzdr, z0 error margin, unused); dydx and dzdr are the
 //           correctly rounded float values of the reference slopes.
 template <class T>
-__global__ __launch_bounds__(kMaxBlockSize, 3) void hitsGeometricCutsPacked(
+__global__
+__launch_bounds__(kMaxBlockSize, kMinBlocksPerSM) void hitsGeometricCutsPacked(
     float4 *geo, float4 *slope, const int *__restrict__ SPi,
     const int *__restrict__ SPo, const T *__restrict__ R,
     const T *__restrict__ z, const T *__restrict__ x, const T *__restrict__ y,
     const T *__restrict__ eta, const T *__restrict__ phi, T pi, T epsilon,
     int nbDoublets) {
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= nbDoublets) {
+  int globalThreadIdx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (globalThreadIdx >= nbDoublets) {
     return;
   }
 
-  const int SP1 = SPi[i];
-  const int SP2 = SPo[i];
+  const int SP1 = SPi[globalThreadIdx];
+  const int SP2 = SPo[globalThreadIdx];
   const T R1 = R[SP1];
   const T R2 = R[SP2];
   const T z1 = z[SP1];
@@ -148,39 +155,40 @@ __global__ __launch_bounds__(kMaxBlockSize, 3) void hitsGeometricCutsPacked(
     z0 = z1 - q;
     z0Err = kFilterErrScale * (fabs(z1) + fabs(q)) + T{1e-30};
   }
-  geo[i] = make_float4(z0, phiSlope, deta, dphi);
+  geo[globalThreadIdx] = make_float4(z0, phiSlope, deta, dphi);
 
   // dx, dy, dr and dz are float differences in the reference as well
   const T dx = x[SP2] - x[SP1];
   const T dy = y[SP2] - y[SP1];
   const T dydx = (fabs(dx) < epsilon) ? T{0} : dy / dx;
   const T dzdr = (fabs(dr) < epsilon) ? T{0} : dz / dr;
-  slope[i] = make_float4(dydx, dzdr, z0Err, 0.f);
+  slope[globalThreadIdx] = make_float4(dydx, dzdr, z0Err, 0.f);
 }
 
 static __global__ void countSourceHitsPerDoublet(int *nbSrcHitsPerDoublet,
                                                  const int *modules1,
                                                  const int *indices,
                                                  int nbDoublets) {
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= nbDoublets) {
+  int globalThreadIdx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (globalThreadIdx >= nbDoublets) {
     return;
   }
 
-  int module1 = modules1[i];
-  nbSrcHitsPerDoublet[i] = indices[module1 + 1] - indices[module1];
+  int module1 = modules1[globalThreadIdx];
+  nbSrcHitsPerDoublet[globalThreadIdx] =
+      indices[module1 + 1] - indices[module1];
 }
 
 static __global__ void compactActiveDoublets(int *activeDoublets,
                                              const int *activeFlags,
                                              const int *activeOffsets,
                                              int nbDoublets) {
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= nbDoublets || activeFlags[i] == 0) {
+  int globalThreadIdx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (globalThreadIdx >= nbDoublets || activeFlags[globalThreadIdx] == 0) {
     return;
   }
 
-  activeDoublets[activeOffsets[i]] = i;
+  activeDoublets[activeOffsets[globalThreadIdx]] = globalThreadIdx;
 }
 
 // Fill workToItem[offsets[i]..offsets[i+1]) with i. A group of
@@ -189,10 +197,10 @@ static __global__ void compactActiveDoublets(int *activeDoublets,
 template <int kThreadsPerItem>
 __global__ void buildWorkToItem(int *workToItem,
                                 const int *__restrict__ offsets, int nbItems) {
-  const std::size_t tid =
+  const std::size_t globalThreadIdx =
       static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-  const std::size_t item = tid / kThreadsPerItem;
-  const int lane = tid % kThreadsPerItem;
+  const std::size_t item = globalThreadIdx / kThreadsPerItem;
+  const int lane = globalThreadIdx % kThreadsPerItem;
   if (item >= static_cast<std::size_t>(nbItems)) {
     return;
   }
@@ -201,6 +209,11 @@ __global__ void buildWorkToItem(int *workToItem,
   for (int i = begin + lane; i < end; i += kThreadsPerItem) {
     workToItem[i] = static_cast<int>(item);
   }
+}
+
+template <class T>
+__device__ __forceinline__ bool inRange(T v, T lo, T hi) {
+  return (lo <= v) && (v <= hi);
 }
 
 // Doublet pair selection shared by countDoubletEdges and
@@ -214,7 +227,7 @@ __device__ __forceinline__ bool doubletPairPasses(
     const T *__restrict__ phi, int l, T z0Min, T z0Max, T detaMin, T detaMax,
     T phiSlopeMin, T phiSlopeMax, T dphiMin, T dphiMax, T pi, T epsilon) {
   const T deta = eta[l] - eta1;
-  if (!((detaMin <= deta) && (deta <= detaMax))) {
+  if (!inRange(deta, detaMin, detaMax)) {
     return false;
   }
 
@@ -224,7 +237,7 @@ __device__ __forceinline__ bool doubletPairPasses(
   } else if (dphi < -pi) {
     dphi += 2 * pi;
   }
-  if (!((dphiMin <= dphi) && (dphi <= dphiMax))) {
+  if (!inRange(dphi, dphiMin, dphiMax)) {
     return false;
   }
 
@@ -232,12 +245,12 @@ __device__ __forceinline__ bool doubletPairPasses(
   const T dr = R[l] - R1;
   if (!(fabs(dr) > epsilon)) {
     // Degenerate dr: z0 and phiSlope are defined as 0
-    return (z0Min <= T{0}) && (T{0} <= z0Max) && (phiSlopeMin <= T{0}) &&
-           (T{0} <= phiSlopeMax);
+    return inRange(T{0}, z0Min, z0Max) &&
+           inRange(T{0}, phiSlopeMin, phiSlopeMax);
   }
 
   const T phiSlope = dphi / dr;
-  if (!((phiSlopeMin <= phiSlope) && (phiSlope <= phiSlopeMax))) {
+  if (!inRange(phiSlope, phiSlopeMin, phiSlopeMax)) {
     return false;
   }
 
@@ -251,11 +264,11 @@ __device__ __forceinline__ bool doubletPairPasses(
       T{4} * std::numeric_limits<T>::epsilon() * (fabs(z1) + fabs(q)) +
       T{1e-30};
   if (fabs(z0Fast - z0Min) > margin && fabs(z0Fast - z0Max) > margin) {
-    return (z0Min <= z0Fast) && (z0Fast <= z0Max);
+    return inRange(z0Fast, z0Min, z0Max);
   }
 
   const T z0 = z1 - static_cast<double>(R1) * dz / static_cast<double>(dr);
-  return (z0Min <= z0) && (z0 <= z0Max);
+  return inRange(z0, z0Min, z0Max);
 }
 
 // The count pass records the accepted hit pairs as a bit mask per source hit,
@@ -264,7 +277,8 @@ __device__ __forceinline__ bool doubletPairPasses(
 constexpr int kMaxMaskedTargetHits = 64;
 
 template <class T>
-__global__ __launch_bounds__(kMaxBlockSize, 3) void countDoubletEdges(
+__global__
+__launch_bounds__(kMaxBlockSize, kMinBlocksPerSM) void countDoubletEdges(
     int *nbEdgesPerSrcHit, std::uint64_t *pairMasks,
     const int *__restrict__ srcWorkToDoublet,
     const int *__restrict__ doubletOffsets, const int *__restrict__ modules1,
@@ -276,16 +290,16 @@ __global__ __launch_bounds__(kMaxBlockSize, 3) void countDoubletEdges(
     const T *__restrict__ detaMax, const T *__restrict__ phiSlopeMax,
     const T *__restrict__ dphiMax, const int *__restrict__ indices, T pi,
     T epsilon, int sumNbSrcHitsPerDoublet) {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= sumNbSrcHitsPerDoublet) {
+  const int globalThreadIdx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (globalThreadIdx >= sumNbSrcHitsPerDoublet) {
     return;
   }
 
-  const int doubletIdx = srcWorkToDoublet[i];
+  const int doubletIdx = srcWorkToDoublet[globalThreadIdx];
   const int module1 = modules1[doubletIdx];
   const int module2 = modules2[doubletIdx];
   const int srcBegin = doubletOffsets[doubletIdx];
-  const int k = indices[module1] + (i - srcBegin);
+  const int k = indices[module1] + (globalThreadIdx - srcBegin);
   const T phi_SP1 = phi[k];
   const T eta_SP1 = eta[k];
   const T R_SP1 = R[k];
@@ -316,22 +330,24 @@ __global__ __launch_bounds__(kMaxBlockSize, 3) void countDoubletEdges(
     }
   }
 
-  nbEdgesPerSrcHit[i] = edges;
-  pairMasks[i] = mask;
+  nbEdgesPerSrcHit[globalThreadIdx] = edges;
+  pairMasks[globalThreadIdx] = mask;
 }
 
 static __global__ void markActiveSrcWork(int *flags,
                                          const int *__restrict__ edgeSum,
                                          int sumNbSrcHitsPerDoublet) {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= sumNbSrcHitsPerDoublet) {
+  const int globalThreadIdx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (globalThreadIdx >= sumNbSrcHitsPerDoublet) {
     return;
   }
-  flags[i] = (edgeSum[i + 1] > edgeSum[i]) ? 1 : 0;
+  flags[globalThreadIdx] =
+      (edgeSum[globalThreadIdx + 1] > edgeSum[globalThreadIdx]) ? 1 : 0;
 }
 
 template <class T>
-__global__ __launch_bounds__(kMaxBlockSize, 3) void buildDoubletEdgesActive(
+__global__
+__launch_bounds__(kMaxBlockSize, kMinBlocksPerSM) void buildDoubletEdgesActive(
     int *reduced_M1_hits, int *reduced_M2_hits, int nbActiveSrc,
     const std::uint64_t *__restrict__ pairMasks,
     const int *__restrict__ activeSrcWork,
@@ -345,12 +361,12 @@ __global__ __launch_bounds__(kMaxBlockSize, 3) void buildDoubletEdgesActive(
     const T *__restrict__ dphiMin, const T *__restrict__ z0Max,
     const T *__restrict__ detaMax, const T *__restrict__ phiSlopeMax,
     const T *__restrict__ dphiMax, T pi, T epsilon) {
-  const int a = blockIdx.x * blockDim.x + threadIdx.x;
-  if (a >= nbActiveSrc) {
+  const int globalThreadIdx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (globalThreadIdx >= nbActiveSrc) {
     return;
   }
 
-  const int srcWorkI = activeSrcWork[a];
+  const int srcWorkI = activeSrcWork[globalThreadIdx];
   const int doubletIdx = srcWorkToDoublet[srcWorkI];
   const int module1 = modules1[doubletIdx];
   const int module2 = modules2[doubletIdx];
@@ -401,11 +417,11 @@ __global__ __launch_bounds__(kMaxBlockSize, 3) void buildDoubletEdgesActive(
 static __global__ void doubletEdgeSum(int *edgeSum, const int *doubletOffsets,
                                       const int *nbEdgesPerSrcHit,
                                       int nbDoublets) {
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= nbDoublets + 1) {
+  int globalThreadIdx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (globalThreadIdx >= nbDoublets + 1) {
     return;
   }
-  edgeSum[i] = nbEdgesPerSrcHit[doubletOffsets[i]];
+  edgeSum[globalThreadIdx] = nbEdgesPerSrcHit[doubletOffsets[globalThreadIdx]];
 }
 
 static __global__ void countTripletHits(int *srcHitsPerTriplet,
@@ -413,17 +429,17 @@ static __global__ void countTripletHits(int *srcHitsPerTriplet,
                                         const int *modules23Map,
                                         const int *edgeIndices,
                                         int nbTriplets) {
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= nbTriplets) {
+  int globalThreadIdx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (globalThreadIdx >= nbTriplets) {
     return;
   }
 
   // One work item per M1->M2 edge, if the M2->M3 doublet has edges at all
-  const int module12 = modules12Map[i];
-  const int module23 = modules23Map[i];
+  const int module12 = modules12Map[globalThreadIdx];
+  const int module23 = modules23Map[globalThreadIdx];
   const int nb_edges_M12 = edgeIndices[module12 + 1] - edgeIndices[module12];
   const int nb_edges_M23 = edgeIndices[module23 + 1] - edgeIndices[module23];
-  srcHitsPerTriplet[i] = (nb_edges_M23 == 0) ? 0 : nb_edges_M12;
+  srcHitsPerTriplet[globalThreadIdx] = (nb_edges_M23 == 0) ? 0 : nb_edges_M12;
 }
 
 // Decide lo <= v <= hi for a float approximation v whose reference value is
@@ -436,11 +452,6 @@ __device__ __forceinline__ int inRangeFiltered(T v, T err, T lo, T hi) {
     return (lo <= v) && (v <= hi);
   }
   return -1;
-}
-
-template <class T>
-__device__ __forceinline__ bool inRange(T v, T lo, T hi) {
-  return (lo <= v) && (v <= hi);
 }
 
 // A pair of doublet edges (k: M1->M2, l: M2->M3) of a module triplet whose
@@ -663,34 +674,39 @@ __global__ void tripletPairCutsFallback(
     const T *__restrict__ R, const T *__restrict__ z, const T *__restrict__ x,
     const T *__restrict__ y, const T *__restrict__ phi, T pi, T epsilon) {
   const int n = min(*fallbackCount, fallbackCapacity);
-  for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < n;
-       i += gridDim.x * blockDim.x) {
-    const TripletFallbackPair p = fallbackPairs[i];
-    const int t = p.tripletIndex;
-    const float4 gk = geo[p.k];
-    const float4 gl = geo[p.l];
+  for (int pairIdx = blockIdx.x * blockDim.x + threadIdx.x; pairIdx < n;
+       pairIdx += gridDim.x * blockDim.x) {
+    const TripletFallbackPair pair = fallbackPairs[pairIdx];
+    const int tripletIdx = pair.tripletIndex;
+    const float4 gk = geo[pair.k];
+    const float4 gl = geo[pair.l];
     const EdgeGeoReference<T> refK = edgeGeoReference<T>(
-        M1_SP[p.k], M2_SP[p.k], R, z, x, y, phi, pi, epsilon);
+        M1_SP[pair.k], M2_SP[pair.k], R, z, x, y, phi, pi, epsilon);
     const EdgeGeoReference<T> refL = edgeGeoReference<T>(
-        M1_SP[p.l], M2_SP[p.l], R, z, x, y, phi, pi, epsilon);
+        M1_SP[pair.l], M2_SP[pair.l], R, z, x, y, phi, pi, epsilon);
 
-    const bool pass = inRange<T>(gk.z, MD12_deta_min[t], MD12_deta_max[t]) &&
-                      inRange<T>(gk.w, MD12_dphi_min[t], MD12_dphi_max[t]) &&
-                      inRange<T>(refK.z0, MD12_z0_min[t], MD12_z0_max[t]) &&
-                      inRange<T>(refK.phiSlope, MD12_phi_slope_min[t],
-                                 MD12_phi_slope_max[t]) &&
-                      inRange<T>(gl.z, MD23_deta_min[t], MD23_deta_max[t]) &&
-                      inRange<T>(gl.w, MD23_dphi_min[t], MD23_dphi_max[t]) &&
-                      inRange<T>(refL.z0, MD23_z0_min[t], MD23_z0_max[t]) &&
-                      inRange<T>(refL.phiSlope, MD23_phi_slope_min[t],
-                                 MD23_phi_slope_max[t]) &&
-                      inRange<T>(static_cast<T>(refK.dydx - refL.dydx),
-                                 diffDydxMin[t], diffDydxMax[t]) &&
-                      inRange<T>(static_cast<T>(refK.dzdr - refL.dzdr),
-                                 diffDzdrMin[t], diffDzdrMax[t]);
+    const bool pass =
+        inRange<T>(gk.z, MD12_deta_min[tripletIdx],
+                   MD12_deta_max[tripletIdx]) &&
+        inRange<T>(gk.w, MD12_dphi_min[tripletIdx],
+                   MD12_dphi_max[tripletIdx]) &&
+        inRange<T>(refK.z0, MD12_z0_min[tripletIdx], MD12_z0_max[tripletIdx]) &&
+        inRange<T>(refK.phiSlope, MD12_phi_slope_min[tripletIdx],
+                   MD12_phi_slope_max[tripletIdx]) &&
+        inRange<T>(gl.z, MD23_deta_min[tripletIdx],
+                   MD23_deta_max[tripletIdx]) &&
+        inRange<T>(gl.w, MD23_dphi_min[tripletIdx],
+                   MD23_dphi_max[tripletIdx]) &&
+        inRange<T>(refL.z0, MD23_z0_min[tripletIdx], MD23_z0_max[tripletIdx]) &&
+        inRange<T>(refL.phiSlope, MD23_phi_slope_min[tripletIdx],
+                   MD23_phi_slope_max[tripletIdx]) &&
+        inRange<T>(static_cast<T>(refK.dydx - refL.dydx),
+                   diffDydxMin[tripletIdx], diffDydxMax[tripletIdx]) &&
+        inRange<T>(static_cast<T>(refK.dzdr - refL.dzdr),
+                   diffDzdrMin[tripletIdx], diffDzdrMax[tripletIdx]);
     if (pass) {
-      edgeTag[p.k] = true;
-      edgeTag[p.l] = true;
+      edgeTag[pair.k] = true;
+      edgeTag[pair.l] = true;
     }
   }
 }
@@ -740,15 +756,15 @@ __global__ void compactEdgesAndMakeFeatures(
     const int *__restrict__ tgtCandidates, std::size_t nEdges,
     std::size_t nNodeFeatures, const T *__restrict__ nodeFeatures,
     std::int64_t *edgeIndex, T *edgeFeatures) {
-  std::size_t i = blockIdx.x * blockDim.x + threadIdx.x;
+  std::size_t globalThreadIdx = blockIdx.x * blockDim.x + threadIdx.x;
 
-  if (i >= nCandidates || !mask[i]) {
+  if (globalThreadIdx >= nCandidates || !mask[globalThreadIdx]) {
     return;
   }
 
-  const std::size_t out = maskSum[i];
-  const int src = srcCandidates[i];
-  const int tgt = tgtCandidates[i];
+  const std::size_t out = maskSum[globalThreadIdx];
+  const int src = srcCandidates[globalThreadIdx];
+  const int tgt = tgtCandidates[globalThreadIdx];
 
   edgeIndex[out] = src;
   edgeIndex[nEdges + out] = tgt;
@@ -763,28 +779,28 @@ __global__ void preprocessHitFeatures(std::size_t nbHits,
                                       T *cuda_phi, T *cuda_z, T *cuda_eta,
                                       T *cuda_x, T *cuda_y, T rScale,
                                       T phiScale, T zScale) {
-  std::size_t i = blockIdx.x * blockDim.x + threadIdx.x;
+  std::size_t globalThreadIdx = blockIdx.x * blockDim.x + threadIdx.x;
 
-  if (i >= nbHits) {
+  if (globalThreadIdx >= nbHits) {
     return;
   }
 
   enum NodeFeatures { r = 0, phi, z, eta };
-  const T *hitFeatures = nodeFeatures + i * nNodeFeatures;
+  const T *hitFeatures = nodeFeatures + globalThreadIdx * nNodeFeatures;
 
   const T scaledR = hitFeatures[r] * rScale;
   const T scaledPhi = hitFeatures[phi] * phiScale;
   const T scaledZ = hitFeatures[z] * zScale;
 
-  cuda_R[i] = scaledR;
-  cuda_phi[i] = scaledPhi;
-  cuda_z[i] = scaledZ;
-  cuda_eta[i] = hitFeatures[eta];
+  cuda_R[globalThreadIdx] = scaledR;
+  cuda_phi[globalThreadIdx] = scaledPhi;
+  cuda_z[globalThreadIdx] = scaledZ;
+  cuda_eta[globalThreadIdx] = hitFeatures[eta];
 
   const double rd = scaledR;
   const double phid = scaledPhi;
-  cuda_x[i] = static_cast<T>(rd * std::cos(phid));
-  cuda_y[i] = static_cast<T>(rd * std::sin(phid));
+  cuda_x[globalThreadIdx] = static_cast<T>(rd * std::cos(phid));
+  cuda_y[globalThreadIdx] = static_cast<T>(rd * std::sin(phid));
 }
 
 }  // namespace ActsPlugins::detail

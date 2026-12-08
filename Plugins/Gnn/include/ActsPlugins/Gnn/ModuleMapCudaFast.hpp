@@ -28,6 +28,10 @@ namespace ActsPlugins {
 /// not certain), and the stream synchronizes only a few times per event.
 class ModuleMapCudaFast : public GraphConstructionBase {
  public:
+  /// Maximum number of threads per block of the graph construction kernels,
+  /// i.e. their launch bound and the maximum of Config::gpuBlocks
+  static constexpr int s_maxGpuBlocks = 512;
+
   /// Configuration for ModuleMapCudaFast
   struct Config {
     /// Path to module map file
@@ -44,15 +48,16 @@ class ModuleMapCudaFast : public GraphConstructionBase {
     /// CUDA device ID
     int gpuDevice = 0;
     /// Number of threads per block for the graph construction kernels (at most
-    /// 512, the launch bound of the kernels; the constructor throws otherwise)
+    /// @ref s_maxGpuBlocks; the constructor throws otherwise)
     int gpuBlocks = 512;
 
     /// Small numerical constant for stability
     float epsilon = 1e-8f;
 
     /// Synchronize the CUDA stream between the graph construction steps, so
-    /// that the per-step timings in the debug output are meaningful
-    bool debugSynchronize = false;
+    /// that the per-step timings in the debug output are meaningful. Costs
+    /// performance, so only enable it for profiling.
+    bool syncForStepTimings = false;
 
     /// Keep freed memory in the device's default CUDA memory pool instead of
     /// releasing it to the system at every synchronization. This affects all
