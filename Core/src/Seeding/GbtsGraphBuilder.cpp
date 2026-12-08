@@ -49,6 +49,8 @@ struct SlidingWindow {
   float tauRatioCutOuter{};
   /// Minimum seed level of the bin's layer pair.
   std::uint8_t minSeedLevel{};
+  /// Index of the window's bin link, for the field and material of its edges.
+  std::uint32_t linkIndex{};
   /// Type of the bin's layer.
   GbtsLayerType type{};
   /// Technology of the bin's layer.
@@ -408,6 +410,8 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
       window.tauRatioCutInner = link.tauRatioCutInner;
       window.tauRatioCutOuter = link.tauRatioCutOuter;
       window.minSeedLevel = link.minSeedLevel;
+      window.linkIndex =
+          bg.firstLink + static_cast<std::uint32_t>(&link - bg.links.data());
       window.type = B2.type;
       window.technology = B2.technology;
       window.minRadius = B2.minRadius;
@@ -756,6 +760,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(const GbtsRoiDescriptor& roi,
             edgeStorage.emplace_back(n1Idx, n2Idx, slw.tauRatioCutOuter,
                                      isPixelBarrel2, slw.minSeedLevel, expEta,
                                      curv, phi1 + dPhi1);
+            edgeStorage.back().linkIndex = slw.linkIndex;
 
             ++numCreatedEdges;
 

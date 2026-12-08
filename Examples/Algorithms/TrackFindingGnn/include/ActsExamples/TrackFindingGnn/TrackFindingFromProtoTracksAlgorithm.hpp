@@ -12,7 +12,6 @@
 #include "Acts/EventData/VectorMultiTrajectory.hpp"
 #include "Acts/MagneticField/MagneticFieldProvider.hpp"
 #include "Acts/Surfaces/PerigeeSurface.hpp"
-#include "Acts/TrackFinding/MeasurementSelector.hpp"
 #include "Acts/TrackFitting/GainMatrixSmoother.hpp"
 #include "Acts/TrackFitting/GainMatrixUpdater.hpp"
 #include "Acts/Utilities/Zip.hpp"
@@ -49,8 +48,8 @@ class TrackFindingFromProtoTracksAlgorithm final : public IAlgorithm {
     /// Output tracks collection.
     std::string outputTracks;
 
-    /// CKF measurement selector config
-    Acts::MeasurementSelector::Config measurementSelectorCfg;
+    /// Track state creator config, i.e. the measurement selection
+    Acts::CkfTrackStateCreatorConfig trackStateCreatorCfg;
 
     /// CKF function
     std::shared_ptr<TrackFindingAlgorithm::TrackFinderFunction> findTracks;

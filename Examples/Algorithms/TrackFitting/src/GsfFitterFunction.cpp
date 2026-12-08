@@ -173,6 +173,10 @@ struct GsfFitterFunctionImpl final : public TrackFitterFunction {
       tracks.template addColumn<double>(std::string(kFwdSumMaterialXOverX0));
     }
 
+    if (!options.directNavigation) {
+      return fitter.fit(sourceLinks.begin(), sourceLinks.end(),
+                        initialParameters, gsfOptions, tracks);
+    }
     return directFitter.fit(sourceLinks.begin(), sourceLinks.end(),
                             initialParameters, gsfOptions, surfaceSequence,
                             tracks);

@@ -36,6 +36,10 @@ class RefittingAlgorithm final : public IAlgorithm {
     std::array<double, 6> initialVarInflation = {1., 1., 1., 1., 1., 1.};
     /// Add a beam spot measurement
     std::optional<Acts::SquareMatrix2> beamSpotConstraint;
+    /// Navigate directly along the surfaces of the track states. Turn off for
+    /// tracks without material states, e.g. from an external track finding,
+    /// to find the material with the standard navigation.
+    bool directNavigation = true;
   };
 
   /// Constructor of the fitting algorithm
