@@ -395,7 +395,7 @@ if args.reco:
                 gbtsConfigArg=GbtsConfigArg(
                     graphConfig=acts.examples.GbtsGraphBuilderConfig(
                         minPt=0.9 * u.GeV,
-                        z0HistogramMaxBarrelOrder=-1,
+                        z0HistogramMaxDepth=None,
                     ),
                     useAdaptiveCuts=False,
                 ),

@@ -36,6 +36,17 @@ namespace ActsExamples {
 
 class GraphBasedSeedingAlgorithm final : public IAlgorithm {
  public:
+  /// Tau ratio tolerances assigned to the layer pairs.
+  struct TauRatioCuts {
+    /// Tolerance of a triplet nothing widens.
+    float tauRatioCut = 0.007f;
+    /// Widening for a pair that skips a layer with a barrel depth, or that
+    /// leaves those layers.
+    float tauRatioCorr = 0.006f;
+    /// Widening, on top, for a strip layer in the triplet.
+    float tauRatioCorrStrip = 0.03f;
+  };
+
   struct Config {
     /// this is used to initialise the handle that points to the container of
     /// space points
@@ -93,7 +104,7 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
     /// Widen the tau ratio cut of layer pairs by `tauRatioCuts`
     bool useAdaptiveCuts = true;
     /// Tau ratio cuts assigned to the layer pairs
-    Acts::Experimental::GbtsAdaptiveTauRatioCuts tauRatioCuts;
+    TauRatioCuts tauRatioCuts;
 
     /// The luminous region along the beam line: the z0 window of the whole
     /// seeding, which the geometry holds for the eta bin table, the doublet

@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <utility>
@@ -43,8 +44,6 @@ struct SlidingWindow {
   std::uint32_t firstIt{};
   /// window half-width;
   float deltaPhi{};
-  /// Inside-out pixel barrel ordinal of the bin's layer, -1 for the rest.
-  std::int32_t barrelOrder{-1};
   /// Tau ratio cuts of the bin's layer pair, as inner and as outer pair
   float tauRatioCutInner{};
   float tauRatioCutOuter{};
@@ -282,6 +281,26 @@ GbtsGraphBuilder::GbtsGraphBuilder(const Config& config,
       }
     }
   }
+
+  // the innermost-layer cuts reach only the layers with a barrel depth
+  bool hasBarrelDepth = false;
+  for (std::size_t i = 0; i < m_geometry->numLayers(); ++i) {
+    hasBarrelDepth =
+        hasBarrelDepth ||
+        m_geometry->layerDescription(static_cast<GbtsLayerIndex>(i))
+            .barrelDepth.has_value();
+  }
+  if (!hasBarrelDepth && m_cfg.z0HistogramMaxDepth.has_value()) {
+    ACTS_LOG_WITH_LOGGER(
+        *m_logger, Logging::WARNING,
+        "z0 histogram cut not used: no layer has a barrelDepth");
+  }
+  if (!hasBarrelDepth && m_cfg.matchBeforeCreate &&
+      m_cfg.matchBeforeCreateMaxDepth.has_value()) {
+    ACTS_LOG_WITH_LOGGER(
+        *m_logger, Logging::WARNING,
+        "matchBeforeCreate not used: no layer has a barrelDepth");
+  }
 }
 
 GbtsGraph GbtsGraphBuilder::buildTheGraph(
@@ -414,16 +433,19 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
     const float rb1 = B1.minRadius;
 
-    const std::int32_t barrelOrder1 = B1.barrelOrder;
+    const std::optional<std::uint32_t> barrelDepth1 = B1.barrelDepth;
 
     const bool isPixel1 = B1.technology == GbtsLayerTechnology::Pixel;
-    const bool isPixelBarrel1 = barrelOrder1 >= 0;
+    const bool isPixelBarrel1 = isPixel1 && B1.type == GbtsLayerType::Barrel;
 
-    const bool useZ0Histogram =
-        barrelOrder1 >= 0 && barrelOrder1 <= m_cfg.z0HistogramMaxBarrelOrder;
+    // a layer without a depth, or a cut without a limit, is out of the cut
+    const auto withinDepth = [&](const std::optional<std::uint32_t>& maxDepth) {
+      return barrelDepth1.has_value() && maxDepth.has_value() &&
+             *barrelDepth1 <= *maxDepth;
+    };
+    const bool useZ0Histogram = withinDepth(m_cfg.z0HistogramMaxDepth);
     const bool useMatchBeforeCreate =
-        m_cfg.matchBeforeCreate && barrelOrder1 >= 0 &&
-        barrelOrder1 <= m_cfg.matchBeforeCreateMaxBarrelOrder;
+        m_cfg.matchBeforeCreate && withinDepth(m_cfg.matchBeforeCreateMaxDepth);
 
     // An edge of this bin below this level is on no chain long enough for a
     // seed. Its level is final once it is linked, as the outer bins are built
@@ -468,7 +490,6 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
       window.phiNodes = B2.phiNodes.data();
       window.numPhiNodes = static_cast<std::uint32_t>(B2.phiNodes.size());
       window.deltaPhi = deltaPhi;
-      window.barrelOrder = B2.barrelOrder;
       window.tauRatioCutInner = link.tauRatioCutInner;
       window.tauRatioCutOuter = link.tauRatioCutOuter;
       window.minSeedLevel = link.minSeedLevel;
@@ -695,10 +716,9 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
       // the intermediate loop over sliding windows
       for (auto& slw : phiSlidingWindow) {
-        const std::int32_t barrelOrder2 = slw.barrelOrder;
-
         const bool isPixel2 = slw.technology == GbtsLayerTechnology::Pixel;
-        const bool isPixelBarrel2 = barrelOrder2 >= 0;
+        const bool isPixelBarrel2 =
+            isPixel2 && slw.type == GbtsLayerType::Barrel;
 
         const bool stripPair = calibrate && (!isPixel1 || !isPixel2);
 
