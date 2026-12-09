@@ -23,9 +23,8 @@ namespace Acts {
 
 namespace {
 
-/// The seeds of one middle space point. The candidates are what the doublet
-/// finders take: they make the radial cut, so the candidates may be more than
-/// the middle space point's own radial range holds.
+/// The seeds of one middle space point. The doublet finders make the radial
+/// cut, so the candidates may extend beyond the middle space point's range.
 template <typename CandidateSps>
 void createSeedsFromGroupsImpl(
     const Logger& logger, TripletSeeder::Cache& cache,
@@ -178,11 +177,9 @@ void TripletSeeder::createSeedsFromGroups(
     }
   }
 
-  // Cut each group to the union of the radial ranges of the middle space
-  // points from rFirst to rLast: its start moves forward to the first
-  // candidate in range, its end is the first one out of range after that.
-  // The predicates spell the radius cut as `DoubletSeedFinder` does, so that
-  // no candidate it would accept is cut here.
+  // Cuts each group to the radial ranges of the middle space points from
+  // rFirst to rLast. The predicates spell the doublet finders' radius cut, so
+  // no candidate they would accept is dropped.
   const auto cutGroups = [](auto& spGroups, auto& candidateSpGroups,
                             auto reachesRange, auto withinRange) {
     for (std::size_t g = 0; g < spGroups.size(); ++g) {

@@ -432,9 +432,9 @@ class DoubletSeedFinder {
       SpacePointContainer::ConstRange candidateSps,
       DoubletsForMiddleSp& compatibleDoublets) const = 0;
 
-  /// Creates the compatible doublets of several ranges of candidates in one
-  /// call, in the order of the ranges: the same doublets as one call per
-  /// range, which is what the default implementation does.
+  /// Creates compatible doublets for several ranges of candidates of one
+  /// container, the same as one call per range, which is what the default
+  /// implementation does.
   ///
   /// @param middleSp Space point candidate to be used as middle SP in a seed
   /// @param middleSpInfo Information about the middle space point

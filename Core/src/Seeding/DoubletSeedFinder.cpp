@@ -157,9 +157,7 @@ class Impl final : public DoubletSeedFinder {
       return isBottomCandidate ? middle - other : other - middle;
     };
 
-    // the candidates go through in blocks: the z-r cuts for every candidate
-    // of a block first; those that passed are collected over the blocks and
-    // the groups, then the u-v frame cuts for them together, then the rest
+    // candidates are cut in blocks, see the loop below
     constexpr std::size_t blockSize = 256;
     // measured difference with initialization
     // please don't remove this without profiling
@@ -211,13 +209,10 @@ class Impl final : public DoubletSeedFinder {
       return farFromIP & tooCurved;
     };
 
-    // Two loops over one cursor (group, blockBegin) into the groups. Each
-    // round of the outer loop collects the candidates that pass the z-r and
-    // time cuts, a block at a time in the inner loop, then makes the other
-    // cuts for all of them. The cursor carries over to the next round, hence
-    // the same condition on both loops. A block never spans two groups.
-    // Plain for loops over groups and blocks, with the other cuts in a
-    // lambda, measured 3% slower, inlined or not.
+    // Each round of the outer loop collects the candidates passing the z-r
+    // and time cuts, a block at a time in the inner loop, then makes the other
+    // cuts on them. Both loops share the cursor (group, blockBegin), which
+    // carries over to the next round. A block never spans two groups.
     std::size_t group = 0;
     std::size_t blockBegin = 0;
     while (group < candidateSpGroups.size()) {
@@ -243,7 +238,7 @@ class Impl final : public DoubletSeedFinder {
           const float deltaR = outerMinusInner(rM, zrO[1]);
           const float deltaZ = outerMinusInner(zM, zrO[0]);
 
-          // also for candidates sorted by radius: the caller may pass the
+          // also when sorted by radius: the candidates may cover the radial
           // range of several middle space points
           bool outside =
               outsideRangeCheck(deltaR, m_cfg.deltaRMin, m_cfg.deltaRMax);
