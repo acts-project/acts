@@ -69,9 +69,7 @@ struct CUDA_hit_data {
 };
 
 struct CastBoolToInt {
-  int __host__ __device__ operator()(bool b) const {
-    return static_cast<int>(b);
-  }
+  int __device__ operator()(bool b) const { return static_cast<int>(b); }
 };
 
 /// Uninitialised device buffer with n elements. The memory resource of the
@@ -434,8 +432,8 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
           cudaModuleMapDoublet->cuda_z0_max(),
           cudaModuleMapDoublet->cuda_deta_max(),
           cudaModuleMapDoublet->cuda_phi_slope_max(),
-          cudaModuleMapDoublet->cuda_dphi_max(), cuda_hit_indice, detail::g_pi,
-          cfg.epsilon, sum_nb_src_hits_per_doublet);
+          cudaModuleMapDoublet->cuda_dphi_max(), cuda_hit_indice, cfg.epsilon,
+          sum_nb_src_hits_per_doublet);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   exclusiveSum(cuda_edge_sum_per_src_hit.ptr(), cuda_edge_sum_per_src_hit.ptr(),
@@ -530,7 +528,7 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
           cudaModuleMapDoublet->cuda_z0_max(),
           cudaModuleMapDoublet->cuda_deta_max(),
           cudaModuleMapDoublet->cuda_phi_slope_max(),
-          cudaModuleMapDoublet->cuda_dphi_max(), detail::g_pi, cfg.epsilon);
+          cudaModuleMapDoublet->cuda_dphi_max(), cfg.epsilon);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   ACTS_VERBOSE("First 10 doublet edges:\n"
@@ -548,7 +546,7 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
       cuda_geo.ptr(), cuda_edge_slope.ptr(), cuda_reduced_M1_hits.ptr(),
       cuda_reduced_M2_hits.ptr(), cuda_TThits.cuda_R(), cuda_TThits.cuda_z(),
       cuda_TThits.cuda_x(), cuda_TThits.cuda_y(), cuda_TThits.cuda_eta(),
-      cuda_TThits.cuda_phi(), detail::g_pi, cfg.epsilon, nb_doublet_edges);
+      cuda_TThits.cuda_phi(), cfg.epsilon, nb_doublet_edges);
   ACTS_CUDA_CHECK(cudaGetLastError());
   if (cfg.syncForStepTimings) {
     ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -613,9 +611,8 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
             cudaModuleMapDoublet->cuda_module1(), cuda_hit_indice,
             cuda_edge_sum_per_src_hit.ptr(), cuda_TThits.cuda_R(),
             cuda_TThits.cuda_z(), cuda_TThits.cuda_x(), cuda_TThits.cuda_y(),
-            cuda_TThits.cuda_phi(), detail::g_pi, cfg.epsilon,
-            cuda_fallback_pairs.ptr(), cuda_fallback_count.ptr(),
-            detail::kTripletFallbackCapacity);
+            cuda_TThits.cuda_phi(), cfg.epsilon, cuda_fallback_pairs.ptr(),
+            cuda_fallback_count.ptr(), detail::kTripletFallbackCapacity);
     ACTS_CUDA_CHECK(cudaGetLastError());
   };
 
@@ -649,19 +646,15 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
           cudaModuleMapTriplet->cuda_diff_dzdr_max(),
           cuda_reduced_M1_hits.ptr(), cuda_reduced_M2_hits.ptr(),
           cuda_TThits.cuda_R(), cuda_TThits.cuda_z(), cuda_TThits.cuda_x(),
-          cuda_TThits.cuda_y(), cuda_TThits.cuda_phi(), detail::g_pi,
-          cfg.epsilon);
+          cuda_TThits.cuda_y(), cuda_TThits.cuda_phi(), cfg.epsilon);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   //------------------------
   // edges reduction (sync 3)
   //------------------------
   auto cuda_mask_sum = makeDeviceBuffer<int>(nb_doublet_edges + 1, mr);
-  auto scan_mask = [&]() {
-    exclusiveSum(thrust::make_transform_iterator(cuda_mask, CastBoolToInt{}),
-                 cuda_mask_sum.ptr(), nb_doublet_edges + 1, mr, stream);
-  };
-  scan_mask();
+  exclusiveSum(thrust::make_transform_iterator(cuda_mask, CastBoolToInt{}),
+               cuda_mask_sum.ptr(), nb_doublet_edges + 1, mr, stream);
 
   int nb_graph_edges{};
   int nb_fallback_pairs{};
@@ -684,7 +677,8 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
                  << detail::kTripletFallbackCapacity
                  << "), rerunning triplet cuts with inline fallback");
     launch_triplet_cuts(std::false_type{});
-    scan_mask();
+    exclusiveSum(thrust::make_transform_iterator(cuda_mask, CastBoolToInt{}),
+                 cuda_mask_sum.ptr(), nb_doublet_edges + 1, mr, stream);
     copyToHost(cuda_mask_sum.ptr() + nb_doublet_edges, nb_graph_edges, copy)
         ->wait();
   }

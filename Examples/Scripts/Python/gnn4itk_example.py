@@ -165,8 +165,10 @@ def runGNN4ITk(
         "gpuBlocks": 512,
     }
     if pixelOnly:
-        # Pixel seeding: optimized graph construction kernels
-        graphConstructor = ModuleMapCudaFast(**moduleMapConfig)
+        # Pixel seeding: optimized graph construction kernels. Keeping freed
+        # memory in the CUDA memory pool avoids reallocating it every event,
+        # but affects all users of the default pool on the device.
+        graphConstructor = ModuleMapCudaFast(**moduleMapConfig, retainMemPool=True)
     else:
         # Full scan: ModuleMapGraph graph construction kernels
         graphConstructor = ModuleMapCuda(**moduleMapConfig)

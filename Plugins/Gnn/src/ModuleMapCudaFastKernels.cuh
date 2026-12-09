@@ -32,7 +32,8 @@ namespace ActsPlugins::detail {
 // double-precision decisions exactly:
 //  - Quantities whose float evaluation is exact, or equals the correctly
 //    rounded double result (single float divisions of float inputs), are
-//    compared directly. This requires IEEE division (no --use_fast_math).
+//    compared directly. This requires IEEE division and no flush-to-zero,
+//    which Plugins/Gnn/CMakeLists.txt enforces even under --use_fast_math.
 //  - Other quantities are float approximations with a proven error bound.
 //    A cut is decided from the approximation unless it lies within that bound
 //    of a cut edge; only those rare cases are evaluated in double precision.
@@ -66,7 +67,7 @@ template <class T>
 __device__ EdgeGeoReference<T> edgeGeoReference(
     int SP1, int SP2, const T *__restrict__ R, const T *__restrict__ z,
     const T *__restrict__ x, const T *__restrict__ y, const T *__restrict__ phi,
-    double pi, T epsilon) {
+    T epsilon) {
   double R1 = R[SP1];
   T R2 = R[SP2];
   T z1 = z[SP1];
@@ -74,14 +75,8 @@ __device__ EdgeGeoReference<T> edgeGeoReference(
 
   double dr = R2 - R1;
   double dz = z2 - z1;
-  double dphiLoc = phi[SP2] - phi[SP1];
-  T pipi = static_cast<T>(2 * pi);
-
-  if (dphiLoc > pi) {
-    dphiLoc -= pipi;
-  } else if (dphiLoc < -pi) {
-    dphiLoc += pipi;
-  }
+  // The difference is taken in float, as in the reference
+  const double dphiLoc = resetAngle<double>(phi[SP2] - phi[SP1]);
 
   EdgeGeoReference<T> ref{};
   if (abs(dr) > epsilon) {
@@ -118,7 +113,7 @@ __launch_bounds__(kMaxBlockSize, kMinBlocksPerSM) void hitsGeometricCutsPacked(
     float4 *geo, float4 *slope, const int *__restrict__ SPi,
     const int *__restrict__ SPo, const T *__restrict__ R,
     const T *__restrict__ z, const T *__restrict__ x, const T *__restrict__ y,
-    const T *__restrict__ eta, const T *__restrict__ phi, T pi, T epsilon,
+    const T *__restrict__ eta, const T *__restrict__ phi, T epsilon,
     int nbDoublets) {
   int globalThreadIdx = blockIdx.x * blockDim.x + threadIdx.x;
   if (globalThreadIdx >= nbDoublets) {
@@ -133,12 +128,7 @@ __launch_bounds__(kMaxBlockSize, kMinBlocksPerSM) void hitsGeometricCutsPacked(
   const T z2 = z[SP2];
 
   const T deta = eta[SP2] - eta[SP1];
-  T dphi = phi[SP2] - phi[SP1];
-  if (dphi > pi) {
-    dphi -= 2 * pi;
-  } else if (dphi < -pi) {
-    dphi += 2 * pi;
-  }
+  const T dphi = resetAngle<T>(phi[SP2] - phi[SP1]);
 
   const T dr = R2 - R1;
   const T dz = z2 - z1;
@@ -225,18 +215,13 @@ __device__ __forceinline__ bool doubletPairPasses(
     T R1, T z1, T eta1, T phi1, const T *__restrict__ R,
     const T *__restrict__ z, const T *__restrict__ eta,
     const T *__restrict__ phi, int l, T z0Min, T z0Max, T detaMin, T detaMax,
-    T phiSlopeMin, T phiSlopeMax, T dphiMin, T dphiMax, T pi, T epsilon) {
+    T phiSlopeMin, T phiSlopeMax, T dphiMin, T dphiMax, T epsilon) {
   const T deta = eta[l] - eta1;
   if (!inRange(deta, detaMin, detaMax)) {
     return false;
   }
 
-  T dphi = phi[l] - phi1;
-  if (dphi > pi) {
-    dphi -= 2 * pi;
-  } else if (dphi < -pi) {
-    dphi += 2 * pi;
-  }
+  const T dphi = resetAngle<T>(phi[l] - phi1);
   if (!inRange(dphi, dphiMin, dphiMax)) {
     return false;
   }
@@ -288,8 +273,8 @@ __launch_bounds__(kMaxBlockSize, kMinBlocksPerSM) void countDoubletEdges(
     const T *__restrict__ detaMin, const T *__restrict__ phiSlopeMin,
     const T *__restrict__ dphiMin, const T *__restrict__ z0Max,
     const T *__restrict__ detaMax, const T *__restrict__ phiSlopeMax,
-    const T *__restrict__ dphiMax, const int *__restrict__ indices, T pi,
-    T epsilon, int sumNbSrcHitsPerDoublet) {
+    const T *__restrict__ dphiMax, const int *__restrict__ indices, T epsilon,
+    int sumNbSrcHitsPerDoublet) {
   const int globalThreadIdx = blockIdx.x * blockDim.x + threadIdx.x;
   if (globalThreadIdx >= sumNbSrcHitsPerDoublet) {
     return;
@@ -323,7 +308,7 @@ __launch_bounds__(kMaxBlockSize, kMinBlocksPerSM) void countDoubletEdges(
     const bool pass =
         doubletPairPasses<T>(R_SP1, z_SP1, eta_SP1, phi_SP1, R, z, eta, phi, l,
                              z0MinV, z0MaxV, detaMinV, detaMaxV, phiSlopeMinV,
-                             phiSlopeMaxV, dphiMinV, dphiMaxV, pi, epsilon);
+                             phiSlopeMaxV, dphiMinV, dphiMaxV, epsilon);
     edges += pass;
     if (useMask && pass) {
       mask |= std::uint64_t{1} << (l - begin2);
@@ -360,7 +345,7 @@ __launch_bounds__(kMaxBlockSize, kMinBlocksPerSM) void buildDoubletEdgesActive(
     const T *__restrict__ detaMin, const T *__restrict__ phiSlopeMin,
     const T *__restrict__ dphiMin, const T *__restrict__ z0Max,
     const T *__restrict__ detaMax, const T *__restrict__ phiSlopeMax,
-    const T *__restrict__ dphiMax, T pi, T epsilon) {
+    const T *__restrict__ dphiMax, T epsilon) {
   const int globalThreadIdx = blockIdx.x * blockDim.x + threadIdx.x;
   if (globalThreadIdx >= nbActiveSrc) {
     return;
@@ -405,7 +390,7 @@ __launch_bounds__(kMaxBlockSize, kMinBlocksPerSM) void buildDoubletEdgesActive(
   for (int l = begin2; l < end2; l++) {
     if (!doubletPairPasses<T>(R_SP1, z_SP1, eta_SP1, phi_SP1, R, z, eta, phi, l,
                               z0MinV, z0MaxV, detaMinV, detaMaxV, phiSlopeMinV,
-                              phiSlopeMaxV, dphiMinV, dphiMaxV, pi, epsilon)) {
+                              phiSlopeMaxV, dphiMinV, dphiMaxV, epsilon)) {
       continue;
     }
     reduced_M1_hits[out] = k;
@@ -496,9 +481,8 @@ __global__ void tripletPairCutsFusedM23(
     const int *__restrict__ doubletModule1, const int *__restrict__ hitIndices,
     const int *__restrict__ edgeSumPerSrcHit, const T *__restrict__ R,
     const T *__restrict__ z, const T *__restrict__ x, const T *__restrict__ y,
-    const T *__restrict__ phi, T pi, T epsilon,
-    TripletFallbackPair *fallbackPairs, int *fallbackCount,
-    int fallbackCapacity) {
+    const T *__restrict__ phi, T epsilon, TripletFallbackPair *fallbackPairs,
+    int *fallbackCount, int fallbackCapacity) {
   int workI = blockIdx.x * blockDim.x + threadIdx.x;
   if (workI >= nbWorkItems) {
     return;
@@ -538,8 +522,7 @@ __global__ void tripletPairCutsFusedM23(
   bool haveRefK = false;
   if constexpr (!kDeferFallback) {
     if (refKUndecided) {
-      refK =
-          edgeGeoReference<T>(M1_SP[k], M2_SP[k], R, z, x, y, phi, pi, epsilon);
+      refK = edgeGeoReference<T>(M1_SP[k], M2_SP[k], R, z, x, y, phi, epsilon);
       haveRefK = true;
       if (!(inRange<T>(refK.z0, z0Min12, z0Max12) &&
             inRange<T>(refK.phiSlope, psMin12, psMax12))) {
@@ -617,8 +600,8 @@ __global__ void tripletPairCutsFusedM23(
         }
         continue;
       } else {
-        const EdgeGeoReference<T> refL = edgeGeoReference<T>(
-            M1_SP[l], M2_SP[l], R, z, x, y, phi, pi, epsilon);
+        const EdgeGeoReference<T> refL =
+            edgeGeoReference<T>(M1_SP[l], M2_SP[l], R, z, x, y, phi, epsilon);
         if (z0Ok < 0 && !inRange<T>(refL.z0, z0Min, z0Max)) {
           continue;
         }
@@ -627,7 +610,7 @@ __global__ void tripletPairCutsFusedM23(
         }
         if (dydxOk < 0 || dzdrOk < 0) {
           if (!haveRefK) {
-            refK = edgeGeoReference<T>(M1_SP[k], M2_SP[k], R, z, x, y, phi, pi,
+            refK = edgeGeoReference<T>(M1_SP[k], M2_SP[k], R, z, x, y, phi,
                                        epsilon);
             haveRefK = true;
           }
@@ -672,7 +655,7 @@ __global__ void tripletPairCutsFallback(
     const T *__restrict__ diffDzdrMin, const T *__restrict__ diffDzdrMax,
     const int *__restrict__ M1_SP, const int *__restrict__ M2_SP,
     const T *__restrict__ R, const T *__restrict__ z, const T *__restrict__ x,
-    const T *__restrict__ y, const T *__restrict__ phi, T pi, T epsilon) {
+    const T *__restrict__ y, const T *__restrict__ phi, T epsilon) {
   const int n = min(*fallbackCount, fallbackCapacity);
   for (int pairIdx = blockIdx.x * blockDim.x + threadIdx.x; pairIdx < n;
        pairIdx += gridDim.x * blockDim.x) {
@@ -681,9 +664,9 @@ __global__ void tripletPairCutsFallback(
     const float4 gk = geo[pair.k];
     const float4 gl = geo[pair.l];
     const EdgeGeoReference<T> refK = edgeGeoReference<T>(
-        M1_SP[pair.k], M2_SP[pair.k], R, z, x, y, phi, pi, epsilon);
+        M1_SP[pair.k], M2_SP[pair.k], R, z, x, y, phi, epsilon);
     const EdgeGeoReference<T> refL = edgeGeoReference<T>(
-        M1_SP[pair.l], M2_SP[pair.l], R, z, x, y, phi, pi, epsilon);
+        M1_SP[pair.l], M2_SP[pair.l], R, z, x, y, phi, epsilon);
 
     const bool pass =
         inRange<T>(gk.z, MD12_deta_min[tripletIdx],

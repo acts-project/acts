@@ -61,8 +61,8 @@ class ModuleMapCudaFast : public GraphConstructionBase {
 
     /// Keep freed memory in the device's default CUDA memory pool instead of
     /// releasing it to the system at every synchronization. This affects all
-    /// users of the default pool on `gpuDevice`.
-    bool retainMemPool = true;
+    /// users of the default pool on `gpuDevice`, for the rest of the process.
+    bool retainMemPool = false;
   };
 
   /// Constructor
