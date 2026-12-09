@@ -23,39 +23,6 @@ namespace Acts {
 
 namespace {
 
-/// Advance a space point group past the candidates that can no longer pair
-/// with the middle space point, or with any of the ones after it. Groups are
-/// sorted by radius and the middle space points are swept in ascending radius,
-/// so the cut point only ever moves forward and the group is never rewound.
-///
-/// This is the incremental form of the binary search that primes the groups in
-/// `createSeedsFromGroups`; `isInRange` has to spell the radius cut exactly the
-/// way `DoubletSeedFinder` does, so that the two agree bit for bit.
-template <typename SpacePointGroup, typename Predicate>
-std::uint32_t advanceGroup(SpacePointGroup& group, Predicate isInRange) {
-  std::uint32_t offset = 0;
-  for (ConstSpacePointProxy candidateSp : group) {
-    if (isInRange(candidateSp)) {
-      break;
-    }
-    ++offset;
-  }
-  group = group.subrange(offset);
-  return offset;
-}
-
-/// Move `end` forward past the candidates in the middle space point's radial
-/// range; `isInRange` must spell the radius cut as `DoubletSeedFinder` does.
-template <typename SpacePointGroup, typename Predicate>
-std::uint32_t advanceGroupEnd(const SpacePointGroup& group, std::uint32_t end,
-                              Predicate isInRange) {
-  const auto size = static_cast<std::uint32_t>(group.size());
-  while (end < size && isInRange(group[end])) {
-    ++end;
-  }
-  return end;
-}
-
 /// The seeds of one middle space point. The candidates are what the doublet
 /// finders take: they make the radial cut, so the candidates may be more than
 /// the middle space point's own radial range holds.
@@ -189,15 +156,23 @@ void TripletSeeder::createSeedsFromGroups(
   cache.topCandidateSpGroups = cache.topSpGroups;
 
   // each group advanced to the first space point in the radial range of a
-  // middle space point and cut at the end of the range of a later one
+  // middle space point and cut at the end of the range of a later one. Groups
+  // and middle space points are sorted by radius, so start and end only move
+  // forward. The predicates spell the radius cut as `DoubletSeedFinder` does,
+  // so that no candidate it would accept is cut here
   const auto cutGroups = [](auto& spGroups, auto& ends, auto& candidateSpGroups,
                             auto reachesWindow, auto withinWindow) {
     for (std::size_t g = 0; g < spGroups.size(); ++g) {
       auto& spGroup = spGroups[g];
-      const std::uint32_t offset = advanceGroup(spGroup, reachesWindow);
+      const auto offset = static_cast<std::uint32_t>(
+          std::ranges::find_if(spGroup, reachesWindow) - spGroup.begin());
+      spGroup = spGroup.subrange(offset);
       // the start may have passed the old end of an empty window
-      ends[g] = advanceGroupEnd(spGroup, ends[g] - std::min(ends[g], offset),
-                                withinWindow);
+      const auto oldEnd =
+          spGroup.begin() + (ends[g] - std::min(ends[g], offset));
+      ends[g] = static_cast<std::uint32_t>(
+          std::ranges::find_if_not(oldEnd, spGroup.end(), withinWindow) -
+          spGroup.begin());
       candidateSpGroups[g] = spGroup.subrange(0, ends[g]);
     }
   };
