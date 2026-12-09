@@ -136,9 +136,8 @@ double stripResidualVariance2D(const SpacePoint_t& hit,
   auto residualShift = [&](const Vector3& v) { return v.y() - slope * v.z(); };
   const double shiftAcross{residualShift(first)};
   const double shiftAlong{residualShift(along)};
-  const double varStrip{firstVar * square(shiftAcross - c * shiftAlong / k) +
-                        secondVar * square(shiftAlong / k)};
-  return varStrip;
+  return firstVar * square(shiftAcross - c * shiftAlong / k) +
+         secondVar * square(shiftAlong / k);
 }
 
 template <CompositeSpacePoint SpacePoint_t> 
@@ -207,8 +206,9 @@ BeamspotStraw::BeamspotStraw(const BeamspotInfo& beamSpot,
   m_covariance[toUnderlying(ResIdx::nonBending)] =
       square(extentNSigma) * alongVariance + 
       square(bendingDeviation) * beamShift.squaredNorm();
-  /// Across: the across variance divided by the slope factor of measuredVariance, 
-  /// i.e. the radius
+  /// Across: the radius, as the variance of the line's 3D distance from the
+  /// apparent wire (as a tube's disc); measurementRow turns it into the
+  /// variance at fixed depth, radius^2 (1 + t^2), as the covariance above
   m_covariance[toUnderlying(ResIdx::bending)] = radiusSq;
 }
 
@@ -453,6 +453,29 @@ LineMoments3D::fit() const {
   }
   fit.m_parameters = fit.m_covariance * m_b;
   return fit;
+}
+
+template <std::size_t N>
+double 
+LineMoments3D::differenceChi2(const LinearFit3D& a, const LinearFit3D& b,
+                              const std::array<LinearFit3D::ParIndex, N>& pars) const {
+  /// The parameters as indices
+  std::array<std::size_t, N> idx{};
+  std::ranges::transform(pars, idx.begin(),
+    [](const LinearFit3D::ParIndex par) { return toUnderlying(par); 
+  });
+  /// The fits are correlated through the shared measurements: Cov(a, b) = C_a M C_b
+  const SquareMatrix<4> cross{a.covariance() * m_a * b.covariance()};
+  const SquareMatrix<4> diffCov{a.covariance() + b.covariance() - cross - cross.transpose()};
+  SquareMatrix<N> inverse{};
+  bool invertible{false};
+  SquareMatrix<N>{diffCov(idx, idx)}.computeInverseWithCheck(inverse, invertible);
+  /// No measurement of these parameters in one fit that the other lacks
+  if (!invertible) {
+    return 0.;
+  }
+  const Vector<N> delta{a.parameters()(idx) - b.parameters()(idx)};
+  return delta.dot(inverse * delta);
 }
 
 template <CompositeSpacePoint SpacePoint_t>

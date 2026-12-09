@@ -14,6 +14,7 @@
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Utilities/Delegate.hpp"
 
+#include <limits>
 #include <optional>
 #include <utility>
 #include <span>
@@ -142,6 +143,8 @@ class GlobalPatternFinder {
     std::uint8_t minGroupLayers{4u};
     /// Minimum number of phi layers required to accept a pattern
     std::uint8_t minPhiLayers{0u};
+    /// Minimum number of layers of a pattern (one hit per layer)
+    std::uint8_t minPatternLayers{10u};
     /// *************** Delegates describing the buckets ***************
     /// Detector description of the buckets (all must be connected)
     /// Transform from the local frame of a bucket to the global frame
@@ -191,7 +194,7 @@ class GlobalPatternFinder {
   struct BucketInfo;
   /// A reduced representation of a space point of a bucket measuring
   /// the bending coordinate. This is used in the hot loop of seeding,
-  /// where seeds are build in the bending plane.
+  /// where seeds are built in the bending plane.
   struct BucketHit {
     /// The user's space point
     const SpacePoint_t* sp{nullptr};
@@ -257,6 +260,39 @@ class GlobalPatternFinder {
   std::vector<SeedLine> 
     findSeedLines(const BucketInfo& bucketInfo,
                   const BeamspotOpt_t& bs) const;
+  /// Collision mode: the beam spot in the bucket's frame, as a straw for the line
+  /// from it to the bucket centre (the pairs are tested against it).
+  struct LocalBeamspot {
+    /// The beam spot
+    const BeamspotInfo& beamSpot;
+    /// Transform of the frame where the beam spot is expressed
+    Transform3 toLocal{};
+    /// Bending deviation used to build the beam spot straw for the seed lines
+    double bendingDeviation{0.};
+    /// The beam spot, as a straw
+    BeamspotStraw straw;
+  };
+  using LocalBeamspotOpt_t = std::optional<LocalBeamspot>;
+  /// The phi alternatives of a 2D hit: the 2D hits of its layer on the same strip
+  /// (the same position across it), combined with other phi strips; the hit first.
+  ///  @param hit: The 2D hit
+  ///  @param alternatives: Filled with the alternatives
+  static void 
+    findPhiAlternatives(const BucketHit& hit,
+                        std::vector<const BucketHit*>& alternatives);
+  /// The seed lines of one bending line: every consistent choice of its 2D hits
+  /// among their phi alternatives (phi hypothesis) is fitted in 3D with the
+  /// bucket and the beam spot, and kept if its bending chi2 passes; hypotheses
+  /// whose lines agree in (x0, tanAlpha) within the chi2 cut are one.
+  ///  @param hits: The hits of the line, one per layer
+  ///  @param tanBeta: The slope of the bending line
+  ///  @param bsLocal: The beam spot in the bucket's frame, in collision mode
+  ///  @param seeds: The seed lines, appended to
+  void 
+    makeSeedLines(std::span<const BucketHit* const> hits,
+                  const double tanBeta,
+                  const LocalBeamspotOpt_t& bsLocal,
+                  std::vector<SeedLine>& seeds) const;      
   /// Find the compatible buckets of a seed line
   ///  @param seedLine: The seed line in the local frame
   ///  @param targets: The buckets of the event, ordered by phi

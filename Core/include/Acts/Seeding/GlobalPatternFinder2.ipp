@@ -192,7 +192,7 @@ auto GlobalPatternFinder<Bucket_t>::prepareEvent(
       /// bucket is ordered by layer, then by y)
       const std::uint8_t layer{m_cfg.layer(*sp)};
       assert(info.hits.empty() || layer > *lastLayer ||
-             (layer == *lastLayer && pos.y() >= info.hits.back().y));
+             (layer == *lastLayer && pos.y() >= info.hits.back().sp->localPosition().y()));
       if (layer != lastLayer) {
         info.layerBegin.push_back(info.hits.size());
         lastLayer = layer;
@@ -253,14 +253,7 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
   auto positionOf = [&](const BucketHit& hit) { 
     return std::distance(bucketInfo.hits.data(), &hit); 
   };
-  /// Collision mode: the beam spot in the bucket's frame, as a straw for the line
-  /// from it to the bucket centre (the pairs are tested against it), with the
-  /// transform and the bending deviation that build it for the seed lines
-  struct LocalBeamspot {
-    Transform3 toLocal{};
-    double bendingDeviation{0.};
-    BeamspotStraw straw;
-  };
+  /// Collision mode: the beam spot in the bucket's frame
   std::optional<LocalBeamspot> bsLocal{};
   if (bs) {
     const Transform3 toLocal{
@@ -268,16 +261,16 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
     const double bendingDeviation{
       m_cfg.beamSpotDeviation(*bucketInfo.bucket)};
     const Vector3 toCentre{bucketInfo.centre - toLocal * bs->position};
-    bsLocal.emplace(toLocal, bendingDeviation, 
-        BeamspotStraw{*bs, toLocal, bendingDeviation,
-                      Vector2{toCentre.head<2>() / toCentre.z()}, 
-                      m_cfg.beamSpotNSigma});
+    bsLocal.emplace(*bs, toLocal, bendingDeviation, 
+              BeamspotStraw{*bs, toLocal, bendingDeviation,
+                            Vector2{toCentre.head<2>() / toCentre.z()}, 
+                            m_cfg.beamSpotNSigma});
   }
   /// Candidate seed line: its bending line and hits, in the local frame
   struct Candidate {
     LinearFit2D bendLine{};
-    std::vector<const BucketHit*> hits{};
     double chi2{0.};
+    std::vector<const BucketHit*> hits{};
   };
   std::vector<Candidate> lines{};
   /// A seed line misses at most nLayers - minLayers layers: it has a hit in
@@ -364,19 +357,19 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
                                                    Vector2{0., line.bendLine.slope})};
               /// The closest hit of the layer: chosen by the pull in the bending plane
               const BucketHit* closest{nullptr};
-              double pull{std::numeric_limits<double>::max()};
+              double bestPull{std::numeric_limits<double>::max()};
               for(const BucketHit& h : hitsInWindow(inLayer, centre, halfWidth)) {
-                const double p{pullSq2D(line.bendLine, *h.sp)};
-                if (p < pull) {
+                const double pull{pullSq2D(line.bendLine, *h.sp)};
+                if (pull < bestPull) {
                   closest = std::addressof(h);
-                  pull = p;
+                  bestPull = pull;
                 }
               }
-              if (closest == nullptr || pull >= square(m_cfg.nSigma)) {
+              if (closest == nullptr || bestPull >= square(m_cfg.nSigma)) {
                 continue;
               }
               line.hits.push_back(closest);
-              line.chi2 += pull;
+              line.chi2 += bestPull;
             }
             if (line.hits.size() < minLayers || (needsStrip &&
                 std::ranges::all_of(line.hits, 
@@ -414,55 +407,216 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
       kept.push_back(std::move(line));
     }
   }
-  /// The surviving lines: the 3D line of their hits, each measurement across its strip or
-  /// wire, the bucket for the 1D sensors, and the beam spot in collision mode
+  /// The seed lines of the surviving lines (their phi hypotheses)
   std::vector<SeedLine> seeds{};
   seeds.reserve(kept.size());
-  for (Candidate& line : kept) {
-    /// The straws' variance along y depends on the slope: the one of the pair line
+  for (const Candidate& line : kept) {
     const double tanBeta{line.bendLine.slope};
+    makeSeedLines(line.hits, tanBeta, bsLocal, seeds);
+  }
+  ACTS_VERBOSE(__func__ << "() " << nLayers << " layers, " << lines.size()
+                        << " lines, " << seeds.size() << " seed lines");
+  return seeds;
+}
+
+template <CompositeSpacePointContainer Bucket_t>
+void GlobalPatternFinder<Bucket_t>::findPhiAlternatives(
+    const BucketHit& hit,
+    std::vector<const BucketHit*>& alternatives)
+{
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  const BucketInfo& bucketInfo{*hit.bucketInfo};
+  alternatives.clear();
+  alternatives.push_back(std::addressof(hit));
+  /// The layer of the hit: its position in the bucket's hits
+  const std::size_t pos = std::addressof(hit) - bucketInfo.hits.data();
+  const std::size_t layer = std::distance(bucketInfo.layerBegin.begin(),
+      std::ranges::upper_bound(bucketInfo.layerBegin, pos)) - 1u;
+  const Vector3 across{hit.sp->planeNormal().cross(hit.sp->sensorDirection())};
+  /// 2D hits of one strip: the same position across it. Other strips are at least
+  /// a pitch away, i.e. several sigma
+  const double sigma2{hit.sp->covariance()[toUnderlying(ResIdx::bending)]};
+  for (const BucketHit& other : bucketInfo.layerHits(layer)) {
+    if (std::addressof(other) != std::addressof(hit) &&
+        other.sp->measuresLoc0() && 
+        square(across.dot(other.sp->localPosition() - 
+            hit.sp->localPosition())) < sigma2) {
+      alternatives.push_back(std::addressof(other));
+    }
+  }
+}
+
+template <CompositeSpacePointContainer Bucket_t>
+void GlobalPatternFinder<Bucket_t>::makeSeedLines(
+    std::span<const BucketHit* const> hits,
+    const double tanBeta,
+    const LocalBeamspotOpt_t& bsLocal,
+    std::vector<SeedLine>& seeds) const {
+  using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+  constexpr std::size_t bendIdx{toUnderlying(ResIdx::bending)};
+  /// A phi hypothesis
+  struct Hypothesis {
+    /// The moments of the line in 3D, for the fit
     LineMoments3D moments{};
-    for (const BucketHit* hit : line.hits) {
-      addHitToFit(moments, *hit->sp, Vector2{0., tanBeta});
+    /// Phi hits: one entry per layer of the seed line, nullptr if no one is chosen
+    std::vector<const BucketHit*> phiHits{};
+    /// The number of phi hits in the hypothesis
+    std::size_t nPhiHits{0u};
+    /// Chi2 and nDoF
+    double chi2{0.};
+    std::uint32_t nDof{0u};
+  };
+  const BucketInfo& bucketInfo{*hits.front()->bucketInfo};
+  /// The line's x slope before any phi hit: towards the beam spot in collision mode
+  const Vector2 preFitSlopes{bsLocal ? bsLocal->straw.slopes().x() : 0., 
+                             tanBeta};
+  /// The hits not measuring phi in the common part, and the beam spot as a straw in
+  /// collision mode; the 2D hits with their alternatives
+  Hypothesis common{};
+  if (bsLocal) {
+    const BeamspotStraw bsStraw{bsLocal->beamSpot, bsLocal->toLocal,
+                                bsLocal->bendingDeviation,
+                                preFitSlopes, m_cfg.beamSpotNSigma};
+    addHitToFit(common.moments, bsStraw, preFitSlopes);
+  }
+  std::vector<std::vector<const BucketHit*>> alternatives{};
+  for (const BucketHit* hit : hits) {
+    if (!hit->sp->measuresLoc0()) {
+      addHitToFit(common.moments, *hit->sp, preFitSlopes);
+      continue;
     }
-    /// The 1D sensors only say that the muon crossed the bucket:
-    /// its x extent, uniform, at its centre
-    moments.add(bucketInfo.centre, Vector3::UnitX(), 
-                square(bucketInfo.halfSize.x()) / 3.);
-    if (bsLocal) {
-      /// The beam spot, as a straw for the seed line's slopes
-      const Vector2 slopes{bsLocal->straw.slopes().x(), tanBeta};  
-      const BeamspotStraw bsStraw{*bs, bsLocal->toLocal, 
-                                  bsLocal->bendingDeviation,
-                                  slopes, m_cfg.beamSpotNSigma};
-      addHitToFit(moments, bsStraw, slopes);
+    findPhiAlternatives(*hit, alternatives.emplace_back());
+  }
+  common.phiHits.assign(alternatives.size(), nullptr);
+  std::vector<Hypothesis> hypotheses{common};
+  std::vector<Hypothesis> next{};
+  /// The better hypothesis: the most phi hits, then the smallest chi2 / nDof
+  const auto better = [](const Hypothesis& a, const Hypothesis& b) {
+    if (a.nPhiHits != b.nPhiHits) {
+      return a.nPhiHits > b.nPhiHits;
     }
-    std::optional<LinearFit3D> fit{moments.fit()};
+    return a.chi2 * std::max(1u, b.nDof) < b.chi2 * std::max(1u, a.nDof);
+  };
+  /// Measurements common to all hypotheses: of x, the beam spot; of y, the hits not measuring phi.
+  const std::size_t nCommonX{bsLocal ? 1u : 0u};
+  const std::size_t nCommonY{hits.size() - alternatives.size()};
+  /// The phi layers one by one: a hypothesis takes each alternative compatible with
+  /// its line (two or more: a split; none: it goes on without the layer). The line is
+  /// determined with two measurements of each coordinate (common ones included):
+  /// before that, every alternative is taken
+  for (std::size_t k = 0; k < alternatives.size(); ++k) {
+    next.clear();
+    for (Hypothesis& hypo : hypotheses) {
+      std::optional<LinearFit3D> current{std::nullopt};
+      if(nCommonX + hypo.nPhiHits >= 2u &&
+         nCommonY + hypo.nPhiHits >= 2u) {
+        current = hypo.moments.fit();
+        assert(current.has_value());
+      }
+      bool extended{false};
+      for (const BucketHit* alt : alternatives[k]) {
+        HitResidual res{};
+        if (current) {
+          res = residual(*current, *alt->sp);
+          if (res.chi2() >= m_chi2Cut[res.nDof]) {
+            continue;
+          }
+        }
+        extended = true;
+        Hypothesis& child{next.emplace_back(hypo)};
+        addHitToFit(child.moments, *alt->sp, preFitSlopes);
+        child.phiHits[k] = alt;
+        ++child.nPhiHits;
+        child.chi2 += res.chi2();
+        child.nDof += res.nDof;
+      }
+      if (!extended) {
+        next.push_back(std::move(hypo));
+      }
+    }
+    /// A 2D hit taken by no hypothesis starts a new one from the common part:
+    /// the earlier phi hits may be the wrong ones
+    for (const BucketHit* alt : alternatives[k]) {
+      if (std::ranges::any_of(next, 
+            [&](const Hypothesis& h) { return h.phiHits[k] == alt; })) {
+        continue;
+      }
+      Hypothesis& fresh{next.emplace_back(common)};
+      addHitToFit(fresh.moments, *alt->sp, preFitSlopes);
+      fresh.phiHits[k] = alt;
+      ++fresh.nPhiHits;
+    }
+    /// Limit the combinatorics: the most phi hits, then the smallest chi2 / nDof
+    if (next.size() > m_cfg.maxBucketBranches) {
+      std::ranges::stable_sort(next, better);
+      next.resize(m_cfg.maxBucketBranches);
+    }
+    std::swap(hypotheses, next);
+  }
+  /// The best first: the merge keeps the best of hypotheses that agree, and the
+  /// pattern search tries the best seed line of the line first
+  std::ranges::stable_sort(hypotheses, better);
+  /// The seed line of each hypothesis, best first: the bucket prior for x, the fit, the
+  /// merge with an earlier hypothesis of the same line, its hits and the bending chi2 cut
+  const std::size_t firstSeed{seeds.size()};
+  for (Hypothesis& hypo : hypotheses) {
+    /// Measurements of x: the phi hits and the beam spot
+    const std::size_t nXMeasurements{nCommonX + hypo.nPhiHits};
+    /// The 1D sensors only say that the muon crossed the bucket: its x extent, uniform;
+    /// at its two ends in depth if nothing else measures x, for the line's x slope
+    if (nXMeasurements == 0u) {
+      for (const double dz : {-bucketInfo.halfSize.z(), bucketInfo.halfSize.z()}) {
+        hypo.moments.add(bucketInfo.centre + Vector3::UnitZ() * dz, 
+                         Vector3::UnitX(), 
+                         square(bucketInfo.halfSize.x()) / 3.);
+      }
+    } else {
+      hypo.moments.add(bucketInfo.centre, Vector3::UnitX(), 
+                       square(bucketInfo.halfSize.x()) / 3.);
+    }
+    std::optional<LinearFit3D> fit{hypo.moments.fit()};
     if (!fit) {
       continue;
+    }
+    const bool known{std::any_of(std::next(seeds.begin(), firstSeed),
+                                 seeds.end(),
+      [&](const SeedLine& other) {
+        using ParIndex = LinearFit3D::ParIndex;
+        return common.moments.differenceChi2(*fit, other.line, 
+          std::array{ParIndex::x0, ParIndex::phi}) < m_chi2Cut[2];
+    })};
+    if (known) {
+      continue;
+    }
+    /// Its hits, in the order of the layers: the chosen 2D hit (or none) in each phi layer
+    std::vector<const BucketHit*> seedHits{};
+    seedHits.reserve(hits.size());
+    std::size_t k{0u};
+    for (const BucketHit* hit : hits) {
+      if (!hit->sp->measuresLoc0()) {
+        seedHits.push_back(hit);
+      } else if (const BucketHit* phiHit{hypo.phiHits[k++]}; 
+                 phiHit != nullptr) {
+        seedHits.push_back(phiHit);
+      }
     }
     /// The quality of the line in the bending plane: chi2 / nDof of the bending measurements
     /// of its hits (the phi measurements of the trigger chambers are left out)
     double bendChi2{0.};
-    using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
-    constexpr std::size_t bendIdx{toUnderlying(ResIdx::bending)};
-    for (const BucketHit* hit : line.hits) {
+    for (const BucketHit* hit : seedHits) {
       const HitResidual res{residual(*fit, *hit->sp)};
       bendChi2 += square(res.residual[bendIdx]) / res.covariance(bendIdx, bendIdx);
     }
-    if (bendChi2 > m_cfg.maxSeedLineChi2 * line.hits.size()) {
+    if (bendChi2 > m_cfg.maxSeedLineChi2 * seedHits.size()) {
       continue;
     }
     SeedLine& seed{seeds.emplace_back()};
     seed.line = std::move(*fit);
     seed.bucketInfo = std::addressof(bucketInfo);
-    seed.hits = std::move(line.hits);
+    seed.hits = std::move(seedHits);
     ACTS_VERBOSE(__func__ << "() seed line with " << seed.hits.size() 
                           << " hits: "<< seed.line);
   }
-  ACTS_VERBOSE(__func__ << "() " << nLayers << " layers, " << lines.size()
-                        << " lines, " << seeds.size() << " seed lines");
-  return seeds;
 }
 
 template <CompositeSpacePointContainer Bucket_t>
@@ -738,8 +892,12 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
 
 template <CompositeSpacePointContainer Bucket_t>
 bool GlobalPatternFinder<Bucket_t>::passesQuality(
-    const Pattern& pattern) const 
+    const Pattern& pattern) const
 {
+  if (pattern.hits.size() < m_cfg.minPatternLayers) {
+    ACTS_DEBUG(__func__ << "() pattern fails layer quality cut");
+    return false;
+  }
   std::array<std::size_t, s_maxGroups> groupLayers{};
   std::size_t nPhiLayers{0};
   for (const BucketHit* hit : pattern.hits) {

@@ -103,10 +103,10 @@ double sensorCrossing2D(const SpacePoint_t& hit, const Vector2& linePoint,
 template <CompositeSpacePoint SpacePoint_t>
 double stripResidualVariance2D(const SpacePoint_t& hit, const double slope);
 
-/// Pull squared of a hit from a 2D line in the bending plane, including the line's
-/// uncertainty: a strip along y, a straw by the distance of the line from its wire
-/// against its drift radius (no disc approximation). This method is used during
-/// seeding, where seed lines are built from straws accounting for L/R ambiguity.
+/// Pull squared of a hit from a 2D line in the bending plane (on x = 0), including the
+/// line's uncertainty, exact for any sensor orientation: a straw by the 3D distance of
+/// the line from its wire against its drift radius; a strip by its y residual, with the
+/// variance of stripResidualVariance2D.
 ///  @param line: The line, in the local frame of the hit's bucket
 ///  @param hit: The hit, in the same frame
 template <CompositeSpacePoint SpacePoint_t>
@@ -317,8 +317,18 @@ class LineMoments3D {
   /// Solves the normal equations
   ///  @return: None if they are singular
   std::optional<LinearFit3D> fit() const;
+  /// The chi2 of the difference of two fits sharing these measurements (the same rows),
+  /// on the chosen parameters: its covariance C_a + C_b - C_a M C_b - (C_a M C_b)^T,
+  /// M the normal matrix of these moments (0 if the difference has no variance)
+  ///  @param a: The first fit, of these moments plus its own measurements
+  ///  @param b: The second fit, of these moments plus its own measurements
+  ///  @param pars: The indices of the compared parameters
+  template <std::size_t N>
+  double differenceChi2(const LinearFit3D& a, const LinearFit3D& b,
+                        const std::array<LinearFit3D::ParIndex, N>& pars) const;
  private:
-  /// Normal matrix and vector in (x0, y0, tanAlpha, tanBeta)
+  /// Normal matrix and vector in the LinearFit3D parameters (y0, tanBeta, x0, tanAlpha),
+  /// each slope in the slot of its angle
   SquareMatrix<4> m_a{SquareMatrix<4>::Zero()};
   Vector4 m_b{Vector4::Zero()};
 };
