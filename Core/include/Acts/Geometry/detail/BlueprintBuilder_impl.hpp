@@ -731,14 +731,16 @@ BlueprintBuilder<BackendT>::makePassiveElement(
     const double halfZ = bounds->get(CylinderVolumeBounds::eHalfLengthZ);
     const double zMin = center.z() - halfZ - zNeg;
     const double zMax = center.z() + halfZ + zPos;
-    // A full cylinder looks the same when flipped, so only the position is
-    // kept. The bounds throw if the envelope leaves nothing of the volume.
-    volume = Volume(
-        Transform3{Translation3(center.x(), center.y(), 0.5 * (zMin + zMax))},
-        std::make_shared<CylinderVolumeBounds>(
-            bounds->get(CylinderVolumeBounds::eMinR) - rNeg,
-            bounds->get(CylinderVolumeBounds::eMaxR) + rPos,
-            0.5 * (zMax - zMin)));
+    // Only the z position changes, the rotation places a phi sector. The
+    // bounds throw if the envelope leaves nothing of the volume.
+    volume = Volume(Translation3(0., 0., 0.5 * (zMin + zMax) - center.z()) *
+                        volume.localToGlobalTransform(gctx),
+                    std::make_shared<CylinderVolumeBounds>(
+                        bounds->get(CylinderVolumeBounds::eMinR) - rNeg,
+                        bounds->get(CylinderVolumeBounds::eMaxR) + rPos,
+                        0.5 * (zMax - zMin),
+                        bounds->get(CylinderVolumeBounds::eHalfPhiSector),
+                        bounds->get(CylinderVolumeBounds::eAveragePhi)));
   }
 
   return std::make_shared<StaticBlueprintNode>(

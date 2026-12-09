@@ -180,7 +180,10 @@ concept HasLayerNameMember =
 /// @ref BlueprintBuilder::makePassiveElement, which wraps the returned volume
 /// into a @ref StaticBlueprintNode. The backend only has to translate its
 /// native shape description into placement and bounds; tracking volume and
-/// node creation are generic.
+/// node creation are generic. The volume should follow the element's shape
+/// (e.g. keep the phi sector of a tube segment); whether it fits into its
+/// container (e.g. a @ref CylinderVolumeStack only takes full phi sectors) is
+/// left to the blueprint.
 template <typename BackendT>
 concept HasPassiveVolume =
     requires(const BackendT& backend, const typename BackendT::Element& elem) {
@@ -1198,10 +1201,8 @@ class BlueprintBuilder {
   ///                   the backend, which has to be cylindrical and aligned
   ///                   with the z axis unless the envelope is zero. Negative
   ///                   values cut the volume, e.g. where the element reaches
-  ///                   into a neighbouring volume. Other axes are ignored.
-  ///                   With a non-zero envelope the volume becomes a full,
-  ///                   unrotated cylinder (passive volumes of the DD4hep and
-  ///                   TGeo backends are full cylinders anyway).
+  ///                   into a neighbouring volume. Other axes are ignored,
+  ///                   the phi sector of the volume is kept.
   /// @return Shared pointer to the created @ref StaticBlueprintNode.
   /// @throws std::invalid_argument if a non-zero envelope is given for a
   ///         volume that is not cylindrical or not aligned with the z axis,

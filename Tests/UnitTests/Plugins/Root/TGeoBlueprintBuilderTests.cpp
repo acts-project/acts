@@ -11,6 +11,7 @@
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Geometry/BlueprintOptions.hpp"
 #include "Acts/Geometry/CylinderVolumeBounds.hpp"
+#include "Acts/Geometry/Extent.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/StaticBlueprintNode.hpp"
 #include "Acts/Geometry/Volume.hpp"
@@ -19,6 +20,8 @@
 #include "ActsPlugins/Root/TGeoSurfaceConverter.hpp"
 #include "ActsTests/CommonHelpers/FloatComparisons.hpp"
 
+#include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 
@@ -39,8 +42,9 @@ namespace {
 
 /// Builds a small TGeo world (in cm) with a support tube, an endplate disc,
 /// a box, an assembly of two support rings, an assembly of two pipes on a
-/// common axis off the z axis, an assembly of two pipes on different axes and
-/// two assemblies with a slightly tilted disc or tube.
+/// common axis off the z axis, an assembly of two pipes on different axes,
+/// two assemblies with a slightly tilted disc or tube, and a rotated tube
+/// segment on its own and in an assembly.
 void buildPassiveGeometry() {
   new TGeoManager("passive", "passive elements");
   auto* mat = new TGeoMaterial("Al", 26.98, 13, 2.7);
@@ -102,6 +106,18 @@ void buildPassiveGeometry() {
   auto* longTilted = new TGeoVolumeAssembly("LongTilted");
   longTilted->AddNode(tiltedTube, 1, new TGeoCombiTrans(0., 0., 0., tubeTilt));
   top->AddNode(longTilted, 1, new TGeoTranslation(0., 0., -600.));
+
+  // Tube segment of 270 degrees around 180 degrees (TGeo stores 45 to -45 as
+  // 45 to 315 degrees), rotated by 90 degrees around z. On its own it keeps
+  // its phi sector, in an assembly it is enclosed in a full cylinder.
+  TGeoVolume* shell =
+      gGeoManager->MakeTubs("Shell", med, 40., 40.5, 50., 45., -45.);
+  auto* shellRotation = new TGeoRotation("ShellRotation");
+  shellRotation->RotateZ(90.);
+  top->AddNode(shell, 1, new TGeoCombiTrans(0., 0., 0., shellRotation));
+  auto* shellHolder = new TGeoVolumeAssembly("ShellHolder");
+  shellHolder->AddNode(shell, 1, new TGeoCombiTrans(0., 0., 0., shellRotation));
+  top->AddNode(shellHolder, 1, new TGeoTranslation(0., 0., 200.));
 
   gGeoManager->CloseGeometry();
 }
@@ -199,6 +215,46 @@ BOOST_AUTO_TEST_CASE(TGeoBlueprintBuilderPassiveElement) {
                         std::runtime_error);
     }
   }
+
+  // A tube segment keeps its phi sector and rotation, also with an envelope:
+  // r = [400, 405] mm, 270 degrees around 180 degrees in its local frame.
+  auto shellElement = builder.findDetElementByName("Shell");
+  BOOST_REQUIRE(shellElement.has_value());
+  for (const auto& envelope :
+       {ExtentEnvelope::Zero(),
+        ExtentEnvelope{}.set(AxisDirection::AxisR, {1., 2.})}) {
+    auto shellNode = builder.makePassiveElement(*shellElement, "", envelope);
+    const Volume& shellVolume = shellNode->build(BlueprintOptions{}, gctx);
+    const auto* shellBounds =
+        dynamic_cast<const CylinderVolumeBounds*>(&shellVolume.volumeBounds());
+    BOOST_REQUIRE(shellBounds != nullptr);
+    const bool withEnvelope = envelope != ExtentEnvelope::Zero();
+    BOOST_TEST_CONTEXT("with envelope: " << withEnvelope) {
+      CHECK_CLOSE_ABS(shellBounds->get(CylinderVolumeBounds::eMinR),
+                      withEnvelope ? 399. : 400., 1e-9);
+      CHECK_CLOSE_ABS(shellBounds->get(CylinderVolumeBounds::eHalfPhiSector),
+                      3. * std::numbers::pi / 4., 1e-9);
+      CHECK_CLOSE_ABS(
+          std::abs(shellBounds->get(CylinderVolumeBounds::eAveragePhi)),
+          std::numbers::pi, 1e-9);
+      // The local x axis points along global y
+      CHECK_CLOSE_ABS(
+          shellVolume.localToGlobalTransform(gctx).rotation().col(0),
+          Vector3(0., 1., 0.), 1e-9);
+    }
+  }
+
+  // In an assembly, the segment is enclosed in a full cylinder.
+  auto shellHolderElement = builder.findDetElementByName("ShellHolder");
+  BOOST_REQUIRE(shellHolderElement.has_value());
+  auto shellHolderNode = builder.makePassiveElement(*shellHolderElement);
+  const Volume& shellHolderVolume =
+      shellHolderNode->build(BlueprintOptions{}, gctx);
+  const auto* shellHolderBounds = dynamic_cast<const CylinderVolumeBounds*>(
+      &shellHolderVolume.volumeBounds());
+  BOOST_REQUIRE(shellHolderBounds != nullptr);
+  CHECK_CLOSE_ABS(shellHolderBounds->get(CylinderVolumeBounds::eHalfPhiSector),
+                  std::numbers::pi, 1e-9);
 
   // The enclosing cylinder is only defined for assemblies.
   BOOST_CHECK_THROW(TGeoSurfaceConverter::enclosingCylinderVolume(

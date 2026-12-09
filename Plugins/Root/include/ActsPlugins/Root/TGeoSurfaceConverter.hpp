@@ -140,7 +140,7 @@ struct TGeoSurfaceConverter {
   /// Tube-like shapes (z half-length larger than the radial thickness, e.g. a
   /// support tube) become a cylinder shell, disc-like shapes (e.g. an
   /// endplate) an annular disc, both keeping the shape's own inner and outer
-  /// radius.
+  /// radius and, for a tube segment, its phi sector.
   ///
   /// @param tgShape The TGeoShape
   /// @param tgMatrix The matrix representing the global transform
@@ -157,8 +157,9 @@ struct TGeoSurfaceConverter {
   /// cannot be converted like a single shape. Instead, each daughter is
   /// converted with @ref cylinderVolume (nested assemblies recursively with
   /// this function), and the result is the cylinder around their common axis
-  /// that encloses all of them, including any gaps between the daughters. The
-  /// daughters therefore have to share one axis, which has to be parallel to,
+  /// that encloses all of them, including any gaps between the daughters and
+  /// the phi range missing from daughters that are tube segments. The
+  /// daughters have to share one axis, which has to be parallel to,
   /// but can be offset from, the z axis.
   ///
   /// @param tgAssembly The TGeoVolume, which has to be an assembly

@@ -24,6 +24,7 @@
 #include "Acts/Surfaces/Surface.hpp"
 #include "Acts/Surfaces/TrapezoidBounds.hpp"
 #include "Acts/Utilities/Helpers.hpp"
+#include "Acts/Utilities/detail/periodic.hpp"
 #include "ActsPlugins/Root/TGeoPrimitivesHelper.hpp"
 
 #include <algorithm>
@@ -64,6 +65,16 @@ namespace {
 /// this is checked on the raw angles, before they are wrapped.
 bool isFullTurn(const TGeoTubeSeg& tubeSeg) {
   return tubeSeg.GetPhi2() - tubeSeg.GetPhi1() >= 360. - 1e-9;
+}
+
+/// Half opening angle and centre of a TGeo tube segment in radian. TGeo runs
+/// counter-clockwise from phi1 to phi2 > phi1, so both follow from the raw
+/// angles. Wrapping them first would give the complementary sector for
+/// segments that cross 180 degrees.
+std::pair<double, double> phiSector(const TGeoTubeSeg& tubeSeg) {
+  const double phi1 = tubeSeg.GetPhi1() * std::numbers::pi / 180.;
+  const double phi2 = tubeSeg.GetPhi2() * std::numbers::pi / 180.;
+  return {0.5 * (phi2 - phi1), Acts::detail::radian_sym(0.5 * (phi1 + phi2))};
 }
 
 /// Whether a TGeo shape is a cut tube. Its end faces can be sloped, which is
@@ -120,19 +131,14 @@ ActsPlugins::TGeoSurfaceConverter::cylinderComponents(
       // 540 degrees) is a full tube, its wrapped ends would coincide
       auto tubeSeg = dynamic_cast<const TGeoTubeSeg*>(tube);
       if (tubeSeg != nullptr && !isFullTurn(*tubeSeg)) {
-        double phi1 = toRadian(tubeSeg->GetPhi1());
-        double phi2 = toRadian(tubeSeg->GetPhi2());
-        if (std::abs(phi2 - phi1) < std::numbers::pi * (1. - s_epsilon)) {
-          if (!boost::starts_with(a, "X")) {
-            throw std::invalid_argument(
-                "TGeoShape -> CylinderSurface (sectorial): can only be "
-                "converted "
-                "with "
-                "'(X)(y/Y)(*)' axes.");
-          }
-          halfPhi = 0.5 * (std::max(phi1, phi2) - std::min(phi1, phi2));
-          avgPhi = 0.5 * (phi1 + phi2);
+        if (!boost::starts_with(a, "X")) {
+          throw std::invalid_argument(
+              "TGeoShape -> CylinderSurface (sectorial): can only be "
+              "converted "
+              "with "
+              "'(X)(y/Y)(*)' axes.");
         }
+        std::tie(halfPhi, avgPhi) = phiSector(*tubeSeg);
       }
       bounds = std::make_shared<CylinderBounds>(medR, halfZ, halfPhi, avgPhi);
       thickness = deltaR;
@@ -278,19 +284,14 @@ ActsPlugins::TGeoSurfaceConverter::discComponents(
       // 540 degrees) is a full tube, its wrapped ends would coincide
       auto tubeSeg = dynamic_cast<const TGeoTubeSeg*>(tube);
       if (tubeSeg != nullptr && !isFullTurn(*tubeSeg)) {
-        double phi1 = toRadian(tubeSeg->GetPhi1());
-        double phi2 = toRadian(tubeSeg->GetPhi2());
-        if (std::abs(phi2 - phi1) < 2 * std::numbers::pi * (1. - s_epsilon)) {
-          if (!boost::starts_with(a, "X")) {
-            throw std::invalid_argument(
-                "TGeoShape -> CylinderSurface (sectorial): can only be "
-                "converted "
-                "with "
-                "'(X)(y/Y)(*)' axes.");
-          }
-          halfPhi = 0.5 * (std::max(phi1, phi2) - std::min(phi1, phi2));
-          avgPhi = 0.5 * (phi1 + phi2);
+        if (!boost::starts_with(a, "X")) {
+          throw std::invalid_argument(
+              "TGeoShape -> CylinderSurface (sectorial): can only be "
+              "converted "
+              "with "
+              "'(X)(y/Y)(*)' axes.");
         }
+        std::tie(halfPhi, avgPhi) = phiSector(*tubeSeg);
       }
       bounds = std::make_shared<RadialBounds>(minR, maxR, halfPhi, avgPhi);
       thickness = 2 * halfZ;
@@ -586,7 +587,9 @@ std::optional<Acts::Volume> ActsPlugins::TGeoSurfaceConverter::cylinderVolume(
     return Acts::Volume(
         cylTransform, std::make_shared<Acts::CylinderVolumeBounds>(
                           medR - cylThickness / 2.0, medR + cylThickness / 2.0,
-                          cylBounds->get(Acts::CylinderBounds::eHalfLengthZ)));
+                          cylBounds->get(Acts::CylinderBounds::eHalfLengthZ),
+                          cylBounds->get(Acts::CylinderBounds::eHalfPhiSector),
+                          cylBounds->get(Acts::CylinderBounds::eAveragePhi)));
   }
 
   // Not tube-shaped -- try the opposite aspect ratio (radial extent larger
@@ -597,10 +600,20 @@ std::optional<Acts::Volume> ActsPlugins::TGeoSurfaceConverter::cylinderVolume(
   if (discBounds == nullptr) {
     return std::nullopt;
   }
-  return Acts::Volume(
-      discTransform,
-      std::make_shared<Acts::CylinderVolumeBounds>(
-          discBounds->rMin(), discBounds->rMax(), discThickness / 2.0));
+  // Keep the phi sector of a disc segment, other disc bounds (annuli) are
+  // enclosed in a full disc
+  double halfPhi = std::numbers::pi;
+  double avgPhi = 0.;
+  if (const auto* radialBounds =
+          dynamic_cast<const Acts::RadialBounds*>(discBounds.get());
+      radialBounds != nullptr) {
+    halfPhi = radialBounds->get(Acts::RadialBounds::eHalfPhiSector);
+    avgPhi = radialBounds->get(Acts::RadialBounds::eAveragePhi);
+  }
+  return Acts::Volume(discTransform,
+                      std::make_shared<Acts::CylinderVolumeBounds>(
+                          discBounds->rMin(), discBounds->rMax(),
+                          discThickness / 2.0, halfPhi, avgPhi));
 }
 
 std::optional<Acts::Volume>

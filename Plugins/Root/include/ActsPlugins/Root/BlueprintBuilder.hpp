@@ -149,8 +149,9 @@ class TGeoBlueprintBuilderBackend {
   ///
   /// Tube-like shapes (z half-length larger than the radial thickness, e.g. a
   /// support tube) become a cylinder shell, disc-like shapes (e.g. an
-  /// endplate) an annular disc. An assembly of such shapes (e.g. a set of
-  /// support rings) becomes the cylindrical volume enclosing them, see
+  /// endplate) an annular disc, both keeping the phi sector of a tube
+  /// segment. An assembly of such shapes (e.g. a set of support rings) becomes
+  /// the full cylindrical volume enclosing them, see
   /// @ref ActsPlugins::TGeoSurfaceConverter::enclosingCylinderVolume. Used by
   /// @ref Acts::BlueprintBuilder::makePassiveElement.
   /// @param element Element describing the passive tube, disc or assembly.

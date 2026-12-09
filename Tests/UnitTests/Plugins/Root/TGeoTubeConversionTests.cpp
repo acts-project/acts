@@ -10,6 +10,7 @@
 
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Definitions/Tolerance.hpp"
+#include "Acts/Geometry/CylinderVolumeBounds.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Surfaces/CylinderBounds.hpp"
 #include "Acts/Surfaces/LineBounds.hpp"
@@ -66,8 +67,8 @@ BOOST_AUTO_TEST_CASE(TGeoTube_to_CylinderSurface) {
   double rmin = 10.;
   double rmax = 11;
   double hz = 40.;
-  double phimin = 45.;
-  double phimax = -45.;
+  double phimin = -45.;
+  double phimax = 45.;
 
   new TGeoManager("trd1", "poza9");
   TGeoMaterial *mat = new TGeoMaterial("Al", 26.98, 13, 2.7);
@@ -164,8 +165,8 @@ BOOST_AUTO_TEST_CASE(TGeoTube_to_DiscSurface) {
   double rmin = 5.;
   double rmax = 25;
   double hz = 2.;
-  double phimin = 45.;
-  double phimax = -45.;
+  double phimin = -45.;
+  double phimax = 45.;
 
   new TGeoManager("trd1", "poza9");
   TGeoMaterial *mat = new TGeoMaterial("Al", 26.98, 13, 2.7);
@@ -317,6 +318,60 @@ BOOST_AUTO_TEST_CASE(TGeoTube_to_StrawSurface) {
   CHECK_CLOSE_ABS(element.thickness(), scalor * (rmax - rmin), 1e-9);
   CHECK_CLOSE_ABS(element.surface().center(tgContext), Vector3(10., 20., 30.),
                   s_epsilon);
+}
+
+/// A tube segment crossing 180 degrees keeps its own phi sector, not the
+/// complementary one, for the cylinder and the disc case and in the volume.
+/// TGeo stores the segment from 45 to -45 degrees as 45 to 315 degrees, i.e.
+/// 270 degrees around 180 degrees.
+BOOST_AUTO_TEST_CASE(TGeoTubeSeg_PhiSector) {
+  new TGeoManager("phiSector", "tube segments crossing 180 degrees");
+  TGeoMaterial *mat = new TGeoMaterial("Al", 26.98, 13, 2.7);
+  TGeoMedium *med = new TGeoMedium("MED", 1, mat);
+  TGeoVolume *top = gGeoManager->MakeBox("TOP", med, 100, 100, 100);
+  gGeoManager->SetTopVolume(top);
+  TGeoVolume *cylinder =
+      gGeoManager->MakeTubs("Cylinder", med, 20., 21., 50., 45., -45.);
+  TGeoVolume *disc = gGeoManager->MakeTubs("Disc", med, 5., 25., 1., 45., -45.);
+  gGeoManager->CloseGeometry();
+
+  auto [cylinderSurface, cylinderThickness] = TGeoSurfaceConverter::toSurface(
+      *cylinder->GetShape(), *gGeoIdentity, "XYZ", 1);
+  BOOST_REQUIRE_NE(cylinderSurface, nullptr);
+  auto cylinderBounds =
+      dynamic_cast<const CylinderBounds *>(&(cylinderSurface->bounds()));
+  BOOST_REQUIRE_NE(cylinderBounds, nullptr);
+  CHECK_CLOSE_ABS(cylinderBounds->get(CylinderBounds::eHalfPhiSector),
+                  3. * std::numbers::pi / 4., s_epsilon);
+  CHECK_CLOSE_ABS(std::abs(cylinderBounds->get(CylinderBounds::eAveragePhi)),
+                  std::numbers::pi, s_epsilon);
+
+  auto [discSurface, discThickness] = TGeoSurfaceConverter::toSurface(
+      *disc->GetShape(), *gGeoIdentity, "XYZ", 1);
+  BOOST_REQUIRE_NE(discSurface, nullptr);
+  auto discBounds =
+      dynamic_cast<const RadialBounds *>(&(discSurface->bounds()));
+  BOOST_REQUIRE_NE(discBounds, nullptr);
+  CHECK_CLOSE_ABS(discBounds->get(RadialBounds::eHalfPhiSector),
+                  3. * std::numbers::pi / 4., s_epsilon);
+  CHECK_CLOSE_ABS(std::abs(discBounds->get(RadialBounds::eAveragePhi)),
+                  std::numbers::pi, s_epsilon);
+
+  // The volumes keep the phi sector as well
+  for (const TGeoVolume *tgVolume : {cylinder, disc}) {
+    BOOST_TEST_CONTEXT(tgVolume->GetName()) {
+      auto volume = TGeoSurfaceConverter::cylinderVolume(*tgVolume->GetShape(),
+                                                         *gGeoIdentity, 1);
+      BOOST_REQUIRE(volume.has_value());
+      const auto *bounds =
+          dynamic_cast<const CylinderVolumeBounds *>(&volume->volumeBounds());
+      BOOST_REQUIRE_NE(bounds, nullptr);
+      CHECK_CLOSE_ABS(bounds->get(CylinderVolumeBounds::eHalfPhiSector),
+                      3. * std::numbers::pi / 4., s_epsilon);
+      CHECK_CLOSE_ABS(std::abs(bounds->get(CylinderVolumeBounds::eAveragePhi)),
+                      std::numbers::pi, s_epsilon);
+    }
+  }
 }
 
 /// A tube segment spanning a full turn with a shifted phi range (here from
