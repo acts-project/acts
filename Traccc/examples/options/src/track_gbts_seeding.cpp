@@ -134,46 +134,48 @@ track_gbts_seeding::track_gbts_seeding() : interface("GBTS Options") {
       "split a path into up to three seeds (0 = one seed per path)");
   // set CLI tuning for seed extraction kalman filter
   m_desc.add_options()(
-      "sigmaMS",
-      po::value(&gbts_config.gbts_fit_segments_params.sigmaMS)
-          ->default_value(gbts_config.gbts_fit_segments_params.sigmaMS),
-      "sigmaMS for a 900MeV track at eta=0, used in seed fitting");
+      "sigma_transverse",
+      po::value(&gbts_config.gbts_fit_segments_params.sigma_transverse)
+          ->default_value(
+              gbts_config.gbts_fit_segments_params.sigma_transverse),
+      "measurement uncertainty of a node across the head edge in the seed fit "
+      "[mm]");
   m_desc.add_options()(
-      "radLen",
-      po::value(&gbts_config.gbts_fit_segments_params.radLen)
-          ->default_value(gbts_config.gbts_fit_segments_params.radLen),
-      "% radLen per layer for seed fitting");
+      "sigma_longitudinal",
+      po::value(&gbts_config.gbts_fit_segments_params.sigma_longitudinal)
+          ->default_value(
+              gbts_config.gbts_fit_segments_params.sigma_longitudinal),
+      "measurement uncertainty of a node in z (barrel) or r (endcap) in the "
+      "seed fit [mm]");
   m_desc.add_options()(
-      "sigma_x",
-      po::value(&gbts_config.gbts_fit_segments_params.sigma_x)
-          ->default_value(gbts_config.gbts_fit_segments_params.sigma_x),
-      "sigma_x for a seed's fit");
+      "max_dchi2_transverse",
+      po::value(&gbts_config.gbts_fit_segments_params.max_dchi2_transverse)
+          ->default_value(
+              gbts_config.gbts_fit_segments_params.max_dchi2_transverse),
+      "maximum delta chi2 across the head edge in the seed fit");
   m_desc.add_options()(
-      "sigma_y",
-      po::value(&gbts_config.gbts_fit_segments_params.sigma_y)
-          ->default_value(gbts_config.gbts_fit_segments_params.sigma_y),
-      "sigma_y for a seed's fit");
-  m_desc.add_options()(
-      "maxDChi2_x",
-      po::value(&gbts_config.gbts_fit_segments_params.maxDChi2_x)
-          ->default_value(gbts_config.gbts_fit_segments_params.maxDChi2_x),
-      "maxDChi2_x for a seed's fit");
-  m_desc.add_options()(
-      "maxDChi2_y ",
-      po::value(&gbts_config.gbts_fit_segments_params.maxDChi2_y)
-          ->default_value(gbts_config.gbts_fit_segments_params.maxDChi2_y),
-      "maxDChi2_y for a seed's fit");
+      "max_dchi2_longitudinal",
+      po::value(&gbts_config.gbts_fit_segments_params.max_dchi2_longitudinal)
+          ->default_value(
+              gbts_config.gbts_fit_segments_params.max_dchi2_longitudinal),
+      "maximum delta chi2 in z in the seed fit");
   m_desc.add_options()(
       "add_hit",
       po::value(&gbts_config.gbts_fit_segments_params.add_hit)
           ->default_value(gbts_config.gbts_fit_segments_params.add_hit),
       "base quality to add for each hit on seed");
   m_desc.add_options()(
-      "inv_max_curvature",
-      po::value(&gbts_config.gbts_fit_segments_params.inv_max_curvature)
+      "min_pt_fraction",
+      po::value(&gbts_config.gbts_fit_segments_params.min_pt_fraction)
+          ->default_value(gbts_config.gbts_fit_segments_params.min_pt_fraction),
+      "softest track the seed fit keeps, as a fraction of min_pt");
+  m_desc.add_options()(
+      "post_fit_q_over_pt_factor",
+      po::value(&gbts_config.gbts_fit_segments_params.post_fit_q_over_pt_factor)
           ->default_value(
-              gbts_config.gbts_fit_segments_params.inv_max_curvature),
-      "inv_max_curvature to stop following a seed [1/mm]");
+              gbts_config.gbts_fit_segments_params.post_fit_q_over_pt_factor),
+      "reject a fitted seed if |q/pT| times this exceeds the largest q/pT kept "
+      "(0 = off)");
 }
 
 void track_gbts_seeding::read(const boost::program_options::variables_map&) {
@@ -262,30 +264,34 @@ std::unique_ptr<configuration_printable> track_gbts_seeding::as_printable()
       std::format("{} ", gbts_config.max_connected_edges_per_spacepoint)));
   // Seed extraction flags
   cat->add_child(std::make_unique<configuration_kv_pair>(
-      "sigmaMS ",
-      std::format("{:.5f} ", gbts_config.gbts_fit_segments_params.sigmaMS)));
+      "sigma_transverse ",
+      std::format("{:.5f} ",
+                  gbts_config.gbts_fit_segments_params.sigma_transverse)));
   cat->add_child(std::make_unique<configuration_kv_pair>(
-      "% radLen per layer ",
-      std::format("{:.5f} ", gbts_config.gbts_fit_segments_params.radLen)));
+      "sigma_longitudinal ",
+      std::format("{:.5f} ",
+                  gbts_config.gbts_fit_segments_params.sigma_longitudinal)));
   cat->add_child(std::make_unique<configuration_kv_pair>(
-      "sigma_x ",
-      std::format("{:.5f} ", gbts_config.gbts_fit_segments_params.sigma_x)));
+      "max_dchi2_transverse ",
+      std::format("{:.5f} ",
+                  gbts_config.gbts_fit_segments_params.max_dchi2_transverse)));
   cat->add_child(std::make_unique<configuration_kv_pair>(
-      "sigma_y ",
-      std::format("{:.5f} ", gbts_config.gbts_fit_segments_params.sigma_y)));
-  cat->add_child(std::make_unique<configuration_kv_pair>(
-      "maxDChi2_x ",
-      std::format("{:.5f} ", gbts_config.gbts_fit_segments_params.maxDChi2_x)));
-  cat->add_child(std::make_unique<configuration_kv_pair>(
-      "maxDChi2_y ",
-      std::format("{:.5f} ", gbts_config.gbts_fit_segments_params.maxDChi2_y)));
+      "max_dchi2_longitudinal ",
+      std::format(
+          "{:.5f} ",
+          gbts_config.gbts_fit_segments_params.max_dchi2_longitudinal)));
   cat->add_child(std::make_unique<configuration_kv_pair>(
       "quality per hit ",
       std::format("{:.5f} ", gbts_config.gbts_fit_segments_params.add_hit)));
   cat->add_child(std::make_unique<configuration_kv_pair>(
-      "inv_max_curvature ",
+      "min_pt_fraction ",
       std::format("{:.5f} ",
-                  gbts_config.gbts_fit_segments_params.inv_max_curvature)));
+                  gbts_config.gbts_fit_segments_params.min_pt_fraction)));
+  cat->add_child(std::make_unique<configuration_kv_pair>(
+      "post_fit_q_over_pt_factor ",
+      std::format(
+          "{:.5f} ",
+          gbts_config.gbts_fit_segments_params.post_fit_q_over_pt_factor)));
 
   return cat;
 }

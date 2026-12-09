@@ -419,6 +419,7 @@ auto gbts_seeding_algorithm::extract_seeds(
       .bin_links = m_bin_links_buffer,
       .reducedSP = reducedSP,
       .gbts_fit_segments_params = cfg.gbts_fit_segments_params,
+      .min_z0 = cfg.gbts_make_graph_edges_params.min_z0,
       .max_z0 = cfg.gbts_make_graph_edges_params.max_z0,
       .edge_bids = edge_bids_buf,
   });

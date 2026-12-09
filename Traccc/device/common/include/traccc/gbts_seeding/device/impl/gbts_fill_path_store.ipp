@@ -117,45 +117,41 @@ TRACCC_HOST_DEVICE inline void gbts_fill_path_store(
     if (parent_path_idx < 0) {
       continue;
     }
+    // Start at the outer node of the head edge, update with its inner node
+    // and then with the inner node of every edge further in.
+    const unsigned int head = chain[depth - 1u];
+    const uint2 head_nodes = d_output_edge_nodes[head];
+    traccc::float4 outer = d_sp_reduced[head_nodes.x];
+    traccc::float4 inner = d_sp_reduced[head_nodes.y];
+    details::edgeState state;
+    state.initialize(inner, outer, fit_params);
+    if (!details::gbts_kalman_update(state, inner, outer,
+                                     d_bin_links[d_edge_link[head]], fit_params,
+                                     payload.min_z0, payload.max_z0)) {
+      continue;
+    }
     unsigned char length = 1;
-    bool toggle = false;
-    details::edgeState state1;
-    details::edgeState state2;
-    const uint2 leaf_nodes = d_output_edge_nodes[chain[depth - 1u]];
-    const traccc::float4 node1 = d_sp_reduced[leaf_nodes.x];
-    traccc::float4 node2 = d_sp_reduced[leaf_nodes.y];
-    state1.initialize(node2, node1);
     for (unsigned int i = depth - 1u; i > 0u; --i) {
-      const unsigned int nodeidx = d_output_edge_nodes[chain[i - 1u]].y;
-      node2 = d_sp_reduced[nodeidx];
-      if (toggle) {
-        if (!details::gbts_kalman_update(&state1, &state2, node2, fit_params,
-                                         payload.max_z0)) {
-          state1 = state2;
-          break;
-        }
-      } else if (!details::gbts_kalman_update(&state2, &state1, node2,
-                                              fit_params, payload.max_z0)) {
+      const unsigned int edge = chain[i - 1u];
+      outer = inner;
+      inner = d_sp_reduced[d_output_edge_nodes[edge].y];
+      if (!details::gbts_kalman_update(
+              state, inner, outer, d_bin_links[d_edge_link[edge]], fit_params,
+              payload.min_z0, payload.max_z0)) {
         break;
       }
-      toggle = !toggle;
       length++;
     }
     if (length < d_bin_links[d_edge_link[root]].min_seed_level) {
       continue;
     }
-    // If the seed in an odd length set the state1 to be the final state
-    if (toggle) {
-      state1 = state2;
-    }
-    // state1 is the final state
-    //  can cut more strongly now the fit is done
-    if (math::fabs(state1.m_X[2]) * fit_params.final_curv_cut_tighten *
-            fit_params.inv_max_curvature >
-        1.0f) {
+    // can cut more strongly now the fit is done
+    if (fit_params.post_fit_q_over_pt_factor > 0.f &&
+        math::fabs(state.transverse[2]) * fit_params.post_fit_q_over_pt_factor >
+            fit_params.max_q_over_pt) {
       continue;
     }
-    const int qual = static_cast<int>(fit_params.qual_scale * state1.m_J);
+    const int qual = static_cast<int>(fit_params.qual_scale * state.score);
     d_seed_proposals[path_idx] = int2{qual, static_cast<int>(path_idx)};
 
     // Bid for the path's last edge. The loser is marked ambiguous.

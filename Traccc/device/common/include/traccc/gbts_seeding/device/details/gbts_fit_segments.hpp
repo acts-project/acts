@@ -9,234 +9,288 @@
 #pragma once
 
 // Project include(s).
+#include "traccc/definitions/common.hpp"
 #include "traccc/definitions/math.hpp"
 #include "traccc/definitions/qualifiers.hpp"
 #include "traccc/gbts_seeding/gbts_seeding_config.hpp"
 #include "traccc/gbts_seeding/gbts_types.hpp"
 
-// VecMem include(s).
-#include <vecmem/containers/device_vector.hpp>
-#include <vecmem/memory/device_atomic_ref.hpp>
-
-// System include(s).
-#include <cstring>
-
 namespace traccc::device::details {
 
-// ===========================================================================
-// edgeState -- Kalman-filter state for a track-segment fit.
-// ===========================================================================
-// Two decoupled Kalman fits per seed, in a frame along the first doublet
-//   x-y bending plane: parabola fit, m_X = [eta, deta/dA, curvature (~q/pT)]
-//   r-z plane:         line fit,     m_Y = [z, tau]  (tau = dz/dr = cot theta)
-// m_Cx / m_Cy are the packed symmetric covariances of m_X / m_Y.
-//
+// State of the tracking filter at the current node of a path, as the state of
+// the CPU Acts::Experimental::SpacePointKalmanFilter. Transverse: a circle in a
+// frame with its x axis along the path's head edge, fitting the offset across
+// that edge (edgeFrameY), the sine of the direction against it and q/pT.
+// Longitudinal: z linear in the transverse arc length, fitting z and
+// cot(theta).
 struct edgeState {
-  TRACCC_HOST_DEVICE inline float& m_Cx(const int i, const int j) {
-    return Cx[i + j + 1 * (i != 0) * (j != 0)];
-  }
-  TRACCC_HOST_DEVICE inline float& m_Cy(const int i, const int j) {
-    return Cy[i + j];
-  }
-  TRACCC_HOST_DEVICE inline const float& m_Cx(const int i, const int j) const {
-    return Cx[i + j + 1 * (i != 0) * (j != 0)];
-  }
-  TRACCC_HOST_DEVICE inline const float& m_Cy(const int i, const int j) const {
-    return Cy[i + j];
-  }
-
-  // Initialize the edgeState from the two seed nodes.
-  // The nodes are float4 (x, y, z, width)
+  // Start at the outer node of the head edge.
+  // @param inner Inner node of the head edge, (x, y, z, w)
+  // @param outer Outer node of the head edge, (x, y, z, w)
   TRACCC_HOST_DEVICE inline void initialize(
-      const traccc::float4& node1_params, const traccc::float4& node2_params) {
-    m_J = 0.0f;
-    m_head_node_type = (node1_params.w < 0);
+      const traccc::float4& inner, const traccc::float4& outer,
+      const gbts_fit_segments_params& params) {
+    score = 0.f;
 
-    // differenc in x-y and its length L.
-    const float dx = node1_params.x - node2_params.x;
-    const float dy = node1_params.y - node2_params.y;
-    const float L = math::sqrt(dx * dx + dy * dy);
+    // edgeFrameX points along the edge, inwards
+    const float dx = inner.x - outer.x;
+    const float dy = inner.y - outer.y;
+    const float edgeLength = math::sqrt(dx * dx + dy * dy);
+    cosAngle = dx / edgeLength;
+    sinAngle = dy / edgeLength;
 
-    // Radius of the two seed nodes.
-    const float r1 = math::sqrt(node1_params.x * node1_params.x +
-                                node1_params.y * node1_params.y);
-    const float r2 = math::sqrt(node2_params.x * node2_params.x +
-                                node2_params.y * node2_params.y);
+    const float innerRadius = math::sqrt(inner.x * inner.x + inner.y * inner.y);
+    radius = math::sqrt(outer.x * outer.x + outer.y * outer.y);
+    edgeFrameX = outer.x * cosAngle + outer.y * sinAngle;
+    transverse[0] = -outer.x * sinAngle + outer.y * cosAngle;
+    transverse[1] = 0.f;
+    transverse[2] = 0.f;
 
-    m_s = dy / L;
-    m_c = dx / L;
+    // cot(theta) over the chord of the edge, positive outwards
+    longitudinal[0] = outer.z;
+    longitudinal[1] =
+        (inner.z - outer.z) / (innerRadius < radius ? -edgeLength : edgeLength);
 
-    m_refX = node2_params.x * m_c + node2_params.y * m_s;
-    m_refY = r2;
-
-    // Bending parabola, m_X = [eta, deta/dA, curvature]:
-    //   m_X[0] = eta = -node2.x*m_s + node2.y*m_c
-    //   m_X[1] = deta/dA = bending slope     -> 0
-    //   m_X[2] = curvature (~q/pT)           -> 0
-    m_X[0] = -node2_params.x * m_s + node2_params.y * m_c;
-    m_X[1] = 0.0f;
-    m_X[2] = 0.0f;
-
-    // r-z line, m_Y = [z, tau]:
-    //   m_Y[0] = z
-    //   m_Y[1] = tau
-    m_Y[0] = node2_params.z;
-    m_Y[1] = (node1_params.z - node2_params.z) / (r1 - r2);
-
-    std::memset(&m_Cx(0, 0), 0, sizeof(Cx));
-    std::memset(&m_Cy(0, 0), 0, sizeof(Cy));
-
-    m_Cx(0, 0) = 0.25f;
-    m_Cx(1, 1) = 0.001f;
-    m_Cx(2, 2) = 0.001f;
-
-    m_Cy(0, 0) = 1.5f;
-    m_Cy(1, 1) = 0.001f;
+    const float (&varT)[3] = params.initial_variance_transverse;
+    const float (&varL)[2] = params.initial_variance_longitudinal;
+    transverseCov[0] = varT[0];
+    transverseCov[1] = 0.f;
+    transverseCov[2] = 0.f;
+    transverseCov[3] = varT[1];
+    transverseCov[4] = 0.f;
+    transverseCov[5] = varT[2];
+    longitudinalCov[0] = varL[0];
+    longitudinalCov[1] = 0.f;
+    longitudinalCov[2] = varL[1];
   }
 
-  float m_X[3], m_Y[2];
-  float m_c, m_s, m_refX, m_refY;
-  float m_J;
-  bool m_head_node_type;
-  float Cx[6];
-  float Cy[3];
+  // Score of the path so far
+  float score;
+  // (edgeFrameY, sin(phi) against the head edge, q/pT)
+  float transverse[3];
+  // (z, cot(theta))
+  float longitudinal[2];
+  // Covariance of `transverse`, upper triangle by rows: 00, 01, 02, 11, 12, 22
+  float transverseCov[6];
+  // Covariance of `longitudinal`, upper triangle by rows: 00, 01, 11
+  float longitudinalCov[3];
+  // Position of the state along the head edge
+  float edgeFrameX;
+  // Radius of the state
+  float radius;
+  // Cosine and sine of the direction of the head edge in x-y
+  float cosAngle;
+  float sinAngle;
 };
 
+// Highland angle squared times p^2 for radiation lengths crossed, path length
+// included; no material does not scatter.
+TRACCC_HOST_DEVICE inline float gbts_scattering_times_p2(const float radLen) {
+  if (radLen <= 0.f) {
+    return 0.f;
+  }
+  const float highland =
+      0.0136f * unit<float>::GeV * (1.f + 0.038f * math::log(radLen));
+  return highland * highland * radLen;
+}
+
+// Step the state to the inner node of an edge and update it with that node,
+// as Acts::Experimental::GbtsTrackingFilter::update.
+// @param state State at the outer node of the edge, updated in place only on
+//        success
+// @param inner Inner node of the edge, (x, y, z, w); w < 0 for an endcap node
+// @param outer Outer node of the edge, (x, y, z, w)
+// @param link Bin link of the edge, with its field and material
+// @return False if the node is rejected
 TRACCC_HOST_DEVICE inline bool gbts_kalman_update(
-    edgeState* new_ts, const edgeState* ts, const traccc::float4& node1_params,
-    const gbts_fit_segments_params& KF_params, const float max_z0) {
-  const float tau2 = ts->m_Y[1] * ts->m_Y[1];
-  const float invSin2 = 1 + tau2;
+    edgeState& state, const traccc::float4& inner, const traccc::float4& outer,
+    const gbts_bin_link& link, const gbts_fit_segments_params& params,
+    const float min_z0, const float max_z0) {
+  const float maxQOverPt = params.max_q_over_pt;
 
-  // The scattering is in the layer of the previous node.
-  const float lenCorr = ts->m_head_node_type ? invSin2 / tau2 : invSin2;
-  const float minPtFrac = fabsf(ts->m_X[2]) * KF_params.inv_max_curvature;
+  // Highland scattering widens the direction in both planes
+  const float cotTheta2 = state.longitudinal[1] * state.longitudinal[1];
+  const float invSin2Theta = 1.f + cotTheta2;
+  // while var(q/pT) > maxQOverPt^2, scatter like the softest track kept
+  float invPt = math::fabs(state.transverse[2]);
+  if (state.transverseCov[5] > maxQOverPt * maxQOverPt) {
+    invPt = math::max(invPt, maxQOverPt);
+  }
+  const float scatteringVar =
+      gbts_scattering_times_p2(link.rad_len) * invPt * invPt;
+  const float sinPhiStart = state.transverse[1];
+  const float cosPhiStart2 = 1.f - sinPhiStart * sinPhiStart;
+  // var(sin(phi)) += cos^2(phi) var(phi),
+  // var(cot(theta)) += var(phi) / sin^2(theta)
+  float transverseCov[6];
+  for (unsigned int i = 0u; i < 6u; ++i) {
+    transverseCov[i] = state.transverseCov[i];
+  }
+  transverseCov[3] += scatteringVar * cosPhiStart2;
+  const float varCotTheta =
+      state.longitudinalCov[2] + scatteringVar * invSin2Theta;
 
-  const float corrMS = KF_params.sigmaMS * minPtFrac;  // MS angle at this pT
-  const float sigma2 = KF_params.radLen * lenCorr * corrMS * corrMS;  // MS var
+  const float radius = math::sqrt(inner.x * inner.x + inner.y * inner.y);
+  const float edgeFrameX = inner.x * state.cosAngle + inner.y * state.sinAngle;
+  const float measuredY = -inner.x * state.sinAngle + inner.y * state.cosAngle;
+  const float measuredZ = inner.z;
+  const float edgeFrameStep = edgeFrameX - state.edgeFrameX;
 
-  // Inflate the slope variance of each filter by the MS variance.
-  const float m_Cx11 = ts->m_Cx(1, 1) + sigma2;
-  const float m_Cy11 = ts->m_Cy(1, 1) + sigma2;
+  // bending field of the edge's bin link, Bz - cot(theta) * Br
+  const float stepField =
+      link.magnetic_field[0] - state.longitudinal[1] * link.magnetic_field[1];
+  // k = q/pT * B
+  const float stepCurvature = state.transverse[2] * stepField;
 
-  float mx, my;
-  const float r = math::sqrt(node1_params.x * node1_params.x +
-                             node1_params.y * node1_params.y);
+  // sin(phi1) = sin(phi0) + q/pT * B * dx'; a track turning past 90 degrees to
+  // the head edge is rejected
+  const float dSinPhidQOverPt = stepField * edgeFrameStep;
+  const float sinPhiEnd = sinPhiStart + state.transverse[2] * dSinPhidQOverPt;
+  if (!(math::fabs(sinPhiEnd) < 1.f)) {
+    return false;
+  }
+  const float cosPhiStart = math::sqrt(cosPhiStart2);
+  const float cosPhiEnd = math::sqrt(1.f - sinPhiEnd * sinPhiEnd);
+  // edgeFrameY moves along the mean direction, also for a straight line
+  const float tanMeanPhi =
+      (sinPhiStart + sinPhiEnd) / (cosPhiStart + cosPhiEnd);
+  // (y' + dx' * tan(phi_mean), sin(phi1), q/pT)
+  const float predictedTransverse[3] = {
+      state.transverse[0] + edgeFrameStep * tanMeanPhi, sinPhiEnd,
+      state.transverse[2]};
+  // Jacobian of the step: the elements that are neither 0 nor 1
+  const float halfStepSec2 =
+      0.5f * edgeFrameStep * (1.f + tanMeanPhi * tanMeanPhi);
+  const float dYdSinPhi = halfStepSec2 * (1.f / cosPhiStart + 1.f / cosPhiEnd);
+  const float dYdQOverPt = halfStepSec2 * dSinPhidQOverPt / cosPhiEnd;
+  // J C J^T: C J^T first, then J (C J^T)
+  const float cjt00 = transverseCov[0] + dYdSinPhi * transverseCov[1] +
+                      dYdQOverPt * transverseCov[2];
+  const float cjt10 = transverseCov[1] + dYdSinPhi * transverseCov[3] +
+                      dYdQOverPt * transverseCov[4];
+  const float cjt20 = transverseCov[2] + dYdSinPhi * transverseCov[4] +
+                      dYdQOverPt * transverseCov[5];
+  const float cjt11 = transverseCov[3] + dSinPhidQOverPt * transverseCov[4];
+  const float cjt21 = transverseCov[4] + dSinPhidQOverPt * transverseCov[5];
+  const float predictedTransverseCov[6] = {
+      cjt00 + dYdSinPhi * cjt10 + dYdQOverPt * cjt20,
+      cjt10 + dSinPhidQOverPt * cjt20,
+      cjt20,
+      cjt11 + dSinPhidQOverPt * cjt21,
+      cjt21,
+      transverseCov[5]};
 
-  new_ts->m_refX = node1_params.x * ts->m_c + node1_params.y * ts->m_s;
-  mx = -node1_params.x * ts->m_s + node1_params.y * ts->m_c;
-  new_ts->m_refY = r;
-  my = node1_params.z;
+  // z follows the transverse arc, 2 asin(chord k / 2) / k to second order,
+  // signed with the step in r
+  const float chordX = inner.x - outer.x;
+  const float chordY = inner.y - outer.y;
+  const float chord = math::sqrt(chordX * chordX + chordY * chordY);
+  const float arc = chord * (1.f + chord * chord * stepCurvature *
+                                       stepCurvature * (1.f / 24.f));
+  const float arcStep = radius < state.radius ? -arc : arc;
 
-  // Step variables from the previous state: A along the doublet
-  const float A = new_ts->m_refX - ts->m_refX;
-  const float B = (0.5f) * A * A;
-  const float dr = new_ts->m_refY - ts->m_refY;
+  // (z + cot(theta) * s, cot(theta))
+  const float predictedLongitudinal[2] = {
+      state.longitudinal[0] + state.longitudinal[1] * arcStep,
+      state.longitudinal[1]};
+  const float predictedLongitudinalCov[3] = {
+      state.longitudinalCov[0] + 2.f * state.longitudinalCov[1] * arcStep +
+          arcStep * arcStep * varCotTheta,
+      state.longitudinalCov[1] + arcStep * varCotTheta, varCotTheta};
 
-  // Extrapolate the parabola to the hit:
-  //   eta += slope*A + curvature*A^2/2,  slope += curvature*A.
-  new_ts->m_X[0] = ts->m_X[0] + ts->m_X[1] * A + ts->m_X[2] * B;
-  new_ts->m_X[1] = ts->m_X[1] + ts->m_X[2] * A;
-  new_ts->m_X[2] = ts->m_X[2];
+  const float residualY = measuredY - predictedTransverse[0];
+  const float residualZ = measuredZ - predictedLongitudinal[0];
 
-  // Propagate its covariance, Cx' = F Cx F^T (MS folded into m_Cx11).
-  //   F = [ 1  A  B ]   (B = A^2/2)
-  //       [ 0  1  A ]
-  //       [ 0  0  1 ]
-  new_ts->m_Cx(0, 0) = ts->m_Cx(0, 0) + 2 * ts->m_Cx(0, 1) * A +
-                       2 * ts->m_Cx(0, 2) * B + A * m_Cx11 * A +
-                       2 * A * ts->m_Cx(1, 2) * B + B * ts->m_Cx(2, 2) * B;
-  new_ts->m_Cx(0, 1) = ts->m_Cx(0, 1) + m_Cx11 * A + ts->m_Cx(1, 2) * B +
-                       ts->m_Cx(0, 2) * A + A * ts->m_Cx(1, 2) * A +
-                       A * ts->m_Cx(2, 2) * B;
-  new_ts->m_Cx(0, 2) = ts->m_Cx(0, 2) + ts->m_Cx(1, 2) * A + ts->m_Cx(2, 2) * B;
-  new_ts->m_Cx(1, 1) = m_Cx11 + 2 * A * ts->m_Cx(1, 2) + A * ts->m_Cx(2, 2) * A;
-  new_ts->m_Cx(1, 2) = ts->m_Cx(1, 2) + ts->m_Cx(2, 2) * A;
-  new_ts->m_Cx(2, 2) = ts->m_Cx(2, 2);
+  // measurement errors in y (edgeFrameY) and along the layer, sigmaZ (z in the
+  // barrel, r in an endcap)
+  const float sigmaY = params.sigma_transverse;
+  const float sigmaZ = params.sigma_longitudinal;
 
-  // Extrapolate the r-z line to the hit:  z += tau*dr  (tau unchanged).
-  new_ts->m_Y[0] = ts->m_Y[0] + ts->m_Y[1] * dr;
-  new_ts->m_Y[1] = ts->m_Y[1];
-  // Propagate its covariance (MS folded into m_Cy11).
-  new_ts->m_Cy(0, 0) =
-      ts->m_Cy(0, 0) + 2 * ts->m_Cy(0, 1) * dr + dr * m_Cy11 * dr;
-  new_ts->m_Cy(0, 1) = ts->m_Cy(0, 1) + dr * m_Cy11;
-  new_ts->m_Cy(1, 1) = m_Cy11;
-
-  // Residuals = measured - predicted (eta in the bending plane, z in r-z).
-  const float resid_x = mx - new_ts->m_X[0];
-  const float resid_y = my - new_ts->m_Y[0];
-
-  // r-z measurement error of the new node: sigma_y (*tau for endcaps, w < 0).
-  float sigma_rz = 0;
-  if (node1_params.w >= 0) {
-    sigma_rz = KF_params.sigma_y;
-  } else {
-    sigma_rz = KF_params.sigma_y * ts->m_Y[1];
+  // variance of the measured z as scaledVarZ / rCosPsi2, so that the update
+  // needs one division and stays finite at cos(psi) = 0
+  float rCosPsi2 = 1.f;
+  float scaledVarZ = sigmaZ * sigmaZ;
+  if (inner.w < 0.f) {
+    // an endcap node measures r, which turns into z with
+    // dz/dr = cot(theta) / cos(psi), psi between the track and the radius
+    const float directionX =
+        cosPhiEnd * state.cosAngle - sinPhiEnd * state.sinAngle;
+    const float directionY =
+        cosPhiEnd * state.sinAngle + sinPhiEnd * state.cosAngle;
+    const float rCosPsi = inner.x * directionX + inner.y * directionY;
+    // sigmaZ * cot(theta) * r
+    const float sigmaZTimesRCosPsi = sigmaZ * state.longitudinal[1] * radius;
+    rCosPsi2 = rCosPsi * rCosPsi;
+    scaledVarZ = sigmaZTimesRCosPsi * sigmaZTimesRCosPsi;
   }
 
-  const float inv_Dx =
-      new_ts->m_Cx(0, 0) + KF_params.sigma_x * KF_params.sigma_x;
-  const float Dx = 1 / inv_Dx;
-  const float Dy = 1 / (new_ts->m_Cy(0, 0) + sigma_rz * sigma_rz);
+  const float varY = sigmaY * sigmaY;
+  const float invResidualVarY = 1.f / (predictedTransverseCov[0] + varY);
+  const float invResidualVarZScaled =
+      1.f / (rCosPsi2 * predictedLongitudinalCov[0] + scaledVarZ);
+  const float invResidualVarZ = rCosPsi2 * invResidualVarZScaled;
 
-  // Per-hit chi2 = resid^2 * D; reject the hit if either plane is too large.
-  const float dchi2_x = resid_x * resid_x * Dx;
-  const float dchi2_y = resid_y * resid_y * Dy;
-
-  if (dchi2_x > KF_params.maxDChi2_x || dchi2_y > KF_params.maxDChi2_y) {
+  const float chi2Y = residualY * residualY * invResidualVarY;
+  const float chi2Z = residualZ * residualZ * invResidualVarZ;
+  if (!(chi2Y <= params.max_dchi2_transverse &&
+        chi2Z <= params.max_dchi2_longitudinal)) {
     return false;
   }
 
-  // Accumulate seed quality: +add_hit per accepted hit, -weighted chi2.
-  new_ts->m_J = ts->m_J + (KF_params.add_hit - dchi2_x * KF_params.weight_x -
-                           dchi2_y * KF_params.weight_y);
+  const float gainY[3] = {invResidualVarY * predictedTransverseCov[0],
+                          invResidualVarY * predictedTransverseCov[1],
+                          invResidualVarY * predictedTransverseCov[2]};
+  const float gainZ[2] = {invResidualVarZ * predictedLongitudinalCov[0],
+                          invResidualVarZ * predictedLongitudinalCov[1]};
 
-  for (unsigned int i = 0u; i < 3u; i++) {
-    new_ts->m_X[i] += Dx * new_ts->m_Cx(0, static_cast<int>(i)) * resid_x;
+  float updatedTransverse[3];
+  for (unsigned int i = 0u; i < 3u; ++i) {
+    updatedTransverse[i] = predictedTransverse[i] + gainY[i] * residualY;
+  }
+  // |sin(phi)| >= 1 or |q/pT| > maxQOverPt
+  if (math::fabs(updatedTransverse[1]) >= 1.f ||
+      math::fabs(updatedTransverse[2]) > maxQOverPt) {
+    return false;
+  }
+  float updatedLongitudinal[2];
+  for (unsigned int i = 0u; i < 2u; ++i) {
+    updatedLongitudinal[i] = predictedLongitudinal[i] + gainZ[i] * residualZ;
   }
 
-  // pT cut: reject once the updated curvature exceeds curv_max.
-  if (math::fabs(new_ts->m_X[2]) * KF_params.inv_max_curvature > 1.0f) {
+  // z - r * cot(theta)
+  const float z0 = updatedLongitudinal[0] - radius * updatedLongitudinal[1];
+  if (z0 < min_z0 || z0 > max_z0) {
     return false;
   }
 
-  // Measurement update of the r-z line.
-  for (unsigned int i = 0u; i < 2u; i++) {
-    new_ts->m_Y[i] += Dy * new_ts->m_Cy(0, static_cast<int>(i)) * resid_y;
+  state.score += params.add_hit - chi2Y * params.weight_transverse -
+                 chi2Z * params.weight_longitudinal;
+  for (unsigned int i = 0u; i < 3u; ++i) {
+    state.transverse[i] = updatedTransverse[i];
+  }
+  for (unsigned int i = 0u; i < 2u; ++i) {
+    state.longitudinal[i] = updatedLongitudinal[i];
   }
 
-  // z0 cut: extrapolate the line back to r = 0 and reject large |z0|.
-  const float z0 = new_ts->m_Y[0] - new_ts->m_refY * new_ts->m_Y[1];
-  if (math::fabs(z0) > max_z0) {
-    return false;
-  }
-
-  // Covariance update Cx <- (I - K H) Cx, in place from high index to low.
-  //   I = identity, H = [1 0 0],
-  //   K = Dx * [Cx(0,0), Cx(0,1), Cx(0,2)]^T  (Kalman gain).
-  new_ts->m_Cx(2, 2) = Dx * (new_ts->m_Cx(2, 2) * inv_Dx -
-                             new_ts->m_Cx(0, 2) * new_ts->m_Cx(0, 2));
-  new_ts->m_Cx(1, 2) = Dx * (new_ts->m_Cx(1, 2) * inv_Dx -
-                             new_ts->m_Cx(0, 1) * new_ts->m_Cx(0, 2));
-  new_ts->m_Cx(1, 1) = Dx * (new_ts->m_Cx(1, 1) * inv_Dx -
-                             new_ts->m_Cx(0, 1) * new_ts->m_Cx(0, 1));
-  new_ts->m_Cx(0, 2) = Dx * (new_ts->m_Cx(0, 2) * inv_Dx -
-                             new_ts->m_Cx(0, 0) * new_ts->m_Cx(0, 2));
-  new_ts->m_Cx(0, 1) = Dx * (new_ts->m_Cx(0, 1) * inv_Dx -
-                             new_ts->m_Cx(0, 0) * new_ts->m_Cx(0, 1));
-  new_ts->m_Cx(0, 0) *= Dx * (KF_params.sigma_x * KF_params.sigma_x);
-
-  // Covariance update Cy <- (I - K H) Cy (uses Dy).
-  new_ts->m_Cy(1, 1) -= Dy * new_ts->m_Cy(0, 1) * new_ts->m_Cy(0, 1);
-  new_ts->m_Cy(0, 1) -= Dy * new_ts->m_Cy(0, 0) * new_ts->m_Cy(0, 1);
-  new_ts->m_Cy(0, 0) -= Dy * new_ts->m_Cy(0, 0) * new_ts->m_Cy(0, 0);
-
-  // Carry the frozen frame forward
-  new_ts->m_c = ts->m_c;
-  new_ts->m_s = ts->m_s;
-  new_ts->m_head_node_type = (node1_params.w < 0);
-
+  // C - K C for the measured first element; the measured row is scaled by
+  // R / (C00 + R) instead of subtracted, which keeps its precision in float
+  const float keepY = varY * invResidualVarY;
+  state.transverseCov[0] = predictedTransverseCov[0] * keepY;
+  state.transverseCov[1] = predictedTransverseCov[1] * keepY;
+  state.transverseCov[2] = predictedTransverseCov[2] * keepY;
+  state.transverseCov[3] =
+      predictedTransverseCov[3] - gainY[1] * predictedTransverseCov[1];
+  state.transverseCov[4] =
+      predictedTransverseCov[4] - gainY[1] * predictedTransverseCov[2];
+  state.transverseCov[5] =
+      predictedTransverseCov[5] - gainY[2] * predictedTransverseCov[2];
+  const float keepZ = scaledVarZ * invResidualVarZScaled;
+  state.longitudinalCov[0] = predictedLongitudinalCov[0] * keepZ;
+  state.longitudinalCov[1] = predictedLongitudinalCov[1] * keepZ;
+  state.longitudinalCov[2] =
+      predictedLongitudinalCov[2] - gainZ[1] * predictedLongitudinalCov[1];
+  state.edgeFrameX = edgeFrameX;
+  state.radius = radius;
   return true;
 }
 

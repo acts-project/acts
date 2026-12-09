@@ -115,7 +115,9 @@ bool gbts_seedfinder_config::setLinkingScheme(
   gbts_dphi_window_params.dphi_coeff_low_dr *= ptScale;
   gbts_make_graph_edges_params.max_Kappa_low_tau *= ptScale;
   gbts_make_graph_edges_params.max_Kappa_high_tau *= ptScale;
-  gbts_fit_segments_params.inv_max_curvature /= ptScale;
+  gbts_fit_segments_params.max_q_over_pt =
+      1.f /
+      (gbts_fit_segments_params.min_pt_fraction * minPt * unit<float>::MeV);
 
   // containers sizes
   nLayers = static_cast<unsigned int>(layerInfo.type.size());
@@ -182,8 +184,11 @@ bool gbts_seedfinder_config::setGbtsGeometry(
   for (const Acts::Experimental::GbtsBinGroup& group : geometry.binGroups()) {
     for (const Acts::Experimental::GbtsBinLink& link : group.links) {
       binTables.emplace_back(
-          group.bin,
-          gbts_bin_link{.bin = link.bin, .min_seed_level = link.minSeedLevel});
+          group.bin, gbts_bin_link{.bin = link.bin,
+                                   .min_seed_level = link.minSeedLevel,
+                                   .magnetic_field = {link.magneticField[0],
+                                                      link.magneticField[1]},
+                                   .rad_len = link.radLen});
     }
   }
 

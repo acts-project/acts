@@ -171,28 +171,23 @@ struct gbts_dphi_window_params {
   float low_dr_threshold = 60.0f;
 };
 
-// Kalman-filter cuts of the segment fit in device::gbts_fill_path_store.
+// Tracking filter of the path fit in device::gbts_fill_path_store, as the
+// CPU Acts::Experimental::GbtsTrackingFilter::Config.
 struct gbts_fit_segments_params {
-  // Per-layer multiple-scattering angle:
-  // sigmaMS = E_s / pT = 14.1/900 = 0.0156  (900 MeV, eta=0).
-  // 14.1 MeV is the Highland constant
-  float sigmaMS = 0.016f;
+  // Measurement uncertainty of a node across the head edge (edgeFrameY).
+  float sigma_transverse = 0.08f * unit<float>::mm;
+  // Measurement uncertainty of a node in z (barrel) or r (endcap).
+  float sigma_longitudinal = 0.25f * unit<float>::mm;
 
-  // Material per layer in radiation lengths: radLen = x/X0 = 2.5%.
-  // Enters the MS covariance as radLen*sigmaMS^2.
-  float radLen = 0.025f;
+  // Weight of the edgeFrameY chi2 in the score.
+  float weight_transverse = 0.5f;
+  // Weight of the z chi2 in the score.
+  float weight_longitudinal = 0.5f;
 
-  // Measurement resolutions in the x-y (X) and r-z (Y) coordinates:
-  float sigma_x = 0.08f;
-  float sigma_y = 0.25f;
-
-  // Relative weights of the x-y (X) / r-z (Y) chi2 terms in the seed quality.
-  float weight_x = 0.5f;
-  float weight_y = 0.5f;
-
-  // Per-hit chi2 acceptance in x-y (X) / r-z (Y).
-  float maxDChi2_x = 5.0f;
-  float maxDChi2_y = 6.0f;
+  // Maximum delta chi2 in edgeFrameY.
+  float max_dchi2_transverse = 5.0f;
+  // Maximum delta chi2 in z.
+  float max_dchi2_longitudinal = 6.0f;
 
   // controls if seeds of shorter lengths
   // can win bidding against longer seeds.
@@ -205,11 +200,26 @@ struct gbts_fit_segments_params {
       (add_hit * static_cast<float>(
                      traccc::device::gbts_consts::max_seed_candidate_length));
 
-  // Minimum-pT gate in the fit: reject if |X2| * inv_max_curvature > 1
-  // inv_max_curvature = 1/curv_max = ~pT[MeV].
-  float inv_max_curvature = 900.0f;
-  // factor to tighen inv_max_curvature when cutting after the fit is complete
-  float final_curv_cut_tighten = 1.5f;
+  // Softest track kept, as a fraction of the minimum pT of the seeding.
+  float min_pt_fraction = 0.5f;
+  // A fitted path is rejected if |q/pT| * post_fit_q_over_pt_factor exceeds
+  // max_q_over_pt; 0 switches the cut off.
+  float post_fit_q_over_pt_factor = 1.5f;
+
+  // Initial variance of (y' (edgeFrameY), sin(phi), q/pT):
+  // - y' (edgeFrameY): 0.25 mm^2
+  // - sin(phi): 0.001
+  // - q/pT: 55.6 (e/GeV)^2
+  float initial_variance_transverse[3] = {
+      0.25f, 0.001f, 55.6f / (unit<float>::GeV * unit<float>::GeV)};
+  // Initial variance of (z, cot(theta)):
+  // - z: 1.5 mm^2
+  // - cot(theta): 0.001
+  float initial_variance_longitudinal[2] = {1.5f, 0.001f};
+
+  // Largest |q/pT| kept, set by setLinkingScheme from the minimum pT and
+  // min_pt_fraction.
+  float max_q_over_pt = 1.f / (0.5f * 0.9f * unit<float>::GeV);
 
   // max_z0 is used from the graph_making to insure concistency
 };
@@ -250,6 +260,11 @@ struct gbts_bin_link {
   // Chain length, in edges, a seed whose innermost edge is on this link must
   // reach: a triplet plus one confirmation by default.
   unsigned char min_seed_level = 3;
+  // (Bz, Br) along the link, for the tracking filter.
+  float magnetic_field[2] = {2.f * unit<float>::T, 0.f};
+  // Radiation lengths crossed from the inner to the outer bin, the outer
+  // layer included, for the tracking filter.
+  float rad_len = 0.025f;
 };
 
 // Main configuration struct for the GBTS seeding algorithm.
