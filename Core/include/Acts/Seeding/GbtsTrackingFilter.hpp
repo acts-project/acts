@@ -9,8 +9,10 @@
 #pragma once
 
 #include "Acts/Definitions/Units.hpp"
-#include "Acts/Seeding/GbtsLayerDescription.hpp"
+#include "Acts/Seeding/GbtsEdge.hpp"
+#include "Acts/Seeding/SpacePointFilter.hpp"
 #include "Acts/Seeding/detail/GbtsFilterTypes.hpp"
+#include "Acts/Seeding/detail/GbtsGraphTypes.hpp"
 #include "Acts/Seeding/detail/GbtsProfiler.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
@@ -24,11 +26,9 @@ namespace Acts::Experimental {
 class GbtsGeometry;
 class GraphBasedTrackSeeder;
 
-/// Kalman filter that follows a chain of the GBTS edge graph inwards, node by
-/// node. Transverse: a circle in a frame with its x axis along the chain's head
-/// edge, fitting the offset across that edge (edgeFrameY), the sine of the
-/// direction against it and q/pT. Longitudinal: z linear in the transverse arc
-/// length, fitting z and cot(theta).
+/// Follows a chain of the GBTS edge graph inwards, node by node, with a
+/// `SpacePointFilter` framed along the chain's head edge (edgeFrameY is its
+/// y'), and holds the chi2 gates, the score and the q/pT and z0 cuts.
 class GbtsTrackingFilter final {
  public:
   /// Configuration for the tracking filter.
@@ -87,8 +87,9 @@ class GbtsTrackingFilter final {
   /// GBTS geometry for layer information
   std::shared_ptr<const GbtsGeometry> m_geometry;
 
-  /// Largest |q/pT| kept, from `minPt` and `Config::minPtFraction`
-  float m_maxQOverPt{};
+  /// Filter on the nodes; its `maxQOverPt` is the largest |q/pT| kept, from
+  /// `minPt` and `Config::minPtFraction`
+  SpacePointFilter m_filter;
 
   /// Logging instance
   std::unique_ptr<const Logger> m_logger;
@@ -96,6 +97,20 @@ class GbtsTrackingFilter final {
   /// Access the logging instance
   /// @return Logger reference
   const Logger& logger() const { return *m_logger; }
+
+  /// Node as the space point filter reads it.
+  /// @param nodeView View of the node positions and layers
+  /// @param index Index of the node
+  /// @return Filter input
+  SpacePointFilterInput input(const detail::GbtsNodeView& nodeView,
+                              SpacePointIndex index) const;
+
+  /// State at the outer node of a head edge, fitting inwards.
+  /// @param nodeView View of the node positions and layers
+  /// @param edge Head edge of the chain
+  /// @return Initial state
+  detail::GbtsEdgeState initialize(const detail::GbtsNodeView& nodeView,
+                                   const GbtsEdge& edge) const;
 
   /// Step the state to the inner node of the edge and update it with that node.
   /// @param nodeView View of the node positions and layers
@@ -120,11 +135,6 @@ class GbtsTrackingFilter final {
   bool updateImpl(const detail::GbtsNodeView& nodeView, const GbtsEdge& edge,
                   detail::GbtsEdgeState& state,
                   detail::GbtsCutFailure* failure) const;
-
-  /// Get layer type from layer index
-  /// @param layerIndex Layer index
-  /// @return Layer type
-  GbtsLayerType getLayerType(GbtsLayerIndex layerIndex) const;
 };
 
 }  // namespace Acts::Experimental
