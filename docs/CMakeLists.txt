@@ -53,6 +53,23 @@ if(ACTS_BUILD_DOCS)
     get_property(_docs_notebooks GLOBAL PROPERTY ACTS_DOCS_NOTEBOOKS)
     add_custom_target(docs-notebooks DEPENDS ${_docs_notebooks})
 
+    set(DOXYGEN_WHITE_PAPERS ${CMAKE_CURRENT_BINARY_DIR}/white_papers.md)
+    set(_white_paper_catalog ${CMAKE_CURRENT_SOURCE_DIR}/white_papers.toml)
+    set(_white_paper_renderer
+        ${CMAKE_CURRENT_SOURCE_DIR}/render_white_papers.py
+    )
+    add_custom_command(
+        OUTPUT ${DOXYGEN_WHITE_PAPERS}
+        COMMAND
+            ${uv_exe} run --quiet --python 3.13 --no-project
+            ${_white_paper_renderer} ${_white_paper_catalog}
+            ${DOXYGEN_WHITE_PAPERS}
+        DEPENDS ${_white_paper_catalog} ${_white_paper_renderer}
+        COMMENT "Generating white-paper documentation"
+        VERBATIM
+    )
+    add_custom_target(docs-white-papers DEPENDS ${DOXYGEN_WHITE_PAPERS})
+
     include(FetchContent)
     FetchContent_Declare(
         doxygen-awesome-css
@@ -76,11 +93,13 @@ if(ACTS_BUILD_DOCS)
         CONFIG_FILE ${CMAKE_CURRENT_BINARY_DIR}/Doxyfile
     )
 
-    add_dependencies(docs docs-notebooks)
+    add_dependencies(docs docs-notebooks docs-white-papers)
 
     # docs build is off by default
     set_target_properties(docs PROPERTIES EXCLUDE_FROM_ALL TRUE)
 endif()
+
+acts_apply_warning_flags(CXX ${ACTS_FAIL_ON_WARNINGS})
 
 # Additional target example build that is off by default but can be build
 # without the rest of the documentation

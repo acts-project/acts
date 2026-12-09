@@ -12,6 +12,7 @@
 #include "Acts/Definitions/TrackParametrization.hpp"
 #include "Acts/EventData/detail/GenerateParameters.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/Geometry/GeometryIdentifier.hpp"
 #include "Acts/Surfaces/StrawSurface.hpp"
 #include "Acts/Utilities/IAxis.hpp"
 #include "Acts/Utilities/IMultiAxis.hpp"
@@ -23,6 +24,7 @@
 
 #include <cmath>
 #include <fstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -200,6 +202,221 @@ BOOST_AUTO_TEST_CASE(DigitizationConfigRoundTrip) {
     CHECK_CLOSE_REL(axisTest.getMin(), axisRef.getMin(), 1e-6);
     CHECK_CLOSE_REL(axisTest.getMax(), axisRef.getMax(), 1e-6);
   }
+}
+
+BOOST_AUTO_TEST_CASE(ChargeQuantizationConfigRoundTrip) {
+  GeometricConfig native;
+  native.indices = {eBoundLoc0, eBoundLoc1};
+  native.segmentation = IMultiAxis::create(
+      *IAxis::createEquidistant(AxisBoundaryType::Bound, -1., 1., 20,
+                                AxisDirection::AxisX),
+      *IAxis::createEquidistant(AxisBoundaryType::Bound, -1., 1., 20,
+                                AxisDirection::AxisY));
+  const nlohmann::json legacy(native);
+  BOOST_CHECK(!legacy.contains("charge-quantization"));
+  BOOST_CHECK(!legacy.get<GeometricConfig>().chargeQuantization);
+
+  for (unsigned int bits : {4u, 8u, 24u}) {
+    native.chargeQuantization = ChargeQuantizationConfig{bits, 0.01, 0.01};
+    nlohmann::json encoded(native);
+    const auto restored = encoded.get<GeometricConfig>();
+    BOOST_REQUIRE(restored.chargeQuantization);
+    BOOST_CHECK(restored.chargeQuantization == native.chargeQuantization);
+    BOOST_CHECK(!encoded["charge-quantization"].contains("enabled"));
+    BOOST_CHECK(nlohmann::json(restored) == encoded);
+    // Re-reading a legacy entry clears any earlier response settings.
+    GeometricConfig reread;
+    reread.chargeQuantization = restored.chargeQuantization;
+    from_json(legacy, reread);
+    BOOST_CHECK(!reread.chargeQuantization);
+    to_json(encoded, reread);
+    BOOST_CHECK(!encoded.contains("charge-quantization"));
+  }
+
+  auto encoded = legacy;
+  encoded["charge-quantization"] = {
+      {"bits", 4}, {"offset", 0.01}, {"step", 0.01}};
+  auto broken = encoded;
+  broken["charge-quantization"]["bits"] = 4.5;
+  BOOST_CHECK_THROW(broken.get<GeometricConfig>(), std::invalid_argument);
+  // Parameter validity is checked at algorithm initialization, not during I/O.
+  for (unsigned int bits : {0u, 25u}) {
+    auto unchecked = encoded;
+    unchecked["charge-quantization"]["bits"] = bits;
+    const auto restored = unchecked.get<GeometricConfig>();
+    BOOST_REQUIRE(restored.chargeQuantization);
+    BOOST_CHECK_EQUAL(restored.chargeQuantization->bits, bits);
+    BOOST_CHECK(nlohmann::json(restored) == unchecked);
+  }
+  encoded["charge-quantization"]["step"] = 0.;
+  const auto unchecked = encoded.get<GeometricConfig>();
+  BOOST_REQUIRE(unchecked.chargeQuantization);
+  BOOST_CHECK_EQUAL(unchecked.chargeQuantization->step, 0.);
+  BOOST_CHECK(nlohmann::json(unchecked) == encoded);
+  encoded["charge-quantization"]["step"] = 0.01;
+  encoded["digital"] = true;
+  BOOST_CHECK_NO_THROW(encoded.get<GeometricConfig>());
+}
+BOOST_AUTO_TEST_CASE(SensorTypesFormat) {
+  nlohmann::json djson = nlohmann::json::parse(R"(
+{
+  "acts-digitization-config": { "format-version": 1 },
+  "sensor-types": {
+    "pixel": {
+      "smearing": [
+        { "index": 0, "mean": 0.0, "stddev": 0.015, "type": "Gauss" },
+        { "index": 1, "mean": 0.0, "stddev": 0.015, "type": "Gauss" }
+      ]
+    },
+    "strip": {
+      "smearing": [
+        { "index": 0, "mean": 0.0, "stddev": 0.043, "type": "Gauss" }
+      ]
+    }
+  },
+  "assignments": {
+    "acts-geometry-hierarchy-map": {
+      "format-version": 0,
+      "value-identifier": "sensor-type"
+    },
+    "entries": [
+      { "volume": 16, "value": "pixel" },
+      { "volume": 17, "value": "pixel" },
+      { "volume": 23, "value": "strip" }
+    ]
+  }
+})");
+
+  DigiSensorTypesConfig cfg = digiSensorTypesFromJson(djson);
+
+  BOOST_CHECK_EQUAL(cfg.types.size(), 2u);
+  BOOST_CHECK_EQUAL(cfg.assignments.size(), 3u);
+
+  // Two volumes resolve to the same type name
+  auto v16 = cfg.assignments.find(GeometryIdentifier().withVolume(16));
+  auto v17 = cfg.assignments.find(GeometryIdentifier().withVolume(17));
+  auto v23 = cfg.assignments.find(GeometryIdentifier().withVolume(23));
+  BOOST_REQUIRE(v16 != cfg.assignments.end());
+  BOOST_REQUIRE(v17 != cfg.assignments.end());
+  BOOST_REQUIRE(v23 != cfg.assignments.end());
+  BOOST_CHECK_EQUAL(*v16, "pixel");
+  BOOST_CHECK_EQUAL(*v17, "pixel");
+  BOOST_CHECK_EQUAL(*v23, "strip");
+
+  // Hierarchy lookup: a sensitive surface inside volume 16 is a pixel
+  auto sensitive = cfg.assignments.find(
+      GeometryIdentifier().withVolume(16).withLayer(2).withSensitive(5));
+  BOOST_REQUIRE(sensitive != cfg.assignments.end());
+  BOOST_CHECK_EQUAL(*sensitive, "pixel");
+
+  // The type content is decoded like a regular config entry
+  BOOST_REQUIRE(cfg.types.contains("pixel"));
+  BOOST_CHECK_EQUAL(cfg.types.at("pixel").smearingDigiConfig.params.size(), 2u);
+  BOOST_CHECK_EQUAL(cfg.types.at("strip").smearingDigiConfig.params.size(), 1u);
+}
+
+BOOST_AUTO_TEST_CASE(SensorTypesFromGeometryKeyedFormat) {
+  nlohmann::json djson = nlohmann::json::parse(R"(
+{
+  "acts-geometry-hierarchy-map": {
+    "format-version": 0,
+    "value-identifier": "digitization-configuration"
+  },
+  "entries": [
+    { "volume": 7,
+      "value": { "smearing": [
+        { "index": 0, "mean": 0.0, "stddev": 0.015, "type": "Gauss" } ] } },
+    { "volume": 8,
+      "value": { "smearing": [
+        { "index": 0, "mean": 0.0, "stddev": 0.015, "type": "Gauss" } ] } }
+  ]
+})");
+
+  DigiSensorTypesConfig cfg = digiSensorTypesFromJson(djson);
+
+  // One type per rule, even if the contents are identical
+  BOOST_CHECK_EQUAL(cfg.types.size(), 2u);
+  BOOST_CHECK(cfg.types.contains("rule-0"));
+  BOOST_CHECK(cfg.types.contains("rule-1"));
+
+  auto v7 = cfg.assignments.find(GeometryIdentifier().withVolume(7));
+  auto v8 = cfg.assignments.find(GeometryIdentifier().withVolume(8));
+  BOOST_REQUIRE(v7 != cfg.assignments.end());
+  BOOST_REQUIRE(v8 != cfg.assignments.end());
+  BOOST_CHECK_NE(*v7, *v8);
+}
+
+BOOST_AUTO_TEST_CASE(SensorTypesWrongVersion) {
+  nlohmann::json djson = nlohmann::json::parse(R"(
+{
+  "acts-digitization-config": { "format-version": 2 },
+  "sensor-types": {},
+  "assignments": {
+    "acts-geometry-hierarchy-map": {
+      "format-version": 0,
+      "value-identifier": "sensor-type"
+    },
+    "entries": []
+  }
+})");
+
+  BOOST_CHECK_THROW(digiSensorTypesFromJson(djson), std::invalid_argument);
+}
+
+BOOST_AUTO_TEST_CASE(SensorTypesUnknownAssignment) {
+  nlohmann::json djson = nlohmann::json::parse(R"(
+{
+  "acts-digitization-config": { "format-version": 1 },
+  "sensor-types": {
+    "pixel": { "smearing": [
+      { "index": 0, "mean": 0.0, "stddev": 0.015, "type": "Gauss" } ] }
+  },
+  "assignments": {
+    "acts-geometry-hierarchy-map": {
+      "format-version": 0,
+      "value-identifier": "sensor-type"
+    },
+    "entries": [
+      { "volume": 16, "value": "pixel" },
+      { "volume": 17, "value": "pixle" }
+    ]
+  }
+})");
+
+  BOOST_CHECK_THROW(digiSensorTypesFromJson(djson), std::invalid_argument);
+}
+BOOST_AUTO_TEST_CASE(SensorTypesNotAnObject) {
+  nlohmann::json djson = nlohmann::json::parse(R"(
+{
+  "acts-digitization-config": { "format-version": 1 },
+  "sensor-types": [],
+  "assignments": {
+    "acts-geometry-hierarchy-map": {
+      "format-version": 0,
+      "value-identifier": "sensor-type"
+    },
+    "entries": []
+  }
+})");
+
+  BOOST_CHECK_THROW(digiSensorTypesFromJson(djson), std::invalid_argument);
+}
+
+BOOST_AUTO_TEST_CASE(SensorTypeEntryNotAnObject) {
+  nlohmann::json djson = nlohmann::json::parse(R"(
+{
+  "acts-digitization-config": { "format-version": 1 },
+  "sensor-types": { "pixel": "foo" },
+  "assignments": {
+    "acts-geometry-hierarchy-map": {
+      "format-version": 0,
+      "value-identifier": "sensor-type"
+    },
+    "entries": [ { "volume": 16, "value": "pixel" } ]
+  }
+})");
+
+  BOOST_CHECK_THROW(digiSensorTypesFromJson(djson), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

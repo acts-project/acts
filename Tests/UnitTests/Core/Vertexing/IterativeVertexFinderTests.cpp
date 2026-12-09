@@ -21,6 +21,7 @@
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Surfaces/PerigeeSurface.hpp"
 #include "Acts/Surfaces/Surface.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/FullBilloirVertexFitter.hpp"
 #include "Acts/Vertexing/HelicalTrackLinearizer.hpp"
@@ -42,6 +43,7 @@
 #include <numbers>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -57,6 +59,32 @@ namespace ActsTests {
 using Covariance = BoundMatrix;
 using Propagator = Acts::Propagator<EigenStepper<>>;
 using Linearizer = HelicalTrackLinearizer;
+
+namespace {
+
+class RecordingVertexFitter final : public IVertexFitter {
+ public:
+  explicit RecordingVertexFitter(const FullBilloirVertexFitter::Config& config)
+      : m_fitter(config) {}
+
+  Result<Vertex> fit(const VertexFitInput& input, const GeometryContext& gctx,
+                     MagneticFieldQuery& field) const override {
+    ++calls;
+    if (lastQuery != nullptr) {
+      BOOST_CHECK_EQUAL(lastQuery, &field);
+    }
+    lastQuery = &field;
+    return m_fitter.fit(input, gctx, field);
+  }
+
+  mutable unsigned int calls = 0;
+  mutable const MagneticFieldQuery* lastQuery = nullptr;
+
+ private:
+  FullBilloirVertexFitter m_fitter;
+};
+
+}  // namespace
 
 // Create a test context
 GeometryContext geoContext = GeometryContext::dangerouslyDefaultConstruct();
@@ -131,7 +159,6 @@ BOOST_AUTO_TEST_CASE(iterative_finder_test) {
 
     // Linearizer for BoundTrackParameters type test
     Linearizer::Config ltConfig;
-    ltConfig.bField = bField;
     ltConfig.propagator = propagator;
     Linearizer linearizer(ltConfig);
 
@@ -143,7 +170,8 @@ BOOST_AUTO_TEST_CASE(iterative_finder_test) {
     vertexFitterCfg.trackLinearizer.connect<&Linearizer::linearizeTrack>(
         &linearizer);
 
-    BilloirFitter bFitter(vertexFitterCfg);
+    auto bFitter = std::make_shared<RecordingVertexFitter>(vertexFitterCfg);
+    const auto recordingFitter = bFitter;
 
     ImpactPointEstimator::Config ipEstimatorCfg(bField, propagator);
     ImpactPointEstimator ipEstimator(ipEstimatorCfg);
@@ -157,13 +185,29 @@ BOOST_AUTO_TEST_CASE(iterative_finder_test) {
 
     // Vertex Finder
 
-    IterativeVertexFinder::Config cfg(std::move(bFitter), std::move(sFinder),
-                                      ipEstimator);
+    IterativeVertexFinder::Config cfg(std::move(bFitter), sFinder, ipEstimator);
     cfg.field = bField;
     cfg.trackLinearizer.connect<&Linearizer::linearizeTrack>(&linearizer);
 
     cfg.reassignTracksAfterFirstFit = true;
     cfg.extractParameters.connect<&InputTrack::extractParameters>();
+
+    auto missingFitter = cfg;
+    missingFitter.vertexFitter.reset();
+    BOOST_CHECK_THROW(IterativeVertexFinder{std::move(missingFitter)},
+                      std::invalid_argument);
+
+    // A track linearizer is required.
+    auto makeInvalidConfig = [&]() {
+      IterativeVertexFinder::Config result(
+          std::make_shared<BilloirFitter>(vertexFitterCfg), sFinder,
+          ipEstimator);
+      result.field = bField;
+      result.extractParameters = cfg.extractParameters;
+      return result;
+    };
+    BOOST_CHECK_THROW(IterativeVertexFinder{makeInvalidConfig()},
+                      std::invalid_argument);
 
     IterativeVertexFinder finder(std::move(cfg));
     IVertexFinder::State state{
@@ -256,6 +300,7 @@ BOOST_AUTO_TEST_CASE(iterative_finder_test) {
 
     // find vertices
     auto res = finder.find(inputTracks, vertexingOptions, state);
+    BOOST_CHECK_GT(recordingFitter->calls, 0u);
 
     if (!res.ok()) {
       BOOST_FAIL(res.error().message());
@@ -347,7 +392,6 @@ BOOST_AUTO_TEST_CASE(iterative_finder_test_user_track_type) {
 
     // Linearizer for user defined InputTrackStub type test
     Linearizer::Config ltConfigUT;
-    ltConfigUT.bField = bField;
     ltConfigUT.propagator = propagator;
     Linearizer linearizer(ltConfigUT);
 
@@ -378,8 +422,11 @@ BOOST_AUTO_TEST_CASE(iterative_finder_test_user_track_type) {
     auto sFinder = std::make_shared<ZScanSeedFinder>(seedFinderCfg);
 
     // Vertex Finder
+    // Exercise the deprecated by-value constructor with custom tracks.
+    ACTS_PUSH_IGNORE_DEPRECATED()
     IterativeVertexFinder::Config cfg(std::move(bFitter), std::move(sFinder),
                                       ipEstimator);
+    ACTS_POP_IGNORE_DEPRECATED()
     cfg.reassignTracksAfterFirstFit = true;
     cfg.extractParameters.connect(extractParameters);
     cfg.trackLinearizer.connect<&Linearizer::linearizeTrack>(&linearizer);
@@ -557,7 +604,6 @@ BOOST_AUTO_TEST_CASE(iterative_finder_test_athena_reference) {
 
   // Linearizer for BoundTrackParameters type test
   Linearizer::Config ltConfig;
-  ltConfig.bField = bField;
   ltConfig.propagator = propagator;
   Linearizer linearizer(ltConfig);
 
@@ -569,7 +615,7 @@ BOOST_AUTO_TEST_CASE(iterative_finder_test_athena_reference) {
   vertexFitterCfg.trackLinearizer.connect<&Linearizer::linearizeTrack>(
       &linearizer);
 
-  BilloirFitter bFitter(vertexFitterCfg);
+  auto bFitter = std::make_shared<BilloirFitter>(vertexFitterCfg);
 
   ImpactPointEstimator::Config ipEstimatorCfg(bField, propagator);
   ImpactPointEstimator ipEstimator(ipEstimatorCfg);

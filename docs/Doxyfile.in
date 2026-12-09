@@ -786,6 +786,8 @@ WARN_LOGFILE           =
 INPUT                  = index.md \
                          groups \
                          @DOXYGEN_NOTEBOOK_DIR@ \
+                         @DOXYGEN_WHITE_PAPERS@ \
+                         white_papers/how_to_add.md \
                          pages \
                          namespaces.dox \
                          experimental.md \
@@ -2052,7 +2054,7 @@ INCLUDE_FILE_PATTERNS  =
 # recursively expanded use the := operator instead of the = operator.
 # This tag requires that the tag ENABLE_PREPROCESSING is set to YES.
 
-PREDEFINED             = DOXYGEN
+PREDEFINED             = DOXYGEN ACTS_ALWAYS_INLINE:=
 # Parse shared GPU declarations without requiring CUDA/HIP compilers.
 # Do not define compiler/backend macros: this is the shared host API view.
 PREDEFINED += DETRAY_HOST:= \

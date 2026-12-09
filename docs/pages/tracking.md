@@ -98,6 +98,9 @@ uncertainties associated with the local position, as well as the momentum
 direction are indicated in Figure @ref parameters (a) as an ellipse and a cone
 around the momentum vector @f$\vec p@f$, respectively.
 
+For the relation between changes in the direction angles and changes in the
+global direction vector, see @subpage bound_track_parametrization.
+
 # Particle propagation {#particle-propagation}
 
 > [!tip]

@@ -93,37 +93,13 @@ greedy_ambiguity_resolution_algorithm::greedy_ambiguity_resolution_algorithm(
       m_config(cfg),
       m_mr(mr),
       m_copy(copy),
-      m_stream(str),
-      m_warp_size(details::get_warp_size(str.device())) {}
+      m_stream(str) {}
 
 greedy_ambiguity_resolution_algorithm::output_type
 greedy_ambiguity_resolution_algorithm::operator()(
     const edm::track_container<default_algebra>::const_view& tracks_view)
     const {
-  const edm::measurement_collection::const_device measurements(
-      tracks_view.measurements);
-
   auto n_meas_total = m_copy.get().get_size(tracks_view.measurements);
-
-  // Make sure that max_measurement_id = number_of_measurement -1
-  // @TODO: More robust way is to assert that measurement id ranges from 0, 1,
-  // ..., number_of_measurement - 1
-  [[maybe_unused]] auto max_meas_it = thrust::max_element(
-      thrust::device, measurements.identifier().begin(),
-      // We have to use this ugly form here, because if the measurement
-      // collection is resizable (which it often is), the end() function
-      // cannot be used in host code.
-      measurements.identifier().begin() + n_meas_total);
-
-  unsigned int max_meas_id;
-  cudaMemcpy(&max_meas_id, thrust::raw_pointer_cast(&(*max_meas_it)),
-             sizeof(unsigned int), cudaMemcpyDeviceToHost);
-
-  if (max_meas_id != n_meas_total - 1) {
-    throw std::runtime_error(
-        "max measurement id should be equal to (the number of measurements "
-        "- 1)");
-  }
 
   // Get a convenience variable for the stream that we'll be using.
   cudaStream_t stream = details::get_stream(m_stream);
@@ -176,7 +152,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
                n_meas_buffer.ptr() + n_tracks, 0);
 
   {
-    const unsigned int nThreads = m_warp_size * 2;
+    const unsigned int nThreads = 64;
     const unsigned int nBlocks = (n_tracks + nThreads - 1) / nThreads;
 
     // Fill the vectors
@@ -261,11 +237,11 @@ greedy_ambiguity_resolution_algorithm::operator()(
 
   // Unique measurement ids
   vecmem::data::vector_buffer<measurement_id_type> meas_id_to_unique_id_buffer{
-      max_meas_id + 1, m_mr.main};
+      n_meas_total, m_mr.main};
 
   // Make meas_id to unique_meas_id vector
   {
-    const unsigned int nThreads = m_warp_size * 2;
+    const unsigned int nThreads = 64;
     const unsigned int nBlocks = (meas_count + nThreads - 1) / nThreads;
 
     kernels::fill_unique_meas_id_map<<<nBlocks, nThreads, 0, stream>>>(
@@ -313,7 +289,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
   // Fill tracks_per_measurement, track_status_per_measurement and
   // n_accepted_tracks_per_measurement vectors
   {
-    const unsigned int nThreads = m_warp_size * 2;
+    const unsigned int nThreads = 64;
     const unsigned int nBlocks = (n_accepted + nThreads - 1) / nThreads;
 
     kernels::fill_tracks_per_measurement<<<nBlocks, nThreads, 0, stream>>>(
@@ -356,7 +332,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
 
   // Count the number of shared measurements
   {
-    const unsigned int nThreads = m_warp_size * 2;
+    const unsigned int nThreads = 64;
     const unsigned int nBlocks = (n_accepted + nThreads - 1) / nThreads;
 
     kernels::count_shared_measurements<<<nBlocks, nThreads, 0, stream>>>(
@@ -461,7 +437,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
       vecmem::make_unique_alloc<unsigned int>(m_mr.main);
 
   // Thread block size
-  unsigned int nThreads_adaptive = m_warp_size;
+  unsigned int nThreads_adaptive = 32;
   unsigned int nBlocks_adaptive =
       (n_accepted + nThreads_adaptive - 1) / nThreads_adaptive;
 
@@ -472,7 +448,7 @@ greedy_ambiguity_resolution_algorithm::operator()(
 
   // Compute the threadblock dimension for scanning kernels
   auto compute_scan_config = [&](unsigned int n_accepted) {
-    unsigned int nThreads_scan = m_warp_size * 4;
+    unsigned int nThreads_scan = 128;
     unsigned int nBlocks_scan =
         (n_accepted + nThreads_scan - 1) / nThreads_scan;
 

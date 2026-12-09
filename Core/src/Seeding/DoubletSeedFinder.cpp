@@ -16,7 +16,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <span>
 #include <stdexcept>
 #include <type_traits>
@@ -48,7 +47,10 @@ void DoubletsForMiddleSp::sortByCotTheta(
     return item.cotTheta;
   };
 
-  detail::sortByKey(std::span(indexAndCotTheta), storage, cotThetaOf);
+  detail::ensureSortByKeyBuffers(std::span(indexAndCotTheta), storage.scratch,
+                                 storage.buckets);
+  detail::sortByKey(std::span(indexAndCotTheta), std::span(storage.scratch),
+                    std::span(storage.buckets), cotThetaOf);
 }
 
 namespace {
@@ -78,9 +80,6 @@ class Impl final : public DoubletSeedFinder {
     if (candidateSpGroups.empty()) {
       return;
     }
-    // whether the candidates come as columns of their own
-    constexpr bool candidatesAsColumns =
-        std::is_same_v<CandidateSps, CandidateColumns>;
     const float impactMax =
         isBottomCandidate ? -m_cfg.impactMax : m_cfg.impactMax;
 
@@ -127,7 +126,8 @@ class Impl final : public DoubletSeedFinder {
                          (cotTheta * cotTheta) * (varianceRM + varianceRO));
     };
 
-    const SpacePointContainer& container = middleSp.container();
+    const SpacePointContainer& container =
+        candidateSpGroups.front().container();
     const auto xyColumn = container.xyColumn().data();
     const auto zrColumn = container.zrColumn().data();
     const auto varianceZColumn = container.varianceZColumn().data();
@@ -143,10 +143,8 @@ class Impl final : public DoubletSeedFinder {
     // the index in the container of the k-th candidate of a group
     const auto candidateIndex = [](const CandidateSps& candidateSps,
                                    std::size_t k) -> std::size_t {
-      if constexpr (candidatesAsColumns) {
-        return candidateSps.indices[k];
-      } else if constexpr (std::is_same_v<CandidateSps,
-                                          SpacePointContainer::ConstRange>) {
+      if constexpr (std::is_same_v<CandidateSps,
+                                   SpacePointContainer::ConstRange>) {
         return candidateSps.range().first + k;
       } else {
         return candidateSps.subset()[k];
@@ -159,34 +157,15 @@ class Impl final : public DoubletSeedFinder {
       return isBottomCandidate ? middle - other : other - middle;
     };
 
-    // the candidates go through in blocks: the cuts that need only z and r
-    // are made for every candidate of a block first; those that passed are
-    // collected over the blocks and the groups, and the cuts in the u-v frame
-    // are made for them together, then the other cuts for those that passed
-    // them too
+    // candidates are cut in blocks, see the loop below
     constexpr std::size_t blockSize = 256;
     // measured difference with initialization
     // please don't remove this without profiling
     // NOLINTBEGIN(cppcoreguidelines-pro-type-member-init)
-    [[maybe_unused]] std::array<std::uint32_t, blockSize> passesZRTimeCuts;
+    std::array<std::uint32_t, blockSize> passesZRTimeCuts;
     std::array<SpacePointIndex, blockSize> passedIndices;
-    // for candidates in columns: a flag in a byte, with room for the vectors
-    // that start in the block, and the positions in the block of those that
-    // passed, with room for the eight written at a time
-    [[maybe_unused]] std::array<std::uint8_t, blockSize + 16> passesAsBytes;
-    [[maybe_unused]] std::array<std::uint8_t, blockSize + 8> passedPositions;
-    // the x-y difference of each candidate that passed, and its u-v frame with
-    // the cuts made in it; only filled without the strip calibration
-    [[maybe_unused]] std::array<float, blockSize> deltaXs;
-    [[maybe_unused]] std::array<float, blockSize> deltaYs;
-    [[maybe_unused]] std::array<float, blockSize> xNewFrames;
-    [[maybe_unused]] std::array<float, blockSize> yNewFrames;
-    [[maybe_unused]] std::array<float, blockSize> iDeltaR2s;
-    [[maybe_unused]] std::array<std::uint32_t, blockSize> passesFrameCuts;
-    [[maybe_unused]] std::array<std::uint32_t, blockSize> framePassedPositions;
     // NOLINTEND(cppcoreguidelines-pro-type-member-init)
 
-    // the experiment specific cuts, which need the doublet's cotTheta
     const auto passesExperimentCuts = [&](const SpacePointIndex indexO,
                                           const float cotTheta) {
       return !m_cfg.experimentCuts.connected() ||
@@ -194,8 +173,6 @@ class Impl final : public DoubletSeedFinder {
                                   isBottomCandidate);
     };
 
-    // the doublet's error and its position in the u-v frame, added to the
-    // output
     const auto addDoublet = [&](const SpacePointIndex indexO,
                                 const float cotTheta, const float iDeltaR,
                                 const float iDeltaR2, const float xNewFrame,
@@ -208,16 +185,61 @@ class Impl final : public DoubletSeedFinder {
                                       xNewFrame, yNewFrame);
     };
 
-    // whether a candidate fails the cuts that need only its z and radius, or
-    // the time cut
-    const auto failsZRTimeCuts =
-        [&](const float zO, const float rO,
-            [[maybe_unused]] const std::size_t indexO) {
-          const float deltaR = outerMinusInner(rM, rO);
-          const float deltaZ = outerMinusInner(zM, zO);
+    // the interaction point and curvature cuts in the u-v frame, in which the
+    // interaction point is at (uIP, -+vIPAbsD). `&`, not `&&`, so that a loop
+    // over candidates vectorises; the slope divides by zero only for an inner
+    // candidate closer than impactMax to the beam line, and then farFromIP is
+    // false
+    const auto failsFrameCuts = [&](const float xNewFrame,
+                                    const float yNewFrame, const float iDeltaR2,
+                                    const float rMd, const float uIP,
+                                    const float vIPAbsD) {
+      const float uT = xNewFrame * iDeltaR2;
+      const float vT = yNewFrame * iDeltaR2;
+      // approximates the impact parameter yNewFrame * rM / deltaR, valid for
+      // small yNewFrame / xNewFrame
+      const bool farFromIP = std::abs(rMd * yNewFrame) > impactMax * xNewFrame;
+      // the line v = aCoef * u + bCoef through the interaction point and the
+      // candidate is at 1 / helix diameter from the origin
+      const float vIP = (yNewFrame > 0) ? -vIPAbsD : vIPAbsD;
+      const float aCoef = (vT - vIP) / (uT - uIP);
+      const float bCoef = vIP - aCoef * uIP;
+      const bool tooCurved =
+          (bCoef * bCoef) * m_cfg.minHelixDiameter2 > 1 + aCoef * aCoef;
+      return farFromIP & tooCurved;
+    };
 
-          // the radial cut is made here also for candidates sorted by
-          // radius: their range may be that of several middle space points
+    // Each round of the outer loop collects the candidates passing the z-r
+    // and time cuts, a block at a time in the inner loop, then makes the other
+    // cuts on them. Both loops share the cursor (group, blockBegin), which
+    // carries over to the next round. A block never spans two groups.
+    std::size_t group = 0;
+    std::size_t blockBegin = 0;
+    while (group < candidateSpGroups.size()) {
+      std::uint32_t nPassed = 0;
+      while (group < candidateSpGroups.size()) {
+        const CandidateSps& candidateSps = candidateSpGroups[group];
+        const std::size_t blockCount =
+            std::min(blockSize, candidateSps.size() - blockBegin);
+        // the collection below writes up to index nPassed + blockCount - 1
+        // of passedIndices: a block that might not fit ends the round and
+        // starts the next one
+        if (nPassed + blockCount > blockSize) {
+          break;
+        }
+
+        // the z-r and time cuts for every candidate of the block, one flag
+        // each
+        std::uint32_t nBlockPassed = 0;
+        for (std::size_t i = 0; i < blockCount; ++i) {
+          const std::size_t indexO =
+              candidateIndex(candidateSps, blockBegin + i);
+          const auto& zrO = zrColumn[indexO];
+          const float deltaR = outerMinusInner(rM, zrO[1]);
+          const float deltaZ = outerMinusInner(zM, zrO[0]);
+
+          // also when sorted by radius: the candidates may cover the radial
+          // range of several middle space points
           bool outside =
               outsideRangeCheck(deltaR, m_cfg.deltaRMin, m_cfg.deltaRMax);
 
@@ -238,9 +260,8 @@ class Impl final : public DoubletSeedFinder {
                                          m_cfg.collisionRegionMax * deltaR);
           }
 
-          // cotTheta = deltaZ / deltaR, compared without the division. The
-          // strip calibration moves deltaZ and deltaR, so there the cut comes
-          // after it
+          // cotTheta = deltaZ / deltaR without the division; the strip
+          // calibration moves both, so there it is made after it
           if constexpr (!stripCalibration) {
             outside |= std::abs(deltaZ) > m_cfg.cotThetaMax * deltaR;
           }
@@ -251,83 +272,29 @@ class Impl final : public DoubletSeedFinder {
           // light (which is 1 in ACTS units)
           if constexpr (useTime) {
             const auto& xyO = xyColumn[indexO];
-            const float distance = fastHypot(xyO[0] - xM, xyO[1] - yM, zO - zM);
+            const float distance =
+                fastHypot(xyO[0] - xM, xyO[1] - yM, zrO[0] - zM);
             const float dt = outerMinusInner(tM, timeColumn[indexO]) - distance;
             const float varianceDt = varianceTM + varianceTColumn[indexO];
             outside |= dt * dt > m_cfg.timeCutNSigma2 * varianceDt;
           }
-          return outside;
-        };
 
-    // the groups' candidates go through the z-r and time cuts block by block
-    // until those that passed would no longer fit in a block, or the
-    // candidates end; then the other cuts are made for those collected
-    std::size_t group = 0;
-    std::size_t blockBegin = 0;
-    while (group < candidateSpGroups.size()) {
-      std::uint32_t nPassed = 0;
-      while (group < candidateSpGroups.size()) {
-        const CandidateSps& candidateSps = candidateSpGroups[group];
-        const std::size_t blockCount =
-            std::min(blockSize, candidateSps.size() - blockBegin);
-        if (nPassed + blockCount > blockSize) {
-          break;
+          passesZRTimeCuts[i] = outside ? 0 : 1;
+          nBlockPassed += passesZRTimeCuts[i];
         }
 
-        // the z-r and time cuts for every candidate of the block, one flag
-        // each
-        std::uint32_t nBlockPassed = 0;
-        if constexpr (candidatesAsColumns) {
-          const float* const blockZ = candidateSps.z.data() + blockBegin;
-          const float* const blockR = candidateSps.r.data() + blockBegin;
-          const SpacePointIndex* const blockIndices =
-              candidateSps.indices.data() + blockBegin;
-          // the flags are made for whole vectors where the columns go on past
-          // the candidates, which leaves the loop no remainder; the flags
-          // past the candidates are then cleared
-          const std::size_t flagCount =
-              useTime ? blockCount
-                      : std::min((blockCount + 15) & ~std::size_t{15},
-                                 candidateSps.z.size() - blockBegin);
-          for (std::size_t i = 0; i < flagCount; ++i) {
-            passesAsBytes[i] =
-                failsZRTimeCuts(blockZ[i], blockR[i],
-                                useTime ? blockIndices[i] : SpacePointIndex{0})
-                    ? 0
-                    : 1;
-          }
-          std::memset(passesAsBytes.data() + blockCount, 0, 16);
-
-          // collect the positions in the block of the candidates that passed,
-          // in order
-          nBlockPassed = detail::collectSetFlags(
-              passesAsBytes.data(), blockCount, passedPositions.data());
-          for (std::uint32_t k = 0; k < nBlockPassed; ++k) {
-            passedIndices[nPassed + k] = blockIndices[passedPositions[k]];
+        // collect the indices of the candidates that passed, in order
+        if (nBlockPassed != 0) {
+          std::size_t next = nPassed;
+          for (std::size_t i = 0; i < blockCount; ++i) {
+            passedIndices[next] = static_cast<SpacePointIndex>(
+                candidateIndex(candidateSps, blockBegin + i));
+            next += passesZRTimeCuts[i];
           }
           nPassed += nBlockPassed;
-        } else {
-          for (std::size_t i = 0; i < blockCount; ++i) {
-            const std::size_t indexO =
-                candidateIndex(candidateSps, blockBegin + i);
-            const auto& zrO = zrColumn[indexO];
-            passesZRTimeCuts[i] =
-                failsZRTimeCuts(zrO[0], zrO[1], indexO) ? 0 : 1;
-            nBlockPassed += passesZRTimeCuts[i];
-          }
-
-          // collect the indices of the candidates that passed, in order
-          if (nBlockPassed != 0) {
-            std::size_t next = nPassed;
-            for (std::size_t i = 0; i < blockCount; ++i) {
-              passedIndices[next] = static_cast<SpacePointIndex>(
-                  candidateIndex(candidateSps, blockBegin + i));
-              next += passesZRTimeCuts[i];
-            }
-            nPassed += nBlockPassed;
-          }
         }
 
+        // on to the next block, or the next group's first one
         blockBegin += blockCount;
         if (blockBegin == candidateSps.size()) {
           ++group;
@@ -335,88 +302,53 @@ class Impl final : public DoubletSeedFinder {
         }
       }
 
+      // nothing passed in this round; the cursor has moved on
       if (nPassed == 0) {
         continue;
       }
 
       if constexpr (!stripCalibration) {
-        // the x-y difference of every candidate that passed, read in a loop of
-        // its own: the u-v pass is not vectorised with these loads in it
+        // NOLINTBEGIN(cppcoreguidelines-pro-type-member-init)
+        std::array<float, blockSize> deltaXs;
+        std::array<float, blockSize> deltaYs;
+        std::array<float, blockSize> xNewFrames;
+        std::array<float, blockSize> yNewFrames;
+        std::array<float, blockSize> iDeltaR2s;
+        std::array<std::uint32_t, blockSize> passesFrameCuts;
+        std::array<std::uint32_t, blockSize> framePassedPositions;
+        // NOLINTEND(cppcoreguidelines-pro-type-member-init)
+
+        // the loads in a loop of their own, otherwise the next one does not
+        // vectorise
         for (std::uint32_t k = 0; k < nPassed; ++k) {
           const auto& xyO = xyColumn[passedIndices[k]];
           deltaXs[k] = xyO[0] - xM;
           deltaYs[k] = xyO[1] - yM;
         }
 
-        // the u-v frame of every candidate that passed, and the interaction
-        // point and curvature cuts in it, one flag each, with no exit between
-        // candidates so that the arithmetic is vectorised
+        // the u-v frame and its cuts, one flag each and no exit, vectorised
         for (std::uint32_t k = 0; k < nPassed; ++k) {
-          // transform SP coordinates to the u-v reference frame
           const float deltaX = deltaXs[k];
           const float deltaY = deltaYs[k];
-
           const float xNewFrame =
               deltaX * middleSpInfo.cosPhiM + deltaY * middleSpInfo.sinPhiM;
           const float yNewFrame =
               deltaY * middleSpInfo.cosPhiM - deltaX * middleSpInfo.sinPhiM;
-
-          const float deltaR2 = deltaX * deltaX + deltaY * deltaY;
-          const float iDeltaR2 = 1 / deltaR2;
+          const float iDeltaR2 = 1 / (deltaX * deltaX + deltaY * deltaY);
 
           xNewFrames[k] = xNewFrame;
           yNewFrames[k] = yNewFrame;
           iDeltaR2s[k] = iDeltaR2;
-
           if constexpr (interactionPointCut) {
-            const float uT = xNewFrame * iDeltaR2;
-            const float vT = yNewFrame * iDeltaR2;
-
-            // We check the interaction point by evaluating the minimal
-            // distance between the origin and the straight line connecting the
-            // two points in the doublets. Using a geometric similarity, the Im
-            // is given by yNewFrame * rM / deltaR > config.impactMax
-            // However, we make here an approximation of the impact parameter
-            // which is valid under the assumption yNewFrame / xNewFrame is
-            // small. The correct computation would be:
-            // yNewFrame * yNewFrame * rM * rM > config.impactMax *
-            // config.impactMax * deltaR2
-            const bool farFromIP =
-                std::abs(rM * yNewFrame) > impactMax * xNewFrame;
-
-            // in the rotated frame the interaction point is positioned at
-            // x = -rM and y ~= impactParam
-            const float vIP = (yNewFrame > 0) ? -vIPAbs : vIPAbs;
-
-            // we can obtain aCoef as the slope dv/du of the linear function,
-            // estimated using du and dv between the two SP bCoef is obtained
-            // by inserting aCoef into the linear equation.
-            // the slope is made for every candidate so that the loop
-            // vectorises, where before it was made only for those far from the
-            // interaction point. the others pass within impactMax of the
-            // origin, and du vanishes only for a line through the origin at the
-            // other space point's radius, so for them du is of the order of
-            // 1 / r, as for the others: no division by zero, and no overflow
-            // in aCoef or bCoef, is added
-            const float aCoef = (vT - vIP) / (uT - middleSpInfo.uIP);
-            const float bCoef = vIP - aCoef * middleSpInfo.uIP;
-            // the distance of the straight line from the origin (radius of the
-            // circle) is related to aCoef and bCoef by d^2 = bCoef^2 / (1 +
-            // aCoef^2) = 1 / (radius^2) and we can apply the cut on the
-            // curvature
-            const bool tooCurved =
-                (bCoef * bCoef) * m_cfg.minHelixDiameter2 > 1 + aCoef * aCoef;
-
-            // `&`, not `&&`: no branch
-            passesFrameCuts[k] = (farFromIP & tooCurved) ? 0 : 1;
+            passesFrameCuts[k] = failsFrameCuts(xNewFrame, yNewFrame, iDeltaR2,
+                                                rM, middleSpInfo.uIP, vIPAbs)
+                                     ? 0
+                                     : 1;
           } else {
-            // with the cut off every candidate is kept
             passesFrameCuts[k] = 1;
           }
         }
 
-        // collect the positions, in the arrays of the candidates that passed
-        // the z-r cuts, of those that also passed the frame cuts, in order
         std::uint32_t nFramePassed = 0;
         for (std::uint32_t k = 0; k < nPassed; ++k) {
           framePassedPositions[nFramePassed] = k;
@@ -441,10 +373,6 @@ class Impl final : public DoubletSeedFinder {
           float xO = xyColumn[indexO][0];
           float yO = xyColumn[indexO][1];
           float zO = zrColumn[indexO][0];
-          const float rO = zrColumn[indexO][1];
-
-          float deltaR = outerMinusInner(rM, rO);
-          float deltaZ = outerMinusInner(zM, zO);
 
           // calibrate both space points against their chord
           const std::array<float, 3> chord{xO - xM, yO - yM, zO - zM};
@@ -464,27 +392,18 @@ class Impl final : public DoubletSeedFinder {
           const float xMd = calibratedM[0];
           const float yMd = calibratedM[1];
           const float rMd = fastHypot(xMd, yMd);
-          const float uIP = -1 / rMd;
-          const float vIPAbsD = impactMax * uIP * uIP;
 
           xO = calibratedO[0];
           yO = calibratedO[1];
           zO = calibratedO[2];
           const float rOd = fastHypot(xO, yO);
 
-          deltaR = outerMinusInner(rMd, rOd);
-          deltaZ = outerMinusInner(calibratedM[2], zO);
+          const float deltaR = outerMinusInner(rMd, rOd);
+          const float deltaZ = outerMinusInner(calibratedM[2], zO);
 
-          // if interactionPointCut is false we apply z cuts before coordinate
-          // transformation to avoid unnecessary calculations. If
-          // interactionPointCut is true we apply the curvature cut first
-          // because it is more frequent but requires the coordinate
-          // transformation
-          if constexpr (!interactionPointCut) {
-            // the cotTheta cut, after the calibration moved deltaZ and deltaR
-            if (std::abs(deltaZ) > m_cfg.cotThetaMax * deltaR) {
-              continue;
-            }
+          // the cotTheta cut of the z-r pass, on the calibrated positions
+          if (std::abs(deltaZ) > m_cfg.cotThetaMax * deltaR) {
+            continue;
           }
 
           // transform SP coordinates to the u-v reference frame
@@ -496,27 +415,12 @@ class Impl final : public DoubletSeedFinder {
           const float yNewFrame =
               deltaY * middleSpInfo.cosPhiM - deltaX * middleSpInfo.sinPhiM;
 
-          const float deltaR2 = deltaX * deltaX + deltaY * deltaY;
-          const float iDeltaR2 = 1 / deltaR2;
+          const float iDeltaR2 = 1 / (deltaX * deltaX + deltaY * deltaY);
 
           if constexpr (interactionPointCut) {
-            const float uT = xNewFrame * iDeltaR2;
-            const float vT = yNewFrame * iDeltaR2;
-
-            // the interaction point and curvature cuts as above, with the
-            // calibrated middle space point
-            if (std::abs(rMd * yNewFrame) > impactMax * xNewFrame) {
-              const float vIP = (yNewFrame > 0) ? -vIPAbsD : vIPAbsD;
-              const float aCoef = (vT - vIP) / (uT - uIP);
-              const float bCoef = vIP - aCoef * uIP;
-              if ((bCoef * bCoef) * m_cfg.minHelixDiameter2 >
-                  1 + aCoef * aCoef) {
-                continue;
-              }
-            }
-
-            // the cotTheta cut, after the calibration moved deltaZ and deltaR
-            if (std::abs(deltaZ) > m_cfg.cotThetaMax * deltaR) {
+            const float uIP = -1 / rMd;
+            if (failsFrameCuts(xNewFrame, yNewFrame, iDeltaR2, rMd, uIP,
+                               impactMax * uIP * uIP)) {
               continue;
             }
           }
@@ -557,15 +461,6 @@ class Impl final : public DoubletSeedFinder {
       std::span<const SpacePointContainer::ConstRange> candidateSpGroups,
       DoubletsForMiddleSp& compatibleDoublets) const override {
     createDoubletsImpl(middleSp, middleSpInfo, candidateSpGroups,
-                       compatibleDoublets);
-  }
-
-  void createDoublets(const ConstSpacePointProxy& middleSp,
-                      const MiddleSpInfo& middleSpInfo,
-                      const CandidateColumns& candidates,
-                      DoubletsForMiddleSp& compatibleDoublets) const override {
-    createDoubletsImpl(middleSp, middleSpInfo,
-                       std::span<const CandidateColumns>(&candidates, 1),
                        compatibleDoublets);
   }
 
@@ -650,6 +545,16 @@ DoubletSeedFinder::DerivedConfig::DerivedConfig(const Config& config,
   const float pTPerHelixRadius = bFieldInZ;
   minHelixDiameter2 = square(minPt * 2 / pTPerHelixRadius) * helixCutTolerance;
   timeCutNSigma2 = square(timeCutNSigma);
+}
+
+void DoubletSeedFinder::createDoublets(
+    const ConstSpacePointProxy& middleSp, const MiddleSpInfo& middleSpInfo,
+    std::span<const SpacePointContainer::ConstRange> candidateSpGroups,
+    DoubletsForMiddleSp& compatibleDoublets) const {
+  for (const SpacePointContainer::ConstRange& candidateSps :
+       candidateSpGroups) {
+    createDoublets(middleSp, middleSpInfo, candidateSps, compatibleDoublets);
+  }
 }
 
 MiddleSpInfo DoubletSeedFinder::computeMiddleSpInfo(

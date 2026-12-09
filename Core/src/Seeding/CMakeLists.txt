@@ -24,6 +24,8 @@ target_sources(
         GbtsTrackingFilter.cpp
         GraphBasedTrackSeeder.cpp
         GbtsRoiDescriptor.cpp
-        GbtsLayerConnectionTool.cpp
+        GbtsFieldAndMaterial.cpp
+        GbtsBinConnectionTool.cpp
+        GbtsLayerDescriptions.cpp
         HoughAccumulatorSection.cpp
 )

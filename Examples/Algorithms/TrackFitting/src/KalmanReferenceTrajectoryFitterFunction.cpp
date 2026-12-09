@@ -28,6 +28,7 @@
 #include "ActsExamples/TrackFitting/TrackFitterFunction.hpp"
 
 #include <memory>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -146,6 +147,8 @@ struct KalmanReferenceTrajectoryFitterFunctionImpl final
     if (!track.hasReferenceSurface() && options.referenceSurface != nullptr) {
       typename Propagator::template Options<> extrapolationOptions(
           options.geoContext, options.magFieldContext);
+      // The reference surface may lie outside the world
+      extrapolationOptions.stopAtEndOfWorld = false;
       auto extrapolationResult = extrapolateTrackToReferenceSurface(
           track, *options.referenceSurface, extrapolator, extrapolationOptions,
           Acts::TrackExtrapolationStrategy::first, *m_extrapolationLogger);
@@ -167,6 +170,12 @@ struct KalmanReferenceTrajectoryFitterFunctionImpl final
       const RefittingCalibrator& calibrator,
       const std::vector<const Acts::Surface*>& surfaceSequence,
       TrackContainer& tracks) const override {
+    if (!options.directNavigation) {
+      throw std::invalid_argument(
+          "The reference trajectory fitter only refits with direct "
+          "navigation");
+    }
+
     const auto referenceTrajectoryBuilderOptions =
         makeReferenceTrajectoryBuilderOptions(options);
 
@@ -211,6 +220,8 @@ struct KalmanReferenceTrajectoryFitterFunctionImpl final
     if (!track.hasReferenceSurface() && options.referenceSurface != nullptr) {
       typename Propagator::template Options<> extrapolationOptions(
           options.geoContext, options.magFieldContext);
+      // The reference surface may lie outside the world
+      extrapolationOptions.stopAtEndOfWorld = false;
       auto extrapolationResult = extrapolateTrackToReferenceSurface(
           track, *options.referenceSurface, extrapolator, extrapolationOptions,
           Acts::TrackExtrapolationStrategy::first);
