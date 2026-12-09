@@ -10,6 +10,8 @@
 #include "detray/geometry/surface.hpp"
 
 #include "detray/definitions/indexing.hpp"
+#include "detray/geometry/detail/vertexer.hpp"
+#include "detray/geometry/shapes/rectangle2D.hpp"
 #include "detray/utils/geometry_utils.hpp"  //< cos incidence angle
 
 // Detray test include(s)
@@ -22,6 +24,10 @@
 
 // GTest include(s)
 #include <gtest/gtest.h>
+
+// System include(s)
+#include <array>
+#include <cmath>
 
 namespace {
 
@@ -405,6 +411,52 @@ GTEST_TEST(detray_geometry, surface_toy_detector) {
   mat_param = cyl.material_parameters({0.f, 0.f});
   ASSERT_TRUE(mat_param);
   ASSERT_EQ(*mat_param, toy_cfg.mapped_material());
+}
+
+/// This tests the global vertices of a rectangle surface of the toy detector
+GTEST_TEST(detray_geometry, surface_global_vertices) {
+  using namespace detray;
+
+  using detector_t = host::detector<test::toy_metadata>;
+
+  using test_algebra = detector_t::algebra_type;
+  using scalar = geometry::surface<detector_t>::scalar_type;
+  using point3 = geometry::surface<detector_t>::point3_type;
+
+  vecmem::host_memory_resource host_mr;
+  toy_det_config<test::scalar> toy_cfg{};
+  const auto [toy_det, names] =
+      build_toy_detector<test_algebra>(host_mr, toy_cfg);
+
+  auto ctx = typename detector_t::geometry_context{};
+
+  const auto rec = geometry::surface{toy_det, toy_det.surfaces()[586u]};
+  ASSERT_EQ(rec.shape_id(), detector_t::masks::id::e_rectangle2D);
+
+  const scalar min_x{rec.boundary(rectangle2D::e_min_x).front()};
+  const scalar min_y{rec.boundary(rectangle2D::e_min_y).front()};
+  const scalar max_x{rec.boundary(rectangle2D::e_max_x).front()};
+  const scalar max_y{rec.boundary(rectangle2D::e_max_y).front()};
+
+  // One flat list with the four corners of the rectangle
+  const auto vertices = detail::get_global_vertices(ctx, rec, 1u);
+  ASSERT_EQ(vertices.size(), 4u);
+
+  // every corner is found once
+  std::array<bool, 4u> found_corners{};
+  for (const point3& vertex : vertices) {
+    const point3 local = rec.global_to_local(ctx, vertex, test_dir);
+    ASSERT_NEAR(local[2], 0.f, tol);
+
+    const bool is_min_x{std::abs(local[0] - min_x) < tol};
+    const bool is_min_y{std::abs(local[1] - min_y) < tol};
+    ASSERT_TRUE(is_min_x || std::abs(local[0] - max_x) < tol);
+    ASSERT_TRUE(is_min_y || std::abs(local[1] - max_y) < tol);
+
+    bool& found = found_corners[(is_min_x ? 0u : 1u) + (is_min_y ? 0u : 2u)];
+    ASSERT_FALSE(found);
+    found = true;
+  }
 }
 
 /// This tests the functionality of a tracking surface interface for a wire
