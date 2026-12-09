@@ -469,6 +469,57 @@ BOOST_AUTO_TEST_CASE(PathLengthGrowsAfterBranchSwitch) {
   }
 }
 
+/// Following the unexplored branches one by one must find the same tracks as
+/// the exhaustive search
+BOOST_AUTO_TEST_CASE(FollowBranchesOneByOne) {
+  Fixture f(0_T);
+
+  auto options = f.makeCkfOptions();
+  options.propagatorPlainOptions.maxSteps = 100000;
+
+  TestTrackStateCreator trackStateCreator(2);
+  trackStateCreator.container = &f.sourceLinks;
+
+  trackStateCreator.connect(options.extensions.createTrackStates);
+
+  TrackContainer tcAll{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  auto all = f.ckf.findTracks(f.startParameters.front(), options, tcAll);
+  BOOST_REQUIRE(all.ok());
+  BOOST_REQUIRE_GT(all->size(), 1u);
+
+  TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  std::vector<TrackContainer::TrackProxy> tracks;
+  std::vector<TrackContainer::TrackProxy> pending;
+  auto path =
+      f.ckf.findTrack(f.startParameters.front(), options, tc, tc.makeTrack());
+  BOOST_REQUIRE(path.ok());
+  // one measurement per surface is left for later
+  BOOST_CHECK_EQUAL(path->pendingBranches.size(), f.detector.numMeasurements);
+
+  while (true) {
+    BOOST_REQUIRE(path.ok());
+    if (path->track.has_value()) {
+      tracks.push_back(*path->track);
+    }
+    pending.insert(pending.end(), path->pendingBranches.begin(),
+                   path->pendingBranches.end());
+    if (pending.empty()) {
+      break;
+    }
+    const auto branch = pending.back();
+    pending.pop_back();
+    path = f.ckf.continueBranch(branch, options);
+  }
+
+  BOOST_REQUIRE_EQUAL(tracks.size(), all->size());
+  for (std::size_t i = 0; i < tracks.size(); ++i) {
+    BOOST_CHECK_EQUAL(tracks[i].nMeasurements(), (*all)[i].nMeasurements());
+    BOOST_CHECK_EQUAL(tracks[i].chi2(), (*all)[i].chi2());
+    BOOST_CHECK_EQUAL(tracks[i].outermostTrackState().filtered(),
+                      (*all)[i].outermostTrackState().filtered());
+  }
+}
+
 /// Creates one hole without the parameters flag, which the CKF cannot process
 struct ParameterlessHoleTrackStateCreator {
   Result<CkfTypes::BranchVector<TrackIndexType>> createTrackStates(
@@ -764,10 +815,19 @@ struct MaterialFixture {
 
   /// Run the CKF once and return the container holding the single found track
   TrackContainer find(bool recordMaterialStates) {
+    return find(recordMaterialStates, startParameters, false);
+  }
+
+  /// Run the CKF once from the given parameters and return the container
+  /// holding the single found track
+  TrackContainer find(bool recordMaterialStates,
+                      const BoundTrackParameters& parameters,
+                      bool skipPrePropagationUpdate) {
     auto options = CombinatorialKalmanFilterOptions(
         geoCtx, magCtx, calCtx, getExtensions(),
         PropagatorPlainOptions(geoCtx, magCtx));
     options.recordMaterialStates = recordMaterialStates;
+    options.skipPrePropagationUpdate = skipPrePropagationUpdate;
 
     // the creator defaults keep one measurement per surface without a chi2
     // cut, which is all this material test needs
@@ -776,7 +836,7 @@ struct MaterialFixture {
     trackStateCreator.connect(options.extensions.createTrackStates);
 
     TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
-    auto res = ckf.findTracks(startParameters, options, tc);
+    auto res = ckf.findTracks(parameters, options, tc);
     BOOST_REQUIRE(res.ok());
     BOOST_REQUIRE_EQUAL(tc.size(), 1u);
     return tc;
@@ -961,6 +1021,39 @@ BOOST_AUTO_TEST_CASE(MaterialStatesSkippedSmoothingAgrees) {
 
   check(GainMatrixSmoother());
   check(MbfSmoother());
+}
+
+// A track which starts from a filtered state must leave the start surface with
+// the same material effects as the track the state belongs to
+BOOST_AUTO_TEST_CASE(SkippedStartSurfaceKeepsMaterial) {
+  MaterialFixture f;
+  auto tcFull = f.find(false);
+
+  std::vector<TrackContainer::TrackStateProxy> full;
+  for (auto state : tcFull.getTrack(0).trackStatesReversed()) {
+    full.push_back(state);
+  }
+  std::ranges::reverse(full);
+  BOOST_REQUIRE_EQUAL(full.size(), MaterialTelescope::nSensitive);
+  BOOST_REQUIRE(full.front().referenceSurface().hasMaterial());
+
+  const BoundTrackParameters parameters(
+      full.front().referenceSurface().getSharedPtr(), full.front().filtered(),
+      full.front().filteredCovariance(), pion);
+  auto tcRest = f.find(false, parameters, true);
+
+  std::vector<TrackContainer::TrackStateProxy> rest;
+  for (auto state : tcRest.getTrack(0).trackStatesReversed()) {
+    rest.push_back(state);
+  }
+  std::ranges::reverse(rest);
+  BOOST_REQUIRE_EQUAL(rest.size(), full.size() - 1);
+
+  for (std::size_t i = 0; i < rest.size(); ++i) {
+    CHECK_CLOSE_ABS(rest[i].predicted(), full[i + 1].predicted(), 1e-8);
+    CHECK_CLOSE_ABS(rest[i].predictedCovariance(),
+                    full[i + 1].predictedCovariance(), 1e-8);
+  }
 }
 
 // With bremsstrahlung recovery, every state carries the transport jacobian of
