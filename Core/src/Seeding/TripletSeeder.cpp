@@ -119,10 +119,6 @@ void TripletSeeder::createSeedsFromGroup(
     SpacePointContainer::ConstSubset bottomSps,
     const ConstSpacePointProxy& middleSp,
     SpacePointContainer::ConstSubset topSps, SeedContainer& outputSeeds) const {
-  assert((bottomFinder.config().spacePointsSortedByRadius ==
-          topFinder.config().spacePointsSortedByRadius) &&
-         "Inconsistent space point sorting");
-
   createSeedsFromGroupsImpl(*m_logger, cache, bottomFinder, topFinder,
                             tripletFinder, filter, spacePoints, bottomSps,
                             middleSp, topSps, outputSeeds);
@@ -137,45 +133,40 @@ void TripletSeeder::createSeedsFromGroups(
     std::span<const SpacePointContainer::ConstRange> topSpGroups,
     const std::pair<float, float>& radiusRangeForMiddle,
     SeedContainer& outputSeeds) const {
-  assert((bottomFinder.config().spacePointsSortedByRadius ==
-          topFinder.config().spacePointsSortedByRadius) &&
-         "Inconsistent space point sorting");
-  const bool spacePointsSortedByRadius =
-      bottomFinder.config().spacePointsSortedByRadius;
   const float bottomDeltaRMin = bottomFinder.config().deltaRMin;
   const float bottomDeltaRMax = bottomFinder.config().deltaRMax;
   const float topDeltaRMin = topFinder.config().deltaRMin;
   const float topDeltaRMax = topFinder.config().deltaRMax;
 
-  if (middleSpGroup.empty()) {
-    return;
-  }
-
   // the cursors are ours, so the caller's groups stay untouched and can be
   // handed to another call unchanged
   cache.bottomSpGroups.assign(bottomSpGroups.begin(), bottomSpGroups.end());
   cache.topSpGroups.assign(topSpGroups.begin(), topSpGroups.end());
-  // what the doublet finders get: the whole groups, or, sorted by radius,
-  // their part in the radial range of a batch of middle space points
+  // what the doublet finders get: each group's part in the radial range of a
+  // batch of middle space points
   cache.bottomCandidateSpGroups = cache.bottomSpGroups;
   cache.topCandidateSpGroups = cache.topSpGroups;
 
-  SpacePointContainer::ConstRange middleSps = middleSpGroup;
-  if (spacePointsSortedByRadius) {
-    // the middle space points in the radial range of interest
-    const auto first =
-        std::ranges::find_if(middleSps, [&](const ConstSpacePointProxy& sp) {
-          return sp.zr()[1] >= radiusRangeForMiddle.first;
-        });
-    const auto last = std::ranges::find_if(
-        first, middleSps.end(), [&](const ConstSpacePointProxy& sp) {
-          return sp.zr()[1] > radiusRangeForMiddle.second;
-        });
-    middleSps = middleSps.subrange(first - middleSps.begin(), last - first);
-    if (middleSps.empty()) {
-      return;
-    }
-  }
+  const auto radius = [](const ConstSpacePointProxy& sp) { return sp.zr()[1]; };
+  [[maybe_unused]] const auto sortedByRadius = [&](const auto& group) {
+    return std::ranges::is_sorted(group, {}, radius);
+  };
+  assert(sortedByRadius(middleSpGroup) &&
+         std::ranges::all_of(bottomSpGroups, sortedByRadius) &&
+         std::ranges::all_of(topSpGroups, sortedByRadius) &&
+         "TripletSeeder: space point groups must be sorted by radius");
+
+  // the middle space points in the radial range of interest
+  const auto first =
+      std::ranges::find_if(middleSpGroup, [&](const ConstSpacePointProxy& sp) {
+        return radius(sp) >= radiusRangeForMiddle.first;
+      });
+  const auto last = std::ranges::find_if(
+      first, middleSpGroup.end(), [&](const ConstSpacePointProxy& sp) {
+        return radius(sp) > radiusRangeForMiddle.second;
+      });
+  const SpacePointContainer::ConstRange middleSps =
+      middleSpGroup.subrange(first - middleSpGroup.begin(), last - first);
 
   // Cuts each group to the radial ranges of the middle space points from
   // rFirst to rLast. The predicates spell the doublet finders' radius cut, so
@@ -199,26 +190,24 @@ void TripletSeeder::createSeedsFromGroups(
     const auto batch = middleSps.subrange(
         batchBegin, std::min(batchSize, middleSps.size() - batchBegin));
 
-    if (spacePointsSortedByRadius) {
-      const float rFirst = batch.front().zr()[1];
-      const float rLast = batch.back().zr()[1];
-      cutGroups(
-          cache.topSpGroups, cache.topCandidateSpGroups,
-          [&](const ConstSpacePointProxy& sp) {
-            return sp.zr()[1] - rFirst >= topDeltaRMin;
-          },
-          [&](const ConstSpacePointProxy& sp) {
-            return sp.zr()[1] - rLast <= topDeltaRMax;
-          });
-      cutGroups(
-          cache.bottomSpGroups, cache.bottomCandidateSpGroups,
-          [&](const ConstSpacePointProxy& sp) {
-            return rFirst - sp.zr()[1] <= bottomDeltaRMax;
-          },
-          [&](const ConstSpacePointProxy& sp) {
-            return rLast - sp.zr()[1] >= bottomDeltaRMin;
-          });
-    }
+    const float rFirst = radius(batch.front());
+    const float rLast = radius(batch.back());
+    cutGroups(
+        cache.topSpGroups, cache.topCandidateSpGroups,
+        [&](const ConstSpacePointProxy& sp) {
+          return sp.zr()[1] - rFirst >= topDeltaRMin;
+        },
+        [&](const ConstSpacePointProxy& sp) {
+          return sp.zr()[1] - rLast <= topDeltaRMax;
+        });
+    cutGroups(
+        cache.bottomSpGroups, cache.bottomCandidateSpGroups,
+        [&](const ConstSpacePointProxy& sp) {
+          return rFirst - sp.zr()[1] <= bottomDeltaRMax;
+        },
+        [&](const ConstSpacePointProxy& sp) {
+          return rLast - sp.zr()[1] >= bottomDeltaRMin;
+        });
 
     for (const ConstSpacePointProxy spM : batch) {
       createSeedsFromGroupsImpl(

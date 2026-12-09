@@ -293,11 +293,11 @@ struct MiddleSpInfo {
 /// did not turn out to affect the performance after measurement.
 class DoubletSeedFinder {
  public:
-  /// Collection of configuration parameters for the doublet seed finder. This
-  /// includes doublet cuts, steering switches, and assumptions about the space
-  /// points.
+  /// Collection of configuration parameters for the doublet seed finder: the
+  /// doublet cuts and steering switches.
   struct Config {
-    /// Whether the input space points are sorted by radius
+    /// @deprecated Ignored. `TripletSeeder::createSeedsFromGroups` requires
+    ///             groups sorted by radius.
     bool spacePointsSortedByRadius = false;
 
     /// Direction of the doublet candidate space points. Either forward, also

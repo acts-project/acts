@@ -103,6 +103,7 @@ class TripletSeeder {
                             SeedContainer& outputSeeds) const;
 
   /// Create all possible seeds from bottom, middle, and top space points.
+  /// All groups must be sorted by radius.
   ///
   /// @param cache Cache object to store intermediate results
   /// @param bottomFinder Finder for bottom doublets
