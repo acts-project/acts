@@ -67,6 +67,7 @@
     <!-- </tab> -->
     <!-- <tab type="examples" visible="yes" title="" intro=""/> -->
 
+    <tab type="user" url="@ref white_papers" visible="yes" title="White papers"/>
     <tab type="user" url="@ref citelist" visible="yes" title="Bibliography"/>
     <tab type="user" url="@ref deprecated" visible="yes" title="Deprecated" />
     <tab type="user" url="@ref todo" visible="yes" title="Todos" />

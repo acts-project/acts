@@ -13,6 +13,7 @@
 #include "ActsExamples/EventData/Measurement.hpp"
 
 #include <cassert>
+#include <cstddef>
 
 namespace ActsExamples {
 
@@ -31,16 +32,18 @@ void PassThroughCalibrator::calibrate(
   const ConstVariableBoundMeasurementProxy measurement =
       measurements.getMeasurement(idxSourceLink.index());
 
-  Acts::visit_measurement(measurement.size(), [&](auto N) -> void {
-    constexpr std::size_t kMeasurementSize = decltype(N)::value;
-    const ConstFixedBoundMeasurementProxy<kMeasurementSize> fixedMeasurement =
-        static_cast<ConstFixedBoundMeasurementProxy<kMeasurementSize>>(
-            measurement);
+  Acts::visit_measurement(
+      measurement.size(), [&]<std::size_t kMeasurementSize>() -> void {
+        const ConstFixedBoundMeasurementProxy<kMeasurementSize>
+            fixedMeasurement =
+                static_cast<ConstFixedBoundMeasurementProxy<kMeasurementSize>>(
+                    measurement);
 
-    trackState.allocateCalibrated(fixedMeasurement.parameters().eval(),
-                                  fixedMeasurement.covariance().eval());
-    trackState.setProjectorSubspaceIndices(fixedMeasurement.subspaceIndices());
-  });
+        trackState.allocateCalibrated(fixedMeasurement.parameters().eval(),
+                                      fixedMeasurement.covariance().eval());
+        trackState.setProjectorSubspaceIndices(
+            fixedMeasurement.subspaceIndices());
+      });
 }
 
 MeasurementCalibratorAdapter::MeasurementCalibratorAdapter(

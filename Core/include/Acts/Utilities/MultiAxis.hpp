@@ -13,6 +13,7 @@
 #include "Acts/Utilities/IMultiAxis.hpp"
 
 #include <algorithm>
+#include <cstddef>
 
 namespace Acts {
 
@@ -68,9 +69,8 @@ class MultiAxis : public IMultiAxisXD<sizeof...(Axes)> {
   /// @copydoc IMultiAxisXD::getAxis(std::size_t) const
   const IAxis& getAxis(std::size_t i) const final {
     return template_switch_lambda<0, DIM - 1>(
-        i, [this]<typename T>(T) -> const IAxis& {
-          constexpr std::size_t iValue = T::value;
-          return std::get<iValue>(m_axes);
+        i, [this]<std::size_t I>() -> const IAxis& {
+          return std::get<I>(m_axes);
         });
   }
 
