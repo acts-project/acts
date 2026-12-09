@@ -78,7 +78,7 @@
 # The stepper does not work in bound parameters, so $J_\text{full}$ is
 # assembled out of four pieces (this is the standard result, spelled out in the
 # [transport Jacobian correction white
-# paper](https://acts-project.github.io/white_paper_correction_for_transport_jacobian.html)):
+# paper](https://acts-project.github.io/white_paper_correction-for-transport-jacobian.html)):
 #
 # $$ J_\text{full} = J_{fb}\,\bigl(\mathbb{1}_8 + \tfrac{\partial r}{\partial s} \tfrac{\partial s}{\partial r}\bigr)\, J_t\, J_{bf} $$
 #

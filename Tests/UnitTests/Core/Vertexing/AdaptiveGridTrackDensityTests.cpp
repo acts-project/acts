@@ -198,7 +198,7 @@ BOOST_AUTO_TEST_CASE(
   }
 
   // The analytical calculations of the following can be found here:
-  // https://acts-project.github.io/white_paper_gaussian_track_densities.html
+  // https://acts-project.github.io/white_paper_gaussian-track-densities.html
   // Analytical maximum of the Gaussian
   SquareMatrix<3> ipWeights = ipCov.inverse();
   double denom =
