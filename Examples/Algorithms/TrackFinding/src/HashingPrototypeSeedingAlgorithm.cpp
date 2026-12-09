@@ -253,7 +253,6 @@ HashingPrototypeSeedingAlgorithm::HashingPrototypeSeedingAlgorithm(
 ProcessCode HashingPrototypeSeedingAlgorithm::execute(
     const AlgorithmContext& ctx) const {
   Acts::DoubletSeedFinder::Config bottomDoubletFinderConfig;
-  bottomDoubletFinderConfig.spacePointsSortedByRadius = true;
   bottomDoubletFinderConfig.candidateDirection = Acts::Direction::Backward();
   bottomDoubletFinderConfig.deltaRMin = std::isnan(m_cfg.deltaRMaxBottom)
                                             ? m_cfg.deltaRMin
