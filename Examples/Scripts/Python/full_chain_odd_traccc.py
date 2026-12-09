@@ -10,7 +10,7 @@ ODD full chain with the track reconstruction running on a device through traccc
     -> device to host copy -> tracks to ACTS
     -> truth matching + performance writers (ACTS, host)
 
-The ODD tracking geometry is converted to a detray detector in memory, including the ACTS-Detray identifier maps. 
+The ODD tracking geometry is converted to a detray detector in memory, including the ACTS-Detray identifier maps.
 GEN3 geometry is required for this!
 
 The device algorithms are backend agnostic,
@@ -67,7 +67,7 @@ def makeGen3SmearingConfig(trackingGeometry, outputFile):
 
     The Gen1 config is keyed by Gen1 volume ids. The Gen3 sensitive volumes
     are classified by name; pixels get the 2D Gen1 pixel smearing, strips
-    only the precise (loc0) coordinate. 
+    only the precise (loc0) coordinate.
     Only pixel measurements are 2D and thus turned into spacepoints by traccc.
     """
     gen1 = json.loads(
@@ -316,7 +316,9 @@ def main():
         type=Path,
         default=Path.cwd() / "odd_output",
     )
-    parser.add_argument("--events", "-n", help="Number of events", type=int, default=100)
+    parser.add_argument(
+        "--events", "-n", help="Number of events", type=int, default=100
+    )
     parser.add_argument("--skip", "-s", help="Number of events", type=int, default=0)
     parser.add_argument("--backend", choices=["cuda", "hip"], default="cuda")
     parser.add_argument(
@@ -405,7 +407,7 @@ def main():
     args = parser.parse_args()
 
     outputDir = args.output
-    
+
     args.output.mkdir(parents=True, exist_ok=True)
     logLevel = getattr(acts.logging, args.log_level)
 

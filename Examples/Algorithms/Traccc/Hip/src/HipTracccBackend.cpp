@@ -103,10 +103,9 @@ TracccDeviceAlgorithm<traccc::device::gbts_seeding_algorithm>
 HipTracccBackend::makeGbtsSeeding(
     const traccc::gbts_seedfinder_config& config,
     std::unique_ptr<const Acts::Logger> logger) const {
-  return {m_impl->copy,
-          std::make_shared<traccc::hip::gbts_seeding_algorithm>(
-              config, m_impl->mr, m_impl->copy, m_impl->stream,
-              std::move(logger))};
+  return {m_impl->copy, std::make_shared<traccc::hip::gbts_seeding_algorithm>(
+                            config, m_impl->mr, m_impl->copy, m_impl->stream,
+                            std::move(logger))};
 }
 
 TracccDeviceAlgorithm<traccc::device::seed_parameter_estimation_algorithm>

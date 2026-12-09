@@ -38,8 +38,7 @@ char tracccLayerType(GbtsLayerType type) {
 
 TracccDeviceGbtsSeedingAlg::TracccDeviceGbtsSeedingAlg(
     const Config& cfg, std::unique_ptr<const Acts::Logger> logger)
-    : IAlgorithm("TracccDeviceGbtsSeedingAlg", std::move(logger)),
-      m_cfg(cfg) {
+    : IAlgorithm("TracccDeviceGbtsSeedingAlg", std::move(logger)), m_cfg(cfg) {
   if (m_cfg.detector == nullptr) {
     throw std::invalid_argument(
         "TracccDeviceGbtsSeedingAlg: detector is not set");

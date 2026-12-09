@@ -57,7 +57,7 @@ ProcessCode ActsMeasToTracccAlg::execute(const AlgorithmContext& ctx) const {
     float time = 0.f;
 
     const auto indices = meas.subspaceIndexVector();
-    for (std::size_t j = 0; j < indices.size(); ++j) {
+    for (Eigen::Index j = 0; j < indices.size(); ++j) {
       const auto index = static_cast<std::uint8_t>(indices[j]);
       if (index == Acts::eBoundLoc0 || index == Acts::eBoundLoc1) {
         position[index] = static_cast<float>(meas.parameters()[j]);

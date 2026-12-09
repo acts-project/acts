@@ -81,10 +81,9 @@ void addConfigs(py::module_& m) {
     // the minimum pT of the algorithm
     using C = traccc::gbts_seedfinder_config;
     auto c = py::class_<C>(m, "GbtsSeedFinderConfig").def(py::init<>());
-    ACTS_PYTHON_STRUCT(c, max_num_neighbours, minLevel,
-                       max_edges_per_spacepoint,
-                       max_connected_edges_per_spacepoint,
-                       max_paths_per_spacepoint);
+    ACTS_PYTHON_STRUCT(
+        c, max_num_neighbours, minLevel, max_edges_per_spacepoint,
+        max_connected_edges_per_spacepoint, max_paths_per_spacepoint);
     c.def_property(
         "maxOuterRadius",
         [](const C& self) {
