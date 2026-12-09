@@ -5,7 +5,6 @@
 #     "aiohttp",
 #     "fsspec",
 #     "gidgethub",
-#     "jinja2",
 #     "pydantic>=2",
 #     "rich",
 #     "toml",
@@ -32,12 +31,17 @@ import pydantic
 import rich.console
 import rich.panel
 import rich.pretty
-from jinja2 import Template
 import aiohttp
 from gidgethub.aiohttp import GitHubAPI
 from fsspec.implementations.zip import ZipFileSystem
 
 app = typer.Typer()
+
+
+@app.callback()
+def main():
+    # Keep pull as a subcommand even though it is the only command.
+    pass
 
 
 class MetaData(pydantic.BaseModel):
@@ -317,35 +321,6 @@ async def pull(
 
             with open(config_file, "w") as f:
                 toml.dump(config.model_dump(), f)
-
-
-@app.command()
-def render(config_file: Path = Path(__file__).parent / "white_papers.toml"):
-    config = Config(**toml.load(config_file))
-    docs_path = Path(__file__).parent / "old" / "white_papers"
-    assert docs_path.is_dir(), docs_path
-    index_target_file = docs_path / "index.md"
-
-    template_file = (
-        Path(__file__).parent / "white_papers" / "white_paper_template.md.j2"
-    )
-    index_template_file = (
-        Path(__file__).parent / "white_papers" / "white_paper_index_template.md.j2"
-    )
-
-    tpl = Template(template_file.read_text())
-    index_tpl = Template(index_template_file.read_text())
-
-    index_target_file.write_text(index_tpl.render(config=config))
-    print("Index written to", index_target_file)
-
-    for whp in config.white_papers:
-        assert whp.metadata is not None, "White paper meta data is missing"
-        target_file = docs_path / f"{whp.slug}.md"
-        target_file.write_text(
-            tpl.render(whp=whp, image_path="../../figures/white_papers")
-        )
-        print("-", whp.metadata.title, "->", target_file)
 
 
 if "__main__" == __name__:

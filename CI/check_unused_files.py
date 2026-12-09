@@ -28,7 +28,6 @@ EXCLUDE_PATHS = (
     # cmake for "DD4hep-tests" looks a bit different
     "Tests/UnitTests/Plugins/DD4hep",
     "thirdparty",
-    "white_papers/figures",
     "figures/white_papers",
 )
 EXCLUDE_FILES = (
@@ -38,7 +37,7 @@ EXCLUDE_FILES = (
     ".merge-sentinel.yml",
     ".policy.yml",
     ".pre-commit-config.yaml",
-    "acts_logo_colored.svg",
+    "acts_logo_white.svg",
     "CITATION.cff",
     "CMakeLists.txt",
     "CMakePresets.json",
