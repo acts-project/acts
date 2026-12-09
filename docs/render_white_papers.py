@@ -13,7 +13,14 @@ def render_abstract(description: str) -> str:
         r"(?m)^[ \t]*\\(?:begin|end)\{itemize\}[ \t]*$", "", description
     )
     description = re.sub(r"(?m)^[ \t]*\\item[ \t]+", "- ", description)
-    return re.sub(r"\$([^$\n]+)\$", r"@f$\1@f$", description).strip()
+    paragraphs = re.split(r"(\n[ \t]*\n)", description)
+    for index in range(0, len(paragraphs), 2):
+        paragraphs[index] = re.sub(
+            r"\$([^$]+)\$",
+            lambda match: "@f$" + re.sub(r"[ \t]*\n[ \t]*", " ", match[1]) + "@f$",
+            paragraphs[index],
+        )
+    return "".join(paragraphs).strip()
 
 
 def render(catalog: Path, output: Path) -> None:
@@ -28,7 +35,7 @@ def render(catalog: Path, output: Path) -> None:
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug) or slug in seen:
             raise ValueError(f"Invalid or duplicate white-paper slug: {slug!r}")
         seen.add(slug)
-        page_id = "white_paper_" + slug.replace("-", "_")
+        page_id = f"white_paper_{slug}"
         index.append(f"- @subpage {page_id}")
 
         metadata = paper["metadata"]
