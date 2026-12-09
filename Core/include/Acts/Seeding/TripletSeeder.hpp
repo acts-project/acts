@@ -26,13 +26,8 @@ class TripletSeeder {
  public:
   /// Configuration of the triplet seeder
   struct Config {
-    /// Number of middle space points, sorted by radius, whose bottom and top
-    /// groups are cut once to the union of their radial ranges; the doublet
-    /// finders still cut each one's range exactly, so the seeds do not depend
-    /// on it. A larger batch cuts less often but gives each middle space point
-    /// more candidates outside its own range. It is cheap while a batch spans
-    /// little radius compared with the deltaR window, e.g. with few layers per
-    /// grid bin; tune it for detectors with many closely spaced layers.
+    /// Middle space points that share one radial cut of the bottom and top
+    /// groups. Performance only, the seeds do not depend on it.
     std::size_t middleSpBatchSize = 16;
   };
 
