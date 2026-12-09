@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cstdint>
 #include <span>
 
 #include <Eigen/Dense>
@@ -148,114 +147,84 @@ void TripletSeeder::createSeedsFromGroups(
   // handed to another call unchanged
   cache.bottomSpGroups.assign(bottomSpGroups.begin(), bottomSpGroups.end());
   cache.topSpGroups.assign(topSpGroups.begin(), topSpGroups.end());
-  cache.bottomSpGroupEnds.assign(bottomSpGroups.size(), 0);
-  cache.topSpGroupEnds.assign(topSpGroups.size(), 0);
   // what the doublet finders get: the whole groups, or, sorted by radius,
-  // their part in the radial range of a few middle space points
+  // their part in the radial range of a batch of middle space points
   cache.bottomCandidateSpGroups = cache.bottomSpGroups;
   cache.topCandidateSpGroups = cache.topSpGroups;
 
-  // each group advanced to the first space point in the radial range of a
-  // middle space point and cut at the end of the range of a later one. Groups
-  // and middle space points are sorted by radius, so start and end only move
-  // forward. The predicates spell the radius cut as `DoubletSeedFinder` does,
-  // so that no candidate it would accept is cut here
-  const auto cutGroups = [](auto& spGroups, auto& ends, auto& candidateSpGroups,
-                            auto reachesWindow, auto withinWindow) {
-    for (std::size_t g = 0; g < spGroups.size(); ++g) {
-      auto& spGroup = spGroups[g];
-      const auto offset = static_cast<std::uint32_t>(
-          std::ranges::find_if(spGroup, reachesWindow) - spGroup.begin());
-      spGroup = spGroup.subrange(offset);
-      // the start may have passed the old end of an empty window
-      const auto oldEnd =
-          spGroup.begin() + (ends[g] - std::min(ends[g], offset));
-      ends[g] = static_cast<std::uint32_t>(
-          std::ranges::find_if_not(oldEnd, spGroup.end(), withinWindow) -
-          spGroup.begin());
-      candidateSpGroups[g] = spGroup.subrange(0, ends[g]);
-    }
-  };
-  // the middle space points that share one cut of the groups: their radial
-  // ranges nearly coincide, and the doublet finders cut each one's exactly
-  constexpr std::uint32_t middleSpsPerCut = 8;
-  std::uint32_t middleSpsUntilCut = 0;
-
+  SpacePointContainer::ConstRange middleSps = middleSpGroup;
   if (spacePointsSortedByRadius) {
-    // Initialize initial offsets for bottom and top space points with binary
-    // search. This requires at least one middle space point to be present which
-    // is already checked above.
-    const ConstSpacePointProxy firstMiddleSp = middleSpGroup.front();
-    const float firstMiddleSpR = firstMiddleSp.zr()[1];
-
-    for (auto& bottomSpGroup : cache.bottomSpGroups) {
-      // Find the first bottom space point that is within the deltaRMax of the
-      // first middle space point.
-      const auto low = std::ranges::lower_bound(
-          bottomSpGroup, firstMiddleSpR - bottomDeltaRMax, {},
-          [&](const ConstSpacePointProxy& sp) { return sp.zr()[1]; });
-      bottomSpGroup = bottomSpGroup.subrange(low - bottomSpGroup.begin());
-    }
-
-    for (auto& topSpGroup : cache.topSpGroups) {
-      // Find the first top space point that is within the deltaRMin of the
-      // first middle space point.
-      const auto low = std::ranges::lower_bound(
-          topSpGroup, firstMiddleSpR + topDeltaRMin, {},
-          [&](const ConstSpacePointProxy& sp) { return sp.zr()[1]; });
-      topSpGroup = topSpGroup.subrange(low - topSpGroup.begin());
+    // the middle space points in the radial range of interest
+    const auto first =
+        std::ranges::find_if(middleSps, [&](const ConstSpacePointProxy& sp) {
+          return sp.zr()[1] >= radiusRangeForMiddle.first;
+        });
+    const auto last = std::ranges::find_if(
+        first, middleSps.end(), [&](const ConstSpacePointProxy& sp) {
+          return sp.zr()[1] > radiusRangeForMiddle.second;
+        });
+    middleSps = middleSps.subrange(first - middleSps.begin(), last - first);
+    if (middleSps.empty()) {
+      return;
     }
   }
 
-  for (std::uint32_t m = 0; m < middleSpGroup.size(); ++m) {
-    const ConstSpacePointProxy spM = middleSpGroup[m];
-    const float rM = spM.zr()[1];
+  // Cut each group to the union of the radial ranges of the middle space
+  // points from rFirst to rLast: its start moves forward to the first
+  // candidate in range, its end is the first one out of range after that.
+  // The predicates spell the radius cut as `DoubletSeedFinder` does, so that
+  // no candidate it would accept is cut here.
+  const auto cutGroups = [](auto& spGroups, auto& candidateSpGroups,
+                            auto reachesRange, auto withinRange) {
+    for (std::size_t g = 0; g < spGroups.size(); ++g) {
+      auto& spGroup = spGroups[g];
+      spGroup = spGroup.subrange(std::ranges::find_if(spGroup, reachesRange) -
+                                 spGroup.begin());
+      candidateSpGroups[g] = spGroup.subrange(
+          0, std::ranges::find_if_not(spGroup, withinRange) - spGroup.begin());
+    }
+  };
+
+  // The middle space points go in batches of nearby radii that share one cut
+  // of the groups; the doublet finders then cut each one's range exactly.
+  constexpr std::size_t batchSize = 16;
+  for (std::size_t batchBegin = 0; batchBegin < middleSps.size();
+       batchBegin += batchSize) {
+    const auto batch = middleSps.subrange(
+        batchBegin, std::min(batchSize, middleSps.size() - batchBegin));
 
     if (spacePointsSortedByRadius) {
-      // check if spM is outside our radial region of interest
-      if (rM < radiusRangeForMiddle.first) {
-        continue;
-      }
-      if (rM > radiusRangeForMiddle.second) {
-        // break because SPs are sorted in r
-        break;
-      }
-
-      if (middleSpsUntilCut == 0) {
-        middleSpsUntilCut = middleSpsPerCut;
-        const std::uint32_t last =
-            std::min<std::uint32_t>(m + middleSpsPerCut, middleSpGroup.size()) -
-            1;
-        const float rLast = middleSpGroup[last].zr()[1];
-        cutGroups(
-            cache.topSpGroups, cache.topSpGroupEnds, cache.topCandidateSpGroups,
-            [&](const ConstSpacePointProxy& sp) {
-              return sp.zr()[1] - rM >= topDeltaRMin;
-            },
-            [&](const ConstSpacePointProxy& sp) {
-              return sp.zr()[1] - rLast <= topDeltaRMax;
-            });
-        cutGroups(
-            cache.bottomSpGroups, cache.bottomSpGroupEnds,
-            cache.bottomCandidateSpGroups,
-            [&](const ConstSpacePointProxy& sp) {
-              return rM - sp.zr()[1] <= bottomDeltaRMax;
-            },
-            [&](const ConstSpacePointProxy& sp) {
-              return rLast - sp.zr()[1] >= bottomDeltaRMin;
-            });
-      }
-      --middleSpsUntilCut;
+      const float rFirst = batch.front().zr()[1];
+      const float rLast = batch.back().zr()[1];
+      cutGroups(
+          cache.topSpGroups, cache.topCandidateSpGroups,
+          [&](const ConstSpacePointProxy& sp) {
+            return sp.zr()[1] - rFirst >= topDeltaRMin;
+          },
+          [&](const ConstSpacePointProxy& sp) {
+            return sp.zr()[1] - rLast <= topDeltaRMax;
+          });
+      cutGroups(
+          cache.bottomSpGroups, cache.bottomCandidateSpGroups,
+          [&](const ConstSpacePointProxy& sp) {
+            return rFirst - sp.zr()[1] <= bottomDeltaRMax;
+          },
+          [&](const ConstSpacePointProxy& sp) {
+            return rLast - sp.zr()[1] >= bottomDeltaRMin;
+          });
     }
 
-    createSeedsFromGroupsImpl(*m_logger, cache, bottomFinder, topFinder,
-                              tripletFinder, filter, spacePoints,
-                              std::span<const SpacePointContainer::ConstRange>(
-                                  cache.bottomCandidateSpGroups),
-                              spM,
-                              std::span<const SpacePointContainer::ConstRange>(
-                                  cache.topCandidateSpGroups),
-                              outputSeeds);
+    for (const ConstSpacePointProxy spM : batch) {
+      createSeedsFromGroupsImpl(
+          *m_logger, cache, bottomFinder, topFinder, tripletFinder, filter,
+          spacePoints,
+          std::span<const SpacePointContainer::ConstRange>(
+              cache.bottomCandidateSpGroups),
+          spM,
+          std::span<const SpacePointContainer::ConstRange>(
+              cache.topCandidateSpGroups),
+          outputSeeds);
+    }
   }
 }
 
