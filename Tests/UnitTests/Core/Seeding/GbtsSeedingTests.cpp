@@ -1773,7 +1773,9 @@ BOOST_AUTO_TEST_CASE(ProfilerReplacesTheRecord) {
   };
   const std::vector<std::size_t> first = run();
   BOOST_CHECK_GT(first.front(), 0u);
-  BOOST_TEST(run() == first, boost::test_tools::per_element());
+  const std::vector<std::size_t> second = run();
+  BOOST_CHECK_EQUAL_COLLECTIONS(second.begin(), second.end(), first.begin(),
+                                first.end());
 
   Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
   storage.extend(
@@ -1786,7 +1788,9 @@ BOOST_AUTO_TEST_CASE(ProfilerReplacesTheRecord) {
   seeds.assignSpacePointContainer(spacePoints);
   setup.seeder.createSeeds(storage, setup.roi, setup.graphBuilder, setup.filter,
                            setup.options, seeds, nullptr, &record);
-  BOOST_TEST(sizes(record) == first, boost::test_tools::per_element());
+  const std::vector<std::size_t> fromStorage = sizes(record);
+  BOOST_CHECK_EQUAL_COLLECTIONS(fromStorage.begin(), fromStorage.end(),
+                                first.begin(), first.end());
 }
 
 // Each list holds every name of its kind once, from the first to the last, and
