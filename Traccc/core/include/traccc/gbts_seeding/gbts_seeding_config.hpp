@@ -243,6 +243,15 @@ struct gbts_count_spacepoints_by_layer_params {
   bool doTauCut = true;
 };
 
+// An outer layer-eta bin linked to an inner one, with the values of the
+// ACTS GbtsBinLink it came from.
+struct gbts_bin_link {
+  unsigned int bin = 0;
+  // Chain length, in edges, a seed whose innermost edge is on this link must
+  // reach: a triplet plus one confirmation by default.
+  unsigned char min_seed_level = 3;
+};
+
 // Main configuration struct for the GBTS seeding algorithm.
 struct gbts_seedfinder_config {
   bool setLinkingScheme(
@@ -274,8 +283,8 @@ struct gbts_seedfinder_config {
           detrayGeoIDLayers,
       const float minPt, std::unique_ptr<const traccc::Logger> logger);
 
-  // layer linking and geometry
-  std::vector<std::pair<unsigned int, unsigned int>> binTables{};
+  // layer linking and geometry: (inner bin, link to the outer bin)
+  std::vector<std::pair<unsigned int, gbts_bin_link>> binTables{};
   traccc::device::gbts_layerInfo layerInfo{};
   unsigned int nLayers = 0;
 
@@ -303,10 +312,6 @@ struct gbts_seedfinder_config {
 
   // graph making maximums: max neighbours kept per edge.
   unsigned int max_num_neighbours = 10;
-
-  // graph extraction cuts: minimum number of edges as a CCA level,
-  //   nSP_seed = minLevel + 1
-  unsigned char minLevel = 3;
 
   // Edge buffer capacity per spacepoint.
   // edges beyond the capacity are dropped.

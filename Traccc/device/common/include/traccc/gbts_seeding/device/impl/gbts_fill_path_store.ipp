@@ -35,6 +35,10 @@ TRACCC_HOST_DEVICE inline void gbts_fill_path_store(
   const vecmem::device_vector<const unsigned char> d_output_num_neighbours(
       payload.output_num_neighbours);
   const vecmem::device_vector<const unsigned char> d_levels(payload.levels);
+  const vecmem::device_vector<const unsigned int> d_edge_link(
+      payload.edge_link);
+  const vecmem::device_vector<const gbts_bin_link> d_bin_links(
+      payload.bin_links);
   const vecmem::device_vector<const int2> d_outgoing_paths(
       payload.outgoing_paths);
   const vecmem::device_vector<const unsigned int> d_path_counts(
@@ -137,7 +141,7 @@ TRACCC_HOST_DEVICE inline void gbts_fill_path_store(
       toggle = !toggle;
       length++;
     }
-    if (length < payload.minLevel) {
+    if (length < d_bin_links[d_edge_link[root]].min_seed_level) {
       continue;
     }
     // If the seed in an odd length set the state1 to be the final state

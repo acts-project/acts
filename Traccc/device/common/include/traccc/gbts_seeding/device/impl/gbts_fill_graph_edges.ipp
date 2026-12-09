@@ -58,6 +58,7 @@ TRACCC_HOST_DEVICE inline void gbts_fill_graph_edges(
       payload.num_outgoing_edges);
   vecmem::device_vector<uint2> d_edge_nodes(payload.edge_nodes);
   vecmem::device_vector<short4> d_edge_params(payload.edge_params);
+  vecmem::device_vector<unsigned int> d_edge_link(payload.edge_link);
 
   constexpr unsigned int chunk_size = gbts_consts::edge_chunk_size;
   const gbts_make_graph_edges_params& cuts =
@@ -93,6 +94,7 @@ TRACCC_HOST_DEVICE inline void gbts_fill_graph_edges(
         details::gbts_write_edge(cursor, node1, node2, np1, np2, phi1, phi2,
                                  geo, cuts, payload.edge_params_maker,
                                  d_edge_nodes, d_edge_params);
+        d_edge_link[cursor] = item.pair;
         ++cursor;
       }
     };

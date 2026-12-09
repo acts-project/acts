@@ -26,6 +26,8 @@ TRACCC_HOST_DEVICE inline void gbts_compress_graph(
   const vecmem::device_vector<const unsigned int> d_orig_node_index(
       payload.orig_node_index);
   const vecmem::device_vector<const uint2> d_edge_nodes(payload.edge_nodes);
+  const vecmem::device_vector<const unsigned int> d_edge_link(
+      payload.edge_link);
   const vecmem::device_vector<const unsigned char> d_num_neighbours(
       payload.num_neighbours);
   const vecmem::device_vector<const unsigned int> d_neighbours(
@@ -38,6 +40,8 @@ TRACCC_HOST_DEVICE inline void gbts_compress_graph(
   vecmem::device_vector<uint2> d_output_edge_nodes(payload.output_edge_nodes);
   vecmem::device_vector<unsigned char> d_output_num_neighbours(
       payload.output_num_neighbours);
+  vecmem::device_vector<unsigned int> d_output_edge_link(
+      payload.output_edge_link);
 
   const unsigned int globalIdx = thread_id.getGlobalThreadIdX();
   const unsigned int blockDimX = thread_id.getBlockDimX();
@@ -61,6 +65,7 @@ TRACCC_HOST_DEVICE inline void gbts_compress_graph(
     const uint2 edge_nodes = d_edge_nodes[globalIndex];
     d_output_edge_nodes[newIdx] =
         uint2{d_orig_node_index[edge_nodes.x], d_orig_node_index[edge_nodes.y]};
+    d_output_edge_link[newIdx] = d_edge_link[globalIndex];
 
     const unsigned char nNei = d_num_neighbours[globalIndex];
     const unsigned int nei_pos = payload.nMaxNei * globalIndex;

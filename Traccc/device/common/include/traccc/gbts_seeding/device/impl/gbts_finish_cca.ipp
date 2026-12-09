@@ -27,6 +27,10 @@ TRACCC_HOST_DEVICE inline void gbts_finish_cca(
   const vecmem::device_vector<const unsigned char> d_output_num_neighbours(
       payload.output_num_neighbours);
   const vecmem::device_vector<const unsigned char> d_levels(payload.levels);
+  const vecmem::device_vector<const unsigned int> d_edge_link(
+      payload.edge_link);
+  const vecmem::device_vector<const gbts_bin_link> d_bin_links(
+      payload.bin_links);
   vecmem::device_vector<int2> d_outgoing_paths(payload.outgoing_paths);
   vecmem::device_vector<unsigned char> d_has_parent(payload.has_parent);
 
@@ -55,7 +59,9 @@ TRACCC_HOST_DEVICE inline void gbts_finish_cca(
       }
     }
     d_outgoing_paths[globalIndex].y =
-        static_cast<int>(level >= payload.minLevel) - 1;
+        static_cast<int>(level >=
+                         d_bin_links[d_edge_link[globalIndex]].min_seed_level) -
+        1;
   }
 }
 
