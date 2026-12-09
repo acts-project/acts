@@ -60,6 +60,12 @@ class TripletSeeder {
     /// Each top group as passed to the doublet finder, cut to the radial
     /// range of the current batch of middle space points
     std::vector<SpacePointContainer::ConstRange> topCandidateSpGroups;
+
+    /// The candidate groups of the current batch, one after the other, as
+    /// columns
+    DoubletSeedFinder::CandidateColumns bottomCandidates;
+    /// The top counterpart of bottomCandidates
+    DoubletSeedFinder::CandidateColumns topCandidates;
   };
 
   /// Construct a TripletSeeder with optional logger.

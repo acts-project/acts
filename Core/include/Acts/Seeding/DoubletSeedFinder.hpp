@@ -445,6 +445,36 @@ class DoubletSeedFinder {
       const ConstSpacePointProxy& middleSp, const MiddleSpInfo& middleSpInfo,
       std::span<const SpacePointContainer::ConstRange> candidateSpGroups,
       DoubletsForMiddleSp& compatibleDoublets) const;
+
+  /// Candidates copied out of the space point container of the middle space
+  /// point into columns of their own. The columns may be longer than the
+  /// candidates: the finder reads past them but makes no doublets there.
+  struct CandidateColumns {
+    /// z of each candidate
+    std::vector<float> z;
+    /// Radius of each candidate
+    std::vector<float> r;
+    /// Index of each candidate in the space point container
+    std::vector<SpacePointIndex> indices;
+    /// Number of candidates
+    std::size_t count = 0;
+
+    /// @return The number of candidates
+    std::size_t size() const { return count; }
+  };
+
+  /// Creates compatible doublets for candidates given as columns, the same as
+  /// for their indices as a subset, which is what the default implementation
+  /// does.
+  ///
+  /// @param middleSp Space point candidate to be used as middle SP in a seed
+  /// @param middleSpInfo Information about the middle space point
+  /// @param candidates Candidates of the container of the middle space point
+  /// @param compatibleDoublets Output container for compatible doublets
+  virtual void createDoublets(const ConstSpacePointProxy& middleSp,
+                              const MiddleSpInfo& middleSpInfo,
+                              const CandidateColumns& candidates,
+                              DoubletsForMiddleSp& compatibleDoublets) const;
 };
 
 }  // namespace Acts

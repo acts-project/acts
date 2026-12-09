@@ -14,8 +14,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <stdexcept>
 #include <type_traits>
@@ -55,6 +57,55 @@ void DoubletsForMiddleSp::sortByCotTheta(
 
 namespace {
 
+/// For each pattern of eight flags, the bits of a byte: the places of the set
+/// flags, one a byte from the lowest, and how many are set
+struct CompactionTable {
+  std::array<std::uint64_t, 256> positions{};
+  std::array<std::uint8_t, 256> counts{};
+};
+
+constexpr CompactionTable makeCompactionTable() {
+  CompactionTable table;
+  for (std::size_t mask = 0; mask < 256; ++mask) {
+    std::uint8_t count = 0;
+    for (std::uint64_t bit = 0; bit < 8; ++bit) {
+      if (((mask >> bit) & 1u) != 0) {
+        table.positions[mask] |= bit << (8 * count++);
+      }
+    }
+    table.counts[mask] = count;
+  }
+  return table;
+}
+
+constexpr CompactionTable compactionTable = makeCompactionTable();
+
+/// Writes the positions of the set flags, a byte of 0 or 1 each, in order and
+/// returns their number. Reads the flags up to a multiple of eight and writes
+/// up to eight positions more than are set.
+std::uint32_t collectSetFlags(const std::uint8_t* flags, std::size_t count,
+                              std::uint8_t* positions) {
+  std::uint32_t nSet = 0;
+  if constexpr (std::endian::native == std::endian::little) {
+    for (std::size_t i = 0; i < count; i += 8) {
+      std::uint64_t eight = 0;
+      std::memcpy(&eight, flags + i, 8);
+      // gathers the low bit of each byte into the top byte, flag j into bit j
+      const std::size_t mask = (eight * 0x0102040810204080ULL) >> 56;
+      const std::uint64_t places =
+          compactionTable.positions[mask] + i * 0x0101010101010101ULL;
+      std::memcpy(positions + nSet, &places, 8);
+      nSet += compactionTable.counts[mask];
+    }
+  } else {
+    for (std::size_t i = 0; i < count; ++i) {
+      positions[nSet] = static_cast<std::uint8_t>(i);
+      nSet += flags[i];
+    }
+  }
+  return nSet;
+}
+
 template <bool isBottomCandidate, bool interactionPointCut, bool useTime,
           bool stripCalibration, bool symmetricCollisionRegion>
 class Impl final : public DoubletSeedFinder {
@@ -80,6 +131,8 @@ class Impl final : public DoubletSeedFinder {
     if (candidateSpGroups.empty()) {
       return;
     }
+    constexpr bool candidatesAsColumns =
+        std::is_same_v<CandidateSps, CandidateColumns>;
     const float impactMax =
         isBottomCandidate ? -m_cfg.impactMax : m_cfg.impactMax;
 
@@ -126,8 +179,7 @@ class Impl final : public DoubletSeedFinder {
                          (cotTheta * cotTheta) * (varianceRM + varianceRO));
     };
 
-    const SpacePointContainer& container =
-        candidateSpGroups.front().container();
+    const SpacePointContainer& container = middleSp.container();
     const auto xyColumn = container.xyColumn().data();
     const auto zrColumn = container.zrColumn().data();
     const auto varianceZColumn = container.varianceZColumn().data();
@@ -143,8 +195,10 @@ class Impl final : public DoubletSeedFinder {
     // the index in the container of the k-th candidate of a group
     const auto candidateIndex = [](const CandidateSps& candidateSps,
                                    std::size_t k) -> std::size_t {
-      if constexpr (std::is_same_v<CandidateSps,
-                                   SpacePointContainer::ConstRange>) {
+      if constexpr (candidatesAsColumns) {
+        return candidateSps.indices[k];
+      } else if constexpr (std::is_same_v<CandidateSps,
+                                          SpacePointContainer::ConstRange>) {
         return candidateSps.range().first + k;
       } else {
         return candidateSps.subset()[k];
@@ -162,8 +216,13 @@ class Impl final : public DoubletSeedFinder {
     // measured difference with initialization
     // please don't remove this without profiling
     // NOLINTBEGIN(cppcoreguidelines-pro-type-member-init)
-    std::array<std::uint32_t, blockSize> passesZRTimeCuts;
+    [[maybe_unused]] std::array<std::uint32_t, blockSize> passesZRTimeCuts;
     std::array<SpacePointIndex, blockSize> passedIndices;
+    // for columns: a flag a byte, with room for the vectors that start in the
+    // block, and the positions in the block of those that passed, with room
+    // for the eight written at a time
+    [[maybe_unused]] std::array<std::uint8_t, blockSize + 16> passesAsBytes;
+    [[maybe_unused]] std::array<std::uint8_t, blockSize + 8> passedPositions;
     // NOLINTEND(cppcoreguidelines-pro-type-member-init)
 
     const auto passesExperimentCuts = [&](const SpacePointIndex indexO,
@@ -209,34 +268,13 @@ class Impl final : public DoubletSeedFinder {
       return farFromIP & tooCurved;
     };
 
-    // Each round of the outer loop collects the candidates passing the z-r
-    // and time cuts, a block at a time in the inner loop, then makes the other
-    // cuts on them. Both loops share the cursor (group, blockBegin), which
-    // carries over to the next round. A block never spans two groups.
-    std::size_t group = 0;
-    std::size_t blockBegin = 0;
-    while (group < candidateSpGroups.size()) {
-      std::uint32_t nPassed = 0;
-      while (group < candidateSpGroups.size()) {
-        const CandidateSps& candidateSps = candidateSpGroups[group];
-        const std::size_t blockCount =
-            std::min(blockSize, candidateSps.size() - blockBegin);
-        // the collection below writes up to index nPassed + blockCount - 1
-        // of passedIndices: a block that might not fit ends the round and
-        // starts the next one
-        if (nPassed + blockCount > blockSize) {
-          break;
-        }
-
-        // the z-r and time cuts for every candidate of the block, one flag
-        // each
-        std::uint32_t nBlockPassed = 0;
-        for (std::size_t i = 0; i < blockCount; ++i) {
-          const std::size_t indexO =
-              candidateIndex(candidateSps, blockBegin + i);
-          const auto& zrO = zrColumn[indexO];
-          const float deltaR = outerMinusInner(rM, zrO[1]);
-          const float deltaZ = outerMinusInner(zM, zrO[0]);
+    // whether a candidate fails the cuts that need only its z and radius, or
+    // the time cut
+    const auto failsZRTimeCuts =
+        [&](const float zO, const float rO,
+            [[maybe_unused]] const std::size_t indexO) {
+          const float deltaR = outerMinusInner(rM, rO);
+          const float deltaZ = outerMinusInner(zM, zO);
 
           // also when sorted by radius: the candidates may cover the radial
           // range of several middle space points
@@ -272,26 +310,80 @@ class Impl final : public DoubletSeedFinder {
           // light (which is 1 in ACTS units)
           if constexpr (useTime) {
             const auto& xyO = xyColumn[indexO];
-            const float distance =
-                fastHypot(xyO[0] - xM, xyO[1] - yM, zrO[0] - zM);
+            const float distance = fastHypot(xyO[0] - xM, xyO[1] - yM, zO - zM);
             const float dt = outerMinusInner(tM, timeColumn[indexO]) - distance;
             const float varianceDt = varianceTM + varianceTColumn[indexO];
             outside |= dt * dt > m_cfg.timeCutNSigma2 * varianceDt;
           }
 
-          passesZRTimeCuts[i] = outside ? 0 : 1;
-          nBlockPassed += passesZRTimeCuts[i];
+          return outside;
+        };
+
+    // Each round of the outer loop collects the candidates passing the z-r
+    // and time cuts, a block at a time in the inner loop, then makes the other
+    // cuts on them. Both loops share the cursor (group, blockBegin), which
+    // carries over to the next round. A block never spans two groups.
+    std::size_t group = 0;
+    std::size_t blockBegin = 0;
+    while (group < candidateSpGroups.size()) {
+      std::uint32_t nPassed = 0;
+      while (group < candidateSpGroups.size()) {
+        const CandidateSps& candidateSps = candidateSpGroups[group];
+        const std::size_t blockCount =
+            std::min(blockSize, candidateSps.size() - blockBegin);
+        // the collection below writes up to index nPassed + blockCount - 1
+        // of passedIndices: a block that might not fit ends the round and
+        // starts the next one
+        if (nPassed + blockCount > blockSize) {
+          break;
         }
 
-        // collect the indices of the candidates that passed, in order
-        if (nBlockPassed != 0) {
-          std::size_t next = nPassed;
-          for (std::size_t i = 0; i < blockCount; ++i) {
-            passedIndices[next] = static_cast<SpacePointIndex>(
-                candidateIndex(candidateSps, blockBegin + i));
-            next += passesZRTimeCuts[i];
+        // the z-r and time cuts for every candidate of the block, one flag
+        // each, then the indices of those that passed, in order
+        std::uint32_t nBlockPassed = 0;
+        if constexpr (candidatesAsColumns) {
+          const float* const blockZ = candidateSps.z.data() + blockBegin;
+          const float* const blockR = candidateSps.r.data() + blockBegin;
+          const SpacePointIndex* const blockIndices =
+              candidateSps.indices.data() + blockBegin;
+          // whole vectors where the columns go on, so that the loop has no
+          // remainder; the flags past the candidates are cleared after
+          const std::size_t flagCount =
+              useTime ? blockCount
+                      : std::min((blockCount + 15) & ~std::size_t{15},
+                                 candidateSps.z.size() - blockBegin);
+          for (std::size_t i = 0; i < flagCount; ++i) {
+            passesAsBytes[i] =
+                failsZRTimeCuts(blockZ[i], blockR[i],
+                                useTime ? blockIndices[i] : SpacePointIndex{0})
+                    ? 0
+                    : 1;
+          }
+          std::memset(passesAsBytes.data() + blockCount, 0, 16);
+          nBlockPassed = collectSetFlags(passesAsBytes.data(), blockCount,
+                                         passedPositions.data());
+          for (std::uint32_t k = 0; k < nBlockPassed; ++k) {
+            passedIndices[nPassed + k] = blockIndices[passedPositions[k]];
           }
           nPassed += nBlockPassed;
+        } else {
+          for (std::size_t i = 0; i < blockCount; ++i) {
+            const std::size_t indexO =
+                candidateIndex(candidateSps, blockBegin + i);
+            const auto& zrO = zrColumn[indexO];
+            passesZRTimeCuts[i] =
+                failsZRTimeCuts(zrO[0], zrO[1], indexO) ? 0 : 1;
+            nBlockPassed += passesZRTimeCuts[i];
+          }
+          if (nBlockPassed != 0) {
+            std::size_t next = nPassed;
+            for (std::size_t i = 0; i < blockCount; ++i) {
+              passedIndices[next] = static_cast<SpacePointIndex>(
+                  candidateIndex(candidateSps, blockBegin + i));
+              next += passesZRTimeCuts[i];
+            }
+            nPassed += nBlockPassed;
+          }
         }
 
         // on to the next block, or the next group's first one
@@ -464,6 +556,15 @@ class Impl final : public DoubletSeedFinder {
                        compatibleDoublets);
   }
 
+  void createDoublets(const ConstSpacePointProxy& middleSp,
+                      const MiddleSpInfo& middleSpInfo,
+                      const CandidateColumns& candidates,
+                      DoubletsForMiddleSp& compatibleDoublets) const override {
+    createDoubletsImpl(middleSp, middleSpInfo,
+                       std::span<const CandidateColumns>(&candidates, 1),
+                       compatibleDoublets);
+  }
+
  private:
   DerivedConfig m_cfg;
 };
@@ -555,6 +656,16 @@ void DoubletSeedFinder::createDoublets(
        candidateSpGroups) {
     createDoublets(middleSp, middleSpInfo, candidateSps, compatibleDoublets);
   }
+}
+
+void DoubletSeedFinder::createDoublets(
+    const ConstSpacePointProxy& middleSp, const MiddleSpInfo& middleSpInfo,
+    const CandidateColumns& candidates,
+    DoubletsForMiddleSp& compatibleDoublets) const {
+  createDoublets(middleSp, middleSpInfo,
+                 middleSp.container().subset(
+                     std::span(candidates.indices).first(candidates.count)),
+                 compatibleDoublets);
 }
 
 MiddleSpInfo DoubletSeedFinder::computeMiddleSpInfo(
