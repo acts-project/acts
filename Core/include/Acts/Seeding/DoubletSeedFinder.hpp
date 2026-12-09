@@ -296,10 +296,6 @@ class DoubletSeedFinder {
   /// Collection of configuration parameters for the doublet seed finder: the
   /// doublet cuts and steering switches.
   struct Config {
-    /// @deprecated Ignored. `TripletSeeder::createSeedsFromGroups` requires
-    ///             groups sorted by radius.
-    bool spacePointsSortedByRadius = false;
-
     /// Direction of the doublet candidate space points. Either forward, also
     /// called top doublet, or backward, also called bottom doublet.
     Direction candidateDirection = Direction::Forward();
