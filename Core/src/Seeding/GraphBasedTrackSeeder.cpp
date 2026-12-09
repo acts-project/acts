@@ -146,8 +146,6 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     std::vector<OutputSeedProperties>& vOutputSeeds,
     const GbtsTrackingFilter& filter, const bool withFits,
     detail::GbtsProfiler::Record* const profile) const {
-  const detail::GbtsNodeView nodeView = nodeStorage.nodeView();
-
   std::vector<SeedCandidateProperties> vSeedCandidates;
 
   std::vector<std::pair<float, std::uint32_t>> vArgSort;
