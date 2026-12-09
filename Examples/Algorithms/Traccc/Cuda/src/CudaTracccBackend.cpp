@@ -10,6 +10,7 @@
 
 #include <traccc/cuda/clusterization/measurement_sorting_algorithm.hpp>
 #include <traccc/cuda/finding/combinatorial_kalman_filter_algorithm.hpp>
+#include <traccc/cuda/gbts_seeding/gbts_seeding_algorithm.hpp>
 #include <traccc/cuda/seeding/seed_parameter_estimation_algorithm.hpp>
 #include <traccc/cuda/seeding/silicon_pixel_spacepoint_formation_algorithm.hpp>
 #include <traccc/cuda/seeding/triplet_seeding_algorithm.hpp>
@@ -96,6 +97,16 @@ CudaTracccBackend::makeTripletSeeding(
           std::make_shared<traccc::cuda::triplet_seeding_algorithm>(
               finderConfig, gridConfig, filterConfig, m_impl->mr, m_impl->copy,
               m_impl->stream, std::move(logger))};
+}
+
+TracccDeviceAlgorithm<traccc::device::gbts_seeding_algorithm>
+CudaTracccBackend::makeGbtsSeeding(
+    const traccc::gbts_seedfinder_config& config,
+    std::unique_ptr<const Acts::Logger> logger) const {
+  return {m_impl->copy,
+          std::make_shared<traccc::cuda::gbts_seeding_algorithm>(
+              config, m_impl->mr, m_impl->copy, m_impl->stream,
+              std::move(logger))};
 }
 
 TracccDeviceAlgorithm<traccc::device::seed_parameter_estimation_algorithm>

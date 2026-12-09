@@ -54,6 +54,10 @@ class CudaTracccBackend final : public TracccBackend {
                      const traccc::seedfilter_config& filterConfig,
                      std::unique_ptr<const Acts::Logger> logger) const override;
 
+  TracccDeviceAlgorithm<traccc::device::gbts_seeding_algorithm> makeGbtsSeeding(
+      const traccc::gbts_seedfinder_config& config,
+      std::unique_ptr<const Acts::Logger> logger) const override;
+
   TracccDeviceAlgorithm<traccc::device::seed_parameter_estimation_algorithm>
   makeSeedParameterEstimation(
       const traccc::track_params_estimation_config& config,

@@ -17,6 +17,8 @@
 #include <traccc/edm/measurement_collection.hpp>
 #include <traccc/finding/device/combinatorial_kalman_filter_algorithm.hpp>
 #include <traccc/finding/finding_config.hpp>
+#include <traccc/gbts_seeding/device/gbts_seeding_algorithm.hpp>
+#include <traccc/gbts_seeding/gbts_seeding_config.hpp>
 #include <traccc/seeding/detail/seeding_config.hpp>
 #include <traccc/seeding/detail/track_params_estimation_config.hpp>
 #include <traccc/seeding/device/seed_parameter_estimation_algorithm.hpp>
@@ -98,6 +100,10 @@ class TracccBackend {
                      const traccc::spacepoint_grid_config& gridConfig,
                      const traccc::seedfilter_config& filterConfig,
                      std::unique_ptr<const Acts::Logger> logger) const = 0;
+
+  virtual TracccDeviceAlgorithm<traccc::device::gbts_seeding_algorithm>
+  makeGbtsSeeding(const traccc::gbts_seedfinder_config& config,
+                  std::unique_ptr<const Acts::Logger> logger) const = 0;
 
   virtual TracccDeviceAlgorithm<
       traccc::device::seed_parameter_estimation_algorithm>

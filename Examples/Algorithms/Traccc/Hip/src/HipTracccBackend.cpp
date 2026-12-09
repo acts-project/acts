@@ -10,6 +10,7 @@
 
 #include <traccc/hip/clusterization/measurement_sorting_algorithm.hpp>
 #include <traccc/hip/finding/combinatorial_kalman_filter_algorithm.hpp>
+#include <traccc/hip/gbts_seeding/gbts_seeding_algorithm.hpp>
 #include <traccc/hip/seeding/seed_parameter_estimation_algorithm.hpp>
 #include <traccc/hip/seeding/silicon_pixel_spacepoint_formation_algorithm.hpp>
 #include <traccc/hip/seeding/triplet_seeding_algorithm.hpp>
@@ -96,6 +97,16 @@ HipTracccBackend::makeTripletSeeding(
           std::make_shared<traccc::hip::triplet_seeding_algorithm>(
               finderConfig, gridConfig, filterConfig, m_impl->mr, m_impl->copy,
               m_impl->stream, std::move(logger))};
+}
+
+TracccDeviceAlgorithm<traccc::device::gbts_seeding_algorithm>
+HipTracccBackend::makeGbtsSeeding(
+    const traccc::gbts_seedfinder_config& config,
+    std::unique_ptr<const Acts::Logger> logger) const {
+  return {m_impl->copy,
+          std::make_shared<traccc::hip::gbts_seeding_algorithm>(
+              config, m_impl->mr, m_impl->copy, m_impl->stream,
+              std::move(logger))};
 }
 
 TracccDeviceAlgorithm<traccc::device::seed_parameter_estimation_algorithm>

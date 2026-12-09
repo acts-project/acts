@@ -4,13 +4,16 @@ ODD full chain with the track reconstruction running on a device through traccc
 
     simulation -> digitization (ACTS, host)
     -> measurements to traccc -> host to device copy -> sorting
-    -> spacepoint formation -> (triplet) seeding -> parameter estimation
+    -> spacepoint formation -> triplet or GBTS seeding
+    -> parameter estimation
     -> CKF
     -> device to host copy -> tracks to ACTS
     -> truth matching + performance writers (ACTS, host)
 
-The ODD (Gen3) tracking geometry is converted to a detray detector in memory,
-no detray JSON files are needed. The device algorithms are backend agnostic,
+The ODD tracking geometry is converted to a detray detector in memory, including the ACTS-Detray identifier maps. 
+GEN3 geometry is required for this!
+
+The device algorithms are backend agnostic,
 the backend is picked with --backend.
 """
 
@@ -63,9 +66,9 @@ def makeGen3SmearingConfig(trackingGeometry, outputFile):
     """Write a Gen3 version of the ODD smearing digitization config
 
     The Gen1 config is keyed by Gen1 volume ids. The Gen3 sensitive volumes
-    are classified by name, pixels get the 2D Gen1 pixel smearing, strips
-    only the precise (loc0) coordinate. Only pixel measurements are 2D and
-    thus turned into spacepoints by traccc.
+    are classified by name; pixels get the 2D Gen1 pixel smearing, strips
+    only the precise (loc0) coordinate. 
+    Only pixel measurements are 2D and thus turned into spacepoints by traccc.
     """
     gen1 = json.loads(
         (actsDir / "Examples/Configs/odd-digi-smearing-config.json").read_text()
@@ -156,9 +159,20 @@ def makeBackend(name, logLevel):
 
 
 def addTracccDeviceReconstruction(
-    s, detector, magneticField, copyTool, logLevel, bFieldInZ
+    s,
+    detector,
+    magneticField,
+    copyTool,
+    logLevel,
+    bFieldInZ,
+    gbtsLayerMap=None,
+    gbtsConnectionTable=None,
 ):
-    """Add the traccc device chain from ACTS measurements to ACTS tracks"""
+    """Add the traccc device chain from ACTS measurements to ACTS tracks.
+    ODD has no clusterization, we start directly from measurements.
+
+    The seeding is the traccc GBTS if a GBTS layer map and connection table
+    are given, the default initialized traccc triplet seeding otherwise."""
     s.addAlgorithm(
         traccc.ActsMeasToTracccAlg(
             level=logLevel,
@@ -195,24 +209,42 @@ def addTracccDeviceReconstruction(
         )
     )
 
-    # example config settings for seed finder
-    seedFinder = traccc.SeedFinderConfig()
-    seedFinder.collisionRegionMin = -150 * u.mm
-    seedFinder.collisionRegionMax = 150 * u.mm
-    # traccc seeding assumes a constant field along z
-    seedFinder.bFieldInZ = bFieldInZ
-    s.addAlgorithm(
-        traccc.TracccDeviceTripletSeedingAlg(
-            level=logLevel,
-            detector=detector,
-            inputSpacepoints="traccc_device_spacepoints",
-            outputSeeds="traccc_device_seeds",
-            seedFinder=seedFinder,
-            seedFilter=traccc.SeedFilterConfig(),
+    if gbtsLayerMap is not None and gbtsConnectionTable is not None:
+        # the cuts are scaled to minPt, the layer linking is read from the
+        # layer map and connection table
+        s.addAlgorithm(
+            traccc.TracccDeviceGbtsSeedingAlg(
+                level=logLevel,
+                detector=detector,
+                inputSpacepoints="traccc_device_spacepoints",
+                inputMeasurements="traccc_device_measurements",
+                outputSeeds="traccc_device_seeds",
+                layerMappingFile=gbtsLayerMap,
+                connectionTableFile=gbtsConnectionTable,
+                minPt=900 * u.MeV,
+                collisionRegionMin=-150 * u.mm,
+                collisionRegionMax=150 * u.mm,
+                gbtsConfig=traccc.GbtsSeedFinderConfig(),
+            )
         )
-    )
+    else:
+        # example config settings for seed finder
+        seedFinder = traccc.SeedFinderConfig()
+        seedFinder.collisionRegionMin = -150 * u.mm
+        seedFinder.collisionRegionMax = 150 * u.mm
+        # traccc seeding assumes a constant field along z
+        seedFinder.bFieldInZ = bFieldInZ
+        s.addAlgorithm(
+            traccc.TracccDeviceTripletSeedingAlg(
+                level=logLevel,
+                detector=detector,
+                inputSpacepoints="traccc_device_spacepoints",
+                outputSeeds="traccc_device_seeds",
+                seedFinder=seedFinder,
+                seedFilter=traccc.SeedFilterConfig(),
+            )
+        )
 
-    # example config settings for trk param
     s.addAlgorithm(
         traccc.TracccDeviceTrackParamEstimationAlg(
             level=logLevel,
@@ -226,7 +258,6 @@ def addTracccDeviceReconstruction(
         )
     )
 
-    # example config settings for track finding
     finding = traccc.FindingConfig()
     finding.min_track_candidates_per_track = 6
     finding.max_track_candidates_per_track = 100
@@ -277,63 +308,130 @@ def addTracccDeviceReconstruction(
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="ODD simulation + traccc device reconstruction"
-    )
-    parser.add_argument("--output", "-o", type=Path, default=Path.cwd() / "traccc_odd")
-    parser.add_argument("--events", "-n", type=int, default=10)
-    parser.add_argument("--skip", type=int, default=0)
-    parser.add_argument("--backend", choices=["cuda", "hip"], default="cuda")
-    parser.add_argument("--gun-particles", type=int, default=4)
-    parser.add_argument("--gun-multiplicity", type=int, default=50)
+    parser = argparse.ArgumentParser(description="Full chain with the OpenDataDetector")
     parser.add_argument(
-        "--gun-pt-range",
-        nargs=2,
-        type=float,
-        default=[1.0, 10.0],
-        metavar=("PT_MIN", "PT_MAX"),
+        "--output",
+        "-o",
+        help="Output directory",
+        type=Path,
+        default=Path.cwd() / "odd_output",
+    )
+    parser.add_argument("--events", "-n", help="Number of events", type=int, default=100)
+    parser.add_argument("--skip", "-s", help="Number of events", type=int, default=0)
+    parser.add_argument("--backend", choices=["cuda", "hip"], default="cuda")
+    parser.add_argument(
+        "--jobs",
+        "-j",
+        help="Number of worker threads (-1 uses all cores)",
+        type=int,
+        default=None,
+    )
+    parser.add_argument(
+        "--ttbar",
+        help="Use Pythia8 (ttbar, pile-up 200) instead of particle gun",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--ttbar-pu",
+        help="Number of pile-up events for ttbar",
+        type=int,
+        default=200,
+    )
+    parser.add_argument(
+        "--gun-particles",
+        help="Multiplicity (no. of particles) of the particle gun",
+        type=int,
+        default=4,
+    )
+    parser.add_argument(
+        "--gun-particle-type",
+        help="Particle type of the particle gun; options: muon(default), electron, pion, kaon, proton",
+        type=str,
+        default="muon",
+    )
+    parser.add_argument(
+        "--gun-multiplicity",
+        help="Multiplicity (no. of vertices) of the particle gun",
+        type=int,
+        default=200,
     )
     parser.add_argument(
         "--gun-eta-range",
         nargs=2,
+        help="Eta range of the particle gun",
         type=float,
         default=[-3.0, 3.0],
-        metavar=("ETA_MIN", "ETA_MAX"),
-    )
-    parser.add_argument("--ttbar", action="store_true")
-    parser.add_argument("--ttbar-pu", type=int, default=200)
-    parser.add_argument(
-        "--output-root", default=True, action=argparse.BooleanOptionalAction
     )
     parser.add_argument(
-        "--material",
+        "--gun-pt-range",
+        nargs=2,
+        help="Pt range of the particle gun (GeV)",
+        type=float,
+        default=[1.0 * u.GeV, 10.0 * u.GeV],
+    )
+    parser.add_argument(
+        "--digi-config", help="Digitization configuration file", type=Path
+    )
+    parser.add_argument(
+        "--material-config", help="Material map configuration file", type=Path
+    )
+    parser.add_argument(
+        "--use-gbts",
+        help="Use the Graph Based Track Seeding (GBTS) instead of triplet seeding",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--gbts-layer-map",
+        help="GBTS layer map configuration file, keyed by Gen3 ODD identifiers",
         type=Path,
-        default=None,
-        help="Gen3 (keyed JSON) ODD material map, e.g. from material_mapping.py. "
-        "The ROOT map shipped with the ODD is keyed by Gen1 identifiers and "
-        "cannot be used. Without it the geometry has no material.",
+    )
+    parser.add_argument(
+        "--gbts-connection-table",
+        help="GBTS layer connection table configuration file",
+        type=Path,
+    )
+    parser.add_argument(
+        "--output-root",
+        help="Switch root output on/off",
+        default=False,
+        action=argparse.BooleanOptionalAction,
     )
     parser.add_argument(
         "--log-level",
         choices=["VERBOSE", "DEBUG", "INFO", "WARNING", "ERROR"],
         default="INFO",
     )
+
     args = parser.parse_args()
 
+    outputDir = args.output
+    
     args.output.mkdir(parents=True, exist_ok=True)
     logLevel = getattr(acts.logging, args.log_level)
 
     # ── Geometry ────────────────────────────────────────────────────────────
     geoDir = getOpenDataDetectorDirectory()
+    oddGbtsLayerMap = (
+        args.gbts_layer_map
+        if args.gbts_layer_map
+        else actsDir / "Examples/Configs/odd-gen3-gbts-layer-map.json"
+    )
+    oddGbtsConnectionTable = (
+        args.gbts_connection_table
+        if args.gbts_connection_table
+        else actsDir / "Examples/Configs/odd-gbts-connection-table.json"
+    )
+
     oddMaterialDeco = None
-    if args.material is not None:
+    if args.material_config is not None:
         oddMaterialDeco = acts.json.MaterialMapDecorator(
             acts.json.TrackingGeometryMaterialJsonConverter().fromFile(
-                str(args.material)
+                str(args.material_config)
             )
         )
     else:
         print("WARNING: no --material given, running without detector material")
+
     oddDetector = getOpenDataDetector(
         odd_dir=geoDir, materialDecorator=oddMaterialDeco, gen3=True
     )
@@ -452,7 +550,14 @@ def main():
 
     # ── traccc device reconstruction ────────────────────────────────────────
     addTracccDeviceReconstruction(
-        s, detector, magneticField, copyTool, logLevel, bFieldValue[2]
+        s,
+        detector,
+        magneticField,
+        copyTool,
+        logLevel,
+        bFieldValue[2],
+        gbtsLayerMap=oddGbtsLayerMap if args.use_gbts else None,
+        gbtsConnectionTable=oddGbtsConnectionTable if args.use_gbts else None,
     )
 
     # ── Truth matching and performance ──────────────────────────────────────

@@ -9,6 +9,7 @@ acts_add_library(
     src/TracccDeviceMeasurementSortingAlg.cpp
     src/TracccDeviceSpacepointFormationAlg.cpp
     src/TracccDeviceTripletSeedingAlg.cpp
+    src/TracccDeviceGbtsSeedingAlg.cpp
     src/TracccDeviceTrackParamEstimationAlg.cpp
     src/TracccDeviceTrackFindingAlg.cpp
     src/TracccTrackToActsAlg.cpp
@@ -25,6 +26,7 @@ target_link_libraries(
         Acts::Core
         Acts::ExamplesFramework
         Acts::PluginDetray
+        Acts::PluginJson
         Acts::PluginTraccc
         traccc::core
         traccc::device_common

@@ -14,6 +14,7 @@
 #include "ActsExamples/Traccc/TracccCopyAlgs.hpp"
 #include "ActsExamples/Traccc/TracccCopyTool.hpp"
 #include "ActsExamples/Traccc/TracccDetector.hpp"
+#include "ActsExamples/Traccc/TracccDeviceGbtsSeedingAlg.hpp"
 #include "ActsExamples/Traccc/TracccDeviceMeasurementSortingAlg.hpp"
 #include "ActsExamples/Traccc/TracccDeviceSpacepointFormationAlg.hpp"
 #include "ActsExamples/Traccc/TracccDeviceTrackFindingAlg.hpp"
@@ -73,6 +74,33 @@ void addConfigs(py::module_& m) {
     ACTS_PYTHON_STRUCT(c, deltaInvHelixDiameter, impactWeightFactor,
                        compatSeedWeight, deltaRMin, compatSeedLimit,
                        seed_min_weight, spB_min_radius);
+  }
+  {
+    // The layer linking is filled by TracccDeviceGbtsSeedingAlg, the cuts are
+    // in mm and MeV and given for a minimum pT of 900 MeV, they are scaled to
+    // the minimum pT of the algorithm
+    using C = traccc::gbts_seedfinder_config;
+    auto c = py::class_<C>(m, "GbtsSeedFinderConfig").def(py::init<>());
+    ACTS_PYTHON_STRUCT(c, max_num_neighbours, minLevel,
+                       max_edges_per_spacepoint,
+                       max_connected_edges_per_spacepoint,
+                       max_paths_per_spacepoint);
+    c.def_property(
+        "maxOuterRadius",
+        [](const C& self) {
+          return self.gbts_make_graph_edges_params.maxOuterRadius;
+        },
+        [](C& self, float value) {
+          self.gbts_make_graph_edges_params.maxOuterRadius = value;
+        });
+    c.def_property(
+        "useDropout",
+        [](const C& self) {
+          return self.gbts_convert_seeds_params.use_dropout;
+        },
+        [](C& self, bool value) {
+          self.gbts_convert_seeds_params.use_dropout = value;
+        });
   }
   {
     using C = traccc::track_params_estimation_config;
@@ -284,6 +312,12 @@ void addAlgorithms(py::module_& m) {
   ACTS_PYTHON_DECLARE_ALGORITHM(
       TracccDeviceTripletSeedingAlg, m, "TracccDeviceTripletSeedingAlg",
       detector, inputSpacepoints, outputSeeds, seedFinder, seedFilter);
+
+  ACTS_PYTHON_DECLARE_ALGORITHM(
+      TracccDeviceGbtsSeedingAlg, m, "TracccDeviceGbtsSeedingAlg", detector,
+      inputSpacepoints, inputMeasurements, outputSeeds, layerMappingFile,
+      connectionTableFile, minPt, collisionRegionMin, collisionRegionMax,
+      gbtsConfig);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(TracccDeviceTrackParamEstimationAlg, m,
                                 "TracccDeviceTrackParamEstimationAlg", detector,
