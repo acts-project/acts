@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cassert>
 #include <span>
+#include <stdexcept>
 
 #include <Eigen/Dense>
 
@@ -98,9 +99,17 @@ void createSeedsFromGroupsImpl(
 }  // namespace
 
 TripletSeeder::TripletSeeder(std::unique_ptr<const Logger> logger_)
-    : m_logger(std::move(logger_)) {
+    : TripletSeeder(Config{}, std::move(logger_)) {}
+
+TripletSeeder::TripletSeeder(const Config& config,
+                             std::unique_ptr<const Logger> logger_)
+    : m_cfg(config), m_logger(std::move(logger_)) {
   if (m_logger == nullptr) {
     throw std::invalid_argument("TripletSeeder: logger cannot be null");
+  }
+  if (m_cfg.middleSpBatchSize == 0) {
+    throw std::invalid_argument(
+        "TripletSeeder: middleSpBatchSize must be positive");
   }
 }
 
@@ -187,7 +196,7 @@ void TripletSeeder::createSeedsFromGroups(
 
   // The middle space points go in batches of nearby radii that share one cut
   // of the groups; the doublet finders then cut each one's range exactly.
-  constexpr std::size_t batchSize = 16;
+  const std::size_t batchSize = m_cfg.middleSpBatchSize;
   for (std::size_t batchBegin = 0; batchBegin < middleSps.size();
        batchBegin += batchSize) {
     const auto batch = middleSps.subrange(

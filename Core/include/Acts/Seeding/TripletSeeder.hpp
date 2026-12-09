@@ -15,6 +15,7 @@
 #include "Acts/Seeding/TripletSeedFinder.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
+#include <cstddef>
 #include <vector>
 
 namespace Acts {
@@ -23,6 +24,18 @@ namespace Acts {
 /// a triplet seed filter.
 class TripletSeeder {
  public:
+  /// Configuration of the triplet seeder
+  struct Config {
+    /// Number of middle space points, sorted by radius, whose bottom and top
+    /// groups are cut once to the union of their radial ranges; the doublet
+    /// finders still cut each one's range exactly, so the seeds do not depend
+    /// on it. A larger batch cuts less often but gives each middle space point
+    /// more candidates outside its own range. It is cheap while a batch spans
+    /// little radius compared with the deltaR window, e.g. with few layers per
+    /// grid bin; tune it for detectors with many closely spaced layers.
+    std::size_t middleSpBatchSize = 16;
+  };
+
   /// Cache for storing intermediate results during triplet seeding to avoid
   /// reallocation.
   struct Cache {
@@ -59,6 +72,18 @@ class TripletSeeder {
   explicit TripletSeeder(std::unique_ptr<const Logger> logger =
                              getDefaultLogger("TripletSeeder",
                                               Logging::Level::INFO));
+
+  /// Construct a TripletSeeder with a configuration and optional logger.
+  /// @param config Configuration of the seeder
+  /// @param logger Logger instance for debug output (defaults to INFO level)
+  explicit TripletSeeder(const Config& config,
+                         std::unique_ptr<const Logger> logger =
+                             getDefaultLogger("TripletSeeder",
+                                              Logging::Level::INFO));
+
+  /// Returns the configuration of the seeder.
+  /// @return Reference to the configuration object
+  const Config& config() const { return m_cfg; }
 
   /// Create all possible seeds from bottom, middle, and top space points.
   ///
@@ -107,6 +132,7 @@ class TripletSeeder {
       SeedContainer& outputSeeds) const;
 
  private:
+  Config m_cfg;
   std::unique_ptr<const Logger> m_logger;
 
   const Logger& logger() const { return *m_logger; }
