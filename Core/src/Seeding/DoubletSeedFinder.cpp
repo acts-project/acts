@@ -543,6 +543,16 @@ DoubletSeedFinder::DerivedConfig::DerivedConfig(const Config& config,
   timeCutNSigma2 = square(timeCutNSigma);
 }
 
+void DoubletSeedFinder::createDoublets(
+    const ConstSpacePointProxy& middleSp, const MiddleSpInfo& middleSpInfo,
+    std::span<const SpacePointContainer::ConstRange> candidateSpGroups,
+    DoubletsForMiddleSp& compatibleDoublets) const {
+  for (const SpacePointContainer::ConstRange& candidateSps :
+       candidateSpGroups) {
+    createDoublets(middleSp, middleSpInfo, candidateSps, compatibleDoublets);
+  }
+}
+
 MiddleSpInfo DoubletSeedFinder::computeMiddleSpInfo(
     const ConstSpacePointProxy& spM) {
   const float rM = spM.zr()[1];

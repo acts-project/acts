@@ -432,9 +432,9 @@ class DoubletSeedFinder {
       SpacePointContainer::ConstRange candidateSps,
       DoubletsForMiddleSp& compatibleDoublets) const = 0;
 
-  /// Creates the compatible dublets of several ranges of candidates in one
+  /// Creates the compatible doublets of several ranges of candidates in one
   /// call, in the order of the ranges: the same doublets as one call per
-  /// range.
+  /// range, which is what the default implementation does.
   ///
   /// @param middleSp Space point candidate to be used as middle SP in a seed
   /// @param middleSpInfo Information about the middle space point
@@ -444,7 +444,7 @@ class DoubletSeedFinder {
   virtual void createDoublets(
       const ConstSpacePointProxy& middleSp, const MiddleSpInfo& middleSpInfo,
       std::span<const SpacePointContainer::ConstRange> candidateSpGroups,
-      DoubletsForMiddleSp& compatibleDoublets) const = 0;
+      DoubletsForMiddleSp& compatibleDoublets) const;
 };
 
 }  // namespace Acts
