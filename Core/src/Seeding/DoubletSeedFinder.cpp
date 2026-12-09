@@ -211,12 +211,13 @@ class Impl final : public DoubletSeedFinder {
       return farFromIP & tooCurved;
     };
 
-    // the groups' candidates go through the z-r and time cuts block by block
-    // until those that passed would no longer fit in a block, or the
-    // candidates end; then the other cuts are made for those collected. The
-    // (group, blockBegin) cursor outlives a round, so the two loops share it;
-    // for loops over groups and blocks with the other cuts in a lambda measured
-    // 3% slower, inlined or not
+    // Two loops over one cursor (group, blockBegin) into the groups. Each
+    // round of the outer loop collects the candidates that pass the z-r and
+    // time cuts, a block at a time in the inner loop, then makes the other
+    // cuts for all of them. The cursor carries over to the next round, hence
+    // the same condition on both loops. A block never spans two groups.
+    // Plain for loops over groups and blocks, with the other cuts in a
+    // lambda, measured 3% slower, inlined or not.
     std::size_t group = 0;
     std::size_t blockBegin = 0;
     while (group < candidateSpGroups.size()) {
@@ -225,6 +226,9 @@ class Impl final : public DoubletSeedFinder {
         const CandidateSps& candidateSps = candidateSpGroups[group];
         const std::size_t blockCount =
             std::min(blockSize, candidateSps.size() - blockBegin);
+        // the collection below writes up to index nPassed + blockCount - 1
+        // of passedIndices: a block that might not fit ends the round and
+        // starts the next one
         if (nPassed + blockCount > blockSize) {
           break;
         }
@@ -295,6 +299,7 @@ class Impl final : public DoubletSeedFinder {
           nPassed += nBlockPassed;
         }
 
+        // on to the next block, or the next group's first one
         blockBegin += blockCount;
         if (blockBegin == candidateSps.size()) {
           ++group;
@@ -302,6 +307,7 @@ class Impl final : public DoubletSeedFinder {
         }
       }
 
+      // nothing passed in this round; the cursor has moved on
       if (nPassed == 0) {
         continue;
       }
