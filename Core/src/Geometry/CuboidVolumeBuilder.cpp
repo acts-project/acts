@@ -108,8 +108,7 @@ std::pair<double, double> CuboidVolumeBuilder::binningRange(
       std::numeric_limits<double>::max(), -std::numeric_limits<double>::max());
 
   // Compute the min volume boundaries for computing the binning start
-  // See
-  // https://acts.readthedocs.io/en/latest/core/geometry/legacy/building.html
+  // See https://acts-project.github.io/group__legacy__geometry__building.html
   // !! IMPORTANT !! The volume is assumed to be already rotated into the
   // telescope geometry
   Vector3 minVolumeBoundaries = cfg.position - 0.5 * cfg.length;

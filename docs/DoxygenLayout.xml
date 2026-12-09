@@ -15,6 +15,7 @@
     </tab>
 
     <tab type="usergroup" title="Contribution" url="[none]">
+      <tab type="user" url="@ref codeguide" visible="yes" title="Code guidelines"/>
       <tab type="user" url="@ref contribution_clang_tidy" visible="yes" title="Clang Tidy"/>
       <tab type="user" url="@ref howto_profiling" visible="yes" title="Profiling"/>
       <tab type="user" url="@ref howto_release" visible="yes" title="How to make a release"/>
