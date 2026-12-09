@@ -61,8 +61,8 @@ auto visit_measurement(const A& param, const B& cov, std::size_t dim,
 }
 
 /// Dispatch a generic lambda on a measurement dimension. This overload doesn't
-/// assume anything about what is needed inside the lambda, it communicates the
-/// dimension via an integral constant type
+/// assume anything about what is needed inside the lambda, see
+/// @ref template_switch_lambda for how the lambda gets the dimension
 /// @tparam L The generic lambda type to call
 /// @param dim The runtime dimension of the measurement
 /// @param lambda The generic lambda instance to call

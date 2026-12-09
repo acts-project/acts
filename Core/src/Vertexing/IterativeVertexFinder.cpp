@@ -9,11 +9,45 @@
 #include "Acts/Vertexing/IterativeVertexFinder.hpp"
 
 #include "Acts/Surfaces/PerigeeSurface.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Vertexing/VertexingError.hpp"
+#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
+
+namespace {
+
+Acts::Result<Acts::Vertex> fitVertex(
+    const Acts::IVertexFitter& fitter,
+    const std::vector<Acts::InputTrack>& tracks,
+    const Acts::VertexingOptions& options, Acts::MagneticFieldQuery& field) {
+  Acts::VertexFitInput input{
+      tracks, options.constraint.fullPosition(),
+      options.useConstraintInFit
+          ? std::optional<Acts::Vertex>(options.constraint)
+          : std::nullopt};
+  return fitter.fit(input, options.geoContext, field);
+}
+
+}  // namespace
+
+ACTS_PUSH_IGNORE_DEPRECATED()
+Acts::IterativeVertexFinder::Config::Config(
+    FullBilloirVertexFitter fitter, std::shared_ptr<IVertexFinder> sfinder,
+    ImpactPointEstimator est)
+    : Config(std::make_shared<FullBilloirVertexFitter>(std::move(fitter)),
+             std::move(sfinder), std::move(est)) {}
+ACTS_POP_IGNORE_DEPRECATED()
 
 Acts::IterativeVertexFinder::IterativeVertexFinder(
     Config cfg, std::unique_ptr<const Logger> logger)
-    : m_cfg(std::move(cfg)), m_logger(std::move(logger)) {
+    : m_cfg(std::move(cfg)),
+      m_seeder(
+          std::dynamic_pointer_cast<const IVertexSeeder>(m_cfg.seedFinder)),
+      m_logger(std::move(logger)) {
+  if (!m_cfg.vertexFitter) {
+    throw std::invalid_argument(
+        "IterativeVertexFinder: No vertex fitter provided.");
+  }
+
   if (!m_cfg.extractParameters.connected()) {
     throw std::invalid_argument(
         "IterativeVertexFinder: "
@@ -57,7 +91,7 @@ auto Acts::IterativeVertexFinder::find(
   // begin iterating
   while (seedTracks.size() > 1 && nInterations < m_cfg.maxVertices) {
     /// Do seeding
-    auto seedRes = getVertexSeed(state, seedTracks, vertexingOptions);
+    auto seedRes = getSeedPosition(state, seedTracks, vertexingOptions);
 
     if (!seedRes.ok()) {
       return seedRes.error();
@@ -68,7 +102,7 @@ auto Acts::IterativeVertexFinder::find(
       ACTS_DEBUG("No more seed found. Break and stop primary vertex finding.");
       break;
     }
-    const auto& seedVertex = *seedOptional;
+    const auto& seedPosition = *seedOptional;
 
     /// End seeding
     /// Now take only tracks compatible with current seed
@@ -77,7 +111,7 @@ auto Acts::IterativeVertexFinder::find(
     std::vector<InputTrack> tracksToFitSplitVertex;
 
     // Fill vector with tracks to fit, only compatible with seed:
-    auto res = fillTracksToFit(seedTracks, seedVertex, tracksToFit,
+    auto res = fillTracksToFit(seedTracks, seedPosition, tracksToFit,
                                tracksToFitSplitVertex, vertexingOptions, state);
 
     if (!res.ok()) {
@@ -91,16 +125,16 @@ auto Acts::IterativeVertexFinder::find(
     Vertex currentSplitVertex;
 
     if (vertexingOptions.useConstraintInFit && !tracksToFit.empty()) {
-      auto fitResult = m_cfg.vertexFitter.fit(tracksToFit, vertexingOptions,
-                                              state.fieldCache);
+      auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFit,
+                                 vertexingOptions, state.fieldQuery);
       if (fitResult.ok()) {
         currentVertex = std::move(*fitResult);
       } else {
         return fitResult.error();
       }
     } else if (!vertexingOptions.useConstraintInFit && tracksToFit.size() > 1) {
-      auto fitResult = m_cfg.vertexFitter.fit(tracksToFit, vertexingOptions,
-                                              state.fieldCache);
+      auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFit,
+                                 vertexingOptions, state.fieldQuery);
       if (fitResult.ok()) {
         currentVertex = std::move(*fitResult);
       } else {
@@ -108,8 +142,8 @@ auto Acts::IterativeVertexFinder::find(
       }
     }
     if (m_cfg.createSplitVertices && tracksToFitSplitVertex.size() > 1) {
-      auto fitResult = m_cfg.vertexFitter.fit(
-          tracksToFitSplitVertex, vertexingOptions, state.fieldCache);
+      auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFitSplitVertex,
+                                 vertexingOptions, state.fieldQuery);
       if (fitResult.ok()) {
         currentSplitVertex = std::move(*fitResult);
       } else {
@@ -194,32 +228,38 @@ auto Acts::IterativeVertexFinder::find(
   return vertexCollection;
 }
 
-auto Acts::IterativeVertexFinder::getVertexSeed(
+auto Acts::IterativeVertexFinder::getSeedPosition(
     State& state, const std::vector<InputTrack>& seedTracks,
     const VertexingOptions& vertexingOptions) const
-    -> Result<std::optional<Vertex>> {
+    -> Result<std::optional<Vector3>> {
   auto finderState = m_cfg.seedFinder->makeState(state.magContext);
-  auto res = m_cfg.seedFinder->find(seedTracks, vertexingOptions, finderState);
+  auto lastPosition = [&](const auto& seeds,
+                          auto position) -> Result<std::optional<Vector3>> {
+    if (!seeds.ok()) {
+      ACTS_ERROR("Internal seeding error. Number of input tracks: "
+                 << seedTracks.size());
+      return VertexingError::SeedingError;
+    }
+    ACTS_DEBUG("Found " << seeds->size() << " seeds");
+    if (seeds->empty()) {
+      return std::nullopt;
+    }
+    Vector3 selected = position(seeds->back());
+    ACTS_DEBUG("Found seed at position: " << selected.transpose());
+    return selected;
+  };
 
-  if (!res.ok()) {
-    ACTS_ERROR("Internal seeding error. Number of input tracks: "
-               << seedTracks.size());
-    return VertexingError::SeedingError;
+  if (m_seeder != nullptr) {
+    auto seeds = m_seeder->seed(
+        seedTracks, detail::seedingOptions(vertexingOptions), finderState);
+    return lastPosition(
+        seeds, [](const VertexSeed& seed) { return seed.position.head<3>(); });
   }
-  const auto& seedVector = *res;
 
-  ACTS_DEBUG("Found " << seedVector.size() << " seeds");
-
-  if (seedVector.empty()) {
-    return std::nullopt;
-  }
-  const Vertex& seedVertex = seedVector.back();
-
-  ACTS_DEBUG("Use " << seedTracks.size() << " tracks for vertex seed finding.");
-  ACTS_DEBUG(
-      "Found seed at position: " << seedVertex.fullPosition().transpose());
-
-  return seedVertex;
+  auto vertices =
+      m_cfg.seedFinder->find(seedTracks, vertexingOptions, finderState);
+  return lastPosition(vertices,
+                      [](const Vertex& vertex) { return vertex.position(); });
 }
 
 inline void Acts::IterativeVertexFinder::removeTracks(
@@ -248,8 +288,7 @@ Acts::Result<double> Acts::IterativeVertexFinder::getCompatibility(
   // Linearize track
   auto result =
       m_cfg.trackLinearizer(params, vertex.fullPosition()[3], perigeeSurface,
-                            vertexingOptions.geoContext,
-                            vertexingOptions.magFieldContext, state.fieldCache);
+                            vertexingOptions.geoContext, state.fieldQuery);
   if (!result.ok()) {
     return result.error();
   }
@@ -361,7 +400,7 @@ Acts::Result<void> Acts::IterativeVertexFinder::removeUsedCompatibleTracks(
 }
 
 Acts::Result<void> Acts::IterativeVertexFinder::fillTracksToFit(
-    const std::vector<InputTrack>& seedTracks, const Vertex& seedVertex,
+    const std::vector<InputTrack>& seedTracks, const Vector3& seedPosition,
     std::vector<InputTrack>& tracksToFitOut,
     std::vector<InputTrack>& tracksToFitSplitVertexOut,
     const VertexingOptions& vertexingOptions, State& state) const {
@@ -395,7 +434,7 @@ Acts::Result<void> Acts::IterativeVertexFinder::fillTracksToFit(
       const BoundTrackParameters& sTrackParams =
           m_cfg.extractParameters(sTrack);
       auto distanceRes = m_cfg.ipEst.calculateDistance(
-          vertexingOptions.geoContext, sTrackParams, seedVertex.position(),
+          vertexingOptions.geoContext, sTrackParams, seedPosition,
           state.ipState);
       if (!distanceRes.ok()) {
         return distanceRes.error();
@@ -526,16 +565,16 @@ Acts::Result<bool> Acts::IterativeVertexFinder::reassignTracksToNewVertex(
   // later
   currentVertex = Vertex();
   if (vertexingOptions.useConstraintInFit && !tracksToFit.empty()) {
-    auto fitResult =
-        m_cfg.vertexFitter.fit(tracksToFit, vertexingOptions, state.fieldCache);
+    auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFit,
+                               vertexingOptions, state.fieldQuery);
     if (fitResult.ok()) {
       currentVertex = std::move(*fitResult);
     } else {
       return Result<bool>::success(false);
     }
   } else if (!vertexingOptions.useConstraintInFit && tracksToFit.size() > 1) {
-    auto fitResult =
-        m_cfg.vertexFitter.fit(tracksToFit, vertexingOptions, state.fieldCache);
+    auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFit,
+                               vertexingOptions, state.fieldQuery);
     if (fitResult.ok()) {
       currentVertex = std::move(*fitResult);
     } else {

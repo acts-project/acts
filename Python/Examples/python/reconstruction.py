@@ -191,6 +191,7 @@ CkfConfig = namedtuple(
         "constrainToVolumes",
         "endOfWorldVolumes",
         "seedDeduplicatorConfig",
+        "chi2CutPerDimension",
     ],
     defaults=[
         15.0,
@@ -209,6 +210,7 @@ CkfConfig = namedtuple(
         None,
         None,
         None,
+        True,
     ],
 )
 
@@ -502,7 +504,7 @@ def addSeeding(
                 outputFreeParameters=(
                     f"{prefix}seedfreeparameters" if gbtsSeedParameters else None
                 ),
-                magneticField=field if gbtsSeedParameters else None,
+                magneticField=field,
             )
         elif seedingAlgorithm == SeedingAlgorithm.HashingPrototype:
             logger.info("Using Hashing seeding")
@@ -701,16 +703,19 @@ def addSeeding(
 def addGbtsTraining(
     s: acts.examples.Sequencer,
     trackingGeometry: acts.TrackingGeometry,
+    magneticField: acts.MagneticFieldProvider,
     selectedParticles: str = "particles_selected",
     geometryFile: str = "gbts_layers.json",
     outputConnectionTable: str = "layer_connection_table.json",
-    probThreshold: float = -1.0,
+    probThreshold: float = 1e-4,
     doSymmetrization: bool = False,
+    useLayerTilt: bool = False,
+    minSeedLevel: Optional[int] = None,
     logLevel: acts.logging.Level = None,
 ):
     logLevel = acts.examples.defaultLogging(s, logLevel)()
 
-    gbtsLayerConnectionToolConfig = acts.examples.GbtsLayerConnectionToolConfig(
+    gbtsBinConnectionToolConfig = acts.examples.GbtsBinConnectionToolConfig(
         probThreshold=probThreshold,
         doSymmetrization=doSymmetrization,
     )
@@ -722,10 +727,13 @@ def addGbtsTraining(
         inputMeasurements="measurements",
         inputSimHits="simhits",
         inputMeasurementSimHitsMap="measurement_simhits_map",
-        gbtsLayerConnectionToolConfig=gbtsLayerConnectionToolConfig,
+        gbtsBinConnectionToolConfig=gbtsBinConnectionToolConfig,
         geometryFileDir=str(geometryFile),
         trackingGeometry=trackingGeometry,
         outputFileDir=str(outputConnectionTable),
+        useLayerTilt=useLayerTilt,
+        magneticField=magneticField,
+        **acts.examples.defaultKWArgs(minSeedLevel=minSeedLevel),
     )
 
     s.addAlgorithm(alg)
@@ -1530,10 +1538,11 @@ def addGbtsSeeding(
         connectorInputFile=connectorInputFileStr,
         lutInputFile=lutInputConfigFileStr,
         trackingGeometry=trackingGeometry,
-        fillModuleCsv=False,
         inputClusters="clusters",
         **acts.examples.defaultKWArgs(
             bFieldInZ=seedFinderOptionsArg.bFieldInZ,
+            collisionRegionMin=seedFinderConfigArg.collisionRegion[0],
+            collisionRegionMax=seedFinderConfigArg.collisionRegion[1],
             useAdaptiveCuts=gbtsConfigArg.useAdaptiveCuts,
             outputFreeParameters=outputFreeParameters,
             magneticField=magneticField,
@@ -2006,18 +2015,14 @@ def addCKFTracks(
     # truth particle smearing and source link selection config
     trackFinder = acts.examples.TrackFindingAlgorithm(
         level=customLogLevel(),
-        measurementSelectorCfg=acts.MeasurementSelector.Config(
-            [
-                (
-                    acts.GeometryIdentifier(),
-                    (
-                        [],
-                        [ckfConfig.chi2CutOffMeasurement],
-                        [ckfConfig.chi2CutOffOutlier],
-                        [ckfConfig.numMeasurementsCutOff],
-                    ),
-                )
-            ]
+        # The chi2 cuts are the cuts for 1D measurements. With
+        # chi2CutPerDimension every measurement dimension uses the cut with the
+        # same p-value.
+        trackStateCreatorCfg=acts.examples.CkfTrackStateCreatorConfig(
+            chi2CutOffMeasurement=ckfConfig.chi2CutOffMeasurement,
+            chi2CutOffOutlier=ckfConfig.chi2CutOffOutlier,
+            maxBranchesPerSurface=ckfConfig.numMeasurementsCutOff,
+            chi2CutPerDimension=ckfConfig.chi2CutPerDimension,
         ),
         inputMeasurements=f"{prefix}measurement_subset",
         inputInitialTrackParameters=(
@@ -2326,6 +2331,7 @@ def addGnn(
     outputDirRoot: Optional[Union[Path, str]] = None,
     device=None,
     shrinkNodes: bool = False,
+    geometryIdMap=None,
     writeMatchingDetails: bool = False,
     logLevel: Optional[acts.logging.Level] = None,
 ) -> acts.examples.Sequencer:
@@ -2347,6 +2353,9 @@ def addGnn(
         outputDirRoot: Optional output directory for performance ROOT files
         device: acts.gnn.Device to run the GNN pipeline on (default: acts.gnn.Device.Cuda())
         shrinkNodes: Remove unused nodes before each edge classification step
+        geometryIdMap: Athena <-> ACTS geometry identifier map, needed when the
+                       measurements are on ACTS surfaces but the module map uses
+                       Athena identifiers
         logLevel: Logging level
     """
     customLogLevel = acts.examples.defaultLogging(s, logLevel)
@@ -2376,6 +2385,7 @@ def addGnn(
         featureScales=featureScales,
         device=device,
         shrinkNodes=shrinkNodes,
+        geometryIdMap=geometryIdMap,
     )
     s.addAlgorithm(findingAlg)
     s.addWhiteboardAlias("protoTracks", findingAlg.config.outputProtoTracks)

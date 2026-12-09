@@ -23,6 +23,7 @@
 #include <fstream>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -158,6 +159,12 @@ void ActsExamples::to_json(nlohmann::json& j, const GeometricConfig& gdc) {
   j["thickness"] = gdc.thickness;
   j["threshold"] = gdc.threshold;
   j["digital"] = gdc.digital;
+  if (const auto& q = gdc.chargeQuantization; q) {
+    j["charge-quantization"] = {
+        {"bits", q->bits}, {"offset", q->offset}, {"step", q->step}};
+  } else {
+    j.erase("charge-quantization");
+  }
   if (j.find("charge-smearing") != j.end()) {
     to_json(j["charge-smearing"], gdc.chargeSmearer);
   }
@@ -198,6 +205,18 @@ void ActsExamples::from_json(const nlohmann::json& j, GeometricConfig& gdc) {
   gdc.thickness = j["thickness"];
   gdc.threshold = j["threshold"];
   gdc.digital = j["digital"];
+  gdc.chargeQuantization.reset();
+  if (j.contains("charge-quantization")) {
+    const auto& jq = j.at("charge-quantization");
+    if (!jq.at("bits").is_number_integer()) {
+      throw std::invalid_argument(
+          "Charge quantization bits must be an integer");
+    }
+    auto& q = gdc.chargeQuantization.emplace();
+    q.bits = jq.at("bits").get<unsigned int>();
+    q.offset = jq.at("offset").get<double>();
+    q.step = jq.at("step").get<double>();
+  }
   if (j.find("variances") != j.end()) {
     /// Read the variances from the json file
     auto jvariances = j["variances"];
@@ -274,4 +293,68 @@ void ActsExamples::writeDigiConfigToJson(
   outfile << DigiConfigConverter("digitization-configuration")
                  .toJson(cfg, nullptr)
                  .dump(2);
+}
+
+ActsExamples::DigiSensorTypesConfig ActsExamples::digiSensorTypesFromJson(
+    const nlohmann::json& djson) {
+  // Geometry-keyed format: wrap every rule as its own type
+  if (!djson.contains("sensor-types")) {
+    return toSensorTypes(
+        DigiConfigConverter("digitization-configuration").fromJson(djson));
+  }
+
+  constexpr int kFormatVersion = 1;
+  const auto& jversion =
+      djson.at("acts-digitization-config").at("format-version");
+  if (!jversion.is_number_integer() || jversion != kFormatVersion) {
+    throw std::invalid_argument(
+        "Unsupported format version in digitization configuration");
+  }
+
+  if (!djson.at("sensor-types").is_object()) {
+    throw std::invalid_argument(
+        "Digitization configuration: 'sensor-types' must be a JSON object.");
+  }
+
+  DigiSensorTypesConfig out;
+  for (const auto& [name, jcfg] : djson.at("sensor-types").items()) {
+    if (!jcfg.is_object()) {
+      throw std::invalid_argument("Digitization configuration: sensor type '" +
+                                  name + "' must be a JSON object");
+    }
+    out.types.emplace(name, jcfg.get<DigiComponentsConfig>());
+  }
+  out.assignments =
+      Acts::GeometryHierarchyMapJsonConverter<std::string>("sensor-type")
+          .fromJson(djson.at("assignments"));
+
+  std::string unknown;
+  for (std::size_t i = 0; i < out.assignments.size(); ++i) {
+    const std::string& name = out.assignments.valueAt(i);
+    if (!out.types.contains(name)) {
+      const Acts::GeometryIdentifier id = out.assignments.idAt(i);
+      unknown += "\n  vol=" + std::to_string(id.volume()) +
+                 " lay=" + std::to_string(id.layer()) +
+                 " sen=" + std::to_string(id.sensitive()) + " -> '" + name +
+                 "'";
+    }
+  }
+  if (!unknown.empty()) {
+    throw std::invalid_argument(
+        "Digitization configuration assigns undefined sensor types:" + unknown);
+  }
+  return out;
+}
+
+ActsExamples::DigiSensorTypesConfig ActsExamples::readDigiSensorTypesFromJson(
+    const std::string& path) {
+  if (path.empty()) {
+    return {};
+  }
+  nlohmann::json djson;
+  std::ifstream infile(path, std::ifstream::in | std::ifstream::binary);
+  // rely on exception for error handling
+  infile.exceptions(std::ofstream::failbit | std::ofstream::badbit);
+  infile >> djson;
+  return digiSensorTypesFromJson(djson);
 }
