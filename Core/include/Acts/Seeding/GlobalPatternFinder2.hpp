@@ -146,7 +146,7 @@ class GlobalPatternFinder {
     std::uint8_t minPhiLayers{0u};
     /// Minimum number of layers of a pattern (one hit per layer)
     std::uint8_t minPatternLayers{10u};
-    /// Maximum chi2 / nDof of a pattern (all its hits, the seed's included)
+    /// Maximum reduced chi2 of a pattern: its measurements over their degrees of freedom
     double maxPatternChi2{2.};
     /// *************** Delegates describing the buckets ***************
     /// Detector description of the buckets (all must be connected)
@@ -168,7 +168,7 @@ class GlobalPatternFinder {
   struct OutputPattern {
     /// Chi2 of the pattern
     double chi2{0.};
-    /// Number of degrees of freedom of the pattern
+    /// Degrees of freedom of the pattern: its measurements less the line parameters they fix.
     std::uint32_t nDof{0u};
     /// The space points, owned by the user
     using SpacePointVec = std::vector<const SpacePoint_t*>;
@@ -244,16 +244,20 @@ class GlobalPatternFinder {
   std::pair<std::vector<BucketInfo>, std::uint32_t> 
     prepareEvent(const GeometryContext& gctx,
                  std::span<const Bucket_t* const> buckets) const;
-  /// Seed line: 3D line + its hits, in the local frame of the seed bucket
-  struct SeedLine {
-    /// The 3D line fitted to the hits and the beam spot
+  /// A pattern: a line with its hits, in the local frame of its last bucket.
+  /// A seed line is a pattern of one bucket: its frame the seed bucket, its 
+  /// line the seed fit, no phi-only hits yet                
+  struct Pattern {
+    /// The line carried to the next bucket: the last fit, in the local frame
+    /// of its bucket, with the pattern's chi2 and measurements
     LinearFit3D line{};
-    /// The seed bucket
-    const BucketInfo* bucketInfo{nullptr};
-    /// Collision mode: the beam spot as a straw in the seed bucket's frame
-    std::optional<BeamspotStraw> beamSpot{};
-    /// The hits of the line (one per layer)
+    /// The bucket in whose frame the line is expressed
+    const BucketInfo* frame{nullptr};
+    /// The hits of the pattern, measuring the bending coordinate
     std::vector<const BucketHit*> hits{};
+    /// The phi-only hits of the pattern: they measure x only, so they enter neither the
+    /// hit usage, the overlap resolution nor the layer counts (no index)
+    std::vector<BucketHit> phiHits{};
   };
   /// Seed lines of a bucket, found in its local frame: lines through pairs of
   /// hits of its straw layers (tangent to the two drift circles), or of its strip
@@ -262,7 +266,7 @@ class GlobalPatternFinder {
   ///  @param bucketInfo: The bucket information
   ///  @param bs: Beam spot information, for collision mode
   ///  @return: The seed lines, best first (more layers first)
-  std::vector<SeedLine> 
+  std::vector<Pattern> 
     findSeedLines(const BucketInfo& bucketInfo,
                   const BeamspotOpt_t& bs) const;
   /// Collision mode: the beam spot in the bucket's frame, as a straw for the line
@@ -278,16 +282,9 @@ class GlobalPatternFinder {
     BeamspotStraw straw;
   };
   using LocalBeamspotOpt_t = std::optional<LocalBeamspot>;
-  /// The phi alternatives of a 2D hit: the 2D hits of its layer on the same strip
-  /// (the same position across it), combined with other phi strips; the hit first.
-  ///  @param hit: The 2D hit
-  ///  @param alternatives: Filled with the alternatives
-  static void 
-    findPhiAlternatives(const BucketHit& hit,
-                        std::vector<const BucketHit*>& alternatives);
   /// The seed lines of one bending line: every consistent choice of its 2D hits
   /// among their phi alternatives (phi hypothesis) is fitted in 3D with the
-  /// bucket and the beam spot, and kept if its bending chi2 passes; hypotheses
+  /// bucket and the beam spot, and kept if its reduced chi2 passes; hypotheses
   /// whose lines agree in (x0, tanAlpha) within the chi2 cut are one.
   ///  @param hits: The hits of the line, one per layer
   ///  @param tanBeta: The slope of the bending line
@@ -297,38 +294,27 @@ class GlobalPatternFinder {
     makeSeedLines(std::span<const BucketHit* const> hits,
                   const double tanBeta,
                   const LocalBeamspotOpt_t& bsLocal,
-                  std::vector<SeedLine>& seeds) const;      
+                  std::vector<Pattern>& seeds) const;   
+  /// The phi alternatives of a 2D hit: the 2D hits of its layer on the same strip
+  /// (the same position across it), combined with other phi strips; the hit first.
+  ///  @param hit: The 2D hit
+  ///  @param alternatives: Filled with the alternatives
+  static void 
+    findPhiAlternatives(const BucketHit& hit,
+                        std::vector<const BucketHit*>& alternatives);   
   /// Find the compatible buckets of a seed line
-  ///  @param seedLine: The seed line in the local frame
+  ///  @param seed: The seed in the local frame
   ///  @param targets: The buckets of the event, ordered by phi
   ///  @param collisionMode: Whether the muons come from the beam spot
   ///  @return: The compatible buckets in targets
   std::vector<const BucketInfo*>
-    compatibleBuckets(const SeedLine& seedLine,
+    compatibleBuckets(const Pattern& seed,
                       std::span<const BucketInfo> targets,
                       const bool collisionMode) const;
   /// Number of possible group indices: the range of the group delegate's result
   static constexpr std::size_t s_maxGroups{std::numeric_limits<std::uint8_t>::max() + 1u};
-  /// /// Number of possible layer indices: the range of the layer delegate's result
+  /// Number of possible layer indices: the range of the layer delegate's result
   static constexpr std::size_t s_maxLayers{std::numeric_limits<std::uint8_t>::max() + 1u};
-  /// Temporary pattern state during the search                    
-  struct Pattern {
-    /// The line carried to the next bucket: the last fit, 
-    /// in the local frame of its bucket
-    LinearFit3D line{};
-    /// The bucket in whose frame the line is expressed
-    const BucketInfo* frame{nullptr};
-    /// Sum of the squared residuals of the attached hits 
-    /// over their covariance
-    double chi2{0.};
-    /// Degrees of freedom (1 per tube or 1D strip, 2 per combined strip)
-    std::uint32_t nDof{0u};
-    /// The hits of the pattern
-    std::vector<const BucketHit*> hits{};
-    /// The phi-only hits of the pattern: they measure x only, so they enter neither the
-    /// hit usage, the overlap resolution nor the layer counts (no index)
-    std::vector<BucketHit> phiHits{};
-  };
   /// The bucket prior added to a bucket's measurements where they cannot fix x: the muon
   /// crosses the bucket, its x extent uniform. Without an x measurement at the bucket's two
   /// ends in depth (fixing x0 and tanAlpha), with one at its centre (with it fixing both);
@@ -362,13 +348,16 @@ class GlobalPatternFinder {
     return line.nMeasurements() > 4u ? line.nMeasurements() - 4u : 0u;
   }
   /// Build a pattern from a seed line and its compatible buckets
-  ///  @param seedLine: The seed line in the local frame
+  ///  @param seed: The seed in the local frame
   ///  @param targets: The compatible buckets of the seed line
+  ///  @param beamSpot: The beam spot (collision mode), measured in each pattern's
+  ///                   innermost bucket
   ///  @return: The patterns passing the quality cuts: every combination
   ///           of the buckets in which the pattern was extended
   std::vector<Pattern> 
-    buildPatterns(SeedLine&& seedLine,
-                  std::span<const BucketInfo* const> targets) const;
+    buildPatterns(Pattern&& seed,
+                  std::span<const BucketInfo* const> targets,
+                  const BeamspotOpt_t& beamSpot) const;
   /// A line entering a bucket: in its frame, with the deviation over the path and the
   /// bucket prior, and the direction of travel in depth (the order of the layers)
   struct BucketEntry {
@@ -399,6 +388,26 @@ class GlobalPatternFinder {
   ///  @param pattern: The pattern, its line in the frame of the bucket
   ///  @param bucketInfo: The bucket
   void attachPhiHits(Pattern& pattern, const BucketInfo& bucketInfo) const;
+  /// A pattern joined from the two walks of a seed line refitted as one pass, from its
+  /// inward end to its outward end: the first (farthest inward) bucket fitted with the
+  /// bucket prior where needed, then each bucket entered (enterBucket) and its measurements
+  /// added. Each measurement enters once and each transition is crossed once, so the
+  /// line's chi2 and measurements are exact for the model of the walks.
+  ///  @param pattern: The outward pattern with the inward hits and phi-only hits appended;
+  ///                  its line (the outward walk's) is overwritten with the refitted line
+  ///                  of the whole pattern, in the frame of its outermost bucket, with its 
+  ///                  chi2 and measurements
+  ///  @param inward: The inward pattern it was joined with: where its hits start in 
+  ///                 @p pattern (its hit count) and the slopes at which the first bucket's
+  ///                 measurements are built (its line, at the inward end)
+  ///  @param nSeedHits: The number of seed hits (first in both patterns)
+  ///  @param beamSpot: The beam spot (collision mode): measured in the pattern's innermost
+  ///                   bucket, where the line starts, as a straw built there
+  ///  @return: False if the line cannot enter a bucket (the pattern is then dropped)
+  bool joinWalks(Pattern& pattern, 
+                 const Pattern& inward, 
+                 const std::size_t nSeedHits,
+                 const BeamspotOpt_t& beamSpot) const;
   /// Whether a pattern satisfies the quality cuts of the configuration
   ///  @param pattern: The pattern
   ///  @return: True if the pattern passes the quality cuts

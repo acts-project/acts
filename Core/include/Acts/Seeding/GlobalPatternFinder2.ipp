@@ -76,6 +76,9 @@ GlobalPatternFinder<Bucket_t>::GlobalPatternFinder(
       !m_cfg.layer.connected() || !m_cfg.beamSpotDeviation.connected()) {
     throw std::invalid_argument("All the delegates describing the buckets must be connected");
   }
+  if (m_cfg.maxPatternChi2 <= 0.) {
+    throw std::invalid_argument("maxPatternChi2 must be positive");
+  }
 }
 
 template <CompositeSpacePointContainer Bucket_t>
@@ -99,19 +102,19 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
       continue;
     }
     /// 3. Seed lines in the local frame of the bucket
-    for (auto& seedLine : findSeedLines(seedBkt, beamSpot)) {
+    for (Pattern& seed : findSeedLines(seedBkt, beamSpot)) {
       /// 4. A seed line sharing too many hits with the candidates is a 
       /// duplicate of a muon already found: it is not tried again
-      const auto nUsed{std::ranges::count_if(seedLine.hits, [&](const BucketHit* hit) {
+      const auto nUsed{std::ranges::count_if(seed.hits, [&](const BucketHit* hit) {
         return hitUsage[hit->index] >= m_cfg.maxSeedAttempts;
       })};
-      if (nUsed > m_cfg.seedLineMaxSharedFraction * seedLine.hits.size()) {
+      if (nUsed > m_cfg.seedLineMaxSharedFraction * seed.hits.size()) {
         continue;
       }
       /// 5. Compatible buckets: the seed line through their boxes
       const bool collisionMode{beamSpot.has_value()};
       const std::vector<const BucketInfo*> targetBkts{
-          compatibleBuckets(seedLine, bucketInfos, collisionMode)};
+          compatibleBuckets(seed, bucketInfos, collisionMode)};
       if (targetBkts.empty()) {
         continue;
       }
@@ -128,7 +131,8 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
       }
       /// 7. Pattern building through the seed and compatible buckets. Only candidates
       /// passing the quality cuts are returned.
-      for (Pattern& candidate : buildPatterns(std::move(seedLine), targetBkts)) {
+      for (Pattern& candidate : 
+              buildPatterns(std::move(seed), targetBkts, beamSpot)) {
         for (const BucketHit* hit : candidate.hits) {
           if (hitUsage[hit->index] < m_cfg.maxSeedAttempts) {
             ++hitUsage[hit->index];   /// Overflow protection
@@ -232,7 +236,7 @@ auto GlobalPatternFinder<Bucket_t>::prepareEvent(
 template <CompositeSpacePointContainer Bucket_t>
 auto GlobalPatternFinder<Bucket_t>::findSeedLines(
     const BucketInfo& bucketInfo,
-    const BeamspotOpt_t& bs) const -> std::vector<SeedLine>
+    const BeamspotOpt_t& bs) const -> std::vector<Pattern>
 {
   const unsigned nLayers = bucketInfo.nLayers();
   /// The layers required on a seed line: all the layers of the bucket but
@@ -413,14 +417,14 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
     }
   }
   /// The seed lines of the surviving lines (their phi hypotheses)
-  std::vector<SeedLine> seeds{};
+  std::vector<Pattern> seeds{};
   seeds.reserve(kept.size());
   for (const Candidate& line : kept) {
     const double tanBeta{line.bendLine.slope};
     makeSeedLines(line.hits, tanBeta, bsLocal, seeds);
   }
   ACTS_VERBOSE(__func__ << "() " << nLayers << " layers, " << lines.size()
-                        << " lines, " << seeds.size() << " seed lines");
+                        << " lines, " << seeds.size() << " pattern seeds.");
   return seeds;
 }
 
@@ -453,10 +457,11 @@ void GlobalPatternFinder<Bucket_t>::findPhiAlternatives(
 
 template <CompositeSpacePointContainer Bucket_t>
 void GlobalPatternFinder<Bucket_t>::makeSeedLines(
-    std::span<const BucketHit* const> hits,
-    const double tanBeta,
-    const LocalBeamspotOpt_t& bsLocal,
-    std::vector<SeedLine>& seeds) const {
+  std::span<const BucketHit* const> hits,
+  const double tanBeta,
+  const LocalBeamspotOpt_t& bsLocal,
+  std::vector<Pattern>& seeds) const 
+{
   /// A phi hypothesis
   struct Hypothesis {
     /// The moments of the line in 3D, for the fit
@@ -465,7 +470,7 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
     std::vector<const BucketHit*> phiHits{};
     /// The number of phi hits in the hypothesis
     std::size_t nPhiHits{0u};
-    /// Chi2 and nDoF
+    /// The gate chi2 of its 2D hits, for pruning while the hypotheses are built
     double chi2{0.};
     std::uint32_t nDof{0u};
   };
@@ -476,12 +481,12 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
   /// The hits not measuring phi in the common part, and the beam spot; the 2D hits
   /// with their alternatives
   Hypothesis common{};
-  std::optional<BeamspotStraw> bsStraw{};
   if (bsLocal) {
-    bsStraw.emplace(bsLocal->beamSpot, bsLocal->toLocal, 
-                    bsLocal->bendingDeviation,
-                    preFitSlopes, m_cfg.beamSpotNSigma);
-    addHitToFit(common.moments, *bsStraw, preFitSlopes);
+    addHitToFit(common.moments, 
+                BeamspotStraw{bsLocal->beamSpot, bsLocal->toLocal, 
+                              bsLocal->bendingDeviation,
+                              preFitSlopes, m_cfg.beamSpotNSigma},
+                preFitSlopes);
   }
   std::vector<std::vector<const BucketHit*>> alternatives{};
   for (const BucketHit* hit : hits) {
@@ -576,7 +581,7 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
     /// measurements both fits contain
     const bool known{std::any_of(std::next(seeds.begin(), firstSeed),
                                  seeds.end(),
-      [&](const SeedLine& other) {
+      [&](const Pattern& other) {
         using ParIndex = LinearFit3D::ParIndex;
         const std::size_t nXOther{nCommonX + std::ranges::count_if(other.hits,
             [](const BucketHit* hit) { return hit->sp->measuresLoc0(); })};
@@ -605,10 +610,9 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
     if (fit.chi2() > m_cfg.maxSeedLineChi2 * freeDof(fit)) {
       continue;
     }
-    SeedLine& seed{seeds.emplace_back()};
-    seed.beamSpot = bsStraw;
+    Pattern& seed{seeds.emplace_back()};
     seed.line = std::move(fit);
-    seed.bucketInfo = std::addressof(bucketInfo);
+    seed.frame = std::addressof(bucketInfo);
     seed.hits = std::move(seedHits);
     ACTS_VERBOSE(__func__ << "() seed line with " << seed.hits.size() 
                           << " hits: "<< seed.line);
@@ -617,17 +621,16 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
 
 template <CompositeSpacePointContainer Bucket_t>
 auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
-    const SeedLine& seedLine,
+    const Pattern& seed,
     std::span<const BucketInfo> targets,
     const bool collisionMode) const -> std::vector<const BucketInfo*> 
 {
-  const BucketInfo& seedBkt{*seedLine.bucketInfo};
+  const BucketInfo& seedBkt{*seed.frame};
   const Transform3& seedToGlobal{seedBkt.localToGlobal};
-  const LinearFit3D& seedFit{seedLine.line};
   /// The seed line in the global frame, and the covariance of its intercepts 
   /// and slopes for its uncertainty at the targets
-  const Vector3 linePoint{seedToGlobal * seedFit.position(0.)};
-  const Vector3 lineDir{seedToGlobal.linear() * seedFit.direction()};
+  const Vector3 linePoint{seedToGlobal * seed.line.position(0.)};
+  const Vector3 lineDir{seedToGlobal.linear() * seed.line.direction()};
 
   std::vector<const BucketInfo*> compatible{};
   for (const BucketInfo& target : targets) {
@@ -665,8 +668,8 @@ auto GlobalPatternFinder<Bucket_t>::compatibleBuckets(
     const Vector3 globIsec{linePoint + isec.pathLength() * lineDir};
     const double zSeed{(globIsec - seedToGlobal.translation())
                        .dot(seedToGlobal.linear().col(2))};
-    const Vector2 lineVar{seedFit.covariance(Vector2::UnitX(), zSeed),
-                          seedFit.covariance(Vector2::UnitY(), zSeed)};
+    const Vector2 lineVar{seed.line.covariance(Vector2::UnitX(), zSeed),
+                          seed.line.covariance(Vector2::UnitY(), zSeed)};
     /// The crossing must be inside the box, enlarged by the drift, the line uncertainty
     /// and tolerances growing with the path
     const Vector2 deviation{std::abs(isec.pathLength()) * m_cfg.pathTolerance};
@@ -715,28 +718,24 @@ auto GlobalPatternFinder<Bucket_t>::fitWithPrior(
 
 template <CompositeSpacePointContainer Bucket_t>
 auto GlobalPatternFinder<Bucket_t>::buildPatterns(
-    SeedLine&& seedLine,
-    std::span<const BucketInfo* const> targets) const -> std::vector<Pattern>
+    Pattern&& seed,
+    std::span<const BucketInfo* const> targets,
+    const BeamspotOpt_t& beamSpot) const -> std::vector<Pattern>
 {
-  const BucketInfo& seedBkt{*seedLine.bucketInfo};
+  const BucketInfo& seedBkt{*seed.frame};
   const Transform3& seedToGlobal{seedBkt.localToGlobal};
   /// Make a direction point outwards
   auto outwards = [](const Vector3& dir, const Vector3& point) -> Vector3 {
     return dir.dot(point) < 0. ? -dir : dir;
   };
   /// The start line in 3D: the seed line at the centre depth of the seed bucket
-  const Vector3 seedPoint = seedToGlobal * seedLine.line.position(seedBkt.centre.z());
-  const Vector3 seedDir = outwards(seedToGlobal.linear() * seedLine.line.direction(), seedPoint);
-  const std::size_t nSeedHits{seedLine.hits.size()};
+  const Vector3 seedPoint = seedToGlobal * seed.line.position(seedBkt.centre.z());
+  const Vector3 seedDir = outwards(seedToGlobal.linear() * seed.line.direction(), seedPoint);
+  const std::size_t nSeedHits{seed.hits.size()};
 
-  /// The start: the seed line in the frame of its bucket, and the seed hits
-  Pattern start{};
-  start.line = std::move(seedLine.line);
-  start.frame = std::addressof(seedBkt);
-  start.hits = std::move(seedLine.hits);
-  attachPhiHits(start, seedBkt);
-  /// The phi-only hits of the seed bucket: in both walks, counted once when they join
-  const std::size_t nSeedPhiHits{start.phiHits.size()};
+  /// The start of both walks: the seed, with the phi-only hits of its bucket.
+  attachPhiHits(seed, seedBkt);
+  const std::size_t nSeedPhiHits{seed.phiHits.size()};
 
   /// The compatible buckets on each side of the seed, with their path along the line
   using BucketPath = std::pair<double, const BucketInfo*>;
@@ -762,8 +761,8 @@ auto GlobalPatternFinder<Bucket_t>::buildPatterns(
     }
     return patterns;
   };
-  const std::vector<Pattern> outward{walk(start, sides[0])};
-  const std::vector<Pattern> inward{walk(std::move(start), sides[1])};
+  const std::vector<Pattern> outward{walk(seed, sides[0])};
+  const std::vector<Pattern> inward{walk(std::move(seed), sides[1])};
   /// Every outward pattern with every inward one (the seed hits once): 
   /// every combination of the compatible buckets
   std::vector<Pattern> patterns{};
@@ -772,12 +771,24 @@ auto GlobalPatternFinder<Bucket_t>::buildPatterns(
     for (const Pattern& in : inward) {
       Pattern& pattern{patterns.emplace_back(out)};
       pattern.hits.insert(pattern.hits.end(),
-                          std::next(in.hits.begin(), static_cast<long>(nSeedHits)),
+                          std::next(in.hits.begin(), nSeedHits),
                           in.hits.end());
-      pattern.chi2 += in.chi2;
-      pattern.nDof += in.nDof;
-      /// The quality cuts of a single pattern, as early as possible
+      pattern.phiHits.insert(pattern.phiHits.end(),
+                             std::next(in.phiHits.begin(), nSeedPhiHits),
+                             in.phiHits.end());
+      /// The quality cuts of a single pattern, as early as possible: the
+      /// counting cuts, then (with an inward part) the line as one pass
+      /// through the whole pattern, then its chi2 cut
       if (!passesQuality(pattern)) {
+        patterns.pop_back();
+        continue;
+      }
+      if (in.hits.size() > nSeedHits && 
+            !joinWalks(pattern, in, nSeedHits, beamSpot)) {
+        patterns.pop_back();
+        continue;
+      }
+      if (pattern.line.chi2() > m_cfg.maxPatternChi2 * freeDof(pattern.line)) {
         patterns.pop_back();
       }
     }
@@ -834,25 +845,18 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
   struct Branch {
     /// The line being updated with new hits
     LinearFit3D line{};
-    /// The hits of the branch, in order of the layers
-    std::vector<const BucketHit*> hits{};
-    /// The chi2 and nDof of the branch
-    double chi2{0.};
-    std::uint32_t nDof{0u};
     /// The number of layers the branch missed
     std::size_t missedLayers{0u};
+    /// The hits of the branch, in order of the layers
+    std::vector<const BucketHit*> hits{};
   };
-  Branch start{};
-  start.line = std::move(entry->line);
-
-  std::vector<Branch> branches{std::move(start)};
-  std::vector<Branch> next{};
-  /// The better branch: more layers, then the smaller chi2 / nDof
+  /// The better branch: more layers, then the smaller chi2 / nDof of its hits in the bucket
   auto isBetter = [](const Branch& a, const Branch& b) {
     if (a.hits.size() != b.hits.size()) {
       return a.hits.size() > b.hits.size();
     }
-    return a.chi2 * std::max(1u, b.nDof) < b.chi2 * std::max(1u, a.nDof);
+    return a.line.chi2() * std::max(1u, freeDof(b.line)) <
+           b.line.chi2() * std::max(1u, freeDof(a.line));
   };
   /// Candidate hit compatible with one branch
   struct Candidate {
@@ -860,6 +864,10 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
     std::uint32_t nDof{0u};
     const BucketHit* hit{nullptr};
   };
+  Branch start{};
+  start.line = std::move(entry->line);
+  std::vector<Branch> branches{std::move(start)};
+  std::vector<Branch> next{};
   std::vector<Candidate> compatible{};
 
   for (std::size_t k = 0; k < nLayers; ++k) {
@@ -897,8 +905,6 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
         Branch& child{next.emplace_back(branch)};
         addHitToFit(child.line, *candidate.hit->sp, slopes);
         child.hits.push_back(candidate.hit);
-        child.chi2 += candidate.chi2;
-        child.nDof += candidate.nDof;
       }
     }
     /// The branches that missed too many layers compared with the best one
@@ -930,8 +936,6 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
     ext.frame = std::addressof(target);
     ext.hits.insert(ext.hits.end(), branch.hits.begin(), branch.hits.end());
     attachPhiHits(ext, target);
-    ext.chi2 += branch.chi2;
-    ext.nDof += branch.nDof;
   }
 }
 
@@ -988,6 +992,89 @@ void GlobalPatternFinder<Bucket_t>::attachPhiHits(
 }
 
 template <CompositeSpacePointContainer Bucket_t>
+bool GlobalPatternFinder<Bucket_t>::joinWalks(
+  Pattern& pattern,
+  const Pattern& inward,
+  const std::size_t nSeedHits,
+  const BeamspotOpt_t& beamSpot) const
+{
+  /// The inward hits after the seed's were appended last
+  const std::size_t nOutwardHits{pattern.hits.size() - (inward.hits.size() - nSeedHits)};
+  assert(nOutwardHits < pattern.hits.size());
+  /// The phi-only hits of a bucket
+  auto phiHitsOf = [&](const BucketInfo* bucket) {
+    return pattern.phiHits | std::views::filter([bucket](const BucketHit& hit) {
+      return hit.bucketInfo == bucket;
+    });
+  };
+  /// The first bucket: the innermost, the hits at the end of the pattern in its
+  /// bucket (the scan stops at the seed bucket at the latest)
+  const BucketInfo* first{pattern.hits.back()->bucketInfo};
+  std::size_t firstBegin{pattern.hits.size()};
+  while (pattern.hits[firstBegin - 1]->bucketInfo == first) {
+    --firstBegin;
+  }
+  /// Its fit: its own measurements, at the slopes where the inward walk ended,
+  /// the beam spot (collision mode) as a straw built there, and the bucket prior
+  /// where they cannot fix x
+  const Vector2 firstSlopes{inward.line.slopes()};
+  LineMoments3D moments{};
+  std::size_t nXMeasurements{0u};
+  for (const BucketHit* hit : std::span{pattern.hits}.subspan(firstBegin)) {
+    addHitToFit(moments, *hit->sp, firstSlopes);
+    nXMeasurements += hit->sp->measuresLoc0() ? 1u : 0u;
+  }
+  for (const BucketHit& hit : phiHitsOf(first)) {
+    addHitToFit(moments, *hit.sp, firstSlopes);
+    ++nXMeasurements;
+  }
+  if (beamSpot) {
+    addHitToFit(moments,
+                BeamspotStraw{*beamSpot, 
+                              first->localToGlobal.inverse(Eigen::Isometry),
+                              m_cfg.beamSpotDeviation(*first->bucket), 
+                              firstSlopes,
+                              m_cfg.beamSpotNSigma}, 
+                firstSlopes);
+    ++nXMeasurements;
+  }
+  LinearFit3D line{fitWithPrior(moments, *first, nXMeasurements)};
+  /// A next measurement: in a new bucket, the line enters it (as in the walks) and takes
+  /// the bucket's phi-only hits first
+  const BucketInfo* frame{first};
+  auto measure = [&](const BucketHit* hit) {
+    if (hit->bucketInfo != frame) {
+      std::optional<BucketEntry> entry{enterBucket(line, *frame, *hit->bucketInfo)};
+      if (!entry) {
+        return false;
+      }
+      line = std::move(entry->line);
+      frame = hit->bucketInfo;
+      for (const BucketHit& phiHit : phiHitsOf(frame)) {
+        addHitToFit(line, *phiHit.sp, line.slopes());
+      }
+    }
+    addHitToFit(line, *hit->sp, line.slopes());
+    return true;
+  };
+  /// The other inward hits, outwards: backwards in the pattern
+  for (std::size_t i = firstBegin; i-- > nOutwardHits;) {
+    if (!measure(pattern.hits[i])) {
+      return false;
+    }
+  }
+  /// The seed hits, then the outward hits: forwards
+  for (std::size_t i = 0u; i < nOutwardHits; ++i) {
+    if (!measure(pattern.hits[i])) {
+      return false;
+    }
+  }
+  pattern.line = std::move(line);
+  pattern.frame = frame;
+  return true;
+}
+
+template <CompositeSpacePointContainer Bucket_t>
 bool GlobalPatternFinder<Bucket_t>::passesQuality(
     const Pattern& pattern) const
 {
@@ -1027,8 +1114,8 @@ auto GlobalPatternFinder<Bucket_t>::resolveOverlaps(
       if (a.hits.size() != b.hits.size()) {
         return a.hits.size() > b.hits.size();
       }
-      return a.chi2 * std::max(1u, b.nDof) < 
-             b.chi2 * std::max(1u, a.nDof);
+      return a.line.chi2() * std::max(1u, freeDof(b.line)) <
+             b.line.chi2() * std::max(1u, freeDof(a.line));
   });
   /// The hits of the candidate being tested, marked by their index in the event
   std::vector<std::uint8_t> inCandidate(nEventHits, 0u);
@@ -1070,8 +1157,8 @@ auto GlobalPatternFinder<Bucket_t>::toOutputPattern(
   for (const BucketHit& hit : pattern.phiHits) {
     output.hits[hit.bucketInfo->bucket].push_back(hit.sp);
   }
-  output.chi2 = pattern.chi2;
-  output.nDof = pattern.nDof;
+  output.chi2 = pattern.line.chi2();
+  output.nDof = freeDof(pattern.line);
   return output;
 }
 
