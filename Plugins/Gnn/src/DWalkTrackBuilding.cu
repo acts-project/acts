@@ -632,7 +632,7 @@ std::vector<Edge> createOrientedEdgesCuda(
   deviceGraph.valid = vecmem::data::vector_buffer<unsigned char>(numEdges, mr);
   deviceGraph.activeNodes =
       vecmem::data::vector_buffer<unsigned char>(numNodes, mr);
-  copy.memset(deviceGraph.activeNodes, 0)->ignore();
+  copy.memset(vecmem::ignore_event, deviceGraph.activeNodes, 0);
 
   const dim3 edgeGrid((numEdges + kBlockSize - 1) / kBlockSize);
   orientEdgesKernel<<<edgeGrid, kBlockSize, 0, stream>>>(
@@ -656,9 +656,8 @@ std::vector<Edge> createOrientedEdgesCuda(
     }
     if (initialLabels != nullptr) {
       initialLabels->assign(numNodes, -1);
-      copy(cudaLabels, vecmem::get_data(*initialLabels),
-           vecmem::copy::type::device_to_host)
-          ->ignore();
+      copy(vecmem::ignore_event, cudaLabels, vecmem::get_data(*initialLabels),
+           vecmem::copy::type::device_to_host);
     }
     if (cudaInitialLabels != nullptr) {
       *cudaInitialLabels = std::move(cudaLabels);
@@ -669,12 +668,10 @@ std::vector<Edge> createOrientedEdgesCuda(
   std::vector<int> dst(numEdges);
   std::vector<unsigned char> valid(numEdges);
 
-  copy(deviceGraph.src, vecmem::get_data(src),
-       vecmem::copy::type::device_to_host)
-      ->ignore();
-  copy(deviceGraph.dst, vecmem::get_data(dst),
-       vecmem::copy::type::device_to_host)
-      ->ignore();
+  copy(vecmem::ignore_event, deviceGraph.src, vecmem::get_data(src),
+       vecmem::copy::type::device_to_host);
+  copy(vecmem::ignore_event, deviceGraph.dst, vecmem::get_data(dst),
+       vecmem::copy::type::device_to_host);
   copy(deviceGraph.valid, vecmem::get_data(valid),
        vecmem::copy::type::device_to_host)
       ->wait();
@@ -787,10 +784,10 @@ classifyInitialComponentsCuda(const DeviceOrientedEdges &deviceGraph,
   vecmem::data::vector_buffer<unsigned char> cudaSimpleNodeMask(numNodes, mr);
   vecmem::data::vector_buffer<unsigned char> cudaComplexNodeMask(numNodes, mr);
 
-  copy.memset(cudaInDegree, 0)->ignore();
-  copy.memset(cudaOutDegree, 0)->ignore();
-  copy.memset(cudaComponentSizes, 0)->ignore();
-  copy.memset(cudaBadComponents, 0)->ignore();
+  copy.memset(vecmem::ignore_event, cudaInDegree, 0);
+  copy.memset(vecmem::ignore_event, cudaOutDegree, 0);
+  copy.memset(vecmem::ignore_event, cudaComponentSizes, 0);
+  copy.memset(vecmem::ignore_event, cudaBadComponents, 0);
 
   const dim3 edgeGrid((deviceGraph.numEdges + kBlockSize - 1) / kBlockSize);
   const dim3 nodeGrid((numNodes + kBlockSize - 1) / kBlockSize);
@@ -847,8 +844,8 @@ DeviceCsrGraph buildCsrGraphCuda(const DeviceCompactEdges &edges,
   graph.incomingRowPtr = vecmem::data::vector_buffer<int>(numNodes + 1, mr);
   graph.incomingColIdx = vecmem::data::vector_buffer<int>(numEdges, mr);
 
-  copy.memset(rowCounts, 0)->ignore();
-  copy.memset(incomingCounts, 0)->ignore();
+  copy.memset(vecmem::ignore_event, rowCounts, 0);
+  copy.memset(vecmem::ignore_event, incomingCounts, 0);
   const dim3 edgeGrid((numEdges + kBlockSize - 1) / kBlockSize);
   fillCountsKernel<<<edgeGrid, kBlockSize, 0, stream>>>(
       numEdges, edges.src.ptr(), rowCounts.ptr());
@@ -856,10 +853,10 @@ DeviceCsrGraph buildCsrGraphCuda(const DeviceCompactEdges &edges,
       numEdges, edges.dst.ptr(), incomingCounts.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  copy.memset(vecmem::data::vector_view<int>(1, graph.rowPtr.ptr()), 0)
-      ->ignore();
-  copy.memset(vecmem::data::vector_view<int>(1, graph.incomingRowPtr.ptr()), 0)
-      ->ignore();
+  copy.memset(vecmem::ignore_event,
+              vecmem::data::vector_view<int>(1, graph.rowPtr.ptr()), 0);
+  copy.memset(vecmem::ignore_event,
+              vecmem::data::vector_view<int>(1, graph.incomingRowPtr.ptr()), 0);
   thrust::inclusive_scan(thrustPolicy, rowCounts.ptr(),
                          rowCounts.ptr() + numNodes, graph.rowPtr.ptr() + 1);
   thrust::inclusive_scan(thrustPolicy, incomingCounts.ptr(),
@@ -867,21 +864,24 @@ DeviceCsrGraph buildCsrGraphCuda(const DeviceCompactEdges &edges,
                          graph.incomingRowPtr.ptr() + 1);
 
   using CopyType = vecmem::copy::type;
-  copy(edges.src, sortedSrc, CopyType::device_to_device)->ignore();
-  copy(edges.dst, sortedDst, CopyType::device_to_device)->ignore();
-  copy(edges.score, sortedScore, CopyType::device_to_device)->ignore();
+  copy(vecmem::ignore_event, edges.src, sortedSrc, CopyType::device_to_device);
+  copy(vecmem::ignore_event, edges.dst, sortedDst, CopyType::device_to_device);
+  copy(vecmem::ignore_event, edges.score, sortedScore,
+       CopyType::device_to_device);
   thrust::sort_by_key(thrustPolicy, sortedSrc.ptr(), sortedSrc.ptr() + numEdges,
                       thrust::make_zip_iterator(thrust::make_tuple(
                           sortedDst.ptr(), sortedScore.ptr())));
 
-  copy(edges.dst, sortedIncomingDst, CopyType::device_to_device)->ignore();
-  copy(edges.src, sortedIncomingSrc, CopyType::device_to_device)->ignore();
+  copy(vecmem::ignore_event, edges.dst, sortedIncomingDst,
+       CopyType::device_to_device);
+  copy(vecmem::ignore_event, edges.src, sortedIncomingSrc,
+       CopyType::device_to_device);
   thrust::sort_by_key(thrustPolicy, sortedIncomingDst.ptr(),
                       sortedIncomingDst.ptr() + numEdges,
                       sortedIncomingSrc.ptr());
 
-  copy.memset(cursor, 0)->ignore();
-  copy.memset(incomingCursor, 0)->ignore();
+  copy.memset(vecmem::ignore_event, cursor, 0);
+  copy.memset(vecmem::ignore_event, incomingCursor, 0);
   scatterSortedOutgoingKernel<<<edgeGrid, kBlockSize, 0, stream>>>(
       numEdges, sortedSrc.ptr(), sortedDst.ptr(), sortedScore.ptr(),
       graph.rowPtr.ptr(), cursor.ptr(), graph.colIdx.ptr(),
@@ -928,7 +928,7 @@ DpCudaState runDpOnCsrCuda(const DeviceCsrGraph &graph,
       graph.rowPtr.ptr(), graph.colIdx.ptr(), cudaActiveNodes,
       cudaInDegree.ptr(), cudaRemainingOutDegree.ptr(), numNodes);
   ACTS_CUDA_CHECK(cudaGetLastError());
-  copy.memset(cudaFrontierSize, 0)->ignore();
+  copy.memset(vecmem::ignore_event, cudaFrontierSize, 0);
   initializeFrontierKernel<<<nodeGrid, kBlockSize, 0, stream>>>(
       cudaActiveNodes, cudaRemainingOutDegree.ptr(), cudaFrontier.ptr(),
       cudaFrontierSize.ptr(), numNodes);
@@ -956,7 +956,7 @@ DpCudaState runDpOnCsrCuda(const DeviceCsrGraph &graph,
         cudaFrontierBestChild.ptr(), state.bestScore.ptr(),
         state.bestChild.ptr());
     ACTS_CUDA_CHECK(cudaGetLastError());
-    copy.memset(cudaNextFrontierSize, 0)->ignore();
+    copy.memset(vecmem::ignore_event, cudaNextFrontierSize, 0);
     enqueueParentFrontierKernel<<<frontierGrid, kBlockSize, 0, stream>>>(
         cudaFrontier.ptr(), currentFrontierSize, graph.incomingRowPtr.ptr(),
         graph.incomingColIdx.ptr(), cudaActiveNodes,
@@ -997,7 +997,7 @@ std::pair<std::vector<int>, std::vector<int>> selectAndTracePathsCuda(
       numComponents, -std::numeric_limits<float>::infinity(),
       cudaComponentBestScore.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
-  copy.memset(cudaSelectedRoots, 0xff)->ignore();
+  copy.memset(vecmem::ignore_event, cudaSelectedRoots, 0xff);
   const dim3 nodeGrid((numNodes + kBlockSize - 1) / kBlockSize);
   selectComponentScoresKernel<<<nodeGrid, kBlockSize, 0, stream>>>(
       numNodes, cudaComponentLabels, dpState.sourceMask.ptr(),
@@ -1008,7 +1008,7 @@ std::pair<std::vector<int>, std::vector<int>> selectAndTracePathsCuda(
       dpState.bestScore.ptr(), cudaComponentBestScore.ptr(), minRootScore,
       cudaSelectedRoots.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
-  copy.memset(cudaSelectedCount, 0)->ignore();
+  copy.memset(vecmem::ignore_event, cudaSelectedCount, 0);
 
   const dim3 pathGrid((numComponents + kBlockSize - 1) / kBlockSize);
   traceSelectedPathsKernel<<<pathGrid, kBlockSize, 0, stream>>>(
@@ -1032,10 +1032,10 @@ std::pair<std::vector<int>, std::vector<int>> selectAndTracePathsCuda(
   std::vector<int> labels(selectedCount);
   std::vector<int> nodes(selectedCount);
   if (selectedCount > 0) {
-    copy(vecmem::data::vector_view<const int>(selectedCount,
+    copy(vecmem::ignore_event,
+         vecmem::data::vector_view<const int>(selectedCount,
                                               cudaSelectedTrackLabels.ptr()),
-         vecmem::get_data(labels), vecmem::copy::type::device_to_host)
-        ->ignore();
+         vecmem::get_data(labels), vecmem::copy::type::device_to_host);
     copy(vecmem::data::vector_view<const int>(selectedCount,
                                               cudaSelectedNodes.ptr()),
          vecmem::get_data(nodes), vecmem::copy::type::device_to_host)
@@ -1057,10 +1057,10 @@ void appendSmallResidualDWalkTracks(
   std::vector<int> src(edges.numEdges);
   std::vector<int> dst(edges.numEdges);
   std::vector<float> score(edges.numEdges);
-  copy(edges.src, vecmem::get_data(src), vecmem::copy::type::device_to_host)
-      ->ignore();
-  copy(edges.dst, vecmem::get_data(dst), vecmem::copy::type::device_to_host)
-      ->ignore();
+  copy(vecmem::ignore_event, edges.src, vecmem::get_data(src),
+       vecmem::copy::type::device_to_host);
+  copy(vecmem::ignore_event, edges.dst, vecmem::get_data(dst),
+       vecmem::copy::type::device_to_host);
   copy(edges.score, vecmem::get_data(score), vecmem::copy::type::device_to_host)
       ->wait();
 
@@ -1260,9 +1260,8 @@ std::vector<std::vector<int>> DWalkTrackBuilding::operator()(
 
   std::vector<unsigned char> simpleNodeMask(numNodes, 0);
   std::vector<unsigned char> complexNodeMask(numNodes, 0);
-  copy(cudaSimpleNodeMask, vecmem::get_data(simpleNodeMask),
-       vecmem::copy::type::device_to_host)
-      ->ignore();
+  copy(vecmem::ignore_event, cudaSimpleNodeMask,
+       vecmem::get_data(simpleNodeMask), vecmem::copy::type::device_to_host);
   copy(cudaComplexNodeMask, vecmem::get_data(complexNodeMask),
        vecmem::copy::type::device_to_host)
       ->wait();
@@ -1314,9 +1313,8 @@ std::vector<std::vector<int>> DWalkTrackBuilding::operator()(
   }
 
   vecmem::data::vector_buffer<int> cudaOriginalToComplex(numNodes, mr);
-  copy(vecmem::get_data(originalToComplex), cudaOriginalToComplex,
-       vecmem::copy::type::host_to_device)
-      ->ignore();
+  copy(vecmem::ignore_event, vecmem::get_data(originalToComplex),
+       cudaOriginalToComplex, vecmem::copy::type::host_to_device);
 
   auto complexEdges =
       maxAddCompactDeviceEdgesCuda(deviceGraph, cudaComplexNodeMask.ptr(),
@@ -1338,7 +1336,7 @@ std::vector<std::vector<int>> DWalkTrackBuilding::operator()(
 
   vecmem::data::vector_buffer<unsigned char> cudaComplexActiveNodes(
       numComplexNodes, mr);
-  copy.memset(cudaComplexActiveNodes, 1)->ignore();
+  copy.memset(vecmem::ignore_event, cudaComplexActiveNodes, 1);
 
   int iteration = 0;
   while (complexEdges.numEdges != 0) {
