@@ -379,7 +379,9 @@ class CkfTrackStateCreatorBase {
   /// Make a track state on the surface with the prediction, the path length,
   /// and the flags which do not depend on a measurement. The first track state
   /// on the surface owns the predicted parameters and the jacobian, the
-  /// @p previous ones on this surface share them.
+  /// @p previous ones on this surface share them. The caller sets the flags
+  /// which match the allocated @p mask, e.g. `setHasMeasurement()` for
+  /// `TrackStatePropMask::Calibrated`.
   static auto makeTrackState(
       const State& state, TrackStatePropMask mask,
       const CkfTypes::BranchVector<TrackIndexType>& previous) {
@@ -445,7 +447,9 @@ class CkfTrackStateCreatorBase {
     return trackState.index();
   }
 
-  /// Create the only track state on a surface without a selected measurement
+  /// Create a track state without a measurement: a hole, or a state with no
+  /// expected hit. Only used if the selection keeps no measurement on the
+  /// surface.
   static TrackIndexType createHoleTrackState(const State& state,
                                              bool isMeasurementExpected) {
     auto trackState = makeTrackState(state, TrackStatePropMask::None, {});
