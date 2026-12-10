@@ -273,34 +273,31 @@ BeamspotStraw::bendingHalfWidth(const LinearFit2D& line,
               line.variance(m_position.z()));
 }
 
+inline Vector2
+LinearFit3D::slopes() const {
+  return Vector2{
+    m_parameters[toUnderlying(ParIndex::phi)],
+    m_parameters[toUnderlying(ParIndex::theta)]};
+}
+
+inline Vector2
+LinearFit3D::intercepts() const {
+  return Vector2{
+    m_parameters[toUnderlying(ParIndex::x0)],
+    m_parameters[toUnderlying(ParIndex::y0)]};
+}
+
 inline Vector3 
 LinearFit3D::direction() const {
-  return makeDirectionFromAxisTangents(
-    m_parameters[toUnderlying(ParIndex::phi)],
-    m_parameters[toUnderlying(ParIndex::theta)]);
+  const Vector2 tangents{slopes()};
+  return makeDirectionFromAxisTangents(tangents.x(), 
+                                       tangents.y());
 }
 
 inline Vector3 
 LinearFit3D::position(const double z) const {
-  return Vector3{
-    m_parameters[toUnderlying(ParIndex::x0)] +
-          z * m_parameters[toUnderlying(ParIndex::phi)],
-    m_parameters[toUnderlying(ParIndex::y0)] + 
-          z * m_parameters[toUnderlying(ParIndex::theta)],
-    z};
-}
-
-inline double 
-LinearFit3D::covariance(const AxisDirection axis, 
-                        const double z) const {
-  assert(axis == AxisDirection::AxisX || 
-         axis == AxisDirection::AxisY);
-  const bool isX{axis == AxisDirection::AxisX};
-  /// The position at depth z, value + slope z, is linear in the parameters
-  const auto v{toUnderlying(isX ? ParIndex::x0 : ParIndex::y0)};
-  const auto t{toUnderlying(isX ? ParIndex::phi : ParIndex::theta)};
-  return m_covariance(v, v) + 2. * z * m_covariance(v, t) + 
-         square(z) * m_covariance(t, t);
+  const Vector2 transverse{intercepts() + z * slopes()};
+  return Vector3{transverse.x(), transverse.y(), z};
 }
 
 inline double 
@@ -324,19 +321,42 @@ LinearFit3D::covariance(const Vector2& dirA,
                        {covAB, covBB}};
 }
 
+inline double
+LinearFit3D::residual(const Vector3& point,
+                      const Vector2& direction) const {
+  const Vector3 offset{point - position(point.z())};
+  return direction.dot(offset.head<2>());
+}
+
 inline void 
 LinearFit3D::add(const Vector3& point, 
                  const Vector3& direction,
                  const double variance) {
-  const Vector3 offset{point - position(point.z())};
+  m_chi2 += update(point, direction, variance);
+  ++m_nMeasurements;
+}
+
+inline void
+LinearFit3D::addPrior(const Vector3& point,
+                      const Vector3& direction,
+                      const double variance) {
+  update(point, direction, variance);
+}
+
+inline double
+LinearFit3D::update(const Vector3& point,
+                    const Vector3& direction,
+                    const double variance) {
   const Vector2 measDir{direction.head<2>().normalized()};
+  /// The innovation: the residual against the line, with its gradient
+  const double offset{residual(point, measDir)};
   const Vector4 grad{positionGradient(measDir, point.z())};
-  const double residual{measDir.dot(offset.head<2>())};
   /// The covariance along the gradient, over the variance of the residual: the gain
   const Vector4 covRow{m_covariance * grad};
   const double residualVar{grad.dot(covRow) + variance};
-  m_parameters += covRow * (residual / residualVar);
+  m_parameters += covRow * (offset / residualVar);
   m_covariance -= covRow * covRow.transpose() / residualVar;
+  return square(offset) / residualVar;
 }
 
 inline std::optional<LinearFit3D> 
@@ -348,17 +368,20 @@ LinearFit3D::transformed(const Transform3& toFrame) const {
   const SquareMatrix3 rotation{toFrame.linear()};
   /// The line in the other frame: a point (the old one at z = 0) and the direction with
   /// unit depth in the old frame, (tanAlpha, tanBeta, 1)
+  const Vector2 inter{intercepts()};
+  const Vector2 slope{slopes()};
   const Vector3 point{toFrame.translation() +
-      rotation * Vector3{m_parameters[ix0], m_parameters[iy0], 0.}};
+      rotation * Vector3{inter.x(), inter.y(), 0.}};
   const Vector3 newDir{
-      rotation * Vector3{m_parameters[iAlpha], m_parameters[iBeta], 1.}};
+      rotation * Vector3{slope.x(), slope.y(), 1.}};
   if (std::abs(newDir.z()) < s_epsilon) {
     return std::nullopt;
   }
   /// Its slopes in the other frame, and its point at z = 0 there
   const Vector3 newTangents{newDir / newDir.z()};
   const Vector3 newPoint{point - point.z() * newTangents};
-  LinearFit3D result{};
+  /// The same fit (chi2, measurements)
+  LinearFit3D result{*this};
   result.m_parameters[ix0] = newPoint.x();
   result.m_parameters[iy0] = newPoint.y();
   result.m_parameters[iAlpha] = newTangents.x();
@@ -437,21 +460,33 @@ LineMoments3D::add(const Vector3& point,
                    const double variance) {
   const Vector2 measDir{direction.head<2>().normalized()};
   const Vector4 grad{LinearFit3D::positionGradient(measDir, point.z())};
-  /// Accumulate the weighted normal matrix and right-hand side
-  m_a += grad * grad.transpose() / variance;
-  m_b += grad * (measDir.dot(point.head<2>()) / variance);
+  const double measured{measDir.dot(point.head<2>())};
+   /// Accumulate the information matrix and vector, and the weighted squares.
+  m_information += grad * grad.transpose() / variance;
+  m_informationVec += grad * (measured / variance);
+  m_weightedSquares += square(measured) / variance;
+  ++m_nRows;
 }
 
 inline std::optional<LinearFit3D> 
 LineMoments3D::fit() const {
   LinearFit3D fit{};
   bool invertible{false};
-  m_a.computeInverseWithCheck(fit.m_covariance, 
-                              invertible);
+  m_information.computeInverseWithCheck(fit.m_covariance, 
+                                        invertible);
   if (!invertible) {
     return std::nullopt;
   }
-  fit.m_parameters = fit.m_covariance * m_b;
+  fit.m_parameters = fit.m_covariance * m_informationVec;
+  /// The chi2 of the returned line: sum (y - g.p)^2 / V = weightedSquares - 
+  /// 2 informationVec.p + p.information.p. Exact for the returned parameters: 
+  /// the error of the solve enters at second order.
+  const Vector4& pars{fit.m_parameters};
+  const double chi2{m_weightedSquares - 
+                    2. * m_informationVec.dot(pars) + 
+                    pars.dot(m_information * pars)};
+  fit.m_chi2 = std::max(0., chi2);
+  fit.m_nMeasurements = m_nRows;
   return fit;
 }
 
@@ -464,8 +499,9 @@ LineMoments3D::differenceChi2(const LinearFit3D& a, const LinearFit3D& b,
   std::ranges::transform(pars, idx.begin(),
     [](const LinearFit3D::ParIndex par) { return toUnderlying(par); 
   });
-  /// The fits are correlated through the shared measurements: Cov(a, b) = C_a M C_b
-  const SquareMatrix<4> cross{a.covariance() * m_a * b.covariance()};
+  /// The covariance of the difference: C_a + C_b - C_a M C_b - (C_a M C_b)^T, with M the
+  /// information matrix of the shared measurements
+  const SquareMatrix<4> cross{a.covariance() * m_information * b.covariance()};
   const SquareMatrix<4> diffCov{a.covariance() + b.covariance() - cross - cross.transpose()};
   SquareMatrix<N> inverse{};
   bool invertible{false};
@@ -542,12 +578,11 @@ template <CompositeSpacePoint SpacePoint_t>
 bool crossesSensor(const LinearFit3D& line, 
                    const SpacePoint_t& spacePoint, 
                    const double nSigma) {
-  using ParIndex = LinearFit3D::ParIndex;
   /// A hit measuring both directions has no unmeasured direction
   assert(spacePoint.measuresLoc0() != spacePoint.measuresLoc1());
   const Vector3& hitPos{spacePoint.localPosition()};
-  const Vector3 lineDir{line.parameters()[toUnderlying(ParIndex::phi)],
-                        line.parameters()[toUnderlying(ParIndex::theta)], 1.};
+  const Vector2 slopes{line.slopes()};
+  const Vector3 lineDir{slopes.x(), slopes.y(), 1.};
   /// The position along the sensor of the line's crossing with its plane: moving
   /// the line by v at the hit's depth moves it by <alongRow, v>
   const Vector3& sensor{spacePoint.sensorDirection()};
@@ -574,12 +609,8 @@ template <CompositeSpacePoint SpacePoint_t>
 HitResidual residual(const LinearFit3D& line, 
                      const SpacePoint_t& spacePoint) {
   using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
-  using ParIndex = LinearFit3D::ParIndex;
   const Vector3& hitPos{spacePoint.localPosition()};
-  /// The line at the depth of the hit, and its slopes
-  const Vector2 offset{(hitPos - line.position(hitPos.z())).head<2>()};
-  const Vector2 slopes{line.parameters()[toUnderlying(ParIndex::phi)],
-                       line.parameters()[toUnderlying(ParIndex::theta)]};
+  const Vector2 slopes{line.slopes()};
   HitResidual result{};
   /// The measured directions, indexed by component
   std::array<Vector2, 2> measDirs{};
@@ -591,7 +622,7 @@ HitResidual residual(const LinearFit3D& line,
     measIdx = toUnderlying(idx);
     const auto [direction, variance] = measurementRow(spacePoint, idx, slopes);
     measDirs[measIdx] = direction;
-    result.residual[measIdx] = direction.dot(offset);
+    result.residual[measIdx] = line.residual(hitPos, direction);
     /// Add the hit's covariance
     result.covariance(measIdx, measIdx) = variance;
     ++result.nDof;

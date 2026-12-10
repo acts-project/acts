@@ -92,8 +92,8 @@ class GlobalPatternFinder {
     /// Collision mode: number of standard deviations of the widened beam spot
     /// from a seed pair line
     double beamSpotNSigma{3.};
-    /// Layers required on a seed line: all the layers of its bucket but maxSeedLineMissedLayers,
-    /// at most maxRequiredSeedLineLayers, at least minSeedLineLayers.
+    /// Layers required on a seed line: all the layers of its bucket but
+    /// maxSeedLineMissedLayers, at most maxRequiredSeedLineLayers, at least minSeedLineLayers.
     /// Number of layers of its bucket a seed line may miss (detector inefficiencies)
     std::uint8_t maxSeedLineMissedLayers{1u};
     /// Number of layers that suffice for a seed line in buckets with many layers
@@ -102,7 +102,8 @@ class GlobalPatternFinder {
     std::uint8_t minSeedLineLayers{4u};
     /// Minimum depth separation of the two layers of a seed pair
     double seedMinPairSeparation{100. * UnitConstants::mm};
-    /// Maximum chi2 / nDof of a seed line on the bending measurements of its hits
+    /// Maximum reduced chi2 of a seed line's fit: its measurements (hits, beam spot) over
+    /// their degrees of freedom
     double maxSeedLineChi2{5.};
     /// In a bucket with straw and strip layers, a seed line needs at least one strip hit
     bool seedLineRequiresStrip{true};
@@ -145,6 +146,8 @@ class GlobalPatternFinder {
     std::uint8_t minPhiLayers{0u};
     /// Minimum number of layers of a pattern (one hit per layer)
     std::uint8_t minPatternLayers{10u};
+    /// Maximum chi2 / nDof of a pattern (all its hits, the seed's included)
+    double maxPatternChi2{2.};
     /// *************** Delegates describing the buckets ***************
     /// Detector description of the buckets (all must be connected)
     /// Transform from the local frame of a bucket to the global frame
@@ -247,6 +250,8 @@ class GlobalPatternFinder {
     LinearFit3D line{};
     /// The seed bucket
     const BucketInfo* bucketInfo{nullptr};
+    /// Collision mode: the beam spot as a straw in the seed bucket's frame
+    std::optional<BeamspotStraw> beamSpot{};
     /// The hits of the line (one per layer)
     std::vector<const BucketHit*> hits{};
   };
@@ -302,8 +307,10 @@ class GlobalPatternFinder {
     compatibleBuckets(const SeedLine& seedLine,
                       std::span<const BucketInfo> targets,
                       const bool collisionMode) const;
-  /// Maximum number of groups in a pattern (for the bitset)
-  static constexpr unsigned int s_maxGroups = std::numeric_limits<std::uint8_t>::max() + 1u;
+  /// Number of possible group indices: the range of the group delegate's result
+  static constexpr std::size_t s_maxGroups{std::numeric_limits<std::uint8_t>::max() + 1u};
+  /// /// Number of possible layer indices: the range of the layer delegate's result
+  static constexpr std::size_t s_maxLayers{std::numeric_limits<std::uint8_t>::max() + 1u};
   /// Temporary pattern state during the search                    
   struct Pattern {
     /// The line carried to the next bucket: the last fit, 
@@ -311,14 +318,49 @@ class GlobalPatternFinder {
     LinearFit3D line{};
     /// The bucket in whose frame the line is expressed
     const BucketInfo* frame{nullptr};
-    /// The hits of the pattern
-    std::vector<const BucketHit*> hits{};
     /// Sum of the squared residuals of the attached hits 
     /// over their covariance
     double chi2{0.};
     /// Degrees of freedom (1 per tube or 1D strip, 2 per combined strip)
     std::uint32_t nDof{0u};
+    /// The hits of the pattern
+    std::vector<const BucketHit*> hits{};
+    /// The phi-only hits of the pattern: they measure x only, so they enter neither the
+    /// hit usage, the overlap resolution nor the layer counts (no index)
+    std::vector<BucketHit> phiHits{};
   };
+  /// The bucket prior added to a bucket's measurements where they cannot fix x: the muon
+  /// crosses the bucket, its x extent uniform. Without an x measurement at the bucket's two
+  /// ends in depth (fixing x0 and tanAlpha), with one at its centre (with it fixing both);
+  /// with two or more none (the measurements fix x). The rows so contribute nothing to the
+  /// chi2 and cancel the parameters they fix: the fit's chi2 and degrees of freedom are
+  /// those of the measurements.
+  ///  @param moments: The measurements of the bucket; the prior rows are added to them
+  ///  @param bucket: The bucket
+  ///  @param nXMeasurements: The number of measurements of x among them
+  static void addBucketPrior(LineMoments3D& moments,
+                             const BucketInfo& bucket,
+                             const std::size_t nXMeasurements);
+  /// The fit of a bucket's measurements with the bucket prior where needed (addBucketPrior).
+  /// Shared by the seed and by the first bucket of a joined pattern: the farthest inward
+  /// bucket, where the single pass starts from its own measurements only (the seed's, its
+  /// phi included, enter once, when the pass reaches the seed bucket).
+  ///  @param moments: The measurements of the bucket, with at least two bending
+  ///                  measurements at different depths; the prior rows are added to them
+  ///  @param bucket: The bucket
+  ///  @param nXMeasurements: The number of measurements of x among them
+  ///  @return: The fit, in the bucket's frame
+  static LinearFit3D fitWithPrior(LineMoments3D& moments,
+                                  const BucketInfo& bucket,
+                                  const std::size_t nXMeasurements);
+  /// The variance of the bucket prior: the bucket's x extent, uniform
+  static double priorVariance(const BucketInfo& bucket) {
+    return square(bucket.halfSize.x()) / 3.;
+  }
+  /// The degrees of freedom of a fit: its measurements less the 4 line parameters
+  static std::uint32_t freeDof(const LinearFit3D& line) {
+    return line.nMeasurements() > 4u ? line.nMeasurements() - 4u : 0u;
+  }
   /// Build a pattern from a seed line and its compatible buckets
   ///  @param seedLine: The seed line in the local frame
   ///  @param targets: The compatible buckets of the seed line
@@ -327,6 +369,23 @@ class GlobalPatternFinder {
   std::vector<Pattern> 
     buildPatterns(SeedLine&& seedLine,
                   std::span<const BucketInfo* const> targets) const;
+  /// A line entering a bucket: in its frame, with the deviation over the path and the
+  /// bucket prior, and the direction of travel in depth (the order of the layers)
+  struct BucketEntry {
+    LinearFit3D line{};
+    bool upwards{true};
+  };
+  /// The line moved into the frame of the next bucket: the deviation over the path from the
+  /// previous one (position: kappa L^2 / 2 and slope: kappa L, the slope's sign
+  /// following the direction of travel in depth) and the bucket prior (its x extent,
+  /// uniform: information, not a measurement)
+  ///  @param line: The line, in the frame of @p from
+  ///  @param from: The bucket of the line's frame
+  ///  @param to: The bucket entered
+  ///  @return: None if the line is parallel to the plane z = 0 of the bucket
+  std::optional<BucketEntry> enterBucket(const LinearFit3D& line, 
+                                         const BucketInfo& from,
+                                         const BucketInfo& to) const;
   /// Extend a pattern in a bucket
   ///  @param pattern: The pattern to extend
   ///  @param target: The bucket to extend the pattern in
@@ -334,6 +393,12 @@ class GlobalPatternFinder {
   void extendInBucket(const Pattern& pattern,
                       const BucketInfo& target,
                       std::vector<Pattern>& extended) const;
+  /// Attach the phi-only hits of a bucket to a pattern whose line is in the bucket's frame:
+  /// the best of each layer compatible with the line in x and crossing its strip within
+  /// its length; the line is updated with them (its chi2 and measurements)
+  ///  @param pattern: The pattern, its line in the frame of the bucket
+  ///  @param bucketInfo: The bucket
+  void attachPhiHits(Pattern& pattern, const BucketInfo& bucketInfo) const;
   /// Whether a pattern satisfies the quality cuts of the configuration
   ///  @param pattern: The pattern
   ///  @return: True if the pattern passes the quality cuts

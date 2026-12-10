@@ -233,6 +233,10 @@ class LinearFit3D {
   using Line_t = Acts::detail::Line3DWithPartialDerivatives<double>;
   using Cov_t = SquareMatrix<Line_t::s_nPars>;
   using ParIndex = Line_t::ParIndex;
+  /// The slopes (tanAlpha, tanBeta)
+  Vector2 slopes() const;
+  /// The intercepts
+  Vector2 intercepts() const;
   /// Unit direction of the line
   Vector3 direction() const;
   /// Point of the line at depth z
@@ -242,11 +246,6 @@ class LinearFit3D {
   const Vector4& parameters() const { return m_parameters; }
   /// Full covariance of the parameters
   const Cov_t& covariance() const { return m_covariance; }
-  /// Covariance of the line's position at depth z along a local axis
-  ///  @param axis: AxisX (x0, tanAlpha) or AxisY (y0, tanBeta)
-  ///  @param z: The depth of the position
-  double covariance(const AxisDirection axis, 
-                    const double z) const;
   /// Covariance of the line's position at depth z along a transverse direction
   ///  @param direction: The direction, transverse and normalised
   ///  @param z: The depth of the position
@@ -259,13 +258,34 @@ class LinearFit3D {
   SquareMatrix2 covariance(const Vector2& dirA, 
                            const Vector2& dirB,
                            const double z) const;
-  /// Adds a measurement of the line's position along a transverse direction
+  /// The chi2 of the fit: its first fit over its rows, then the innovation of each
+  /// measurement added (priors are information, not measurements)
+  double chi2() const { return m_chi2; }
+  /// The number of its measurements (the degrees of freedom are nMeasurements - 4)
+  std::uint32_t nMeasurements() const { return m_nMeasurements; }
+  /// The residual of a measured point from the line along a transverse direction,
+  /// at the point's depth (measured minus line)
+  ///  @param point: A point of the measurement
+  ///  @param direction: The measured direction, transverse and normalised
+  double residual(const Vector3& point,
+                  const Vector2& direction) const;
+  /// Adds a measurement of the line's position along a transverse direction (Kalman
+  /// update): the chi2 grows by its innovation, the residual squared over its variance
+  /// and the line's, and it counts as a measurement
   ///  @param point: A point of the measurement
   ///  @param direction: The measured direction (its z component is ignored)
   ///  @param variance: The variance of the measurement along direction
   void add(const Vector3& point, 
            const Vector3& direction, 
            const double variance);
+  /// Adds information on the line's position along a transverse direction (the same
+  /// update): neither in the chi2 nor counted as a measurement
+  ///  @param point: A point of the information
+  ///  @param direction: The direction (its z component is ignored)
+  ///  @param variance: Its variance along direction
+  void addPrior(const Vector3& point,
+                const Vector3& direction,
+                const double variance);
   /// The same line in another frame: its parameters at z = 0 of that frame
   /// and their covariance
   ///  @param toFrame: The transform from this line's frame to the other one
@@ -296,10 +316,21 @@ class LinearFit3D {
   ///  @param z: The depth of the measurement
   static Vector4 positionGradient(const Vector2& direction, 
                                   const double z);
+  /// The Kalman update with a measurement or a prior
+  ///  @param point: A point of the measurement
+  ///  @param direction: The measured direction (its z component is ignored)
+  ///  @param variance: Its variance along direction
+  ///  @return: The chi2 of its innovation
+  double update(const Vector3& point,
+                const Vector3& direction,
+                const double variance);
   /// Parameters of the line at z = 0
   Vector4 m_parameters{Vector4::Zero()};
   /// Covariance of the parameters
   Cov_t m_covariance{Cov_t::Zero()};
+  /// The chi2 of the fit and its number of measurements
+  double m_chi2{0.};
+  std::uint32_t m_nMeasurements{0u};
 };
 /// Moments of a straight-line fit in 3D: measurements of the line's position along
 /// transverse directions at given depths (each strip or wire across itself, the beam
@@ -307,19 +338,20 @@ class LinearFit3D {
 /// tanBeta) at z = 0
 class LineMoments3D {
  public:
-  /// Adds a measurement of the line's position along a transverse direction
+  /// Adds a measurement of the line's position along a transverse direction: to the
+  /// information matrix and vector and the weighted squares
   ///  @param point: A point of the measurement
   ///  @param direction: The measured direction (its z component is ignored)
   ///  @param variance: The variance of the measurement along direction
   void add(const Vector3& point, 
            const Vector3& direction, 
            const double variance);
-  /// Solves the normal equations
+  /// Solves the normal equations: the line, its chi2 over all the rows and their number
   ///  @return: None if they are singular
   std::optional<LinearFit3D> fit() const;
-  /// The chi2 of the difference of two fits sharing these measurements (the same rows),
-  /// on the chosen parameters: its covariance C_a + C_b - C_a M C_b - (C_a M C_b)^T,
-  /// M the normal matrix of these moments (0 if the difference has no variance)
+  /// How incompatible two fits that share these measurements are, on the chosen
+  /// parameters: the chi2 of their difference, with the correlation from the shared
+  /// measurements taken into account (0 if the difference has no uncertainty)
   ///  @param a: The first fit, of these moments plus its own measurements
   ///  @param b: The second fit, of these moments plus its own measurements
   ///  @param pars: The indices of the compared parameters
@@ -327,10 +359,14 @@ class LineMoments3D {
   double differenceChi2(const LinearFit3D& a, const LinearFit3D& b,
                         const std::array<LinearFit3D::ParIndex, N>& pars) const;
  private:
-  /// Normal matrix and vector in the LinearFit3D parameters (y0, tanBeta, x0, tanAlpha),
-  /// each slope in the slot of its angle
-  SquareMatrix<4> m_a{SquareMatrix<4>::Zero()};
-  Vector4 m_b{Vector4::Zero()};
+  /// The information matrix (normal matrix); its inverse is the covariance
+  SquareMatrix<4> m_information{SquareMatrix<4>::Zero()};
+  /// The information vector; parameters = covariance * this
+  Vector4 m_informationVec{Vector4::Zero()};
+  /// Sum of the squared measured positions over their variances, for the chi2
+  double m_weightedSquares{0.};
+  /// The number of measurements
+  std::uint32_t m_nRows{0u};
 };
 
 /// Whether a hit measures a component
