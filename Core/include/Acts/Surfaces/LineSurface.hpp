@@ -163,34 +163,23 @@ class LineSurface : public Surface {
   Vector3 localToGlobal(const GeometryContext& gctx, const Vector2& lposition,
                         const Vector3& direction) const final;
 
-  /// Specified for `LineSurface`: global to local method without dynamic
-  /// memory allocation.
+  /// Transform a global position at closest approach to local coordinates.
   ///
-  /// This method is the true global -> local transformation. It makes use of
-  /// @c globalToLocal and indicates the sign of the @c Acts::eBoundLoc0
-  /// by the given momentum direction.
-  ///
-  /// The calculation of the sign of the radius (or @f$ d_0 @f$) can be done as
-  /// follows:
-  /// May @f$ \vec d = \vec m - \vec c @f$ denote the difference between the
-  /// center of the line and the global position of the measurement/predicted
-  /// state. Then, @f$ \vec d @f$ lies in the so-called measurement plane.
-  /// The latter is determined by the two orthogonal vectors @f$
-  /// \vec{\texttt{measY}} = \vec{e}_z @f$ and @f$
-  /// \vec{\texttt{measX}} = \vec{\texttt{measY}} \times
-  /// \frac{\vec{p}}{|\vec{p}|} @f$.
-  ///
-  /// The sign of the radius (or @f$ d_{0} @f$ ) is then defined by the projection
-  /// of @f$ \vec{d} @f$ on @f$ \vec{measX} @f$:<br> @f$ sign = -sign(\vec{d}
-  /// \cdot \vec{measX}) @f$
+  /// Let @f$ \vec d = \vec m - \vec c @f$ be the displacement from the wire
+  /// center @f$ \vec c @f$ to the global position @f$ \vec m @f$. For wire
+  /// direction @f$ \hat z @f$ and track direction @f$ \hat p @f$, the positive
+  /// measurement axis (measX in the figure) is
+  /// @f$ \hat x = (\hat z \times \hat p) / |\hat z \times \hat p| @f$.
+  /// The signed drift radius (@c eBoundLoc0) is
+  /// @f$ d_0 = \vec d \cdot \hat x @f$. The second coordinate (@c eBoundLoc1)
+  /// is the displacement along the wire, @f$ \vec d \cdot \hat z @f$.
   ///
   /// @image html SignOfDriftCircleD0.gif
   ///
   /// @param gctx The current geometry context object, e.g. alignment
-  /// @param position global 3D position - considered to be on surface but not
-  /// inside bounds (check is done)
-  /// @param direction global 3D momentum direction (optionally ignored)
-  /// @param tolerance (unused)
+  /// @param position global 3D position
+  /// @param direction global track direction used to construct the measurement axis
+  /// @param tolerance maximum distance from the measurement plane
   ///
   /// @return A `Result<Vector2>`, which is set to `!ok()` if the @p position is not
   /// the point of closest approach to the line surface.
