@@ -718,17 +718,42 @@ auto combinatorial_kalman_filter_algorithm::operator()(
       tip_length_buffer = std::move(new_tip_length_buffer);
     }
 
-    vecmem::vector<unsigned int> tips_length_host(mr().host);
-    vecmem::copy::event_type ev = copy()(tip_length_buffer, tips_length_host);
-    // Block or suspend execution until the copy is complete.
-    await(*ev);
-    // The following is only necessary if filtering was not turned on. Since
-    // with filtering on, the buffer is resizable, so the host vector would
-    // already have the correct size. Filtering is skipped when there are no
-    // tips though, in which case the original fixed-size buffer is still in
-    // use and its (uninitialised) contents must not be used as track sizes.
-    if (cfg.max_num_tracks_per_measurement == 0 || n_tips_total == 0) {
-      tips_length_host.resize(n_tips_total);
+    // In the following, we will copy the tip lengths back to the host. There
+    // are some considerations here, and they differ for workflows with
+    // ambiguity resolution turned on or off. What's more, both paths have an
+    // issue that arises when we copy directly into a vecmem vector.
+    //
+    // If the ambiguity resolution is turned on, then the tip lengths reside
+    // in a resizable vector; the size of the vector is exactly correct.
+    // However, copying a resizable buffer into a vector causes an unwanted
+    // copy into pageable memory, which we want to avoid.
+    //
+    // If it is turned off, then the tip lengths are in a non-resizable
+    // vector, which is (potentially significantly) oversized. In this case,
+    // a naive copy would copy much more data than necessary.
+    //
+    // In order to handle both cases, we first fetch the size...
+    unsigned int n_tip_lengths = n_tips_total;
+    if (cfg.max_num_tracks_per_measurement > 0 && n_tips_total > 0) {
+      if (mr().host) {
+        vecmem::async_size size =
+            copy().get_size(tip_length_buffer, *(mr().host));
+        await(size);
+        n_tip_lengths = size.unsafe_get();
+      } else {
+        n_tip_lengths = copy().get_size(tip_length_buffer);
+      }
+    }
+
+    // ...and then we use that size to pretend the buffer is a fixed-size
+    // buffer with the size we've now fetched. That gives us fully
+    // asynchronous and efficient copies.
+    vecmem::vector<unsigned int> tips_length_host(n_tip_lengths, mr().host);
+    if (n_tip_lengths > 0) {
+      vecmem::copy::event_type ev =
+          copy()(get_sized_view(n_tip_lengths, tip_length_buffer),
+                 vecmem::get_data(tips_length_host));
+      await(*ev);
     }
 
     unsigned int n_states = 0u;
