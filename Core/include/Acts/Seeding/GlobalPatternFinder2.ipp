@@ -207,6 +207,7 @@ auto GlobalPatternFinder<Bucket_t>::prepareEvent(
         lastLayer = layer;
       }
       info.hits.emplace_back(std::addressof(*sp), std::addressof(info), nEventHits++);
+      info.hasStraws = info.hasStraws || sp->isStraw();
     }
     info.layerBegin.push_back(info.hits.size());
     /// A bucket of phi-only hits has no bending extent: use the hit positions
@@ -1084,10 +1085,14 @@ bool GlobalPatternFinder<Bucket_t>::passesQuality(
   }
   std::array<std::size_t, s_maxGroups> groupLayers{};
   std::size_t nPhiLayers{0};
+  std::size_t nStripsInStrawBuckets{0};
   for (const BucketHit* hit : pattern.hits) {
     ++groupLayers[hit->bucketInfo->group];
     if (hit->sp->measuresLoc0()) {
       ++nPhiLayers;
+    }
+    if (!hit->sp->isStraw() && hit->bucketInfo->hasStraws) {
+      ++nStripsInStrawBuckets;
     }
   }
   nPhiLayers += pattern.phiHits.size();
@@ -1099,6 +1104,10 @@ bool GlobalPatternFinder<Bucket_t>::passesQuality(
   }
   if (nPhiLayers < m_cfg.minPhiLayers) {
     ACTS_DEBUG(__func__ << "() pattern fails phi layer quality cut");
+    return false;
+  }
+  if (nStripsInStrawBuckets < m_cfg.minStrawBucketStrips) {
+    ACTS_DEBUG(__func__ << "() pattern fails the strip hits in straw buckets cut");
     return false;
   }
   return true;
