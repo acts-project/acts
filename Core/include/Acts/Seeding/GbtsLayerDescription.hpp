@@ -50,9 +50,9 @@ struct GbtsLayerDescription final {
   /// Slope in r-z about the middle of the bounds: dr/dz for a barrel layer,
   /// dz/dr for an endcap layer.
   float slope{0.f};
-  /// How deep the barrel layer sits, counted outwards from zero, for the cuts
-  /// that apply on the innermost layers only: see `z0HistogramMaxDepth` and
-  /// `matchBeforeCreateMaxDepth` of the graph builder. The caller sets it,
+  /// How deep the barrel layer sits, counted outwards from zero, for the cut
+  /// that applies on the innermost layers only: see `z0HistogramMaxDepth` of
+  /// the graph builder. The caller sets it,
   /// since which layers should count differs between seeding configurations,
   /// for example with `assignPixelBarrelDepth`. Unset keeps the layer out of
   /// those cuts, and an endcap layer must leave it unset.

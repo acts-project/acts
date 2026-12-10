@@ -81,7 +81,7 @@ struct GbtsEtaBinInfo final {
   float minZ{std::numeric_limits<float>::max()};
   float maxZ{std::numeric_limits<float>::lowest()};
   /// Barrel depth of the bin's layer, unset if it is out of the
-  /// innermost-layer cuts.
+  /// innermost-layer cut.
   std::optional<std::uint32_t> barrelDepth;
 
   /// Type of the layer this bin belongs to.

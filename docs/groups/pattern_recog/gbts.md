@@ -51,10 +51,10 @@ takes the slope from the module planes of the tracking geometry when the
 connection table's `useLayerTilt` is set.
 
 A layer carries one more field, the optional `barrelDepth`: how deep a barrel
-layer sits, counted outwards from zero, for the two innermost-layer cuts of
-@ref gbts-graph. The caller sets it, because which layers should count differs
-between seeding configurations. Left unset, the default, it keeps a layer out of
-those cuts, and an endcap layer must leave it unset:
+layer sits, counted outwards from zero, for the innermost-layer @f$z_0@f$
+histogram cut of @ref gbts-graph. The caller sets it, because which layers
+should count differs between seeding configurations. Left unset, the default, it
+keeps a layer out of that cut, and an endcap layer must leave it unset:
 @ref Acts::Experimental::GbtsGeometry rejects an endcap layer with one. GBTS
 therefore runs on any layer numbering. For the common choice,
 @ref Acts::Experimental::assignPixelBarrelDepth numbers the pixel barrel layers
@@ -219,20 +219,12 @@ pixel-barrel triplets an optional
 @ref Acts::Experimental::GraphBasedTrackSeeder "validateTriplets" step also fits
 a circle through the three points and cuts on @f$d_0@f$ and @f$p_T@f$.
 
-Two further cuts apply on the innermost layers, where the combinatorics are
-worst. Each cut has its own limit on the `barrelDepth` of the inner layer, and
-leaving the limit unset switches the cut off:
-
-- `matchBeforeCreate` (off by default, limited by
-  `matchBeforeCreateMaxDepth`) demands the @f$\tau@f$ half of the
-  triplet test *before* the edge exists: @f$n_2@f$ must already carry an
-  incoming edge whose @f$\tau@f$ agrees with the candidate's within
-  `tauRatioPrecut`. A node with two or fewer incoming edges passes
-  unconditionally, there being too little evidence to reject it.
-- Every inner node accumulates a 16-bit @f$z_0@f$ **histogram bitmask** of its
-  confirmed edges. On the layers down to `z0HistogramMaxDepth` that mask
-  rejects candidates whose @f$z_0@f$ falls in an empty bin, and nodes with no
-  connections at all are skipped outright.
+A further cut applies on the innermost layers, where the combinatorics are
+worst. Every inner node accumulates a 16-bit @f$z_0@f$ **histogram bitmask** of
+its confirmed edges. On the layers down to `z0HistogramMaxDepth`, a limit on the
+`barrelDepth` of the inner layer, that mask rejects candidates whose @f$z_0@f$
+falls in an empty bin, and nodes with no connections at all are skipped
+outright. Leaving the limit unset switches the cut off.
 
 The graph builder leaves out the edges that cannot be on a chain long enough
 for a seed. A chain needs the `minSeedLevel` of the connection its innermost
@@ -343,7 +335,6 @@ The cuts that build and link the doublets live on
 | `tauRatioCut` | @ref gbts-graph | @f$\tau@f$ scale of the `validateTriplets` high-pT check. The linking cut comes from @ref Acts::Experimental::GbtsBinConnection |
 | `validateTriplets`, `d0Max` | @ref gbts-graph | circle fit on pixel-barrel triplets |
 | `maxEdgesPerSP` | @ref gbts-graph | cap on the edge array per space point (30 by default); exceeding it costs efficiency |
-| `matchBeforeCreate`, `tauRatioPrecut`, `matchBeforeCreateMaxDepth` | @ref gbts-graph | require a compatible incoming edge before creating one, down to that `barrelDepth` |
 | `z0HistogramMaxDepth`, `z0Resolution` | @ref gbts-graph | @f$z_0@f$ histogram cut, down to that `barrelDepth` |
 The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackSeeder::Config":
 

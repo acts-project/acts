@@ -282,7 +282,7 @@ GbtsGraphBuilder::GbtsGraphBuilder(const Config& config,
     }
   }
 
-  // the innermost-layer cuts reach only the layers with a barrel depth
+  // the z0 histogram cut reaches only the layers with a barrel depth
   bool hasBarrelDepth = false;
   for (std::size_t i = 0; i < m_geometry->numLayers(); ++i) {
     hasBarrelDepth =
@@ -294,12 +294,6 @@ GbtsGraphBuilder::GbtsGraphBuilder(const Config& config,
     ACTS_LOG_WITH_LOGGER(
         *m_logger, Logging::WARNING,
         "z0 histogram cut not used: no layer has a barrelDepth");
-  }
-  if (!hasBarrelDepth && m_cfg.matchBeforeCreate &&
-      m_cfg.matchBeforeCreateMaxDepth.has_value()) {
-    ACTS_LOG_WITH_LOGGER(
-        *m_logger, Logging::WARNING,
-        "matchBeforeCreate not used: no layer has a barrelDepth");
   }
 }
 
@@ -439,13 +433,9 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
     const bool isPixelBarrel1 = isPixel1 && B1.type == GbtsLayerType::Barrel;
 
     // a layer without a depth, or a cut without a limit, is out of the cut
-    const auto withinDepth = [&](const std::optional<std::uint32_t>& maxDepth) {
-      return barrelDepth1.has_value() && maxDepth.has_value() &&
-             *barrelDepth1 <= *maxDepth;
-    };
-    const bool useZ0Histogram = withinDepth(m_cfg.z0HistogramMaxDepth);
-    const bool useMatchBeforeCreate =
-        m_cfg.matchBeforeCreate && withinDepth(m_cfg.matchBeforeCreateMaxDepth);
+    const bool useZ0Histogram = barrelDepth1.has_value() &&
+                                m_cfg.z0HistogramMaxDepth.has_value() &&
+                                *barrelDepth1 <= *m_cfg.z0HistogramMaxDepth;
 
     // An edge of this bin below this level is on no chain long enough for a
     // seed. Its level is final once it is linked, as the outer bins are built
@@ -912,44 +902,6 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
           // 1 / expEta, since (hypotTau - tau) * (hypotTau + tau) == 1. The
           // sum is also the better conditioned form for large tau.
           const float invExpEta = hypotTau + tau;
-
-          // match edge candidate against edges incoming to n2
-          if (useMatchBeforeCreate) {
-            // we must have enough incoming edges to decide
-            bool isGood = n2NumEdges <= m_cfg.matchBeforeCreateMaxEdges;
-
-            if (!isGood) {
-              const float uat1 = invExpEta;
-
-              for (std::uint32_t n2InIdx = n2FirstEdge; n2InIdx < n2LastEdge;
-                   ++n2InIdx) {
-                const float tau2 = edgeStorage[n2InIdx].p[0];
-                const float tauRatio = tau2 * uat1 - 1.0f;
-
-                if (std::abs(tauRatio) > m_cfg.tauRatioPrecut) {  // bad match
-                  continue;
-                }
-                isGood = true;  // good match found
-                break;
-              }
-            }
-
-            if (!isGood) {  // no match found, skip creating [n1 <- n2] edge
-              if constexpr (doProfile) {
-                // the closest match there was
-                float bestTauRatio = std::numeric_limits<float>::max();
-                for (std::uint32_t n2InIdx = n2FirstEdge; n2InIdx < n2LastEdge;
-                     ++n2InIdx) {
-                  bestTauRatio = std::min(
-                      bestTauRatio,
-                      std::abs(edgeStorage[n2InIdx].p[0] * invExpEta - 1.0f));
-                }
-                rejectDoublet(n1Idx, n2Idx, DoubletCut::MatchBeforeCreate,
-                              bestTauRatio, m_cfg.tauRatioPrecut);
-              }
-              continue;
-            }
-          }
 
           const float dPhi2 = curv * r2c;
           const float dPhi1 = curv * r1c;

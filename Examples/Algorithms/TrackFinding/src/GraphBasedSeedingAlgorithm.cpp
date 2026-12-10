@@ -141,7 +141,7 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
       *m_cfg.trackingGeometry, m_actsGbtsMap,
       Acts::GeometryContext::dangerouslyDefaultConstruct(), useLayerTilt,
       this->logger());
-  // the innermost-layer cuts count the pixel barrel layers, inside out
+  // the innermost-layer cut counts the pixel barrel layers, inside out
   Acts::Experimental::assignPixelBarrelDepth(layerGeometry);
 
   TauRatioCuts tauRatioCuts = m_cfg.tauRatioCuts;
@@ -300,9 +300,7 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("headsFromOutside: " << cfg1.headsFromOutside);
   ACTS_DEBUG("=====GbtsGraphBuilder=====");
   const auto &cfg2 = m_cfg.graphConfig;
-  ACTS_DEBUG("matchBeforeCreate: " << cfg2.matchBeforeCreate);
   ACTS_DEBUG("tauRatioCut: " << cfg2.tauRatioCut);
-  ACTS_DEBUG("tauRatioPrecut: " << cfg2.tauRatioPrecut);
   ACTS_DEBUG("minPt: " << cfg2.minPt);
   ACTS_DEBUG("useEtaBinning: " << cfg2.useEtaBinning);
   ACTS_DEBUG("doubletFilterRZ: " << cfg2.doubletFilterRZ);
