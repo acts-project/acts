@@ -214,9 +214,8 @@ BOOST_AUTO_TEST_CASE(DoubletInteractionPointCutsOverBlocks) {
 BOOST_AUTO_TEST_CASE(DoubletsOfSeveralGroups) {
   // groups of candidates, an empty one and some longer than a block among
   // them: one call over all of them gives the same doublets in the same order
-  // as one call per group, and so do the candidates copied into columns
-  // 601 candidates, so that the last block of the columns ends inside a
-  // vector
+  // as one call per group, and so do the compact candidates; 601 of them, so
+  // that the last block ends inside a chunk of flags
   constexpr std::size_t nCandidates = 601;
   const std::vector<std::array<SpacePointIndex, 2>> groupBounds = {
       {1, 41}, {41, 41}, {41, 341}, {341, 342}, {342, 602}};
@@ -264,31 +263,17 @@ BOOST_AUTO_TEST_CASE(DoubletsOfSeveralGroups) {
     BOOST_CHECK_GT(together.size(), 0u);
     checkSameDoublets(together, alone);
 
-    // the columns go on past the candidates with copies of one that passes,
-    // which make no doublets
-    DoubletSeedFinder::CandidateColumns columns;
-    const auto addColumn = [&](const SpacePointIndex index) {
-      columns.z.push_back(spacePoints[index].zr()[0]);
-      columns.r.push_back(spacePoints[index].zr()[1]);
-      columns.indices.push_back(index);
-    };
-    for (const auto& [first, last] : groupBounds) {
-      for (SpacePointIndex index = first; index < last; ++index) {
-        addColumn(index);
-      }
-    }
-    columns.count = columns.indices.size();
-    for (std::size_t k = 0; k < 20; ++k) {
-      addColumn(together[0].spacePointIndex());
-    }
-    DoubletsForMiddleSp fromColumns;
+    CompactDoubletCandidates compact;
+    compact.assign(spacePoints,
+                   std::span<const SpacePointContainer::ConstRange>(groups));
+    DoubletsForMiddleSp fromCompact;
     finder->createDoublets(middle,
                            DoubletSeedFinder::computeMiddleSpInfo(middle),
-                           columns, fromColumns);
-    checkSameDoublets(fromColumns, together);
+                           compact, fromCompact);
+    checkSameDoublets(fromCompact, together);
     DoubletsForMiddleSp fromDefault;
     finder->DoubletSeedFinder::createDoublets(
-        middle, DoubletSeedFinder::computeMiddleSpInfo(middle), columns,
+        middle, DoubletSeedFinder::computeMiddleSpInfo(middle), compact,
         fromDefault);
     checkSameDoublets(fromDefault, together);
   }

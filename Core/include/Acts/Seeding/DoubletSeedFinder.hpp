@@ -284,6 +284,36 @@ struct MiddleSpInfo {
   float sinPhiM{};
 };
 
+/// Doublet candidates of a space point container, the groups of a batch of
+/// middle space points one after the other, with their z and radius copied
+/// into columns of their own. The doublet finder runs its z-r cut over the
+/// columns in one piece and reads everything else from the container.
+class CompactDoubletCandidates {
+ public:
+  /// Replaces the candidates by those of the groups, in order
+  /// @param container Space point container of the groups
+  /// @param groups Candidate groups to copy
+  void assign(const SpacePointContainer& container,
+              std::span<const SpacePointContainer::ConstRange> groups);
+
+  /// @return The space point container the candidates belong to
+  const SpacePointContainer& container() const { return *m_container; }
+  /// @return The number of candidates
+  std::size_t size() const { return m_indices.size(); }
+  /// @return z of each candidate
+  std::span<const float> z() const { return m_z; }
+  /// @return Radius of each candidate
+  std::span<const float> r() const { return m_r; }
+  /// @return Index of each candidate in the container
+  std::span<const SpacePointIndex> indices() const { return m_indices; }
+
+ private:
+  const SpacePointContainer* m_container = nullptr;
+  std::vector<float> m_z;
+  std::vector<float> m_r;
+  std::vector<SpacePointIndex> m_indices;
+};
+
 /// Interface and a collection of standard implementations for a doublet seed
 /// finder. Given a starting space point and a collection of candidates, it
 /// finds all doublets that satisfy the selection criteria. For the standard
@@ -446,24 +476,7 @@ class DoubletSeedFinder {
       std::span<const SpacePointContainer::ConstRange> candidateSpGroups,
       DoubletsForMiddleSp& compatibleDoublets) const;
 
-  /// Candidates copied out of the space point container of the middle space
-  /// point into columns of their own. The columns may be longer than the
-  /// candidates: the finder reads past them but makes no doublets there.
-  struct CandidateColumns {
-    /// z of each candidate
-    std::vector<float> z;
-    /// Radius of each candidate
-    std::vector<float> r;
-    /// Index of each candidate in the space point container
-    std::vector<SpacePointIndex> indices;
-    /// Number of candidates
-    std::size_t count = 0;
-
-    /// @return The number of candidates
-    std::size_t size() const { return count; }
-  };
-
-  /// Creates compatible doublets for candidates given as columns, the same as
+  /// Creates compatible doublets for compact candidates, the same as
   /// for their indices as a subset, which is what the default implementation
   /// does.
   ///
@@ -473,7 +486,7 @@ class DoubletSeedFinder {
   /// @param compatibleDoublets Output container for compatible doublets
   virtual void createDoublets(const ConstSpacePointProxy& middleSp,
                               const MiddleSpInfo& middleSpInfo,
-                              const CandidateColumns& candidates,
+                              const CompactDoubletCandidates& candidates,
                               DoubletsForMiddleSp& compatibleDoublets) const;
 };
 

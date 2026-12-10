@@ -182,37 +182,6 @@ void TripletSeeder::createSeedsFromGroups(
     }
   };
 
-  // Copies the candidate groups into columns, one after the other, so that
-  // the doublet finders go through them in one piece. The columns stay
-  // longer than the candidates, for the finders' vector loops.
-  const auto zrColumn = spacePoints.zrColumn().data();
-  const auto copyCandidates =
-      [&](const auto& candidateSpGroups,
-          DoubletSeedFinder::CandidateColumns& columns) {
-        std::size_t count = 0;
-        for (const SpacePointContainer::ConstRange& spGroup :
-             candidateSpGroups) {
-          count += spGroup.size();
-        }
-        constexpr std::size_t padding = 16;
-        if (columns.z.size() < count + padding) {
-          columns.z.resize(count + padding);
-          columns.r.resize(count + padding);
-          columns.indices.resize(count + padding);
-        }
-        std::size_t next = 0;
-        for (const SpacePointContainer::ConstRange& spGroup :
-             candidateSpGroups) {
-          for (SpacePointIndex index = spGroup.range().first;
-               index < spGroup.range().second; ++index, ++next) {
-            columns.z[next] = zrColumn[index][0];
-            columns.r[next] = zrColumn[index][1];
-            columns.indices[next] = index;
-          }
-        }
-        columns.count = count;
-      };
-
   // The middle space points go in batches of nearby radii that share one cut
   // of the groups; the doublet finders then cut each one's range exactly.
   const std::size_t batchSize = m_cfg.middleSpBatchSize;
@@ -240,8 +209,10 @@ void TripletSeeder::createSeedsFromGroups(
           return rLast - sp.zr()[1] >= bottomDeltaRMin;
         });
 
-    copyCandidates(cache.topCandidateSpGroups, cache.topCandidates);
-    copyCandidates(cache.bottomCandidateSpGroups, cache.bottomCandidates);
+    // one run of candidates for the whole batch, which the doublet finders
+    // go through in one piece
+    cache.topCandidates.assign(spacePoints, cache.topCandidateSpGroups);
+    cache.bottomCandidates.assign(spacePoints, cache.bottomCandidateSpGroups);
 
     for (const ConstSpacePointProxy spM : batch) {
       createSeedsFromGroupsImpl(*m_logger, cache, bottomFinder, topFinder,
