@@ -328,7 +328,7 @@ if [ -n "${CI:-}" ]; then
   end_section
 
   start_section "Add ACTS package repository"
-  if ! spack repo list | grep -q "acts"; then
+  if ! spack repo list --names | grep -Fx 'acts' >/dev/null; then
     echo "Adding ACTS package repository from ci-dependencies"
     retry_transient spack repo add https://github.com/acts-project/ci-dependencies.git --path spack_repo/acts
   fi
