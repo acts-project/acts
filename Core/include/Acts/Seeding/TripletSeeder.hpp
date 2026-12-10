@@ -15,7 +15,10 @@
 #include "Acts/Seeding/TripletSeedFinder.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace Acts {
@@ -60,6 +63,18 @@ class TripletSeeder {
     /// Each top group as passed to the doublet finder, cut to the radial
     /// range of the current batch of middle space points
     std::vector<SpacePointContainer::ConstRange> topCandidateSpGroups;
+
+    /// Number of parts the middle space points of a batch are split in by z
+    static constexpr std::size_t zParts = 4;
+    /// The middle space points of the current batch: their z and their place
+    /// in the batch, sorted by z
+    std::vector<std::pair<float, std::uint32_t>> middleSpsByZ;
+    /// The part of each middle space point of the current batch
+    std::vector<std::uint32_t> zPartOfMiddleSp;
+    /// The bottom candidates within reach of each part of the current batch
+    std::array<std::vector<SpacePointIndex>, zParts> bottomSpsInReach;
+    /// The top candidates within reach of each part of the current batch
+    std::array<std::vector<SpacePointIndex>, zParts> topSpsInReach;
   };
 
   /// Construct a TripletSeeder with optional logger.
