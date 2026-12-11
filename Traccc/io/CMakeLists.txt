@@ -83,7 +83,7 @@ traccc_add_library( traccc_io io TYPE SHARED
 )
 target_link_libraries(
     traccc_io
-    PUBLIC vecmem::core traccc::core Acts::Core
+    PUBLIC vecmem::core traccc::core Acts::Core detray::io_detectors_array
     PRIVATE detray::core detray::io Acts::PluginJson
 )
 target_compile_definitions(

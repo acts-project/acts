@@ -9,6 +9,9 @@
 #pragma once
 
 // Project include(s)
+#include "detray/core/any_detector.hpp"
+#include "detray/core/concepts.hpp"
+#include "detray/io/frontend/any_detector_reader.hpp"
 #include "detray/io/frontend/detector_reader.hpp"
 #include "detray/io/json/json_converter.hpp"
 
@@ -44,6 +47,47 @@ auto read_detector_json(vecmem::memory_resource& resc,
                         const detector_reader_config& cfg) noexcept(false) {
   return read_detector<detector_t, GCAP, GDIM, MDIM, volume_builder_t,
                        json_input_converter>(resc, cfg);
+}
+
+/// @brief Read a detector of type @c detector_t from json files
+///
+/// The detector is built by @c read_any_detector (precompiled for the detray
+/// detector types).
+///
+/// @tparam detector_t the type of detector to be built
+///
+/// @param[out] detector the type-erased host detector to be set up
+/// @param resc the memory resource to be used for the detector container allocs
+/// @param cfg the detector reader configuration
+///
+/// @returns a map that contains the volume names
+template <concepts::detector detector_t>
+detray::name_map read_detector_json(
+    any_detector& detector, vecmem::memory_resource& resc,
+    const detector_reader_config& cfg) noexcept(false) {
+  detector_payload payload{};
+  detray::io::convert_to_payload<json_input_converter>(payload, cfg.files());
+  return read_any_detector<detector_t>(detector, resc, cfg, payload);
+}
+
+/// @brief Read a detector of the type that fits the json files
+///
+/// The detector type is selected by @c visit_detector_type.
+///
+/// @tparam detector_list_t @c std::tuple of the supported detector types
+///
+/// @param[out] detector the type-erased detector to be set up
+/// @param resc the memory resource to be used for the detector container allocs
+/// @param cfg the detector reader configuration
+///
+/// @returns a map that contains the volume names
+template <typename detector_list_t>
+  requires(!concepts::detector<detector_list_t>)
+detray::name_map read_detector_json(
+    any_detector& detector, vecmem::memory_resource& resc,
+    const detector_reader_config& cfg) noexcept(false) {
+  return read_detector<detector_list_t, json_input_converter>(detector, resc,
+                                                              cfg);
 }
 
 }  // namespace detray::io

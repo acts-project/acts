@@ -115,13 +115,13 @@ TEST_P(CkfCombinatoricsTelescopeTests, Run) {
       traccc::measurement_smearer<traccc::default_algebra>>;
 
   typename writer_type::config smearer_writer_cfg{meas_smearer};
-  traccc::seed_generator<host_detector_type>::config seed_cfg{};
+  traccc::seed_generator<traccc::telescope_detector>::config seed_cfg{};
   seed_cfg.initial_sigmas = stddevs;
 
   // Run simulator
-  auto sim = traccc::simulator<host_detector_type, b_field_t, generator_type,
-                               writer_type>(
-      ptc, n_events, host_detector.as<host_detector_type>(),
+  auto sim = traccc::simulator<traccc::telescope_detector, b_field_t,
+                               generator_type, writer_type>(
+      ptc, n_events, host_detector.as<traccc::telescope_detector>(),
       field.as_field<traccc::const_bfield_backend_t<traccc::scalar>>(),
       std::move(generator), std::move(smearer_writer_cfg), path.native());
   sim.run();
@@ -131,8 +131,8 @@ TEST_P(CkfCombinatoricsTelescopeTests, Run) {
    *****************************/
 
   // Seed generator
-  seed_generator<host_detector_type> sg(host_detector.as<host_detector_type>(),
-                                        seed_cfg);
+  seed_generator<traccc::telescope_detector> sg(
+      host_detector.as<traccc::telescope_detector>(), seed_cfg);
 
   // Finding algorithm configuration
   traccc::alpaka::combinatorial_kalman_filter_algorithm::config_type
