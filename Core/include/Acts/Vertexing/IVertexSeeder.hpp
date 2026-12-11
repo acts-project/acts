@@ -8,9 +8,14 @@
 
 #pragma once
 
-#include "Acts/Vertexing/IVertexFinder.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
+#include "Acts/Utilities/Any.hpp"
+#include "Acts/Utilities/Result.hpp"
+#include "Acts/Vertexing/Vertex.hpp"
 
 #include <optional>
+#include <vector>
 
 namespace Acts {
 
@@ -36,10 +41,14 @@ struct VertexSeedingOptions {
 };
 
 /// Produces candidate vertices from tracks and an optional seeding reference.
-/// Inheritance preserves existing finder calls during migration. Once the
-/// legacy seeder API is retired, this interface can stand on its own.
-class IVertexSeeder : public IVertexFinder {
+class IVertexSeeder {
  public:
+  /// Type-erased state owned by the caller and reusable across seeding calls.
+  using State = AnyBase<128>;
+
+  /// Virtual destructor.
+  virtual ~IVertexSeeder() = default;
+
   /// @param tracks Input track collection.
   /// @param options Seeding contexts and optional reference.
   /// @param state State created by this seeder's makeState().
@@ -48,15 +57,16 @@ class IVertexSeeder : public IVertexFinder {
       const std::vector<InputTrack>& tracks,
       const VertexSeedingOptions& options, State& state) const = 0;
 
-  /// @param tracks Input track collection.
-  /// @param options Legacy finder options used to construct the seeding inputs.
-  /// @param state State created by this seeder's makeState().
-  /// @return Ordered seed candidates, possibly empty, or a seeding error.
-  /// @deprecated Call seed() with VertexSeedingOptions.
-  [[deprecated("Call seed() with VertexSeedingOptions")]]
-  Result<std::vector<Vertex>> find(const std::vector<InputTrack>& tracks,
-                                   const VertexingOptions& options,
-                                   State& state) const override;
+  /// Create seeding state for the given magnetic field context.
+  /// @param mctx Magnetic field context.
+  /// @return The seeder state.
+  virtual State makeState(const MagneticFieldContext& mctx) const = 0;
+
+  /// Mark tracks for removal from the seeder's cached track collection.
+  /// @param state State created by makeState().
+  /// @param removedTracks Tracks to remove.
+  virtual void setTracksToRemove(
+      State& state, const std::vector<InputTrack>& removedTracks) const = 0;
 };
 
 }  // namespace Acts

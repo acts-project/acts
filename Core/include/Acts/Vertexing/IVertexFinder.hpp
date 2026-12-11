@@ -22,7 +22,7 @@ class Vertex;
 struct InputTrack;
 struct VertexingOptions;
 
-/// Common interface for both vertex finders and vertex seed finders
+/// Interface for vertex finders
 class IVertexFinder {
  public:
   /// Type-erased wrapper for concrete state objects

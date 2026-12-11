@@ -8,8 +8,6 @@
 
 #include "Acts/Vertexing/ZScanVertexFinder.hpp"
 
-#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
-
 Acts::ZScanVertexFinder::ZScanVertexFinder(const Config& cfg,
                                            std::unique_ptr<const Logger> logger)
     : m_cfg(cfg), m_logger(std::move(logger)) {
@@ -23,22 +21,7 @@ Acts::ZScanVertexFinder::ZScanVertexFinder(const Config& cfg,
 Acts::Result<std::vector<Acts::VertexSeed>> Acts::ZScanVertexFinder::seed(
     const std::vector<InputTrack>& trackVector,
     const VertexSeedingOptions& options,
-    IVertexFinder::State& /*state*/) const {
-  return seedImpl(trackVector, options, m_cfg.useReferenceForImpactParameters);
-}
-
-Acts::Result<std::vector<Acts::Vertex>> Acts::ZScanVertexFinder::find(
-    const std::vector<InputTrack>& tracks, const VertexingOptions& options,
-    IVertexFinder::State& /*state*/) const {
-  return seedImpl(tracks, detail::seedingOptions(options),
-                  options.useConstraintInFit)
-      .transform(detail::seedVertices);
-}
-
-Acts::Result<std::vector<Acts::VertexSeed>> Acts::ZScanVertexFinder::seedImpl(
-    const std::vector<InputTrack>& trackVector,
-    const VertexSeedingOptions& options,
-    bool useReferenceForImpactParameters) const {
+    IVertexSeeder::State& /*state*/) const {
   const Vertex& reference = options.referenceOrOrigin();
   double ZResult = 0.;
   // Prepare the vector of points, on which the 3d mode has later to be
@@ -51,7 +34,8 @@ Acts::Result<std::vector<Acts::VertexSeed>> Acts::ZScanVertexFinder::seedImpl(
 
     std::pair<double, double> z0AndWeight;
     ImpactParametersAndSigma ipas;
-    if (useReferenceForImpactParameters && reference.covariance()(0, 0) != 0) {
+    if (m_cfg.useReferenceForImpactParameters &&
+        reference.covariance()(0, 0) != 0) {
       auto estRes = m_cfg.ipEstimator.getImpactParameters(
           params, reference, options.geoContext, options.magFieldContext);
       if (estRes.ok()) {
