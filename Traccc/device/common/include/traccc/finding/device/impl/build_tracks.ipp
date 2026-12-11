@@ -118,6 +118,10 @@ TRACCC_HOST_DEVICE inline void build_tracks(
           predicted_params.vector();
       const bound_track_parameters<>::covariance_type& predicted_covariance =
           predicted_params.covariance();
+      const bound_track_parameters<>::vector_type& filtered_vec =
+          filtered_params.vector();
+      const bound_track_parameters<>::covariance_type& filtered_covariance =
+          filtered_params.covariance();
 
       bound_vector<default_algebra> small_lambda_hat;
       bound_matrix<default_algebra> big_lambda_hat;
@@ -168,10 +172,10 @@ TRACCC_HOST_DEVICE inline void build_tracks(
                          matrix::transpose(C_hat) * big_lambda_hat * C_hat;
 
       track_state.smoothed_params().vector() =
-          predicted_vec - predicted_covariance * small_lambda_tilde;
+          filtered_vec - filtered_covariance * small_lambda_hat;
       track_state.smoothed_params().covariance() =
-          predicted_covariance -
-          (predicted_covariance * big_lambda_tilde * predicted_covariance);
+          filtered_covariance -
+          (filtered_covariance * big_lambda_hat * filtered_covariance);
 
       track_state.filtered_params() = filtered_params;
 
