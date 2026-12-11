@@ -74,6 +74,9 @@ jobs:
           compiler: g++
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           env_file: .env
+          # Keep dependency headers outside gcovr's source root and use the
+          # same include paths when Sonar reads the compilation database.
+          destination: /opt/acts-dependencies
 
       - name: Save PR metadata
         if: github.event_name == 'pull_request'
