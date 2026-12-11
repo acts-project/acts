@@ -63,7 +63,7 @@ AlignmentDecorator::AlignmentDecorator(const AlignmentDecorator::Config& config,
     // Should never be a problem in practice, as this is the
     // only concrete implementation of IAlignmentStore :-)
     if (!std::dynamic_pointer_cast<GeoIdAlignmentStore>(m_cfg.nominalStore)) {
-      ACTS_FATAL(
+      throw std::invalid_argument(
           "Using alignment generators requires passing a GeoIdAlignmentStore "
           "in the configuration");
     }
@@ -71,7 +71,7 @@ AlignmentDecorator::AlignmentDecorator(const AlignmentDecorator::Config& config,
     m_iovGenerators = m_cfg.iovGenerators;
     checkOverlappingIOVs(m_cfg.iovGenerators);
   } else {
-    throw std::runtime_error(
+    throw std::invalid_argument(
         "Both IOV stores and generators cannot be either empty nor "
         "configured.");
   }
