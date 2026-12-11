@@ -58,14 +58,14 @@ class GbtsTrackingFilter final {
     /// Softest track kept, as a fraction of `GbtsGraphBuilder::Config::minPt`.
     float minPtFraction = 0.5f;
     /// Initial variance of (y' (edgeFrameY), sin(phi), q/pT):
-    /// - y' (edgeFrameY): 0.25 mm^2
-    /// - sin(phi): 0.001
+    /// - y' (edgeFrameY): 1 times the outer node's measurement variance
+    /// - sin(phi): 0.04
     /// - q/pT: 55.6 (e/GeV)^2
-    std::array<float, 3> initialVarianceTransverse = {0.25f, 0.001f, 55.6f};
+    std::array<float, 3> initialVarianceTransverse = {1.0f, 0.04f, 55.6f};
     /// Initial variance of (z, cot(theta)):
-    /// - z: 1.5 mm^2
-    /// - cot(theta): 0.001
-    std::array<float, 2> initialVarianceLongitudinal = {1.5f, 0.001f};
+    /// - z: 100 times the outer node's measurement variance
+    /// - cot(theta): 1
+    std::array<float, 2> initialVarianceLongitudinal = {100.0f, 1.0f};
   };
 
   /// @param config Configuration for seed finder
