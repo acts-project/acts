@@ -131,6 +131,12 @@ TRACCC_HOST_DEVICE inline void build_tracks(
             matrix::transpose(accumulated_jacobian) * small_lambda_tilde;
         big_lambda_hat = matrix::transpose(accumulated_jacobian) *
                          big_lambda_tilde * accumulated_jacobian;
+
+        // HACK: Temporarily symmetrize the \hat{\Lambda} matrix until the
+        // known-substructure matrix library is merged and we can capture this
+        // symmetry structurally.
+        big_lambda_hat =
+            0.5f * (big_lambda_hat + matrix::transpose(big_lambda_hat));
       }
 
       const edm::measurement meas = measurements.at(L.meas_idx);
@@ -166,6 +172,12 @@ TRACCC_HOST_DEVICE inline void build_tracks(
                            matrix::transpose(C_hat) * small_lambda_hat;
       big_lambda_tilde = matrix::transpose(H) * S_inv * H +
                          matrix::transpose(C_hat) * big_lambda_hat * C_hat;
+
+      // HACK: Temporarily symmetrize the \tilde{\Lambda} matrix until the
+      // known-substructure matrix library is merged and we can capture this
+      // symmetry structurally.
+      big_lambda_tilde =
+          0.5f * (big_lambda_tilde + matrix::transpose(big_lambda_tilde));
 
       track_state.smoothed_params().vector() =
           predicted_vec - predicted_covariance * small_lambda_tilde;
