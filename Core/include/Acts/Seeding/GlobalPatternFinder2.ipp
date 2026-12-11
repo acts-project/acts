@@ -933,7 +933,20 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
         addHitToFit(child.line, *candidate.hit->sp, slopes);
         child.hits.push_back(candidate.hit);
       }
+      /// A branch may also start in a later layer, within nMissedLayers:
+      /// the hits of the first layers may be another particle's
+      if (branch.hits.empty() && k < m_cfg.nMissedLayers) {
+        ++branch.missedLayers;
+        next.push_back(std::move(branch));
+      }
     }
+    /// A branch started in this layer on a hit that a branch started earlier also takes:
+    /// the same branch without its first hits
+    std::erase_if(next, [&](const Branch& b) {
+      return b.hits.size() == 1u && 
+        std::ranges::any_of(next, [&](const Branch& o) {
+          return o.hits.size() > 1u && o.hits.back() == b.hits.back(); });
+    });
     /// The branches that missed too many layers compared with the best one
     if (!next.empty()) {
       const std::size_t fewestMissed{
