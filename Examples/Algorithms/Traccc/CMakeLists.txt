@@ -1,9 +1,18 @@
-# Backend agnostic traccc example code. The backend specific implementations
-# are provided by the backend libraries below.
+# Backend agnostic traccc algorithms. They only use the traccc device
+# algorithm interfaces, the backend specific implementations are provided by
+# the backend libraries below.
 acts_add_library(
     ExamplesTraccc
+    src/ActsMeasToTracccAlg.cpp
     src/TracccDetector.cpp
     src/TracccMagneticField.cpp
+    src/TracccDeviceMeasurementSortingAlg.cpp
+    src/TracccDeviceSpacepointFormationAlg.cpp
+    src/TracccDeviceTripletSeedingAlg.cpp
+    src/TracccDeviceGbtsSeedingAlg.cpp
+    src/TracccDeviceTrackParamEstimationAlg.cpp
+    src/TracccDeviceTrackFindingAlg.cpp
+    src/TracccTrackToActsAlg.cpp
 )
 
 target_include_directories(
@@ -17,7 +26,10 @@ target_link_libraries(
         Acts::Core
         Acts::ExamplesFramework
         Acts::PluginDetray
+        Acts::PluginJson
+        Acts::PluginTraccc
         traccc::core
+        traccc::device_common
         vecmem::core
 )
 
