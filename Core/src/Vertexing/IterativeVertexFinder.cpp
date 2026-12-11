@@ -13,17 +13,18 @@
 #include "Acts/Vertexing/VertexingError.hpp"
 #include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
 
+#include "VertexingOptionsCompatibility.hpp"
+
 namespace {
 
 Acts::Result<Acts::Vertex> fitVertex(
     const Acts::IVertexFitter& fitter,
     const std::vector<Acts::InputTrack>& tracks,
     const Acts::VertexingOptions& options, Acts::MagneticFieldQuery& field) {
-  Acts::VertexFitInput input{
-      tracks, options.constraint.fullPosition(),
-      options.useConstraintInFit
-          ? std::optional<Acts::Vertex>(options.constraint)
-          : std::nullopt};
+  // Retain the reference-based initial linearization point independently of
+  // the seed used to select tracks and of the external fit prior.
+  Acts::VertexFitInput input{tracks, options.seedingReference().fullPosition(),
+                             Acts::detail::externalFitConstraint(options)};
   return fitter.fit(input, options.geoContext, field);
 }
 
@@ -78,6 +79,7 @@ auto Acts::IterativeVertexFinder::find(
     const std::vector<InputTrack>& trackVector,
     const VertexingOptions& vertexingOptions,
     IVertexFinder::State& anyState) const -> Result<std::vector<Vertex>> {
+  const bool hasFitConstraint = detail::hasFitConstraint(vertexingOptions);
   auto& state = anyState.as<State>();
   // Original tracks
   const std::vector<InputTrack>& origTracks = trackVector;
@@ -124,7 +126,7 @@ auto Acts::IterativeVertexFinder::find(
     Vertex currentVertex;
     Vertex currentSplitVertex;
 
-    if (vertexingOptions.useConstraintInFit && !tracksToFit.empty()) {
+    if (hasFitConstraint && !tracksToFit.empty()) {
       auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFit,
                                  vertexingOptions, state.fieldQuery);
       if (fitResult.ok()) {
@@ -132,7 +134,7 @@ auto Acts::IterativeVertexFinder::find(
       } else {
         return fitResult.error();
       }
-    } else if (!vertexingOptions.useConstraintInFit && tracksToFit.size() > 1) {
+    } else if (!hasFitConstraint && tracksToFit.size() > 1) {
       auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFit,
                                  vertexingOptions, state.fieldQuery);
       if (fitResult.ok()) {
@@ -162,10 +164,9 @@ auto Acts::IterativeVertexFinder::find(
     int nTracksAtVertex = countSignificantTracks(currentVertex);
     int nTracksAtSplitVertex = countSignificantTracks(currentSplitVertex);
 
-    bool isGoodVertex = ((!vertexingOptions.useConstraintInFit && ndf > 0 &&
-                          nTracksAtVertex >= 2) ||
-                         (vertexingOptions.useConstraintInFit && ndf > 3 &&
-                          nTracksAtVertex >= 2));
+    bool isGoodVertex =
+        ((!hasFitConstraint && ndf > 0 && nTracksAtVertex >= 2) ||
+         (hasFitConstraint && ndf > 3 && nTracksAtVertex >= 2));
 
     if (!isGoodVertex) {
       removeTracks(tracksToFit, seedTracks);
@@ -256,8 +257,8 @@ auto Acts::IterativeVertexFinder::getSeedPosition(
         seeds, [](const VertexSeed& seed) { return seed.position.head<3>(); });
   }
 
-  auto vertices =
-      m_cfg.seedFinder->find(seedTracks, vertexingOptions, finderState);
+  auto vertices = m_cfg.seedFinder->find(
+      seedTracks, detail::legacySeedingOptions(vertexingOptions), finderState);
   return lastPosition(vertices,
                       [](const Vertex& vertex) { return vertex.position(); });
 }
@@ -564,7 +565,8 @@ Acts::Result<bool> Acts::IterativeVertexFinder::reassignTracksToNewVertex(
   // set first to default vertex to be able to check if still good vertex
   // later
   currentVertex = Vertex();
-  if (vertexingOptions.useConstraintInFit && !tracksToFit.empty()) {
+  const bool hasFitConstraint = detail::hasFitConstraint(vertexingOptions);
+  if (hasFitConstraint && !tracksToFit.empty()) {
     auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFit,
                                vertexingOptions, state.fieldQuery);
     if (fitResult.ok()) {
@@ -572,7 +574,7 @@ Acts::Result<bool> Acts::IterativeVertexFinder::reassignTracksToNewVertex(
     } else {
       return Result<bool>::success(false);
     }
-  } else if (!vertexingOptions.useConstraintInFit && tracksToFit.size() > 1) {
+  } else if (!hasFitConstraint && tracksToFit.size() > 1) {
     auto fitResult = fitVertex(*m_cfg.vertexFitter, tracksToFit,
                                vertexingOptions, state.fieldQuery);
     if (fitResult.ok()) {
@@ -588,10 +590,8 @@ Acts::Result<bool> Acts::IterativeVertexFinder::reassignTracksToNewVertex(
   // Number of significant tracks
   int nTracksAtVertex = countSignificantTracks(currentVertex);
 
-  bool isGoodVertex = ((!vertexingOptions.useConstraintInFit && ndf > 0 &&
-                        nTracksAtVertex >= 2) ||
-                       (vertexingOptions.useConstraintInFit && ndf > 3 &&
-                        nTracksAtVertex >= 2));
+  bool isGoodVertex = ((!hasFitConstraint && ndf > 0 && nTracksAtVertex >= 2) ||
+                       (hasFitConstraint && ndf > 3 && nTracksAtVertex >= 2));
 
   if (!isGoodVertex) {
     removeTracks(tracksToFit, seedTracks);

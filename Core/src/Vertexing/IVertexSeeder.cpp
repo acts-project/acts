@@ -8,6 +8,8 @@
 
 #include "Acts/Vertexing/IVertexSeeder.hpp"
 
+#include "Acts/Utilities/Diagnostics.hpp"
+#include "Acts/Vertexing/VertexingError.hpp"
 #include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
 
 namespace Acts {
@@ -18,12 +20,25 @@ const Vertex& VertexSeedingOptions::referenceOrOrigin() const {
 }
 
 VertexSeedingOptions detail::seedingOptions(const VertexingOptions& options) {
-  return {options.geoContext, options.magFieldContext, &options.constraint};
+  return {options.geoContext, options.magFieldContext,
+          &options.seedingReference()};
+}
+
+VertexingOptions detail::legacySeedingOptions(const VertexingOptions& options) {
+  VertexingOptions legacy = options;
+  ACTS_PUSH_IGNORE_DEPRECATED()
+  legacy.constraint = options.seedingReference();
+  ACTS_POP_IGNORE_DEPRECATED()
+  legacy.fitConstraint.reset();
+  return legacy;
 }
 
 Result<std::vector<Vertex>> IVertexSeeder::find(
     const std::vector<InputTrack>& tracks, const VertexingOptions& options,
     State& state) const {
+  if (options.fitConstraint) {
+    return VertexingError::InvalidInput;
+  }
   return seed(tracks, detail::seedingOptions(options), state)
       .transform(detail::seedVertices);
 }

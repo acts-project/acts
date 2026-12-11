@@ -8,6 +8,7 @@
 
 #include "Acts/Vertexing/ZScanVertexFinder.hpp"
 
+#include "Acts/Vertexing/VertexingError.hpp"
 #include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
 
 Acts::ZScanVertexFinder::ZScanVertexFinder(const Config& cfg,
@@ -30,8 +31,15 @@ Acts::Result<std::vector<Acts::VertexSeed>> Acts::ZScanVertexFinder::seed(
 Acts::Result<std::vector<Acts::Vertex>> Acts::ZScanVertexFinder::find(
     const std::vector<InputTrack>& tracks, const VertexingOptions& options,
     IVertexFinder::State& /*state*/) const {
-  return seedImpl(tracks, detail::seedingOptions(options),
-                  options.useConstraintInFit)
+  if (options.fitConstraint) {
+    return VertexingError::InvalidInput;
+  }
+  ACTS_PUSH_IGNORE_DEPRECATED()
+  const bool useReference = options.seedReference
+                                ? m_cfg.useReferenceForImpactParameters
+                                : options.useConstraintInFit;
+  ACTS_POP_IGNORE_DEPRECATED()
+  return seedImpl(tracks, detail::seedingOptions(options), useReference)
       .transform(detail::seedVertices);
 }
 
