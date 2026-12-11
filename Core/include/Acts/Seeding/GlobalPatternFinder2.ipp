@@ -73,7 +73,8 @@ GlobalPatternFinder<Bucket_t>::GlobalPatternFinder(
   }
   if (!m_cfg.localToGlobal.connected() || !m_cfg.group.connected() ||
       !m_cfg.isSeedBucket.connected() || !m_cfg.sameChamber.connected() ||
-      !m_cfg.layer.connected() || !m_cfg.beamSpotDeviation.connected()) {
+      !m_cfg.layer.connected() || !m_cfg.beamSpotDeviation.connected() ||
+      !m_cfg.isTrigger.connected()) {
     throw std::invalid_argument("All the delegates describing the buckets must be connected");
   }
   if (m_cfg.maxPatternChi2 <= 0.) {
@@ -207,7 +208,6 @@ auto GlobalPatternFinder<Bucket_t>::prepareEvent(
         lastLayer = layer;
       }
       info.hits.emplace_back(std::addressof(*sp), std::addressof(info), nEventHits++);
-      info.hasStraws = info.hasStraws || sp->isStraw();
     }
     info.layerBegin.push_back(info.hits.size());
     /// A bucket of phi-only hits has no bending extent: use the hit positions
@@ -584,10 +584,18 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
                                  seeds.end(),
       [&](const Pattern& other) {
         using ParIndex = LinearFit3D::ParIndex;
-        const std::size_t nXOther{nCommonX + std::ranges::count_if(other.hits,
+        const auto nPhiOther{std::ranges::count_if(other.hits,
             [](const BucketHit* hit) { return hit->sp->measuresLoc0(); })};
-        const LineMoments3D& shared{nXMeasurements == 1u && nXOther == 1u
-                                    ? commonWithPrior : common.moments};
+        const bool withPrior{nXMeasurements == 1u && 
+                             nCommonX + nPhiOther == 1u};
+        const LineMoments3D& shared{withPrior ? commonWithPrior 
+                                              : common.moments};
+        /// One shared measurement of x and one phi hit each: both lines go through the
+        /// shared point, they can differ in their slope only
+        if ((withPrior || nCommonX == 1u) && hypo.nPhiHits == 1u && nPhiOther == 1u) {
+          return shared.differenceChi2(fit, other.line,
+            std::array{ParIndex::phi}) < m_chi2Cut[1];
+        }
         return shared.differenceChi2(fit, other.line, 
           std::array{ParIndex::x0, ParIndex::phi}) < m_chi2Cut[2];
     })};
@@ -1085,14 +1093,14 @@ bool GlobalPatternFinder<Bucket_t>::passesQuality(
   }
   std::array<std::size_t, s_maxGroups> groupLayers{};
   std::size_t nPhiLayers{0};
-  std::size_t nStripsInStrawBuckets{0};
+  std::size_t nTriggerLayers{0};
   for (const BucketHit* hit : pattern.hits) {
     ++groupLayers[hit->bucketInfo->group];
     if (hit->sp->measuresLoc0()) {
       ++nPhiLayers;
     }
-    if (!hit->sp->isStraw() && hit->bucketInfo->hasStraws) {
-      ++nStripsInStrawBuckets;
+    if (m_cfg.isTrigger(*hit->sp)) {
+      ++nTriggerLayers;
     }
   }
   nPhiLayers += pattern.phiHits.size();
@@ -1106,8 +1114,8 @@ bool GlobalPatternFinder<Bucket_t>::passesQuality(
     ACTS_DEBUG(__func__ << "() pattern fails phi layer quality cut");
     return false;
   }
-  if (nStripsInStrawBuckets < m_cfg.minStrawBucketStrips) {
-    ACTS_DEBUG(__func__ << "() pattern fails the strip hits in straw buckets cut");
+  if (nTriggerLayers < m_cfg.minTriggerLayers) {
+    ACTS_DEBUG(__func__ << "() pattern fails trigger layer quality cut");
     return false;
   }
   return true;

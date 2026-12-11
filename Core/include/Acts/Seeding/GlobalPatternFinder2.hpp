@@ -146,9 +146,8 @@ class GlobalPatternFinder {
     std::uint8_t minPhiLayers{0u};
     /// Minimum number of layers of a pattern (one hit per layer)
     std::uint8_t minPatternLayers{10u};
-    /// Minimum number of strip hits of a pattern in buckets that also hold straws: the
-    /// trigger chambers, which sit with the precision chambers.
-    std::uint8_t minStrawBucketStrips{1u};
+    /// Minimum number of trigger layers of a pattern (the hits that are not precision hits)
+    std::uint8_t minTriggerLayers{1u};
     /// Maximum reduced chi2 of a pattern: its measurements over their degrees of freedom
     double maxPatternChi2{2.};
     /// *************** Delegates describing the buckets ***************
@@ -165,6 +164,8 @@ class GlobalPatternFinder {
     Delegate<std::uint8_t(const SpacePoint_t&)> layer{};
     /// Distance by which a straight line from a bucket can miss the beam spot (bending field)
     Delegate<double(const Bucket_t&)> beamSpotDeviation{};
+    /// Whether a space point is a trigger hit; the others are precision hits
+    Delegate<bool(const SpacePoint_t&)> isTrigger{};
   };
 
   /// Pattern found by the finder: the user's space points of the pattern
@@ -231,8 +232,6 @@ class GlobalPatternFinder {
     std::vector<std::size_t> layerBegin{};
     /// Largest sigma of the hits: the half-width of the search windows in the layers.
     double maxSigma{0.};
-    /// Whether the bucket holds straws
-    bool hasStraws{false};
     /// Number of layers with hits measuring the bending coordinate
     std::size_t nLayers() const { return layerBegin.empty() ? 0u : layerBegin.size() - 1u; }
     /// The hits of a layer

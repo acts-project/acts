@@ -351,12 +351,13 @@ class LineMoments3D {
   std::optional<LinearFit3D> fit() const;
   /// How incompatible two fits that share these measurements are, on the chosen
   /// parameters: the chi2 of their difference, with the correlation from the shared
-  /// measurements taken into account (0 if the difference has no uncertainty)
+  /// measurements taken into account (0 if the difference has no uncertainty).
   ///  @param a: The first fit, of these moments plus its own measurements
   ///  @param b: The second fit, of these moments plus its own measurements
   ///  @param pars: The indices of the compared parameters
   template <std::size_t N>
-  double differenceChi2(const LinearFit3D& a, const LinearFit3D& b,
+  double differenceChi2(const LinearFit3D& a, 
+                        const LinearFit3D& b,
                         const std::array<LinearFit3D::ParIndex, N>& pars) const;
  private:
   /// The information matrix (normal matrix); its inverse is the covariance

@@ -491,22 +491,22 @@ LineMoments3D::fit() const {
 }
 
 template <std::size_t N>
-double 
-LineMoments3D::differenceChi2(const LinearFit3D& a, const LinearFit3D& b,
-                              const std::array<LinearFit3D::ParIndex, N>& pars) const {
+double LineMoments3D::differenceChi2(const LinearFit3D& a, 
+                                     const LinearFit3D& b,
+                                     const std::array<LinearFit3D::ParIndex, N>& pars) const {
   /// The parameters as indices
   std::array<std::size_t, N> idx{};
   std::ranges::transform(pars, idx.begin(),
     [](const LinearFit3D::ParIndex par) { return toUnderlying(par); 
   });
-  /// The covariance of the difference: C_a + C_b - C_a M C_b - (C_a M C_b)^T, with M the
-  /// information matrix of the shared measurements
+  /// The covariance of the difference: C_a + C_b - C_a M C_b - (C_a M C_b)^T, 
+  /// with M the information matrix of the shared measurements
   const SquareMatrix<4> cross{a.covariance() * m_information * b.covariance()};
-  const SquareMatrix<4> diffCov{a.covariance() + b.covariance() - cross - cross.transpose()};
+  const SquareMatrix<4> diffCov{a.covariance() + b.covariance() - 
+                                cross - cross.transpose()};
   SquareMatrix<N> inverse{};
   bool invertible{false};
-  SquareMatrix<N>{diffCov(idx, idx)}.computeInverseWithCheck(inverse, invertible);
-  /// No measurement of these parameters in one fit that the other lacks
+  diffCov(idx, idx).computeInverseWithCheck(inverse, invertible);
   if (!invertible) {
     return 0.;
   }
