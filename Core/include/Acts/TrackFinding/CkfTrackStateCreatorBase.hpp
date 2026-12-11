@@ -9,10 +9,12 @@
 #pragma once
 
 #include "Acts/Definitions/Algebra.hpp"
+#include "Acts/Definitions/Direction.hpp"
 #include "Acts/EventData/BoundTrackParameters.hpp"
 #include "Acts/EventData/SubspaceHelpers.hpp"
 #include "Acts/EventData/TrackStatePropMask.hpp"
 #include "Acts/EventData/Types.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 #include "Acts/TrackFinding/CombinatorialKalmanFilterError.hpp"
 #include "Acts/TrackFinding/CombinatorialKalmanFilterExtensions.hpp"
@@ -31,6 +33,26 @@
 #include <type_traits>
 
 namespace Acts {
+
+namespace detail {
+
+/// Transport a bound state onto another surface along a straight line,
+/// ignoring the magnetic field and the material in between.
+///
+/// @param gctx the geometry context
+/// @param boundState the bound state to transport, with a covariance
+/// @param surface the target surface, ahead in @p propagationDirection
+/// @param propagationDirection the direction of the propagation with respect
+///        to the momentum
+///
+/// @return the bound state on @p surface, whose jacobian and path length
+///         continue the ones of @p boundState, or an error if the surface is
+///         not ahead
+Result<CkfTypes::BoundState> transportBoundStateStraightLine(
+    const GeometryContext& gctx, const CkfTypes::BoundState& boundState,
+    const Surface& surface, Direction propagationDirection);
+
+}  // namespace detail
 
 /// @addtogroup track_finding
 /// @{
@@ -69,8 +91,9 @@ struct CkfTrackStateCreatorConfig {
 ///   it, with `parameters()` and `covariance()` as Eigen types
 ///
 /// and may override `isMeasurementExpected`, `selectionCuts`,
-/// `postCalibrate`, `calculatePredictedChi2` and `selectMeasurements`. All
-/// measurements on a surface have to share the same subspace.
+/// `postCalibrate`, `calculatePredictedChi2`, `selectMeasurements`,
+/// `neighbourSurfaces` and `transportToSurface`. All measurements on a surface
+/// have to share the same subspace.
 ///
 /// The base calls these through the type of the object it is called on, so
 /// call it on the derived creator, not through a reference to a base.
@@ -152,12 +175,44 @@ class CkfTrackStateCreatorBase {
   /// @param logger a logger for messages
   ///
   /// @return the indices of the new track states in the order of the selection,
-  ///         or an error, see
+  ///         first on the surface and then on each of `neighbourSurfaces`, or
+  ///         an error, see
   ///         @ref CombinatorialKalmanFilterExtensions::createTrackStates
   Result<CkfTypes::BranchVector<TrackIndexType>> createTrackStates(
       this const auto& self, const Arguments& args, const Logger& logger) {
     const State state{args, logger};
-    return self.createTrackStatesFromRange(state, self.measurementRange(state));
+
+    CkfTypes::BranchVector<TrackIndexType> trackStates;
+    if (const Result<void> res = self.appendTrackStates(
+            state, self.measurementRange(state), trackStates);
+        !res.ok()) {
+      return res.error();
+    }
+
+    for (const Surface* neighbour : self.neighbourSurfaces(state)) {
+      assert(neighbour != nullptr && neighbour != &state.surface());
+
+      const Result<CkfTypes::BoundState> boundState =
+          self.transportToSurface(state, *neighbour);
+      if (!boundState.ok()) {
+        ACTS_VERBOSE("Skip neighbour surface " << neighbour->geometryId()
+                                               << ": " << boundState.error());
+        continue;
+      }
+
+      Arguments neighbourArgs = args;
+      neighbourArgs.boundState = *boundState;
+      const State neighbourState{neighbourArgs, logger};
+      if (const Result<void> res = self.appendTrackStates(
+              neighbourState, self.measurementRange(neighbourState),
+              trackStates);
+          !res.ok()) {
+        return res.error();
+      }
+    }
+
+    self.appendHoleIfEmpty(state, trackStates);
+    return trackStates;
   }
 
   /// Connect this creator to a track state creator delegate, e.g.
@@ -178,9 +233,10 @@ class CkfTrackStateCreatorBase {
         &self);
   }
 
-  /// Same as @ref createTrackStates for a given range of measurements. A creator
-  /// with its own `createTrackStates` can call this, e.g. if the measurement
-  /// type depends on the surface.
+  /// Same as @ref createTrackStates for a given range of measurements and
+  /// without the neighbour surfaces. A creator with its own
+  /// `createTrackStates` can call this, e.g. if the measurement type depends on
+  /// the surface.
   ///
   /// @tparam range_t the measurement range type
   ///
@@ -191,24 +247,46 @@ class CkfTrackStateCreatorBase {
   template <typename range_t>
   Result<CkfTypes::BranchVector<TrackIndexType>> createTrackStatesFromRange(
       this const auto& self, const State& state, range_t&& range) {
-    const auto candidates = self.selectMeasurements(state, range);
-    if (!candidates.ok()) {
-      return candidates.error();
-    }
-
     CkfTypes::BranchVector<TrackIndexType> trackStates;
-    if (candidates->empty()) {
-      trackStates.push_back(
-          createHoleTrackState(state, self.isMeasurementExpected(state)));
-      return trackStates;
+    if (const Result<void> res =
+            self.appendTrackStates(state, range, trackStates);
+        !res.ok()) {
+      return res.error();
     }
-
-    trackStates.reserve(candidates->size());
-    for (const auto& candidate : *candidates) {
-      trackStates.push_back(
-          self.createTrackState(state, candidate, trackStates));
-    }
+    self.appendHoleIfEmpty(state, trackStates);
     return trackStates;
+  }
+
+  /// The surfaces next to the current one which are also searched for
+  /// measurements, e.g. overlapping modules the navigator does not reach.
+  ///
+  /// The selection runs on each of them as on the current surface. A hole is
+  /// only created if no surface has a track state.
+  ///
+  /// @note A neighbour must be ahead in the propagation direction, because
+  ///       the CKF continues from there. Then it skips the surfaces in
+  ///       between, and the material of the current surface after the update.
+  ///
+  /// @return a range of `const Surface*`, empty by default
+  auto neighbourSurfaces(const State& /*state*/) const {
+    return std::ranges::empty_view<const Surface*>{};
+  }
+
+  /// The predicted bound state on a neighbour surface.
+  ///
+  /// The default transports along a straight line and ignores the magnetic
+  /// field and the material. Override this if the surfaces are far apart or
+  /// there is a lot of material in between.
+  ///
+  /// @param state the state of the current surface
+  /// @param surface the neighbour surface
+  ///
+  /// @return the bound state on @p surface, or an error to skip it
+  Result<CkfTypes::BoundState> transportToSurface(
+      const State& state, const Surface& surface) const {
+    return detail::transportBoundStateStraightLine(
+        state.arguments.geoContext, state.arguments.boundState, surface,
+        state.arguments.propagationDirection);
   }
 
   /// Whether a measurement is expected on this surface if none is selected,
@@ -376,15 +454,44 @@ class CkfTrackStateCreatorBase {
   Chi2Cuts m_chi2CutMeasurement{};
   Chi2Cuts m_chi2CutOutlier{};
 
+  /// Select the measurements on the surface of @p state and append their track
+  /// states to @p trackStates
+  template <typename range_t>
+  Result<void> appendTrackStates(
+      this const auto& self, const State& state, range_t&& range,
+      CkfTypes::BranchVector<TrackIndexType>& trackStates) {
+    const auto candidates = self.selectMeasurements(state, range);
+    if (!candidates.ok()) {
+      return candidates.error();
+    }
+
+    const std::size_t first = trackStates.size();
+    for (const auto& candidate : *candidates) {
+      const TrackIndexType predictionOwner =
+          trackStates.size() > first ? trackStates[first] : kTrackIndexInvalid;
+      trackStates.push_back(
+          self.createTrackState(state, candidate, predictionOwner));
+    }
+    return Result<void>::success();
+  }
+
+  /// Without any track state, append a hole on the surface of @p state
+  void appendHoleIfEmpty(this const auto& self, const State& state,
+                         CkfTypes::BranchVector<TrackIndexType>& trackStates) {
+    if (trackStates.empty()) {
+      trackStates.push_back(
+          createHoleTrackState(state, self.isMeasurementExpected(state)));
+    }
+  }
+
   /// Make a track state on the surface with the prediction, the path length,
-  /// and the flags which do not depend on a measurement. The first track state
-  /// on the surface owns the predicted parameters and the jacobian, the
-  /// @p previous ones on this surface share them. The caller sets the flags
-  /// which match the allocated @p mask, e.g. `setHasMeasurement()` for
+  /// and the flags which do not depend on a measurement. It shares the
+  /// predicted parameters and the jacobian of @p predictionOwner, a track state
+  /// on the same surface, if that is valid. The caller sets the flags which
+  /// match the allocated @p mask, e.g. `setHasMeasurement()` for
   /// `TrackStatePropMask::Calibrated`.
-  static auto makeTrackState(
-      const State& state, TrackStatePropMask mask,
-      const CkfTypes::BranchVector<TrackIndexType>& previous) {
+  static auto makeTrackState(const State& state, TrackStatePropMask mask,
+                             TrackIndexType predictionOwner) {
     using PM = TrackStatePropMask;
 
     const auto& [parameters, jacobian, pathLength] =
@@ -394,21 +501,24 @@ class CkfTrackStateCreatorBase {
     // The filtered parameters are deliberately left unallocated. The caller
     // allocates them right before the Kalman update writes them, or shares
     // the predicted ones.
-    if (previous.empty()) {
+    const bool ownsPrediction = predictionOwner == kTrackIndexInvalid;
+    if (ownsPrediction) {
       mask |= PM::Predicted | PM::Jacobian;
     }
     auto trackState = trajectory.makeTrackState(mask, state.arguments.prevTip);
 
-    if (previous.empty()) {
+    if (ownsPrediction) {
       assert(parameters.covariance().has_value() &&
              "Track state creation requires a predicted covariance");
       trackState.predicted() = parameters.parameters();
       trackState.predictedCovariance() = *parameters.covariance();
       trackState.jacobian() = jacobian;
     } else {
-      const auto first = trajectory.getTrackState(previous.front());
-      trackState.shareFrom(first, PM::Predicted);
-      trackState.shareFrom(first, PM::Jacobian);
+      const auto owner = trajectory.getTrackState(predictionOwner);
+      assert(&owner.referenceSurface() == &state.surface() &&
+             "The prediction is only shared on the same surface");
+      trackState.shareFrom(owner, PM::Predicted);
+      trackState.shareFrom(owner, PM::Jacobian);
     }
 
     trackState.pathLength() = pathLength;
@@ -425,12 +535,11 @@ class CkfTrackStateCreatorBase {
 
   /// Create the track state for a selected measurement
   template <typename measurement_t>
-  TrackIndexType createTrackState(
-      this const auto& self, const State& state,
-      const Candidate<measurement_t>& candidate,
-      const CkfTypes::BranchVector<TrackIndexType>& previous) {
+  TrackIndexType createTrackState(this const auto& self, const State& state,
+                                  const Candidate<measurement_t>& candidate,
+                                  TrackIndexType predictionOwner) {
     auto trackState =
-        makeTrackState(state, TrackStatePropMask::Calibrated, previous);
+        makeTrackState(state, TrackStatePropMask::Calibrated, predictionOwner);
 
     trackState.chi2() = candidate.chi2;
     trackState.setUncalibratedSourceLink(
@@ -452,7 +561,8 @@ class CkfTrackStateCreatorBase {
   /// surface.
   static TrackIndexType createHoleTrackState(const State& state,
                                              bool isMeasurementExpected) {
-    auto trackState = makeTrackState(state, TrackStatePropMask::None, {});
+    auto trackState =
+        makeTrackState(state, TrackStatePropMask::None, kTrackIndexInvalid);
 
     auto typeFlags = trackState.typeFlags();
     if (isMeasurementExpected) {

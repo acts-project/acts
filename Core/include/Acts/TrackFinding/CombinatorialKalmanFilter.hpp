@@ -310,6 +310,10 @@ class CombinatorialKalmanFilter {
       /// Whether to keep the track of the finished path
       bool keepTrack = false;
 
+      /// Whether the finished path goes on from the tip of the current
+      /// branch, which the track state creator put on another surface
+      bool continuesFromTip = false;
+
       /// Signed path limit of the loop protection
       double pathLimit = std::numeric_limits<double>::max();
 
@@ -640,13 +644,26 @@ class CombinatorialKalmanFilter {
                  .calibrationContext = *calibrationContextPtr,
                  .boundState = boundState,
                  .prevTip = prevTip,
-                 .trajectory = *result.trackStates};
+                 .trajectory = *result.trackStates,
+                 .propagationDirection = state.options.direction};
         tsRes = extensions.createTrackStates(args, logger());
       }
 
       if (tsRes.ok() && !(*tsRes).empty()) {
         const CkfTypes::BranchVector<TrackIndexType>& newTrackStateList =
             *tsRes;
+        if constexpr (IsMultiStepper) {
+          // The components are only updated on the surface they are on
+          for (const TrackIndexType index : newTrackStateList) {
+            if (&result.trackStates->getTrackState(index).referenceSurface() !=
+                &surface) {
+              ACTS_DEBUG("Track state " << index
+                                        << " is not on the current surface "
+                                        << surface.geometryId());
+              return CombinatorialKalmanFilterError::UnsupportedTrackState;
+            }
+          }
+        }
         const Result<void> procRes =
             processNewTrackStates(state, stepper, newTrackStateList, result);
         if (!procRes.ok()) {
@@ -686,6 +703,19 @@ class CombinatorialKalmanFilter {
       }
 
       auto currentState = currentBranch.outermostTrackState();
+
+      if (&currentState.referenceSurface() != &surface) {
+        // The creator put the track state on a surface ahead. End this path
+        // and continue the branch from there, which also calls the branch
+        // stopper.
+        ACTS_VERBOSE("Track state with tip = "
+                     << currentState.index() << " is on surface "
+                     << currentState.referenceSurface().geometryId()
+                     << ", continue from there");
+        result.finished = true;
+        result.continuesFromTip = true;
+        return Result<void>::success();
+      }
 
       const BranchStopperResult branchStopperResult =
           extensions.branchStopper(currentBranch, currentState);
@@ -1275,6 +1305,7 @@ class CombinatorialKalmanFilter {
     pathState.pathLengthOffset = tip.pathLength();
     pathState.continuesBranch = true;
     pathState.finished = false;
+    pathState.continuesFromTip = false;
 
     const auto stopResult = tfOptions.extensions.branchStopper(branch, tip);
     if (stopResult != CombinatorialKalmanFilterBranchStopperResult::Continue) {
@@ -1322,6 +1353,10 @@ class CombinatorialKalmanFilter {
                                         << " with the parameters: \n"
                                         << parameters.parameters());
       return propagationResult.error();
+    }
+
+    if (propState.actor.continuesFromTip) {
+      return continuePath(propState, tfOptions, *propState.actor.currentBranch);
     }
 
     return Result<void>::success();
