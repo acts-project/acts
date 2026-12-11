@@ -124,10 +124,14 @@ class DD4hepBackend {
   ///
   /// Tube-like shapes (z half-length larger than the radial thickness, e.g. a
   /// support tube) become a cylinder shell, disc-like shapes (e.g. an
-  /// endplate) an annular disc. Used by
+  /// endplate) an annular disc, both keeping the phi sector of a tube
+  /// segment. An assembly of such shapes (e.g. a set of support rings) becomes
+  /// the full cylindrical volume enclosing them, see
+  /// @ref ActsPlugins::TGeoSurfaceConverter::enclosingCylinderVolume. Used by
   /// @ref Acts::BlueprintBuilder::makePassiveElement.
-  /// @param element DD4hep element describing the passive tube or disc.
-  /// @throws std::runtime_error if the shape is neither tube- nor disc-like.
+  /// @param element DD4hep element describing the passive tube, disc or assembly.
+  /// @throws std::runtime_error if the shape is neither tube- nor disc-like
+  ///         nor an assembly of such shapes on a common axis.
   /// @return Volume with the element's placement and cylinder volume bounds.
   Acts::Volume passiveVolume(const Element& element) const;
 
