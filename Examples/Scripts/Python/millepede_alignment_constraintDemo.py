@@ -34,13 +34,10 @@ from acts.mille import (
 
 from millepede_alignment import addAlignmentSandbox
 from alignmentExampleUtils import (
-    telescopeLocal6Dof,
     generateRandomisedShifts,
-    makeFixedModules,
     getTelescopeDetector,
     addMisalignmentDeco,
     addTrackingSequence,
-    generateRandomisedShifts,
 )
 
 
@@ -252,7 +249,7 @@ def main():
     field = acts.ConstantBField(acts.Vector3(0, 0, 2 * acts.UnitConstants.T))
 
     # build the detector
-    detector = getTelescopeDetector()
+    detector = getTelescopeDetector(nLayers=nLayers)
     trackingGeometry = detector.trackingGeometry()
 
     # Add a context with the alignment shift - sim and digi will "see" the

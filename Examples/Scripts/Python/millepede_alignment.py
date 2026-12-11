@@ -249,7 +249,7 @@ def main():
     # Can also use zero-field - but not healthy for track covariance.
     field = acts.ConstantBField(acts.Vector3(0, 0, 2 * acts.UnitConstants.T))
 
-    detector = getTelescopeDetector()
+    detector = getTelescopeDetector(nLayers=nLayers)
 
     trackingGeometry = detector.trackingGeometry()
 
