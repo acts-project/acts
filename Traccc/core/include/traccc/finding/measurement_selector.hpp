@@ -213,10 +213,17 @@ struct measurement_selector {
     const matrix_t<algebra_t, D, e_bound_size> H =
         observation_model<algebra_t, D>(measurement, bound_params, is_line);
 
+    const matrix_t<algebra_t, e_bound_size, e_bound_size>& asym_predicted_cov =
+        bound_params.covariance();
+
+    // HACK: Temporarily symmetrize the predicted C matrix until the
+    // known-substructure matrix library is merged and we can capture this
+    // symmetry structurally.
+    const matrix_t<algebra_t, e_bound_size, e_bound_size> predicted_cov =
+        0.5f * (asym_predicted_cov + matrix::transpose(asym_predicted_cov));
+
     const matrix_t<algebra_t, D, D> R =
-        H * matrix::transposed_product<false, true>(bound_params.covariance(),
-                                                    H) +
-        V;
+        H * matrix::transposed_product<false, true>(predicted_cov, H) + V;
 
     const matrix_t<algebra_t, D, D> R_inv =
         masked_inverse<algebra_t>(R, measurement.dimensions());
