@@ -272,7 +272,9 @@ and a long chain is seeded from its inner hits only. The outer hits beyond then
 count twice as lost in the clone removal below, so that a shorter chain through
 them is dropped.
 
-The filter is a small Kalman filter over the chain. It carries a state of two
+The filter is a small Kalman filter over the chain,
+@ref Acts::Experimental::SpacePointKalmanFilter, which can also be used on its own.
+It carries a state of two
 independent parts — a circle in the bending plane, as a position, the sine of
 the direction @f$\sin\phi@f$ and @f$q/p_T@f$, and @f$z@f$ with @f$\cot\theta@f$, linear in the
 arc length along the circle — and at each step extrapolates to the next node, forms a
@@ -372,6 +374,21 @@ separately controls the chain-following filter of @ref gbts-extraction "seed ext
 | `addHit`, `weightTransverse`, `weightLongitudinal` | the reward and the two @f$\chi^2@f$ weights in the branch score |
 | `minPtFraction` | softest track kept, as a fraction of the graph builder's `minPt`: a state with larger @f$\lvert q/p_T\rvert@f$ is dropped after each update, with @f$z_0@f$ against the geometry's `GbtsZ0Range` |
 
+## Profiling {#gbts-profiling}
+
+To study where seeds are lost, hand `createSeeds` a
+`detail::GbtsProfiler::Record`. It is filled with the doublets, links and paths
+the cuts accept, and those they reject with the first cut that failed, the value
+and the threshold, all by the caller's space point indices, so that they can be
+matched to truth. The names of the cuts are in
+`Acts/Seeding/detail/GbtsProfiler.hpp`. The seeds are the same with and without
+it, but recording costs time and memory, on the order of ten million rejections
+in a busy event.
+
+Not recorded are pairs never formed, i.e. outside the phi window or the bin
+connections, and space points the node storage rejects, for which
+`GbtsNodeStorage::insert` returns no value.
+
 ## Implementation pointers {#gbts-implementation}
 
 - Seeder and configuration: @ref Acts::Experimental::GraphBasedTrackSeeder.
@@ -384,7 +401,7 @@ separately controls the chain-following filter of @ref gbts-extraction "seed ext
   @ref Acts::Experimental::GbtsBinConnection, the binning it hands back in
   `Acts/Seeding/GbtsBinning.hpp`, and the internal `GbtsLayer`.
 - Chain following: @ref Acts::Experimental::GbtsTrackingFilter and its internal
-  `GbtsEdgeState`.
+  `GbtsEdgeState`, on @ref Acts::Experimental::SpacePointKalmanFilter.
 - Region of interest: @ref Acts::Experimental::GbtsRoiDescriptor.
 - Connection-table training: @ref Acts::Experimental::GbtsBinConnectionTool.
 - Examples integration: `ActsExamples::GraphBasedSeedingAlgorithm`, driven from

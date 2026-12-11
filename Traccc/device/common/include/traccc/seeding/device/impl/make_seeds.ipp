@@ -8,30 +8,17 @@
 
 #pragma once
 
-#include <limits>
+#include <cassert>
 
 #include "traccc/device/global_index.hpp"
+#include "traccc/edm/seed_collection.hpp"
+#include "traccc/seeding/device/impl/select_hits.ipp"
 
 namespace traccc::device {
 
 TRACCC_HOST_DEVICE
-inline void select_hits(const scalar* values, const scalar mode,
-                        const unsigned int n_hits,
-                        const vecmem::device_vector<const global_index_t> hits,
-                        vecmem::device_vector<global_index_t> filtered_hits) {
-  static constexpr scalar tolerance = 0.001f;
-  for (unsigned int i = 0; i < n_hits; ++i) {
-    if (math::abs(values[i] - mode) < tolerance ||
-        values[i] == std::numeric_limits<scalar>::max()) {
-      filtered_hits.push_back(hits[i]);
-    }
-  }
-}
-
-TRACCC_HOST_DEVICE
-inline void sort_hits(const vecmem::device_vector<const scalar> values,
-                      vecmem::device_vector<global_index_t> row) {
-  assert(values.capacity() == row.capacity());
+inline void sort_hits(const vecmem::device_vector<const scalar>& values,
+                      vecmem::device_vector<global_index_t>& row) {
   const unsigned int n = row.capacity();
 
   for (unsigned int i = 1; i < n; ++i) {
@@ -69,8 +56,9 @@ inline void make_seeds(
   }
 
   const vecmem::jagged_device_vector<const global_index_t> hits(hits_view);
-  const unsigned int n_hits = hits[globalIndex].capacity();
-  if (n_hits < 3) {
+  const auto& associated_hits = hits[globalIndex];
+  const unsigned int n_hits = associated_hits.capacity();
+  if (n_hits < 3u) {
     return;
   }
 
@@ -84,24 +72,32 @@ inline void make_seeds(
   vecmem::jagged_device_vector<global_index_t> filtered_hits(
       filtered_hits_view);
 
-  const unsigned int n_filtered_hits = filtered_hits[globalIndex].capacity();
-  if (n_filtered_hits < 3) {
+  auto selected = filtered_hits[globalIndex];
+  const unsigned int n_filtered_hits = selected.capacity();
+  if (n_filtered_hits < 3u) {
     return;
   }
 
   const scalar mode = mode_values[globalIndex];
-  const unsigned int best_match_index = best_matches[globalIndex];
+  const global_index_t best_match_index = best_matches[globalIndex];
+  assert(best_match_index < n_hits);
 
-  select_hits(&cot_theta_matrix[globalIndex][n_hits * best_match_index], mode,
-              n_hits, hits[globalIndex], filtered_hits[globalIndex]);
+  const auto& matrix = cot_theta_matrix[globalIndex];
+  const auto row_offset = best_match_index * n_hits;
+  for (unsigned int i = 0u; i < n_hits; ++i) {
+    if (cot_theta_hit_matches(matrix[row_offset + i], mode,
+                              i == best_match_index)) {
+      selected.push_back(associated_hits[i]);
+    }
+  }
+  assert(selected.size() == n_filtered_hits);
 
-  sort_hits(spacepoints_r, filtered_hits[globalIndex]);
+  sort_hits(spacepoints_r, selected);
 
   // create seeds
   edm::seed_collection::device seeds(seeds_view);
-  seeds.push_back({filtered_hits[globalIndex][0],
-                   filtered_hits[globalIndex][(n_filtered_hits - 1) / 2],
-                   filtered_hits[globalIndex][n_filtered_hits - 1], 0.f});
+  seeds.push_back({selected[0], selected[(n_filtered_hits - 1u) / 2u],
+                   selected[n_filtered_hits - 1u], 0.f});
 }
 
 }  // namespace traccc::device

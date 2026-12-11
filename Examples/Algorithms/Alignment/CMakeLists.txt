@@ -3,6 +3,10 @@ acts_add_library(
     src/AlignmentAlgorithm.cpp
     src/AlignmentAlgorithmFunction.cpp
 )
+acts_mark_heavy_sources(
+    ActsExamplesAlignment
+    src/AlignmentAlgorithmFunction.cpp
+)
 target_include_directories(
     ActsExamplesAlignment
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

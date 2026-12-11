@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace Acts {
@@ -292,11 +293,11 @@ struct MiddleSpInfo {
 /// did not turn out to affect the performance after measurement.
 class DoubletSeedFinder {
  public:
-  /// Collection of configuration parameters for the doublet seed finder. This
-  /// includes doublet cuts, steering switches, and assumptions about the space
-  /// points.
+  /// Collection of configuration parameters for the doublet seed finder: the
+  /// doublet cuts and steering switches.
   struct Config {
-    /// Whether the input space points are sorted by radius
+    /// @deprecated Ignored. `TripletSeeder::createSeedsFromGroups` requires
+    ///             groups sorted by radius.
     bool spacePointsSortedByRadius = false;
 
     /// Direction of the doublet candidate space points. Either forward, also
@@ -343,8 +344,7 @@ class DoubletSeedFinder {
     /// Minimum transverse momentum (pT) used to check the r-z slope
     /// compatibility of triplets with maximum multiple scattering effect
     /// (produced by the minimum allowed pT particle) + a certain uncertainty
-    /// term. Check the documentation for more information
-    /// https://acts.readthedocs.io/en/latest/core/reconstruction/pattern_recognition/seeding.html
+    /// term. See @ref seeding "the seeding documentation" for details.
     float minPt = 400 * UnitConstants::MeV;
     /// Parameter which can loosen the tolerance of the track seed to form a
     /// helix. This is useful for e.g. misaligned seeding.
@@ -430,6 +430,20 @@ class DoubletSeedFinder {
       const ConstSpacePointProxy& middleSp, const MiddleSpInfo& middleSpInfo,
       SpacePointContainer::ConstRange candidateSps,
       DoubletsForMiddleSp& compatibleDoublets) const = 0;
+
+  /// Creates compatible doublets for several ranges of candidates of one
+  /// container, the same as one call per range, which is what the default
+  /// implementation does.
+  ///
+  /// @param middleSp Space point candidate to be used as middle SP in a seed
+  /// @param middleSpInfo Information about the middle space point
+  /// @param candidateSpGroups Ranges of space points to be used as candidates
+  ///   for middle SP in a seed
+  /// @param compatibleDoublets Output container for compatible doublets
+  virtual void createDoublets(
+      const ConstSpacePointProxy& middleSp, const MiddleSpInfo& middleSpInfo,
+      std::span<const SpacePointContainer::ConstRange> candidateSpGroups,
+      DoubletsForMiddleSp& compatibleDoublets) const;
 };
 
 }  // namespace Acts
