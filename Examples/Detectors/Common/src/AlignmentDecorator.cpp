@@ -44,8 +44,8 @@ bool eventWithinIOV(const std::array<std::size_t, 2>& iov,
 }
 
 void updateTransforms(
-    GeoIdAlignmentStore::geoIdTransformMap& target,
-    const AlignmentDecorator::geoIdTransformUpdatorMap& updators,
+    GeoIdAlignmentStore::GeoIdTransformMap& target,
+    const AlignmentDecorator::GeoIdTransformUpdaterMap& updators,
     const Acts::Logger& logger) {
   for (auto& [id, updator] : updators) {
     auto transform = target.find(id);
@@ -126,7 +126,7 @@ ProcessCode AlignmentDecorator::decorate(AlgorithmContext& context) {
         auto alignmentStorePtr = std::dynamic_pointer_cast<GeoIdAlignmentStore>(
             m_cfg.nominalStore->clone());
         // bind the updateTransforms call to the updator map for this IOV
-        auto updator = [&](GeoIdAlignmentStore::geoIdTransformMap& target) {
+        auto updator = [&](GeoIdAlignmentStore::GeoIdTransformMap& target) {
           updateTransforms(target, updatorMap, logger());
         };
         std::scoped_lock lock(m_iovMutex);

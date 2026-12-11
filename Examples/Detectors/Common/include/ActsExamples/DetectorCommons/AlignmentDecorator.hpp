@@ -50,7 +50,7 @@ class AlignmentDecorator : public IContextDecorator {
     eReco,  ///< only the reconstruction geometry
     eBoth,  ///< both, i.e. a misaligned but perfectly known detector
   };
-  using geoIdTransformUpdatorMap =
+  using GeoIdTransformUpdaterMap =
       std::unordered_map<Acts::GeometryIdentifier,
                          std::function<void(Acts::Transform3*)>>;
 
@@ -78,7 +78,7 @@ class AlignmentDecorator : public IContextDecorator {
     std::size_t gcInterval =
         100u;  //!< The number of events to wait before garbage collection
 
-    std::vector<std::tuple<IOV, geoIdTransformUpdatorMap>>
+    std::vector<std::tuple<IOV, GeoIdTransformUpdaterMap>>
         iovGenerators;  //!< Generators for alignment data, each with a validity
                         //!< interval
   };
@@ -108,7 +108,7 @@ class AlignmentDecorator : public IContextDecorator {
                     //!< interval and a counter of events passed since last in
                     //!< use
 
-  std::vector<std::tuple<IOV, geoIdTransformUpdatorMap>>
+  std::vector<std::tuple<IOV, GeoIdTransformUpdaterMap>>
       m_iovGenerators;  //!< Generators for alignment data, each with a validity
                         //!< interval
 

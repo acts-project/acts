@@ -56,7 +56,7 @@ struct AlignmentContext {
 /// be decorated with such a store and equipped to use it.
 class GeoIdAlignmentStore : public IAlignmentStore {
  public:
-  using geoIdTransformMap =
+  using GeoIdTransformMap =
       std::unordered_map<Acts::GeometryIdentifier, Acts::Transform3>;
   /// Constructor from an unordered map of geometry ids and transforms
   /// @param transformMap the map of geometry ids and transforms
@@ -91,7 +91,7 @@ class GeoIdAlignmentStore : public IAlignmentStore {
   }
 
   /// Get const access to the transform map
-  const geoIdTransformMap& getTransformMap() const { return m_transformMap; }
+  const GeoIdTransformMap& getTransformMap() const { return m_transformMap; }
 
   /// @copydoc IAlignmentStore::contextualTransform
   const Acts::Transform3* contextualTransform(
@@ -104,13 +104,13 @@ class GeoIdAlignmentStore : public IAlignmentStore {
   }
 
   /// @copydoc IAlignmentStore::visitStore
-  void visitStore(const std::function<void(geoIdTransformMap&)>& visitor) {
+  void visitStore(const std::function<void(GeoIdTransformMap&)>& visitor) {
     visitor(m_transformMap);
   }
 
  private:
   /// The geometry id map
-  geoIdTransformMap m_transformMap;
+  GeoIdTransformMap m_transformMap;
 };
 
 }  // namespace ActsExamples
