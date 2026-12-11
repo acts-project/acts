@@ -61,6 +61,12 @@ TRACCC_HOST_DEVICE inline void build_tracks(
   const unsigned int tip = tips.at(globalIndex);
   edm::track track = track_candidates.at(output_idx);
 
+  vecmem::device_vector<unsigned int> state_links(payload.state_link_view);
+  vecmem::device_vector<unsigned int> seed_to_track(payload.seed_to_track_view);
+  if (seed_to_track.capacity() > 0u && !track.constituent_links().empty()) {
+    seed_to_track.at(links.at(tip).seed_idx) = output_idx;
+  }
+
   // Get the link corresponding to tip
   unsigned int link_idx = tip;
   candidate_link L = links.at(link_idx);
@@ -99,6 +105,9 @@ TRACCC_HOST_DEVICE inline void build_tracks(
       const unsigned int track_state_index = track_states.push_back(
           edm::make_track_state<default_algebra>(measurements, L.meas_idx));
       auto track_state = track_states.at(track_state_index);
+      if (state_links.capacity() > 0u) {
+        state_links.at(track_state_index) = link_idx;
+      }
 
       track_state.set_hole(false);
       track_state.set_smoothed(true);
@@ -207,6 +216,27 @@ TRACCC_HOST_DEVICE inline void build_tracks(
       track.chi2() = chi2_sum;
       track.pval() = prob(track.chi2(), track.ndf());
       track.nholes() = L.n_skipped;
+
+      // Transport the adjoint through the holes to the step 0 link
+      vecmem::device_vector<bound_vector<default_algebra>> start_small_lambda(
+          payload.start_small_lambda_view);
+      vecmem::device_vector<bound_matrix<default_algebra>> start_big_lambda(
+          payload.start_big_lambda_view);
+      if (run_mbf && start_small_lambda.capacity() > 0u) {
+        assert(L.step != 0u);
+        unsigned int prev_idx = L.previous_candidate_idx;
+        while (links.at(prev_idx).step != 0u) {
+          accumulated_jacobian =
+              accumulated_jacobian *
+              payload.jacobian_ptr[links.at(prev_idx).previous_candidate_idx];
+          prev_idx = links.at(prev_idx).previous_candidate_idx;
+        }
+        start_small_lambda.at(output_idx) =
+            matrix::transpose(accumulated_jacobian) * small_lambda_tilde;
+        start_big_lambda.at(output_idx) =
+            matrix::transpose(accumulated_jacobian) * big_lambda_tilde *
+            accumulated_jacobian;
+      }
     } else {
       link_idx = L.previous_candidate_idx;
       L = links.at(link_idx);
