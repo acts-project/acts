@@ -113,6 +113,17 @@ void from_json(const nlohmann::json& j, TGeoDetector::Config::Volume& vol) {
   vol.binToleranceZ = j.at("geo-tgeo-sfbin-z-tolerance");
   vol.binTolerancePhi = j.at("geo-tgeo-sfbin-phi-tolerance");
 
+  // optional radial envelope of the volume around its layers
+  if (j.count("geo-tgeo-volume-envelope-r") != 0) {
+    const auto& env = j.at("geo-tgeo-volume-envelope-r");
+    if (env.count("lower") != 0) {
+      vol.volumeEnvelopeR.lower = env.at("lower").get<double>();
+    }
+    if (env.count("upper") != 0) {
+      vol.volumeEnvelopeR.upper = env.at("upper").get<double>();
+    }
+  }
+
   // Fill layer triplets
   vol.layers = j.at("geo-tgeo-volume-layers");
   vol.subVolumeName = j.at("geo-tgeo-subvolume-names");
@@ -156,6 +167,17 @@ void to_json(nlohmann::json& j, const TGeoDetector::Config::Volume& vol) {
   j["geo-tgeo-sfbin-r-tolerance"] = vol.binToleranceR;
   j["geo-tgeo-sfbin-z-tolerance"] = vol.binToleranceZ;
   j["geo-tgeo-sfbin-phi-tolerance"] = vol.binTolerancePhi;
+
+  if (vol.volumeEnvelopeR.lower || vol.volumeEnvelopeR.upper) {
+    nlohmann::json env;
+    if (vol.volumeEnvelopeR.lower) {
+      env["lower"] = *vol.volumeEnvelopeR.lower;
+    }
+    if (vol.volumeEnvelopeR.upper) {
+      env["upper"] = *vol.volumeEnvelopeR.upper;
+    }
+    j["geo-tgeo-volume-envelope-r"] = env;
+  }
 
   j["geo-tgeo-volume-layers"] = vol.layers;
   j["geo-tgeo-subvolume-names"] = vol.subVolumeName;

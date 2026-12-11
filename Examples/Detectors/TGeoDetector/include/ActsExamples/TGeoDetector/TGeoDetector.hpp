@@ -115,6 +115,12 @@ class TGeoDetector : public Detector {
       Options::Interval binTolerancePhi;
       Options::Interval binToleranceZ;
 
+      /// Radial envelope of the volume around its layers (inner, outer).
+      /// Unset values fall back to Config::layerEnvelopeR. A larger outer
+      /// envelope moves the boundary to the next volume outwards, e.g. to
+      /// place a material-carrying boundary surface at passive material.
+      Options::Interval volumeEnvelopeR;
+
       bool cylinderDiscSplit = false;
       unsigned int cylinderNZSegments = 0;
       unsigned int cylinderNPhiSegments = 0;

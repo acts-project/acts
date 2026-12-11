@@ -56,7 +56,7 @@ PYBIND11_MODULE(ActsExamplesPythonBindingsTGeo, tgeo) {
         py::class_<TGeoDetector::Config::Volume>(c, "Volume").def(py::init<>());
     ACTS_PYTHON_STRUCT(
         volume, name, binToleranceR, binTolerancePhi, binToleranceZ,
-        cylinderDiscSplit, cylinderNZSegments, cylinderNPhiSegments,
+        volumeEnvelopeR, cylinderDiscSplit, cylinderNZSegments, cylinderNPhiSegments,
         discNRSegments, discNPhiSegments, itkModuleSplit, barrelMap, discMap,
         splitPatterns, layers, subVolumeName, sensitiveNames, sensitiveAxes,
         rRange, zRange, splitTolR, splitTolZ, binning0, binning1);
