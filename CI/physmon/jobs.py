@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import html
 import importlib
+import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -115,29 +116,44 @@ def producer(
               Plugins/<Plugin>/physmon/workflows
     """
     name = "/".join(filter(None, [path, fit or prefix]))
-    if name not in PRODUCERS:
-        file = workflows / f"physmon_{script}.py"
-        command = ["python3", str(file), f"data/{path}", "--threads", "1"]
-        if sample:
-            command += ["--sample", sample]
-        if seeding:
-            command += ["--seeding", seeding]
-        if fit:
-            command += ["--fit", fit]
-        if prefix:
-            command += ["--prefix", f"{prefix}_"]
-        if input:
-            command += ["--input", input.output]
-        PRODUCERS[name] = Job(
-            name=f"producer/{name}",
-            command=command,
-            mem_mb=mem_mb,
-            after=[input] if input else [],
-            output=f"data/{path}",
-            gpu=gpu,
-            requires=requires or [],
-        )
+    file = workflows / f"physmon_{script}.py"
+    command = ["python3", str(file), f"data/{path}", "--threads", "1"]
+    if sample:
+        command += ["--sample", sample]
+    if seeding:
+        command += ["--seeding", seeding]
+    if fit:
+        command += ["--fit", fit]
+    if prefix:
+        command += ["--prefix", f"{prefix}_"]
+    if input:
+        command += ["--input", input.output]
+    if name in PRODUCERS:
+        # a test that shares the job of another must ask for the same job
+        if PRODUCERS[name].command != command:
+            raise ValueError(
+                f"physmon: two different jobs are called producer/{name}: "
+                f"{shlex.join(PRODUCERS[name].command)} and {shlex.join(command)}"
+            )
+        return PRODUCERS[name]
+    PRODUCERS[name] = Job(
+        name=f"producer/{name}",
+        command=command,
+        mem_mb=mem_mb,
+        after=[input] if input else [],
+        output=f"data/{path}",
+        gpu=gpu,
+        requires=requires or [],
+    )
     return PRODUCERS[name]
+
+
+def config_file(config: str) -> Path:
+    """A plotter or histcmp config in CI/physmon/config, or an absolute path."""
+    path = PHYSMON / "config" / config
+    if not path.exists():
+        raise FileNotFoundError(f"physmon: no config {path}")
+    return path
 
 
 def plot(job: Job, ntuple: str, tree: str, config: str) -> Job:
@@ -155,7 +171,7 @@ def plot(job: Job, ntuple: str, tree: str, config: str) -> Job:
             histograms,
             "--silent",
             "--config",
-            str(PHYSMON / "config" / config),
+            str(config_file(config)),
         ],
         mem_mb=PLOT_MEM_MB,
         after=[job],
@@ -203,7 +219,7 @@ def compare(
             "-o",
             report,
             "--config",
-            str(PHYSMON / "config" / config),
+            str(config_file(config)),
         ],
         mem_mb=HISTCMP_MEM_MB,
         after=[plot or producer],

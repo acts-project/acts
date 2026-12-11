@@ -7,7 +7,7 @@ from physmon_common import makeSetup
 from physmon_samples import SAMPLES
 
 u = acts.UnitConstants
-setup = makeSetup()
+setup = makeSetup(samples=list(SAMPLES))
 
 # Create output directory for simulation files
 outputDir = setup.outdir / "simulation"
@@ -26,7 +26,7 @@ for d in setup.decorators:
 
 rnd = acts.examples.RandomNumbers(seed=42)
 
-SAMPLES["1electron"].generate(s, rnd, outputDir)
+SAMPLES[setup.sample].generate(s, rnd, outputDir)
 
 # Geant4 simulation
 addGeant4(

@@ -1,6 +1,7 @@
 import collections
 import argparse
 import shutil
+import sys
 from pathlib import Path
 
 import acts
@@ -108,11 +109,17 @@ def selectedSeedings(setup: PhysmonSetup, seedings):
     outdir/<seeding>/, which is what a manual invocation wants.
     """
     if setup.seeding is not None:
-        return [
+        selected = [
             (seeding, setup.outdir)
             for seeding in seedings
             if seeding.name == setup.seeding
         ]
+        if not selected:
+            sys.exit(
+                f"--seeding {setup.seeding} does not run on this sample, it runs "
+                f"{', '.join(seeding.name for seeding in seedings)}"
+            )
+        return selected
     return [(seeding, setup.outdir / seeding.name) for seeding in seedings]
 
 

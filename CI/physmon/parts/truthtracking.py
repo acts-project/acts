@@ -14,6 +14,7 @@ for name, fit in trackfitting.FITS.items():
             script=fit.simulation.script,
             path=f"simulation/{fit.sample}",
             mem_mb=fit.simulation.mem_mb,
+            sample=fit.sample,
         )
     compare(
         group="Truth tracking",

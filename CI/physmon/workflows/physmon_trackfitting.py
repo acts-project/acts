@@ -28,8 +28,9 @@ u = acts.UnitConstants
 @dataclass
 class PhysmonSimulation:
     """
-    script  the workflow script that simulates the events a fit reads; it
-            writes to data/simulation/<sample> and is never compared
+    script  the workflow script that simulates the events a fit reads, of the
+            sample of the fit given with --sample; it writes to
+            data/simulation/<sample> and is never compared
     mem_mb  the memory its job reserves
     """
 

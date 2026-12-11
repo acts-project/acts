@@ -234,7 +234,6 @@ TRACKFINDING = {
             maxOutliers=2,
         ),
     ),
-    # only the name in the summary of the GSF fits of physmon_trackfitting.py
     "10muon_50vertices": PhysmonTrackFinding(
         events=3,
         mem_mb=1100,
