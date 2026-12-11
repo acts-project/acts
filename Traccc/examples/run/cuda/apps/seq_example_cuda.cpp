@@ -9,7 +9,6 @@
 // Project include(s).
 #include "traccc/cuda/ambiguity_resolution/greedy_ambiguity_resolution_algorithm.hpp"
 #include "traccc/cuda/clusterization/clusterization_algorithm.hpp"
-#include "traccc/cuda/clusterization/measurement_sorting_algorithm.hpp"
 #include "traccc/cuda/finding/combinatorial_kalman_filter_algorithm.hpp"
 #include "traccc/cuda/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/cuda/gbts_seeding/gbts_seeding_algorithm.hpp"
@@ -179,8 +178,6 @@ int seq_run(const traccc::opts::detector& detector_opts,
   traccc::cuda::clusterization_algorithm ca_cuda(
       mr, copy, stream, clusterization_opts,
       logger().clone("CudaClusteringAlg"));
-  traccc::cuda::measurement_sorting_algorithm ms_cuda(
-      mr, copy, stream, logger().clone("CudaMeasSortingAlg"));
   device_spacepoint_formation_algorithm sf_cuda(
       mr, copy, stream, logger().clone("CudaSpFormationAlg"));
   traccc::cuda::triplet_seeding_algorithm sa_cuda(
@@ -249,9 +246,8 @@ int seq_run(const traccc::opts::detector& detector_opts,
       {
         traccc::performance::timer t("Clusterization (cuda)", elapsedTimes);
         // Reconstruct it into spacepoints on the device.
-        auto unsorted_measurements =
+        measurements_cuda_buffer =
             ca_cuda(cells_buffer, device_det_descr, device_det_cond);
-        measurements_cuda_buffer = ms_cuda(unsorted_measurements);
         stream.synchronize();
       }  // stop measuring clusterization cuda timer
 

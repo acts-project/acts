@@ -68,8 +68,17 @@ class clusterization_algorithm : public device::clusterization_algorithm,
       vecmem::data::vector_view<unsigned int>& permutation_map_view,
       bool write_permutation) const override;
 
-  /// Main CCL kernel launcher
+  /// CCL kernel launcher
   void ccl_kernel(const ccl_kernel_payload& payload) const override;
+
+  /// Cluster key sorting kernel launcher
+  void sort_clusters_kernel(
+      const unsigned int num_clusters,
+      vecmem::data::vector_view<std::uint64_t>& cluster_keys) const override;
+
+  /// Aggregate cluster kernel launcher
+  void aggregate_cluster_kernel(
+      const aggregate_cluster_kernel_payload& payload) const override;
 
   /// Cluster data reification kernel launcher
   ///
