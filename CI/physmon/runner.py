@@ -77,17 +77,22 @@ class Runner:
             path.parent.mkdir(parents=True, exist_ok=True)
         start = time.monotonic()
         with open(log_path, "w") as log:
-            process = subprocess.Popen(
-                job.command,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                env=self.env,
-                cwd=self.directory,
-            )
-            # unlike wait(), wait4() also gives the peak memory
-            _, status, usage = os.wait4(process.pid, 0)
-        process.returncode = job.exit_code = os.waitstatus_to_exitcode(status)
-        job.max_rss_mb = usage.ru_maxrss // 1024
+            try:
+                process = subprocess.Popen(
+                    job.command,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    env=self.env,
+                    cwd=self.directory,
+                )
+            except OSError as error:  # e.g. the program is not installed
+                print(f"physmon: cannot start {job.command[0]}: {error}", file=log)
+                job.exit_code = 127
+            else:
+                # unlike wait(), wait4() also gives the peak memory
+                _, status, usage = os.wait4(process.pid, 0)
+                process.returncode = job.exit_code = os.waitstatus_to_exitcode(status)
+                job.max_rss_mb = usage.ru_maxrss // 1024
         if job.exit_code == 0:
             for path in job.removes:
                 (self.directory / path).unlink()
