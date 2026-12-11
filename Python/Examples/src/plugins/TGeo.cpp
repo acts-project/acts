@@ -54,12 +54,13 @@ PYBIND11_MODULE(ActsExamplesPythonBindingsTGeo, tgeo) {
 
     auto volume =
         py::class_<TGeoDetector::Config::Volume>(c, "Volume").def(py::init<>());
-    ACTS_PYTHON_STRUCT(
-        volume, name, binToleranceR, binTolerancePhi, binToleranceZ,
-        volumeEnvelopeR, cylinderDiscSplit, cylinderNZSegments, cylinderNPhiSegments,
-        discNRSegments, discNPhiSegments, itkModuleSplit, barrelMap, discMap,
-        splitPatterns, layers, subVolumeName, sensitiveNames, sensitiveAxes,
-        rRange, zRange, splitTolR, splitTolZ, binning0, binning1);
+    ACTS_PYTHON_STRUCT(volume, name, binToleranceR, binTolerancePhi,
+                       binToleranceZ, volumeEnvelopeR, cylinderDiscSplit,
+                       cylinderNZSegments, cylinderNPhiSegments, discNRSegments,
+                       discNPhiSegments, itkModuleSplit, barrelMap, discMap,
+                       splitPatterns, layers, subVolumeName, sensitiveNames,
+                       sensitiveAxes, rRange, zRange, splitTolR, splitTolZ,
+                       binning0, binning1);
 
     auto regTriplet = [&c](const std::string& name, const auto& v) {
       using type = std::decay_t<decltype(v)>;
