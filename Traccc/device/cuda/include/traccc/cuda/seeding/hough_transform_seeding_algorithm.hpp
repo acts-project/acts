@@ -46,26 +46,27 @@ class hough_transform_seeding_algorithm
 
  private:
   void define_plane_edges_kernel(
-      const define_plane_edges_kernel_payload& payload) const;
+      const define_plane_edges_kernel_payload& payload) const override;
   void precompute_spacepoint_variables_kernel(
-      const precompute_spacepoint_variables_payload& payload) const;
+      const precompute_spacepoint_variables_payload& payload) const override;
   void fill_hough_plane_kernel(
-      const fill_hough_planes_kernel_payload& payload) const;
-  void count_bits_kernel(const count_bits_kernel_payload& payload) const;
-  void count_maxima_kernel(const count_maxima_payload& payload) const;
-  void find_maxima_kernel(const find_maxima_payload& payload) const;
-  void take_picture_kernel(const take_picture_payload& payload) const;
-  void evaluate_nn_kernel(const evaluate_nn_payload& payload) const;
+      const fill_hough_planes_kernel_payload& payload) const override;
+  void count_bits_kernel(
+      const count_bits_kernel_payload& payload) const override;
+  void count_maxima_kernel(const count_maxima_payload& payload) const override;
+  void find_maxima_kernel(const find_maxima_payload& payload) const override;
+  void take_picture_kernel(const take_picture_payload& payload) const override;
+  void evaluate_nn_kernel(const evaluate_nn_payload& payload) const override;
   unsigned int contributing_hits_scratch_size(
       unsigned int n_spacepoints, unsigned int n_peaks) const override;
   void count_contributing_hits_kernel(
-      const count_contributing_hits_payload& payload) const;
+      const count_contributing_hits_payload& payload) const override;
   void find_contributing_hits_kernel(
-      const find_contributing_hits_payload& payload) const;
+      const find_contributing_hits_payload& payload) const override;
   void compute_cottheta_matrix_kernel(
-      const compute_cottheta_matrix_payload& payload) const;
-  void select_hits_kernel(const select_hits_payload& payload) const;
-  void make_seeds_kernel(const make_seeds_payload& payload) const;
+      const compute_cottheta_matrix_payload& payload) const override;
+  void select_hits_kernel(const select_hits_payload& payload) const override;
+  void make_seeds_kernel(const make_seeds_payload& payload) const override;
 };
 
 }  // namespace traccc::cuda
