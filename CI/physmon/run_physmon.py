@@ -28,14 +28,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-from physmon_tests.common import (
+from jobs import (
     COMPARISONS,
     PHYSMON,
     REFDIR,
     REFERENCE_TOOL,
     REFMANIFEST,
     REPOSITORY,
-    TESTS,
     Comparison,
 )
 from runner import Job, Runner, with_dependencies
@@ -106,13 +105,11 @@ def find_parts() -> dict[str, Path]:
 
 
 def load_parts(parts: dict[str, Path]) -> None:
-    """Creates the tests of each part, and their jobs."""
+    """Runs each part, which creates its jobs and comparisons."""
     for name, path in parts.items():
-        first_test, first_comparison = len(TESTS), len(COMPARISONS)
+        first_comparison = len(COMPARISONS)
         spec = importlib.util.spec_from_file_location(f"physmon_part_{name}", path)
         spec.loader.exec_module(importlib.util.module_from_spec(spec))
-        for test in TESTS[first_test:]:
-            test.add()
         for comp in COMPARISONS[first_comparison:]:
             comp.part = name
 

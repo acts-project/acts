@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -91,9 +92,9 @@ def notes(comparisons: list) -> list[str]:
 
 
 MEMORY_NOTE = (
-    "These jobs used more memory than they reserve. Raise `mem_mb` in "
-    "its part, or PLOT_MEM_MB / HISTCMP_MEM_MB in "
-    "CI/physmon/physmon_tests/common.py:"
+    "These jobs used more memory than they reserve. Raise their `mem_mb`, in "
+    "the table of their workflow script or in their part, or PLOT_MEM_MB / "
+    "HISTCMP_MEM_MB in CI/physmon/jobs.py:"
 )
 
 
@@ -147,7 +148,7 @@ def html(table: list[list], parts: list[str], notes: list[str], over: list[str])
         *(f"<p><em>{unescape(note)}</em></p>" for note in notes),
     ]
     if over:
-        memory_note = MEMORY_NOTE.replace("`mem_mb`", "<code>mem_mb</code>")
+        memory_note = re.sub(r"`([^`]+)`", r"<code>\1</code>", MEMORY_NOTE)
         lines += ["<h2>Memory</h2>", f"<p>{memory_note}</p>", "<ul>"]
         lines += [f"<li>{job}</li>" for job in over] + ["</ul>"]
     lines.append("</body></html>")

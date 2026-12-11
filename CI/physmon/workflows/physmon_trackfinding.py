@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The trackfinding chain of every physmon sample: generation, simulation,
-digitization, seeding and CKF, then the ambiguity resolution and vertexing a
-sample has. All settings are in this file: first what every sample uses, then
-the samples, then what a seeding algorithm adds.
+"""The trackfinding chain: generation of a sample of physmon_samples.py,
+simulation, digitization, seeding and CKF, then the ambiguity resolution and
+vertexing the chain has. TRACKFINDING holds what runs on each sample; physmon
+reads it to know which jobs to run and which of their files to compare.
 
     physmon_trackfinding.py <outdir> --sample <sample> [--seeding <seeding>]
 """
@@ -14,17 +14,10 @@ from pathlib import Path
 
 import acts
 from acts.examples.simulation import (
-    addParticleGun,
-    MomentumConfig,
-    EtaConfig,
-    PhiConfig,
-    ParticleConfig,
-    addPythia8,
-    ParticleSelectorConfig,
-    addGenParticleSelection,
     addFatras,
     addDigitization,
     addDigiParticleSelection,
+    ParticleSelectorConfig,
 )
 from acts.examples.reconstruction import (
     addSeeding,
@@ -35,39 +28,22 @@ from acts.examples.reconstruction import (
     GbtsConfigArg,
     CkfConfig,
     addCKFTracks,
+    TrackSelectorConfig,
     addAmbiguityResolution,
     AmbiguityResolutionConfig,
     addAmbiguityResolutionML,
     AmbiguityResolutionMLConfig,
-    addVertexFitting,
     VertexFinder,
-    TrackSelectorConfig,
+    addVertexFitting,
 )
 from acts.examples.odd import getOpenDataDetectorDirectory
 
 from physmon_common import SRC_DIR, copyOutputs, makeSetup, selectedSeedings
+from physmon_samples import SAMPLES
 
 u = acts.UnitConstants
 
-# ---- every sample ------------------------------------------------------------
-
-PARTICLE_SELECTION = ParticleSelectorConfig(
-    pt=(0.9 * u.GeV, None),
-    measurements=(9, None),
-    removeNeutral=True,
-)
-
-SEED_FINDER = SeedFinderConfigArg(
-    r=(33 * u.mm, 200 * u.mm),
-    deltaR=(1 * u.mm, 300 * u.mm),
-    collisionRegion=(-250 * u.mm, 250 * u.mm),
-    z=(-2000 * u.mm, 2000 * u.mm),
-    maxSeedsPerSpM=1,
-    sigmaScattering=5,
-    radLengthPerSeed=0.1,
-    minPt=0.5 * u.GeV,
-    impactMax=3 * u.mm,
-)
+# ---- every chain -------------------------------------------------------------
 
 # Starting uncertainties of the estimated seed parameters, the same in every
 # trackfinding chain.
@@ -90,155 +66,6 @@ CKF = dict(
     chi2CutOffOutlier=25.0,
     numMeasurementsCutOff=10,
 )
-
-TRACK_SELECTION = TrackSelectorConfig(
-    pt=(0.9 * u.GeV, None),
-    loc0=(-4.0 * u.mm, 4.0 * u.mm),
-    nMeasurementsMin=6,
-    maxHoles=2,
-    maxOutliers=2,
-)
-
-AMBIGUITY_RESOLUTION = AmbiguityResolutionConfig(
-    maximumSharedHits=3,
-    maximumIterations=100000,
-    nMeasurementsMin=6,
-)
-
-# The seeder and useTime only have an effect on VertexFinder.AMVF: VertexFinder.IVF
-# always uses acts.examples.VertexSeedFinder.GaussianSeeder (Python binding is
-# not implemented).
-IVF_NOTIME = dict(vertexFinder=VertexFinder.Iterative)
-AMVF_GAUSS_NOTIME = dict(
-    vertexFinder=VertexFinder.AMVF,
-    seeder=acts.examples.VertexSeedFinder.GaussianSeeder,
-    useTime=False,  # Time seeding not implemented for the Gaussian seeder
-)
-AMVF_GRID_TIME = dict(
-    vertexFinder=VertexFinder.AMVF,
-    seeder=acts.examples.VertexSeedFinder.AdaptiveGridSeeder,
-    useTime=True,
-)
-
-# ---- the samples -------------------------------------------------------------
-
-
-def muonGun(muons, vertices):
-    """Generates `muons` muons at each of `vertices` vertices."""
-
-    def generate(s, rnd, outdir):
-        addParticleGun(
-            s,
-            MomentumConfig(1.0 * u.GeV, 10.0 * u.GeV, transverse=True),
-            EtaConfig(-3.0, 3.0, uniform=True),
-            PhiConfig(0.0, 360.0 * u.degree),
-            ParticleConfig(muons, acts.PdgParticle.eMuon, randomizeCharge=True),
-            vtxGen=acts.examples.GaussianVertexGenerator(
-                mean=acts.Vector4(0, 0, 0, 0),
-                stddev=acts.Vector4(
-                    0.0125 * u.mm, 0.0125 * u.mm, 55.5 * u.mm, 1.0 * u.ns
-                ),
-            ),
-            multiplicity=vertices,
-            rnd=rnd,
-        )
-
-    return generate
-
-
-def ttbarWithPileup200(s, rnd, outdir):
-    addPythia8(
-        s,
-        hardProcess=["Top:qqbar2ttbar=on"],
-        npileup=200,
-        vtxGen=acts.examples.GaussianVertexGenerator(
-            mean=acts.Vector4(0, 0, 0, 0),
-            stddev=acts.Vector4(0.0125 * u.mm, 0.0125 * u.mm, 55.5 * u.mm, 5.0 * u.ns),
-        ),
-        rnd=rnd,
-        outputDirRoot=outdir,
-    )
-
-    addGenParticleSelection(
-        s,
-        ParticleSelectorConfig(
-            rho=(0.0, 24 * u.mm),
-            absZ=(0.0, 1.0 * u.m),
-        ),
-    )
-
-
-@dataclass
-class Sample:
-    """
-    generate          adds the event generation to the sequencer
-    seeding           the seeding algorithms, each run on its own with --seeding
-    singleThread      runs with one thread whatever --threads says
-    ambiguityResolutionML, ambiguityResolution
-                      run in this order on the CKF tracks, if given
-    vertexing         vertex finders, keyed by the name of their output
-                      directory and file
-    """
-
-    generate: Callable
-    events: int
-    seeding: list[SeedingAlgorithm]
-    particleSelection: ParticleSelectorConfig = PARTICLE_SELECTION
-    seedFinder: SeedFinderConfigArg = SEED_FINDER
-    trackSelection: TrackSelectorConfig = TRACK_SELECTION
-    singleThread: bool = False
-    ambiguityResolutionML: AmbiguityResolutionMLConfig | None = None
-    ambiguityResolution: AmbiguityResolutionConfig | None = None
-    vertexing: dict = field(default_factory=dict)
-
-
-SAMPLES = {
-    "1muon": Sample(
-        generate=muonGun(muons=1, vertices=1),
-        events=10000,
-        seeding=[
-            SeedingAlgorithm.TruthSmeared,
-            SeedingAlgorithm.TruthEstimated,
-            SeedingAlgorithm.GridTriplet,
-            SeedingAlgorithm.OrthogonalTriplet,
-            SeedingAlgorithm.Gbts,
-        ],
-    ),
-    "10muon_50vertices": Sample(
-        generate=muonGun(muons=10, vertices=50),
-        events=3,
-        seeding=[SeedingAlgorithm.GridTriplet],
-        ambiguityResolution=AMBIGUITY_RESOLUTION,
-        vertexing={
-            "ivf_notime": IVF_NOTIME,
-            "amvf_gauss_notime": AMVF_GAUSS_NOTIME,
-            "amvf_grid_time": AMVF_GRID_TIME,
-        },
-    ),
-    "ttbar_pu200": Sample(
-        generate=ttbarWithPileup200,
-        events=3,
-        seeding=[SeedingAlgorithm.GridTriplet],
-        particleSelection=PARTICLE_SELECTION._replace(pt=(0.5 * u.GeV, None)),
-        seedFinder=SEED_FINDER._replace(
-            deltaR=(20 * u.mm, 80 * u.mm),
-            sigmaScattering=3,
-            radLengthPerSeed=0.05,
-            impactMax=5 * u.mm,
-        ),
-        trackSelection=TRACK_SELECTION._replace(pt=(0.5 * u.GeV, None)),
-        # Running with a single thread to avoid rance conditions with Pythia8, see https://github.com/acts-project/acts/issues/3963
-        singleThread=True,
-        ambiguityResolutionML=AmbiguityResolutionMLConfig(
-            maximumSharedHits=3, maximumIterations=1000000, nMeasurementsMin=6
-        ),
-        ambiguityResolution=AMBIGUITY_RESOLUTION,
-        vertexing={
-            "amvf_gauss_notime": AMVF_GAUSS_NOTIME,
-            "amvf_grid_time": AMVF_GRID_TIME | dict(spatialBinExtent=30 * u.um),
-        },
-    ),
-}
 
 # ---- seeding algorithms ------------------------------------------------------
 
@@ -284,16 +111,265 @@ def seedingSettings(seeding):
     return {}
 
 
+def hasSeeds(seeding):
+    """TruthSmeared starts the CKF from smeared truth parameters, without seeds."""
+    return seeding != SeedingAlgorithm.TruthSmeared
+
+
+# ---- ambiguity solvers and vertexers -----------------------------------------
+
+
+@dataclass
+class PhysmonAmbiguitySolver:
+    """
+    title     its name in the summary
+    add       the ACTS function that adds it to the sequencer, run on the CKF
+              tracks
+    settings  the further arguments of the function
+    """
+
+    title: str
+    add: Callable
+    settings: dict
+
+
+AMBISOLVER = PhysmonAmbiguitySolver(
+    title="Ambisolver",
+    add=addAmbiguityResolution,
+    settings=dict(
+        config=AmbiguityResolutionConfig(
+            maximumSharedHits=3,
+            maximumIterations=100000,
+            nMeasurementsMin=6,
+        ),
+    ),
+)
+AMBISOLVER_ML = PhysmonAmbiguitySolver(
+    title="ML ambisolver",
+    add=addAmbiguityResolutionML,
+    settings=dict(
+        config=AmbiguityResolutionMLConfig(
+            maximumSharedHits=3, maximumIterations=1000000, nMeasurementsMin=6
+        ),
+        onnxModelFile=getOpenDataDetectorDirectory() / "data/duplicateClassifier.onnx",
+    ),
+)
+
+
+@dataclass
+class PhysmonVertexer:
+    """
+    title     its name in the summary
+    settings  the addVertexFitting arguments
+    """
+
+    title: str
+    settings: dict
+
+
+# ---- the track finding of each sample ----------------------------------------
+
+
+@dataclass
+class PhysmonTrackFinding:
+    """
+    The track finding chain on a sample of physmon_samples.py:
+    events            the events it runs
+    mem_mb            the memory each of its jobs reserves, see producer() in
+                      CI/physmon/jobs.py
+    seeding           the seeding algorithms, each run on its own with --seeding
+    particleSelection the particles the performance is measured for
+    seedFinder        the seed finder settings of the triplet seeding algorithms
+    trackSelection    the CKF tracks that are kept
+    ambiguitySolvers  run in this order on the CKF tracks, keyed by the name
+                      their ACTS function gives their files,
+                      performance_{finding,fitting}_<name>.root
+    vertexing         vertex finders, keyed by the name of their output
+                      directory, histogrammed with
+                      CI/physmon/config/vertexing_<sample>.yml
+    """
+
+    events: int
+    mem_mb: int
+    seeding: list[SeedingAlgorithm]
+    particleSelection: ParticleSelectorConfig
+    seedFinder: SeedFinderConfigArg
+    trackSelection: TrackSelectorConfig
+    ambiguitySolvers: dict[str, PhysmonAmbiguitySolver] = field(default_factory=dict)
+    vertexing: dict[str, PhysmonVertexer] = field(default_factory=dict)
+
+
+TRACKFINDING = {
+    "1muon": PhysmonTrackFinding(
+        events=10000,
+        mem_mb=1000,
+        seeding=[
+            SeedingAlgorithm.TruthSmeared,
+            SeedingAlgorithm.TruthEstimated,
+            SeedingAlgorithm.GridTriplet,
+            SeedingAlgorithm.OrthogonalTriplet,
+            SeedingAlgorithm.Gbts,
+        ],
+        particleSelection=ParticleSelectorConfig(
+            pt=(0.9 * u.GeV, None),
+            measurements=(9, None),
+            removeNeutral=True,
+        ),
+        seedFinder=SeedFinderConfigArg(
+            r=(33 * u.mm, 200 * u.mm),
+            deltaR=(1 * u.mm, 300 * u.mm),
+            collisionRegion=(-250 * u.mm, 250 * u.mm),
+            z=(-2000 * u.mm, 2000 * u.mm),
+            maxSeedsPerSpM=1,
+            sigmaScattering=5,
+            radLengthPerSeed=0.1,
+            minPt=0.5 * u.GeV,
+            impactMax=3 * u.mm,
+        ),
+        trackSelection=TrackSelectorConfig(
+            pt=(0.9 * u.GeV, None),
+            loc0=(-4.0 * u.mm, 4.0 * u.mm),
+            nMeasurementsMin=6,
+            maxHoles=2,
+            maxOutliers=2,
+        ),
+    ),
+    # only the name in the summary of the GSF fits of physmon_trackfitting.py
+    "10muon_50vertices": PhysmonTrackFinding(
+        events=3,
+        mem_mb=1100,
+        seeding=[SeedingAlgorithm.GridTriplet],
+        particleSelection=ParticleSelectorConfig(
+            pt=(0.9 * u.GeV, None),
+            measurements=(9, None),
+            removeNeutral=True,
+        ),
+        seedFinder=SeedFinderConfigArg(
+            r=(33 * u.mm, 200 * u.mm),
+            deltaR=(1 * u.mm, 300 * u.mm),
+            collisionRegion=(-250 * u.mm, 250 * u.mm),
+            z=(-2000 * u.mm, 2000 * u.mm),
+            maxSeedsPerSpM=1,
+            sigmaScattering=5,
+            radLengthPerSeed=0.1,
+            minPt=0.5 * u.GeV,
+            impactMax=3 * u.mm,
+        ),
+        trackSelection=TrackSelectorConfig(
+            pt=(0.9 * u.GeV, None),
+            loc0=(-4.0 * u.mm, 4.0 * u.mm),
+            nMeasurementsMin=6,
+            maxHoles=2,
+            maxOutliers=2,
+        ),
+        ambiguitySolvers={"ambi": AMBISOLVER},
+        # The seeder and useTime only have an effect on VertexFinder.AMVF:
+        # VertexFinder.IVF always uses acts.examples.VertexSeedFinder.GaussianSeeder
+        # (Python binding is not implemented).
+        vertexing={
+            "ivf_notime": PhysmonVertexer(
+                title="Vertexing IVF, no time",
+                settings=dict(vertexFinder=VertexFinder.Iterative),
+            ),
+            "amvf_gauss_notime": PhysmonVertexer(
+                title="Vertexing AMVF Gauss, no time",
+                settings=dict(
+                    vertexFinder=VertexFinder.AMVF,
+                    seeder=acts.examples.VertexSeedFinder.GaussianSeeder,
+                    # Time seeding not implemented for the Gaussian seeder
+                    useTime=False,
+                ),
+            ),
+            "amvf_grid_time": PhysmonVertexer(
+                title="Vertexing AMVF grid, time",
+                settings=dict(
+                    vertexFinder=VertexFinder.AMVF,
+                    seeder=acts.examples.VertexSeedFinder.AdaptiveGridSeeder,
+                    useTime=True,
+                ),
+            ),
+        },
+    ),
+    "ttbar_pu200": PhysmonTrackFinding(
+        events=3,
+        mem_mb=1800,
+        seeding=[SeedingAlgorithm.GridTriplet],
+        particleSelection=ParticleSelectorConfig(
+            pt=(0.5 * u.GeV, None),
+            measurements=(9, None),
+            removeNeutral=True,
+        ),
+        seedFinder=SeedFinderConfigArg(
+            r=(33 * u.mm, 200 * u.mm),
+            deltaR=(20 * u.mm, 80 * u.mm),
+            collisionRegion=(-250 * u.mm, 250 * u.mm),
+            z=(-2000 * u.mm, 2000 * u.mm),
+            maxSeedsPerSpM=1,
+            sigmaScattering=3,
+            radLengthPerSeed=0.05,
+            minPt=0.5 * u.GeV,
+            impactMax=5 * u.mm,
+        ),
+        trackSelection=TrackSelectorConfig(
+            pt=(0.5 * u.GeV, None),
+            loc0=(-4.0 * u.mm, 4.0 * u.mm),
+            nMeasurementsMin=6,
+            maxHoles=2,
+            maxOutliers=2,
+        ),
+        ambiguitySolvers={"ambiML": AMBISOLVER_ML, "ambi": AMBISOLVER},
+        vertexing={
+            "amvf_gauss_notime": PhysmonVertexer(
+                title="Vertexing AMVF Gauss, no time",
+                settings=dict(
+                    vertexFinder=VertexFinder.AMVF,
+                    seeder=acts.examples.VertexSeedFinder.GaussianSeeder,
+                    # Time seeding not implemented for the Gaussian seeder
+                    useTime=False,
+                ),
+            ),
+            "amvf_grid_time": PhysmonVertexer(
+                title="Vertexing AMVF grid, time",
+                settings=dict(
+                    vertexFinder=VertexFinder.AMVF,
+                    seeder=acts.examples.VertexSeedFinder.AdaptiveGridSeeder,
+                    useTime=True,
+                    spatialBinExtent=30 * u.um,
+                ),
+            ),
+        },
+    ),
+}
+
+
+# ---- the files physmon keeps of a chain, without .root -----------------------
+
+SEEDING_PERFORMANCE = "performance_seeding"
+CKF_PERFORMANCE = {
+    "finding": "performance_finding_ckf",
+    "fitting": "performance_fitting_ckf",
+}
+TRACK_SUMMARY = "tracksummary_ckf"
+
+
+def ambiguityPerformance(solver, step):
+    """The finding or fitting performance of an ambiguity solver, by its key in
+    PhysmonTrackFinding.ambiguitySolvers."""
+    return f"performance_{step}_{solver}"
+
+
+def vertexingPerformance(vertexer):
+    """The ntuple of a vertex finder, by its key in PhysmonSample.vertexing."""
+    return f"{vertexer}/performance_vertexing"
+
+
 # ---- the chain ---------------------------------------------------------------
 
 
-def run_ckf_tracking(setup, sample, seeding, outdir):
-    # TruthSmeared starts the CKF from smeared truth parameters, without seeds
-    hasSeeds = seeding != SeedingAlgorithm.TruthSmeared
-
+def run_ckf_tracking(setup, sample, chain, seeding, outdir):
     with tempfile.TemporaryDirectory() as temp:
         s = acts.examples.Sequencer(
-            events=sample.events,
+            events=chain.events,
             numThreads=1 if sample.singleThread else setup.threads,
             logLevel=acts.logging.INFO,
         )
@@ -322,7 +398,7 @@ def run_ckf_tracking(setup, sample, seeding, outdir):
             rnd=rnd,
         )
 
-        addDigiParticleSelection(s, sample.particleSelection)
+        addDigiParticleSelection(s, chain.particleSelection)
 
         addSeeding(
             s,
@@ -331,7 +407,7 @@ def run_ckf_tracking(setup, sample, seeding, outdir):
             seedingAlgorithm=seeding,
             rnd=rnd,  # only used by SeedingAlgorithm.TruthSmeared
             outputDirRoot=tp,
-            seedFinderConfigArg=sample.seedFinder,
+            seedFinderConfigArg=chain.seedFinder,
             seedFinderOptionsArg=SeedFinderOptionsArg(bFieldInZ=setup.bFieldInZ),
             geoSelectionConfigFile=setup.geoSel,
             **SEED_PARAMETER_SIGMAS,
@@ -342,47 +418,27 @@ def run_ckf_tracking(setup, sample, seeding, outdir):
             s,
             setup.trackingGeometry,
             setup.field,
-            sample.trackSelection,
-            CkfConfig(**CKF, seedDeduplication=hasSeeds, stayOnSeed=hasSeeds),
+            chain.trackSelection,
+            CkfConfig(
+                **CKF,
+                seedDeduplication=hasSeeds(seeding),
+                stayOnSeed=hasSeeds(seeding),
+            ),
             outputDirRoot=tp,
         )
 
         # The files of the chain that physmon keeps; without seeds there is
         # no seeding performance.
-        outputs = ["performance_seeding.root"] if hasSeeds else []
-        outputs += [
-            "tracksummary_ckf.root",
-            "performance_finding_ckf.root",
-            "performance_fitting_ckf.root",
-        ]
+        outputs = [SEEDING_PERFORMANCE] if hasSeeds(seeding) else []
+        outputs += [TRACK_SUMMARY, *CKF_PERFORMANCE.values()]
 
-        if sample.ambiguityResolutionML is not None:
-            addAmbiguityResolutionML(
-                s,
-                sample.ambiguityResolutionML,
-                tracks="ckf_tracks",
-                outputDirRoot=tp,
-                onnxModelFile=getOpenDataDetectorDirectory()
-                / "data/duplicateClassifier.onnx",
-            )
+        for name, solver in chain.ambiguitySolvers.items():
+            solver.add(s, tracks="ckf_tracks", outputDirRoot=tp, **solver.settings)
             outputs += [
-                "performance_finding_ambiML.root",
-                "performance_fitting_ambiML.root",
+                ambiguityPerformance(name, step) for step in ["finding", "fitting"]
             ]
 
-        if sample.ambiguityResolution is not None:
-            addAmbiguityResolution(
-                s,
-                sample.ambiguityResolution,
-                tracks="ckf_tracks",
-                outputDirRoot=tp,
-            )
-            outputs += [
-                "performance_finding_ambi.root",
-                "performance_fitting_ambi.root",
-            ]
-
-        if sample.vertexing:
+        if chain.vertexing:
             s.addAlgorithm(
                 acts.examples.TracksToParameters(
                     level=acts.logging.INFO,
@@ -391,7 +447,7 @@ def run_ckf_tracking(setup, sample, seeding, outdir):
                 )
             )
 
-        for name, settings in sample.vertexing.items():
+        for name, vertexer in chain.vertexing.items():
             addVertexFitting(
                 s,
                 setup.field,
@@ -402,20 +458,22 @@ def run_ckf_tracking(setup, sample, seeding, outdir):
                 outputTruthVertexMatching=f"{name}_truth_vertex_matching",
                 outputDirRoot=tp / name,
                 writeTrackInfo=True,
-                **settings,
+                **vertexer.settings,
             )
-            outputs.append(f"{name}/performance_vertexing.root")
+            outputs.append(vertexingPerformance(name))
 
         s.run()
 
-        copyOutputs(outputs, tp, outdir)
+        copyOutputs([f"{output}.root" for output in outputs], tp, outdir)
 
 
-# every seeding algorithm of a sample, each once
-seedings = dict.fromkeys(
-    seeding for entry in SAMPLES.values() for seeding in entry.seeding
-)
-setup = makeSetup(seedings=list(seedings), samples=list(SAMPLES))
-sample = SAMPLES[setup.sample]
-for seeding, outdir in selectedSeedings(setup, sample.seeding):
-    run_ckf_tracking(setup, sample, seeding, outdir)
+if __name__ == "__main__":
+    # every seeding algorithm of a chain, each once
+    seedings = dict.fromkeys(
+        seeding for chain in TRACKFINDING.values() for seeding in chain.seeding
+    )
+    setup = makeSetup(seedings=list(seedings), samples=list(TRACKFINDING))
+    sample = SAMPLES[setup.sample]
+    chain = TRACKFINDING[setup.sample]
+    for seeding, outdir in selectedSeedings(setup, chain.seeding):
+        run_ckf_tracking(setup, sample, chain, seeding, outdir)

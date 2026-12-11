@@ -1,34 +1,18 @@
-"""Simulation: the particles and vertices of the generators and simulations."""
+"""Simulation: histograms of the ntuples that physmon_simulation.py writes."""
 
-from physmon_tests.simulation import PhysmonSimulation
+from jobs import compare, plot, producer
 
-PhysmonSimulation(
-    script="simulation",
-    mem_mb=1500,
-    ntuples=[
-        dict(
-            name="particles_fatras",
-            tree="particles",
-            config="simulation.yml",
-            title="Particles fatras",
-        ),
-        dict(
-            name="particles_geant4",
-            tree="particles",
-            config="simulation.yml",
-            title="Particles geant4",
-        ),
-        dict(
-            name="particles_ttbar",
-            tree="particles",
-            config="pythia8_ttbar.yml",
-            title="Particles ttbar",
-        ),
-        dict(
-            name="vertices_ttbar",
-            tree="vertices",
-            config="pythia8_ttbar.yml",
-            title="Vertices ttbar",
-        ),
-    ],
-)
+job = producer(script="simulation", path="simulation", mem_mb=1500)
+
+for ntuple, tree, config, title in [
+    ("particles_fatras", "particles", "simulation.yml", "Particles fatras"),
+    ("particles_geant4", "particles", "simulation.yml", "Particles geant4"),
+    ("particles_ttbar", "particles", "pythia8_ttbar.yml", "Particles ttbar"),
+    ("vertices_ttbar", "vertices", "pythia8_ttbar.yml", "Vertices ttbar"),
+]:
+    compare(
+        group="Simulation",
+        title=title,
+        producer=job,
+        plot=plot(job=job, ntuple=ntuple, tree=tree, config=config),
+    )

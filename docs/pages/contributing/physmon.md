@@ -71,8 +71,9 @@ for example
 `data/truthtracking/1electron/gsfrefit_performance_trackfitting.root`. The
 summary groups the comparisons by algorithm and sample. The row of a group shows
 whether all of its comparisons passed and links to its track summary report.
-Below it, there is one row per comparison and one column per step (producer,
-plot, histcmp), each linking to its log, so it shows which step failed first.
+Below it, there is one row per comparison and one column per step (upstream,
+producer, plot, histcmp), each linking to its log, so it shows which step failed
+first. Upstream is the job the producer reads, such as the GSF simulation.
 Its *Memory* section lists every job that used more memory than it reserves. The
 `.html` files are the reports with the detailed results, each with its plots in
 the folder next to it. An example of an HTML report looks like this:
@@ -122,28 +123,34 @@ artifact of each job.
 
 ## How do I add a test?
 
-The files in `CI/physmon/parts/` list what runs: creating a test in one of
-them is all it takes, and a new file is a new part.
-An entry is a sample, by its short name, with the parameters it runs with, for
-example the seeding algorithms of a track finding chain or the fitters of truth
-tracking; each type is a class in `CI/physmon/physmon_tests/`, whose docstring
-lists its settings. Every entry reserves memory for its jobs (`mem_mb`).
+Most tests are an entry in a table of the workflow script that runs them, and
+that entry is the only place to change: physmon reads the tables to know
+which jobs to run and which of their files to compare.
 
-- A new sample is one more entry, and its short name and summary name in
-  `SAMPLES` of `CI/physmon/physmon_tests/common.py`. All track finding chains
-  run `CI/physmon/workflows/physmon_trackfinding.py`, which holds every
-  setting of them: a new track finding sample is also an entry in its
-  `SAMPLES`.
-- A new seeding algorithm of a track finding chain is one more name in
-  `seeding`, the algorithm in the `seeding` of the sample in the script's
-  `SAMPLES`, and the settings only it needs in its `seedingSettings()`. It is
-  a job of its own
-  that runs next to the others.
-- A test that needs a GPU says `gpu=True`, one that needs a plugin names its
-  Python module in `requires`, for example `requires=["acts.examples.onnx"]`.
-- A new type of test is a new class in `CI/physmon/physmon_tests/`, derived
-  from `Test`, with a method `add()` that creates its jobs from the functions
-  of `CI/physmon/physmon_tests/common.py`, and its entries in the config.
+- A new sample is an entry in `SAMPLES` of
+  `CI/physmon/workflows/physmon_samples.py`: its name in the summary and the
+  events it generates. The workflow scripts use the samples by name.
+- A new seeding algorithm, ambiguity solver or vertexer is an entry in
+  `TRACKFINDING` of `CI/physmon/workflows/physmon_trackfinding.py`, which holds
+  what the track finding chain runs on each sample: a seeding algorithm in
+  `seeding`, an ambiguity solver in `ambiguitySolvers`, a vertexer in
+  `vertexing`. The settings only a seeding algorithm needs are in
+  `seedingSettings()` of the same file. Each seeding algorithm of a sample is a
+  job of its own that runs next to the others.
+- A new truth tracking fit is an entry in `FITS` of
+  `CI/physmon/workflows/physmon_trackfitting.py`: the truth tracking function,
+  its arguments, sample and histcmp config.
+- Every entry reserves memory for its job (`mem_mb`).
+
+The files in `CI/physmon/parts/` turn the tables into jobs: a producer that
+runs the script, an optional plot that histograms an ntuple, and a histcmp
+that compares the result with its reference, created by `producer()`,
+`plot()` and `compare()` of `CI/physmon/jobs.py`. A test that does not fit a
+table, for example `physmon_trackfitting_gx2f_vs_kf.py`, calls these
+functions directly in its part; a new file in `CI/physmon/parts/` is a new
+part. A job that needs a GPU gets `gpu=True`, one that needs a plugin names
+its Python module in `requires`, for example
+`requires=["acts.examples.onnx"]`.
 
 A new comparison has no reference yet: it is reported as failed until its
 reference is published, see [below](#how-do-i-update-the-reference-files).
@@ -152,14 +159,13 @@ reference is published, see [below](#how-do-i-update-the-reference-files).
 
 A plugin brings its own part: `Plugins/<Plugin>/physmon/part.py` is found
 without being listed anywhere and runs as the part `<plugin>` (lower case),
-for example `run_physmon.py --part onnx`. It creates tests like the files in
-`CI/physmon/parts/`, with the test types of `CI/physmon/physmon_tests/` or a
-type of its own defined in the part file.
+for example `run_physmon.py --part onnx`. It creates its jobs like the files
+in `CI/physmon/parts/`, with the functions of `CI/physmon/jobs.py`.
 
 - Its tests name the plugin's Python module in `requires`, so that a build
   without the plugin leaves them out instead of failing them.
 - Workflow scripts of its own go to `Plugins/<Plugin>/physmon/workflows/`, and
-  its tests point there with
+  its jobs point there with
   `workflows=Path(__file__).parent / "workflows"`. They import
   `physmon_common` like the other scripts.
 - histcmp and plotter configs of its own are given as absolute paths, for

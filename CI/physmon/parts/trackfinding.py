@@ -1,31 +1,72 @@
-"""Track finding: the chains from seeding to vertexing."""
+"""Track finding: one job per sample and seeding algorithm. What runs is the
+TRACKFINDING table of CI/physmon/workflows/physmon_trackfinding.py, so that a
+new seeding algorithm, ambiguity solver or vertexer is added there only."""
 
-from physmon_tests.trackfinding import PhysmonTrackFinding
+from jobs import compare, plot, producer, workflow
 
-PhysmonTrackFinding(
-    sample="1muon",
-    mem_mb=1000,
-    seeding=[
-        "TruthSmeared",
-        "TruthEstimated",
-        "GridTriplet",
-        "OrthogonalTriplet",
-        "Gbts",
-    ],
-)
-PhysmonTrackFinding(
-    sample="10muon_50vertices",
-    mem_mb=1100,
-    seeding=["GridTriplet"],
-    ambiguity_solvers=["ambi"],
-    vertexing=["ivf_notime", "amvf_gauss_notime", "amvf_grid_time"],
-    vertexing_config="vertexing_10muon_50vertices.yml",
-)
-PhysmonTrackFinding(
-    sample="ttbar_pu200",
-    mem_mb=1800,
-    seeding=["GridTriplet"],
-    ambiguity_solvers=["ambi", "ambiML"],
-    vertexing=["amvf_gauss_notime", "amvf_grid_time"],
-    vertexing_config="vertexing_ttbar_pu200.yml",
-)
+samples = workflow("samples")
+trackfinding = workflow("trackfinding")
+
+for sample, chain in trackfinding.TRACKFINDING.items():
+    for seeding in chain.seeding:
+        job = producer(
+            script="trackfinding",
+            path=f"trackfinding/{sample}/{seeding.name}",
+            mem_mb=chain.mem_mb,
+            sample=sample,
+            seeding=seeding.name,
+        )
+        group = f"{seeding.name} seeding"
+        title = samples.SAMPLES[sample].title
+        if trackfinding.hasSeeds(seeding):
+            compare(
+                group=group,
+                title="Seeding performance",
+                producer=job,
+                file=trackfinding.SEEDING_PERFORMANCE,
+                sample=title,
+                config="default.toml",
+            )
+        for step, file in trackfinding.CKF_PERFORMANCE.items():
+            compare(
+                group=group,
+                title=f"CKF {step} performance",
+                producer=job,
+                file=file,
+                sample=title,
+                config="default.toml",
+            )
+        compare(
+            group=group,
+            title="CKF track summary",
+            producer=job,
+            plot=plot(
+                job=job,
+                ntuple=trackfinding.TRACK_SUMMARY,
+                tree="tracksummary",
+                config="tracksummary_ckf.yml",
+            ),
+            sample=title,
+            group_report=True,
+        )
+        for name, solver in chain.ambiguitySolvers.items():
+            compare(
+                group=group,
+                title=f"{solver.title} finding performance",
+                producer=job,
+                file=trackfinding.ambiguityPerformance(name, "finding"),
+                sample=title,
+            )
+        for name, vertexer in chain.vertexing.items():
+            compare(
+                group=group,
+                title=vertexer.title,
+                producer=job,
+                plot=plot(
+                    job=job,
+                    ntuple=trackfinding.vertexingPerformance(name),
+                    tree="vertexing",
+                    config=f"vertexing_{sample}.yml",
+                ),
+                sample=title,
+            )

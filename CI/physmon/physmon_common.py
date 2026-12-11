@@ -25,16 +25,19 @@ PhysmonSetup = collections.namedtuple(
         "threads",
         "seeding",
         "sample",
+        "fit",
     ],
 )
 
 
-def makeSetup(seedings=None, samples=None) -> PhysmonSetup:
+def makeSetup(seedings=None, samples=None, fits=None) -> PhysmonSetup:
     """Parse the command line and set up the detector.
 
     `seedings` are the `SeedingAlgorithm` members a trackfinding script
     supports; they enable `--seeding`, see selectedSeedings(). `samples` are
-    the names of the samples a script can run; they enable `--sample`.
+    the names of the samples a script can run; they enable `--sample`. `fits`
+    are the names of the fits a trackfitting script can run; they enable
+    `--fit`.
     """
     odd_dir = getOpenDataDetectorDirectory()
 
@@ -59,6 +62,8 @@ def makeSetup(seedings=None, samples=None) -> PhysmonSetup:
         parser.add_argument(
             "--sample", choices=samples, required=True, help="The sample to run"
         )
+    if fits is not None:
+        parser.add_argument("--fit", choices=fits, required=True, help="The fit to run")
 
     args = parser.parse_args()
 
@@ -86,6 +91,7 @@ def makeSetup(seedings=None, samples=None) -> PhysmonSetup:
         threads=args.threads,
         seeding=getattr(args, "seeding", None),
         sample=getattr(args, "sample", None),
+        fit=getattr(args, "fit", None),
     )
 
     setup.outdir.mkdir(parents=True, exist_ok=True)
@@ -102,7 +108,11 @@ def selectedSeedings(setup: PhysmonSetup, seedings):
     outdir/<seeding>/, which is what a manual invocation wants.
     """
     if setup.seeding is not None:
-        return [(seeding, setup.outdir) for seeding in seedings if seeding.name == setup.seeding]
+        return [
+            (seeding, setup.outdir)
+            for seeding in seedings
+            if seeding.name == setup.seeding
+        ]
     return [(seeding, setup.outdir / seeding.name) for seeding in seedings]
 
 
