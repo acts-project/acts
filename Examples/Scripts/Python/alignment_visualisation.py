@@ -46,8 +46,8 @@ def plotAlignImpacts(
     assert sigmas.shape[1] == nParams
 
     # inputs are in mm / radians - rescale to um / mrad here
-    centralValues *= 1000.0
-    sigmas *= 1000.0
+    centralValues = centralValues * 1000.0
+    sigmas = sigmas * 1000.0
 
     if scaleRot:
         # scale up rots for visualisation
