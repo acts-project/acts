@@ -35,9 +35,9 @@ class GbtsTrackingFilter final {
   /// Configuration for the tracking filter.
   struct Config {
     /// Measurement uncertainty of a pixel node in edgeFrameY.
-    float sigmaTransverse = 0.08 * Acts::UnitConstants::mm;
+    float sigmaTransverse = 0.03 * Acts::UnitConstants::mm;
     /// Measurement uncertainty of a pixel node in z (barrel) or r (endcap).
-    float sigmaLongitudinal = 0.25 * Acts::UnitConstants::mm;
+    float sigmaLongitudinal = 0.1 * Acts::UnitConstants::mm;
 
     /// Across the strips; along them it follows from the node's strip.
     float sigmaTransverseStrip = 0.03 * Acts::UnitConstants::mm;

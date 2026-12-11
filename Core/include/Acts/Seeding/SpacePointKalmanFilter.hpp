@@ -83,9 +83,9 @@ class SpacePointKalmanFilter final {
   /// Configuration of the filter.
   struct Config {
     /// Pixel resolution in y'.
-    float sigmaTransverse = 0.08f * UnitConstants::mm;
+    float sigmaTransverse = 0.03f * UnitConstants::mm;
     /// Pixel resolution in z (cylinder) or r (disc).
-    float sigmaLongitudinal = 0.25f * UnitConstants::mm;
+    float sigmaLongitudinal = 0.1f * UnitConstants::mm;
     /// Strip resolution across the strips; along them it follows from the
     /// strip.
     float sigmaTransverseStrip = 0.03f * UnitConstants::mm;
