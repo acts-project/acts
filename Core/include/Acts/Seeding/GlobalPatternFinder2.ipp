@@ -467,13 +467,23 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
   struct Hypothesis {
     /// The moments of the line in 3D, for the fit
     LineMoments3D moments{};
-    /// Phi hits: one entry per layer of the seed line, nullptr if no one is chosen
+    /// The hits chosen in the layers decided per hypothesis (2D hits,
+    /// rotated 1D strips): one entry per such layer, nullptr if none is chosen
     std::vector<const BucketHit*> phiHits{};
-    /// The number of phi hits in the hypothesis
+    /// The number of phi hits in the hypothesis: its 2D hits
     std::size_t nPhiHits{0u};
     /// The gate chi2 of its 2D hits, for pruning while the hypotheses are built
     double chi2{0.};
     std::uint32_t nDof{0u};
+  };
+  /// A hit decided per hypothesis once x is known: a 2D hit, or a 1D strip rotated in the
+  /// bucket's frame so that the unknown x moves its reading by more than its error
+  const auto measuresX = [](const BucketHit& hit) {
+    using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
+    return hit.sp->measuresLoc0() ||
+           (!hit.sp->isStraw() &&
+            square(hit.sp->sensorDirection().y() * hit.bucketInfo->halfSize.x()) >
+                hit.sp->covariance()[toUnderlying(ResIdx::bending)]);
   };
   const BucketInfo& bucketInfo{*hits.front()->bucketInfo};
   /// The line's x slope before any phi hit: towards the beam spot in collision mode
@@ -491,7 +501,7 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
   }
   std::vector<std::vector<const BucketHit*>> alternatives{};
   for (const BucketHit* hit : hits) {
-    if (!hit->sp->measuresLoc0()) {
+    if (!measuresX(*hit)) {
       addHitToFit(common.moments, *hit->sp, preFitSlopes);
       continue;
     }
@@ -536,7 +546,7 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
         Hypothesis& child{next.emplace_back(hypo)};
         addHitToFit(child.moments, *alt->sp, preFitSlopes);
         child.phiHits[k] = alt;
-        ++child.nPhiHits;
+        child.nPhiHits += alt->sp->measuresLoc0() ? 1u : 0u;
         child.chi2 += res.chi2();
         child.nDof += res.nDof;
       }
@@ -554,7 +564,7 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
       Hypothesis& fresh{next.emplace_back(common)};
       addHitToFit(fresh.moments, *alt->sp, preFitSlopes);
       fresh.phiHits[k] = alt;
-      ++fresh.nPhiHits;
+      fresh.nPhiHits += alt->sp->measuresLoc0() ? 1u : 0u;
     }
     /// Limit the combinatorics: the most phi hits, then the smallest chi2 / nDof
     if (next.size() > m_cfg.maxBucketBranches) {
@@ -575,7 +585,14 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
   /// needed, the merge with an earlier hypothesis of the same line, its hits and the chi2 cut
   const std::size_t firstSeed{seeds.size()};
   for (Hypothesis& hypo : hypotheses) {
-    /// Measurements of x: the phi hits and the beam spot
+    /// A seed line after its choice in the decided layers: still minSeedLineLayers hits (a
+    /// hypothesis may have left out rotated strips)
+    if (nCommonY + std::ranges::count_if(hypo.phiHits, 
+          [](const BucketHit* h) { return h != nullptr; }) <
+            m_cfg.minSeedLineLayers) {
+      continue;
+    }
+    /// Measurements of x: the 2D hits and the beam spot.
     const std::size_t nXMeasurements{nCommonX + hypo.nPhiHits};
     LinearFit3D fit{fitWithPrior(hypo.moments, bucketInfo, nXMeasurements)};
     /// The merge: a hypothesis agreeing in (x0, phi) with a kept one, given the
@@ -607,7 +624,7 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
     seedHits.reserve(hits.size());
     std::size_t k{0u};
     for (const BucketHit* hit : hits) {
-      if (!hit->sp->measuresLoc0()) {
+      if (!measuresX(*hit)) {
         seedHits.push_back(hit);
       } else if (const BucketHit* phiHit{hypo.phiHits[k++]}; 
                  phiHit != nullptr) {
@@ -888,11 +905,12 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
       const Vector2 slopes{line.slopes()};
       /// Window in y: an upper bound for all the hits of the layer
       const double halfWidth{m_cfg.nSigma *
-                             std::sqrt(line.covariance(Vector2::UnitY(), zLayer) +
-                                       square(target.maxSigma) * (1. + square(slopes.y())))};
-      const Vector3 linePos{line.position(zLayer)};
+          std::sqrt(line.covariance(Vector2::UnitY(), zLayer) +
+                    square(target.maxSigma) * (1. + square(slopes.y())))};
       /// The centre of the window: the intersection of the line with the sensor
-      const double centre{sensorCrossing2D(*layer.front().sp, linePos.head<2>(), slopes)};
+      const double centre{sensorCrossing2D(*layer.front().sp, 
+                                           line.position(zLayer).head<2>(), 
+                                           slopes)};
       compatible.clear();
       for (const BucketHit& hit : hitsInWindow(layer, centre, halfWidth)) {
         const HitResidual res{residual(line, *hit.sp)};

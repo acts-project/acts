@@ -126,7 +126,7 @@ class GlobalPatternFinder {
     double curvatureTolerance{2.5e-5 / UnitConstants::mm};
     /// A branch inside a bucket that missed more layers than the best branch by
     /// more than this amount is dropped
-    std::uint8_t nMissedLayers{1u};
+    std::uint8_t nMissedLayers{2u};
     /// Minimum number of layers of a bucket attached to a pattern
     std::uint8_t minPatternBucketLayers{3u};
     /// Maximum number of branches inside a bucket (a branch per compatible hit of a layer):
