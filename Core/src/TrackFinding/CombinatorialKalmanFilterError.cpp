@@ -38,7 +38,7 @@ class CombinatorialKalmanFilterErrorCategory : public std::error_category {
       case CombinatorialKalmanFilterError::NoMeasurementExpected:
         return "No measurement expected on the current surface";
       case CombinatorialKalmanFilterError::UnsupportedTrackState:
-        return "Track state is neither a measurement nor an outlier";
+        return "Track state is neither a measurement, an outlier nor a hole";
       default:
         return "unknown";
     }

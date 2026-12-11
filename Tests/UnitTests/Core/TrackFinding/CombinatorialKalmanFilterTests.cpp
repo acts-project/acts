@@ -276,6 +276,11 @@ struct TestTrackStateCreator final
   using State = typename Base::State;
 
   const Fixture::TestSourceLinkContainer* container = nullptr;
+  /// The measurements on these surfaces are hidden
+  std::vector<GeometryIdentifier> hiddenSurfaces;
+  bool measurementExpected = true;
+  /// Leave the holes to the CKF, as the legacy creators do
+  bool ckfHoles = false;
 
   /// Select the best measurements without a chi2 cut
   explicit TestTrackStateCreator(std::size_t maxBranchesPerSurface = 1)
@@ -283,10 +288,35 @@ struct TestTrackStateCreator final
               .chi2CutOffOutlier = std::numeric_limits<double>::max(),
               .maxBranchesPerSurface = maxBranchesPerSurface}) {}
 
+  Result<CkfTypes::BranchVector<TrackIndexType>> createTrackStates(
+      const Arguments& args, const Logger& logger) const {
+    auto result = Base::createTrackStates(args, logger);
+    if (!ckfHoles || !result.ok()) {
+      return result;
+    }
+    const auto flags =
+        args.trajectory.get().getTrackState(result->front()).typeFlags();
+    if (flags.isHole()) {
+      return CkfTypes::BranchVector<TrackIndexType>{};
+    }
+    if (flags.hasNoExpectedHit()) {
+      return CombinatorialKalmanFilterError::NoMeasurementExpected;
+    }
+    return result;
+  }
+
   auto measurementRange(const State& state) const {
     assert(container != nullptr);
-    auto [begin, end] = container->equal_range(state.surface().geometryId());
+    const GeometryIdentifier id = state.surface().geometryId();
+    auto [begin, end] = container->equal_range(id);
+    if (std::ranges::find(hiddenSurfaces, id) != hiddenSurfaces.end()) {
+      begin = end;
+    }
     return std::ranges::subrange(begin, end) | std::views::values;
+  }
+
+  bool isMeasurementExpected(const State& /*state*/) const {
+    return measurementExpected;
   }
 
   SourceLink sourceLink(const State& /*state*/,
@@ -304,6 +334,46 @@ struct TestTrackStateCreator final
     return CalibratedTestSourceLink{measurement};
   }
 };
+
+/// Run the CKF for all start parameters
+TrackContainer findTracks(Fixture& f,
+                          const TestTrackStateCreator& trackStateCreator) {
+  auto options = f.makeCkfOptions();
+  trackStateCreator.connect(options.extensions.createTrackStates);
+
+  TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  for (const auto& startParameters : f.startParameters) {
+    auto res = f.ckf.findTracks(startParameters, options, tc);
+    BOOST_REQUIRE(res.ok());
+  }
+  return tc;
+}
+
+/// The track states of both containers must be the same
+void checkSameTracks(const TrackContainer& a, const TrackContainer& b) {
+  BOOST_REQUIRE_EQUAL(a.size(), b.size());
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    const auto ta = a.getTrack(i);
+    const auto tb = b.getTrack(i);
+    BOOST_CHECK_EQUAL(ta.nMeasurements(), tb.nMeasurements());
+    BOOST_CHECK_EQUAL(ta.nHoles(), tb.nHoles());
+    BOOST_CHECK_EQUAL(ta.chi2(), tb.chi2());
+    BOOST_REQUIRE_EQUAL(ta.nTrackStates(), tb.nTrackStates());
+
+    auto itB = tb.trackStatesReversed().begin();
+    for (const auto sa : ta.trackStatesReversed()) {
+      const auto sb = *itB++;
+      BOOST_CHECK_EQUAL(sa.typeFlags().raw(), sb.typeFlags().raw());
+      BOOST_CHECK_EQUAL(&sa.referenceSurface(), &sb.referenceSurface());
+      BOOST_CHECK_EQUAL(sa.pathLength(), sb.pathLength());
+      BOOST_CHECK_EQUAL(sa.predicted(), sb.predicted());
+      BOOST_CHECK_EQUAL(sa.predictedCovariance(), sb.predictedCovariance());
+      BOOST_CHECK_EQUAL(sa.filtered(), sb.filtered());
+      BOOST_CHECK_EQUAL(sa.filteredCovariance(), sb.filteredCovariance());
+      BOOST_CHECK_EQUAL(sa.jacobian(), sb.jacobian());
+    }
+  }
+}
 
 }  // namespace ActsTests
 
@@ -450,8 +520,8 @@ BOOST_AUTO_TEST_CASE(FollowBranchesOneByOne) {
   }
 }
 
-/// Creates one track state which is neither a measurement nor an outlier
-struct HoleTrackStateCreator {
+/// Creates one hole without the parameters flag, which the CKF cannot process
+struct ParameterlessHoleTrackStateCreator {
   Result<CkfTypes::BranchVector<TrackIndexType>> createTrackStates(
       const CkfTypes::TrackStateCreatorArguments<TrackStateContainerBackend>&
           args,
@@ -473,9 +543,9 @@ BOOST_AUTO_TEST_CASE(UnsupportedTrackStateFails) {
 
   auto options = f.makeCkfOptions();
 
-  HoleTrackStateCreator trackStateCreator;
+  ParameterlessHoleTrackStateCreator trackStateCreator;
   options.extensions.createTrackStates
-      .template connect<&HoleTrackStateCreator::createTrackStates>(
+      .template connect<&ParameterlessHoleTrackStateCreator::createTrackStates>(
           &trackStateCreator);
 
   TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
@@ -483,6 +553,45 @@ BOOST_AUTO_TEST_CASE(UnsupportedTrackStateFails) {
   BOOST_REQUIRE(!res.ok());
   BOOST_CHECK_EQUAL(res.error(),
                     CombinatorialKalmanFilterError::UnsupportedTrackState);
+}
+
+/// A hole or a state with no expected hit from the creator gives the same
+/// tracks as one from the CKF.
+BOOST_AUTO_TEST_CASE(CreatorHolesMatchCkfHoles) {
+  Fixture f(0_T);
+
+  std::vector<GeometryIdentifier> surfaces;
+  for (const auto& [id, sourceLink] : f.sourceLinks) {
+    if (std::ranges::find(surfaces, id) == surfaces.end()) {
+      surfaces.push_back(id);
+    }
+  }
+  std::sort(surfaces.begin(), surfaces.end());
+  BOOST_REQUIRE_GE(surfaces.size(), 4u);
+
+  TestTrackStateCreator trackStateCreator;
+  trackStateCreator.container = &f.sourceLinks;
+  const auto reference = findTracks(f, trackStateCreator);
+
+  trackStateCreator.hiddenSurfaces = {surfaces[1], surfaces[3]};
+  for (const bool measurementExpected : {true, false}) {
+    trackStateCreator.measurementExpected = measurementExpected;
+    trackStateCreator.ckfHoles = false;
+    const auto fromCreator = findTracks(f, trackStateCreator);
+    trackStateCreator.ckfHoles = true;
+    const auto fromCkf = findTracks(f, trackStateCreator);
+
+    // each track crosses the two hidden surfaces
+    BOOST_REQUIRE_EQUAL(fromCreator.size(), reference.size());
+    for (std::size_t i = 0; i < fromCreator.size(); ++i) {
+      BOOST_CHECK_EQUAL(
+          fromCreator.getTrack(i).nHoles(),
+          measurementExpected ? reference.getTrack(i).nHoles() + 2u : 0u);
+      BOOST_CHECK_EQUAL(fromCreator.getTrack(i).nTrackStates(),
+                        reference.getTrack(i).nTrackStates());
+    }
+    checkSameTracks(fromCreator, fromCkf);
+  }
 }
 
 BOOST_AUTO_TEST_CASE(ZeroFieldBackward) {
