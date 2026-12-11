@@ -669,6 +669,7 @@ CUDA_edge_data ModuleMapCuda::Impl::makeEdges(
 }  // namespace ActsPlugins
 
 // clang-format off
-// EdgeLayerConnector implementation included here due to ODR violations in ModuleMapGraph
+// EdgeLayerConnector and ModuleMapCudaFast implementations included here due to ODR violations in ModuleMapGraph
 #include "EdgeLayerConnector.cu"
+#include "ModuleMapCudaFast.cu"
 // clang-format on
