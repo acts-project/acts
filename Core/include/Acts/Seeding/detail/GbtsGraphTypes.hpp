@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -79,8 +80,9 @@ struct GbtsEtaBinInfo final {
   float maxRadius{std::numeric_limits<float>::lowest()};
   float minZ{std::numeric_limits<float>::max()};
   float maxZ{std::numeric_limits<float>::lowest()};
-  /// Inside-out pixel barrel ordinal of the bin's layer, -1 for the rest.
-  std::int32_t barrelOrder{-1};
+  /// Barrel depth of the bin's layer, unset if it is out of the
+  /// innermost-layer cut.
+  std::optional<std::uint32_t> barrelDepth;
 
   /// Type of the layer this bin belongs to.
   GbtsLayerType type{};

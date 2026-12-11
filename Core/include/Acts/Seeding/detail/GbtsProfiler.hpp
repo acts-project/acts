@@ -68,8 +68,6 @@ struct GbtsCut::Doublet {
   static constexpr GbtsCut ZAtOuterRadius{"Doublet::ZAtOuterRadius"};
   /// |curvature| above the curvature cut.
   static constexpr GbtsCut Curvature{"Doublet::Curvature"};
-  /// No incoming edge of the outer node matched in tau.
-  static constexpr GbtsCut MatchBeforeCreate{"Doublet::MatchBeforeCreate"};
   /// The edge storage was full.
   static constexpr GbtsCut EdgeLimit{"Doublet::EdgeLimit"};
   /// The edge's level, the longest chain outwards, is below the level its bin
@@ -80,8 +78,8 @@ struct GbtsCut::Doublet {
   static constexpr std::array all = {
       IsolatedOuterNode, ShortChainOuterNode, MinDeltaRadius, StripCrossing,
       MaxAbsTau,         InnerTauWindow,      OuterTauWindow, Z0Histogram,
-      Z0Range,           ZAtOuterRadius,      Curvature,      MatchBeforeCreate,
-      EdgeLimit,         ShortChain};
+      Z0Range,           ZAtOuterRadius,      Curvature,      EdgeLimit,
+      ShortChain};
 };
 
 /// Link cuts, applied by `GbtsGraphBuilder` to a new edge and an incoming

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace Acts::Experimental {
@@ -120,7 +121,8 @@ void addSurfaceToGbtsLayers(const Acts::Surface &surface,
                                                .refCoord = rc,
                                                .minBound = minBound,
                                                .maxBound = maxBound,
-                                               .slope = slope});
+                                               .slope = slope,
+                                               .barrelDepth = std::nullopt});
     // so the element exists and not divinding by 0
     countVector.push_back(1);
   }

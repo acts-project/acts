@@ -11,6 +11,7 @@
 #include "Acts/Geometry/GeometryIdentifier.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace Acts::Experimental {
@@ -49,10 +50,13 @@ struct GbtsLayerDescription final {
   /// Slope in r-z about the middle of the bounds: dr/dz for a barrel layer,
   /// dz/dr for an endcap layer.
   float slope{0.f};
-  /// Position of the layer in the inside-out ordering of the pixel barrel,
-  /// -1 for every other layer. Derived from `refCoord` when left unset; set it
-  /// on every pixel barrel layer or on none of them.
-  std::int32_t barrelOrder{-1};
+  /// How deep the barrel layer sits, counted outwards from zero, for the cut
+  /// that applies on the innermost layers only: see `z0HistogramMaxDepth` of
+  /// the graph builder. The caller sets it,
+  /// since which layers should count differs between seeding configurations,
+  /// for example with `assignPixelBarrelDepth`. Unset keeps the layer out of
+  /// those cuts, and an endcap layer must leave it unset.
+  std::optional<std::uint32_t> barrelDepth;
 };
 
 /// A GBTS layer and the detector surfaces it is made of

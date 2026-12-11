@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -60,18 +61,12 @@ class GbtsGraphBuilder {
  public:
   /// Config for the prompt graph
   struct Config {
-    /// Match seeds before creating them.
-    bool matchBeforeCreate = false;
-
     /// Optional validation for barrel triplets.
     bool validateTriplets = true;
 
     /// Tau ratio scale of the `validateTriplets` high-pT check. The linking cut
     /// comes from the bin pairs, see `GbtsBinConnection`.
     float tauRatioCut = 0.007f;
-
-    /// Tau ratio precut threshold.
-    float tauRatioPrecut = 0.009f;
 
     /// Minimum transverse momentum.
     float minPt = 1.0f * Acts::UnitConstants::GeV;
@@ -149,18 +144,10 @@ class GbtsGraphBuilder {
     /// `tuningPt / minPt`.
     float phiWindowFarSlope = 2.2e-4f / Acts::UnitConstants::mm;
 
-    /// Incoming edge count below which a node is accepted without a tau match.
-    std::uint32_t matchBeforeCreateMaxEdges = 2;
-
-    /// Highest pixel barrel layer, counted inside out, whose nodes are cut
-    /// against the z0 histogram of their outer neighbourhood and whose isolated
-    /// nodes are skipped. A negative value disables the cut.
-    std::int32_t z0HistogramMaxBarrelOrder = 0;
-
-    /// Highest pixel barrel layer, counted inside out, to which
-    /// `matchBeforeCreate` applies when it is enabled. A negative value
-    /// disables it.
-    std::int32_t matchBeforeCreateMaxBarrelOrder = 1;
+    /// Deepest `GbtsLayerDescription::barrelDepth` whose nodes are cut against
+    /// the z0 histogram of their outer neighbourhood and whose isolated nodes
+    /// are skipped. Unset disables the cut.
+    std::optional<std::uint32_t> z0HistogramMaxDepth = 0;
 
     /// Half-width of the z0 window against which a node is matched in the
     /// histogram.

@@ -20,15 +20,69 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace ActsExamples {
+
+namespace {
+
+/// Fill the tau ratio tolerances of the bin pairs from their layers. A pair is
+/// widened by `tauRatioCorr` if it skips a layer with a barrel depth, or, as an
+/// outer pair, if it leaves those layers. A pair with a strip layer is widened
+/// by `tauRatioCorrStrip` on top.
+void assignTauRatioCuts(
+    std::vector<Acts::Experimental::GbtsBinConnection> &connections,
+    const std::vector<Acts::Experimental::GbtsLayerDescription> &layers,
+    const GraphBasedSeedingAlgorithm::TauRatioCuts &cuts) {
+  std::map<Acts::Experimental::GbtsExperimentLayerId,
+           const Acts::Experimental::GbtsLayerDescription *>
+      byId;
+  for (const auto &layer : layers) {
+    byId.emplace(layer.id, &layer);
+  }
+  const auto find = [&](Acts::Experimental::GbtsExperimentLayerId id) {
+    const auto it = byId.find(id);
+    if (it == byId.end()) {
+      throw std::invalid_argument(
+          "GraphBasedSeedingAlgorithm: connection to an unknown layer");
+    }
+    return it->second;
+  };
+
+  for (auto &connection : connections) {
+    const auto *outer = find(connection.src.layer);
+    const auto *inner = find(connection.dst.layer);
+
+    const std::optional<std::uint32_t> &outerDepth = outer->barrelDepth;
+    const std::optional<std::uint32_t> &innerDepth = inner->barrelDepth;
+    const bool skipsLayer = outerDepth.has_value() && innerDepth.has_value() &&
+                            *outerDepth != *innerDepth + 1;
+    const bool leavesBarrelDepth =
+        innerDepth.has_value() && !outerDepth.has_value();
+    const float strip =
+        (outer->technology == Acts::Experimental::GbtsLayerTechnology::Strip ||
+         inner->technology == Acts::Experimental::GbtsLayerTechnology::Strip)
+            ? cuts.tauRatioCorrStrip
+            : 0.f;
+
+    // leaving widens only the triplet that leaves after its middle
+    connection.tauRatioCutInner =
+        cuts.tauRatioCut + (skipsLayer ? cuts.tauRatioCorr : 0.f) + strip;
+    connection.tauRatioCutOuter =
+        cuts.tauRatioCut +
+        (skipsLayer || leavesBarrelDepth ? cuts.tauRatioCorr : 0.f) + strip;
+  }
+}
+
+}  // namespace
 
 GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
     const Config &cfg, std::unique_ptr<const Acts::Logger> logger)
@@ -83,18 +137,18 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
 
   // create the TrigInDetSiLayers (Logical Layers),
   // as well as a map that tracks there index in m_layerGeometry
-  const auto layerGeometry = Acts::Experimental::makeGbtsLayerDescriptions(
+  auto layerGeometry = Acts::Experimental::makeGbtsLayerDescriptions(
       *m_cfg.trackingGeometry, m_actsGbtsMap,
       Acts::GeometryContext::dangerouslyDefaultConstruct(), useLayerTilt,
       this->logger());
+  // the innermost-layer cut counts the pixel barrel layers, inside out
+  Acts::Experimental::assignPixelBarrelDepth(layerGeometry);
 
-  Acts::Experimental::GbtsAdaptiveTauRatioCuts tauRatioCuts =
-      m_cfg.tauRatioCuts;
+  TauRatioCuts tauRatioCuts = m_cfg.tauRatioCuts;
   if (!m_cfg.useAdaptiveCuts) {
     tauRatioCuts.tauRatioCorr = 0.f;
   }
-  Acts::Experimental::assignAdaptiveTauRatioCuts(connections, layerGeometry,
-                                                 tauRatioCuts);
+  assignTauRatioCuts(connections, layerGeometry, tauRatioCuts);
 
   // the collision region is the one z0 window of the seeding
   const Acts::Experimental::GbtsZ0Range z0Range{
@@ -246,9 +300,7 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("headsFromOutside: " << cfg1.headsFromOutside);
   ACTS_DEBUG("=====GbtsGraphBuilder=====");
   const auto &cfg2 = m_cfg.graphConfig;
-  ACTS_DEBUG("matchBeforeCreate: " << cfg2.matchBeforeCreate);
   ACTS_DEBUG("tauRatioCut: " << cfg2.tauRatioCut);
-  ACTS_DEBUG("tauRatioPrecut: " << cfg2.tauRatioPrecut);
   ACTS_DEBUG("minPt: " << cfg2.minPt);
   ACTS_DEBUG("useEtaBinning: " << cfg2.useEtaBinning);
   ACTS_DEBUG("doubletFilterRZ: " << cfg2.doubletFilterRZ);
