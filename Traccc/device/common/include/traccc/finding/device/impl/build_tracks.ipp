@@ -116,8 +116,14 @@ TRACCC_HOST_DEVICE inline void build_tracks(
 
       const bound_track_parameters<>::vector_type& predicted_vec =
           predicted_params.vector();
-      const bound_track_parameters<>::covariance_type& predicted_covariance =
-          predicted_params.covariance();
+      const bound_track_parameters<>::covariance_type&
+          asym_predicted_covariance = predicted_params.covariance();
+      // HACK: Temporarily symmetrize the predicted C matrix until the
+      // known-substructure matrix library is merged and we can capture this
+      // symmetry structurally.
+      const bound_track_parameters<>::covariance_type predicted_covariance =
+          0.5f * (asym_predicted_covariance +
+                  matrix::transpose(asym_predicted_covariance));
 
       bound_vector<default_algebra> small_lambda_hat;
       bound_matrix<default_algebra> big_lambda_hat;
