@@ -10,11 +10,11 @@
 
 #include "Acts/Definitions/Algebra.hpp"
 #include "ActsExamples/EventData/SimParticle.hpp"
-#include "ActsExamples/Framework/DataHandle.hpp"
 #include "ActsExamples/Geant4/EventStore.hpp"
 #include "ActsExamples/Geant4/UnitConversion.hpp"
 
 #include <ostream>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 
@@ -31,9 +31,12 @@ namespace ActsExamples::Geant4 {
 
 SimParticleTranslation::SimParticleTranslation(
     const Config& cfg, std::unique_ptr<const Acts::Logger> logger)
-    : G4VUserPrimaryGeneratorAction(),
-      m_cfg(cfg),
-      m_logger(std::move(logger)) {}
+    : G4VUserPrimaryGeneratorAction(), m_cfg(cfg), m_logger(std::move(logger)) {
+  if (!m_cfg.eventContext) {
+    throw std::invalid_argument(
+        "SimParticleTranslation requires an event context");
+  }
+}
 
 void SimParticleTranslation::GeneratePrimaries(G4Event* eventPtr) {
   assert(eventPtr != nullptr);
@@ -44,23 +47,11 @@ void SimParticleTranslation::GeneratePrimaries(G4Event* eventPtr) {
 
   ACTS_DEBUG("Primary Generator Action for Event: " << eventID);
 
-  if (eventStore().store == nullptr) {
-    ACTS_WARNING("No WhiteBoard instance could be found for this event!");
-    return;
-  }
-
-  if (eventStore().inputParticles == nullptr) {
-    ACTS_WARNING("No input particle handle found");
-    return;
-  }
-
-  // Get the number of input particles
-  const auto inputParticles =
-      (*eventStore().inputParticles)(*eventStore().store);
+  const auto& inputParticles = eventStore().inputParticles;
 
   // Reserve hopefully enough hit space
-  eventStore().hits.reserve(inputParticles.size() *
-                            m_cfg.reserveHitsPerParticle);
+  eventStore().result.hits.reserve(inputParticles.size() *
+                                   m_cfg.reserveHitsPerParticle);
 
   // Default particle kinematic
   G4ParticleTable* particleTable = G4ParticleTable::GetParticleTable();
