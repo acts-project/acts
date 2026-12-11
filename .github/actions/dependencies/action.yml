@@ -104,12 +104,14 @@ runs:
       shell: bash
       run: grep -E '^[A-Z_]+=' CI/dependencies/versions.env >> "$GITHUB_OUTPUT"
 
+    # Cache the checkout outside the source tree so Sonar does not index it.
+    # Host and container jobs restore this absolute path under different temp roots.
     - name: Restore cache
       id: cache-restore
       uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
       with:
-        path: spack
-        key: spack-r6-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.SPACK_VERSION }}-${{ steps.versions.outputs.SPACK_REPO_VERSION }}-${{ hashFiles('CI/dependencies/setup_spack.sh') }}
+        path: ${{ runner.temp }}/spack
+        key: spack-r7-${{ runner.os }}-${{ runner.arch }}-${{ runner.temp }}-${{ steps.versions.outputs.SPACK_VERSION }}-${{ steps.versions.outputs.SPACK_REPO_VERSION }}-${{ hashFiles('CI/dependencies/setup_spack.sh') }}
 
     - name: Setup Spack from scratch
       if: steps.cache-restore.outputs.cache-hit != 'true'
@@ -121,7 +123,7 @@ runs:
         # This step clones spack and the builtin package repo itself, i.e.
         # before setup.sh gets a chance to authenticate github.com fetches.
         CI/dependencies/github_auth.sh
-        CI/dependencies/setup_spack.sh ${PWD}/spack
+        CI/dependencies/setup_spack.sh "$RUNNER_TEMP/spack"
         # Pin the builtin package repo *before* anything clones it. Spack clones
         # it shallow (depth 2) the first time only, and clones the pinned commit
         # directly when the config already names one, so this lands the cache on
@@ -129,15 +131,15 @@ runs:
         # `spack list` does), then move to the commit -- makes spack unshallow the
         # entire repo, and because the cache was built without the pin that is
         # what every single job was paying, ~50 s each, on a cache *hit*.
-        spack/bin/spack repo update builtin --commit "${SPACK_REPO_VERSION}"
-        spack/bin/spack list > /dev/null
-        rm -rf spack/.git
+        "$RUNNER_TEMP/spack/bin/spack" repo update builtin --commit "${SPACK_REPO_VERSION}"
+        "$RUNNER_TEMP/spack/bin/spack" list > /dev/null
+        rm -rf "$RUNNER_TEMP/spack/.git"
 
     - name: Save cache
       if: steps.cache-restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
-        path: spack
+        path: ${{ runner.temp }}/spack
         key: ${{ steps.cache-restore.outputs.cache-primary-key }}
 
     - name: Install dependencies
@@ -169,4 +171,4 @@ runs:
           args+=(-d "$DESTINATION")
         fi
 
-        CI/dependencies/setup.sh "${args[@]}"
+        PATH="$RUNNER_TEMP/spack/bin:$PATH" CI/dependencies/setup.sh "${args[@]}"
