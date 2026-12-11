@@ -99,7 +99,8 @@ PYBIND11_MODULE(ActsExamplesPythonBindingsAlignment, m) {
                std::shared_ptr<GeoIdAlignmentStore>>(m, "GeoIdAlignmentStore")
         .def(py::init<
              const std::unordered_map<GeometryIdentifier, Transform3>&>())
-        .def(py::init<const TrackingGeometry&, const GeometryContext&>())
+        .def(py::init<const TrackingGeometry&, const GeometryContext&>(),
+             py::arg("trackingGeometery"), py::arg("gctx"))
         .def("setTransform", &GeoIdAlignmentStore::setTransform,
              py::arg("geoId"), py::arg("transform"),
              "Update or insert a transform for a given geometry ID")
@@ -269,7 +270,8 @@ PYBIND11_MODULE(ActsExamplesPythonBindingsAlignment, m) {
         .def(py::init<>())
         .def_readwrite("shift", &AlignmentGenerator::Local6DofTransform::shift)
         .def_readwrite("rot", &AlignmentGenerator::Local6DofTransform::rot)
-        .def("__call__", &AlignmentGenerator::Local6DofTransform::operator());
+        .def("__call__", &AlignmentGenerator::Local6DofTransform::operator(),
+             py::arg("transform").none(false));
   }
 
   using AA = ActsExamples::AlignmentAlgorithm;
