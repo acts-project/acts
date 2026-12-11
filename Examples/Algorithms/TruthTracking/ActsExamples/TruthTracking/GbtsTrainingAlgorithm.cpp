@@ -11,14 +11,18 @@
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
 #include "Acts/Geometry/ProtoLayer.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/Surfaces/Surface.hpp"
+#include "Acts/Utilities/MathHelpers.hpp"
 #include "ActsExamples/EventData/SimParticle.hpp"
 #include "ActsExamples/Utilities/Range.hpp"
 #include "ActsPlugins/Json/GbtsConfigJsonConverter.hpp"
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <map>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -53,25 +57,29 @@ GbtsTrainingAlgorithm::GbtsTrainingAlgorithm(
   m_inputSimHits.initialize(m_cfg.inputSimHits);
   m_inputMeasurementSimHitsMap.initialize(m_cfg.inputMeasurementSimHitsMap);
 
-  ACTS_INFO("LayerConnectionTool chosen");
+  ACTS_INFO("BinConnectionTool chosen");
 
   if (m_cfg.trackingGeometry == nullptr) {
     throw std::invalid_argument("Missing tracking geometry");
   }
+  if (m_cfg.magneticField == nullptr) {
+    throw std::invalid_argument("Missing magnetic field");
+  }
 
   // the layers and the surfaces they are made of
   const auto layers = Acts::Experimental::readGbtsLayers(m_cfg.geometryFileDir);
-  std::vector<Acts::GeometryHierarchyMap<
-      Acts::Experimental::GbtsExperimentLayerId>::InputElement>
-      surfaceLayers;
-  for (const auto& layer : layers) {
-    for (const Acts::GeometryIdentifier& surface : layer.surfaces) {
-      surfaceLayers.emplace_back(surface, layer.id);
-    }
-  }
-  m_surfaceLayers =
-      Acts::GeometryHierarchyMap<Acts::Experimental::GbtsExperimentLayerId>(
-          std::move(surfaceLayers));
+  m_surfaceLayers = Acts::Experimental::makeGbtsLayerMap(layers);
+
+  // the layers and their eta bins as the seeding makes them, which the bins of
+  // the connection table refer to
+  const auto gctx = Acts::GeometryContext::dangerouslyDefaultConstruct();
+  m_layerDescriptions = Acts::Experimental::makeGbtsLayerDescriptions(
+      *m_cfg.trackingGeometry, m_surfaceLayers, gctx, m_cfg.useLayerTilt,
+      logger());
+  m_geometry = std::make_shared<const Acts::Experimental::GbtsGeometry>(
+      m_layerDescriptions,
+      std::span<const Acts::Experimental::GbtsBinConnection>{},
+      m_cfg.etaBinWidth, Acts::Experimental::GbtsZ0Range{}, logger());
 
   // the sensitive surfaces of every layer
   std::map<Acts::Experimental::GbtsExperimentLayerId,
@@ -89,15 +97,14 @@ GbtsTrainingAlgorithm::GbtsTrainingAlgorithm(
       return;
     }
 
-    layerSurfaces[*layer].push_back(surface);
+    layerSurfaces[layer->layerId].push_back(surface);
   });
 
   // the symmetrization finds the mirrored layer through the r and z extent of
   // every layer, measured by a proto layer of its surfaces, which takes the
   // closest approach of a surface to the beam line and the thickness of a
   // sensitive surface into account
-  const auto gctx = Acts::GeometryContext::dangerouslyDefaultConstruct();
-  auto& detectorGeometry = m_cfg.gbtsLayerConnectionToolConfig.detectorGeometry;
+  auto& detectorGeometry = m_cfg.gbtsBinConnectionToolConfig.detectorGeometry;
   detectorGeometry.clear();
   for (const auto& layer : layers) {
     const auto surfaces = layerSurfaces.find(layer.id);
@@ -117,22 +124,31 @@ GbtsTrainingAlgorithm::GbtsTrainingAlgorithm(
     ACTS_DEBUG("GBTS layer " << layer.id << ": " << protoLayer.extent);
   }
 
-  m_layerConnectionTool.emplace(
-      m_cfg.gbtsLayerConnectionToolConfig,
-      this->logger().cloneWithSuffix("GbtsLayerConnectionTool"));
+  m_binConnectionTool.emplace(
+      m_cfg.gbtsBinConnectionToolConfig, m_geometry,
+      this->logger().cloneWithSuffix("GbtsBinConnectionTool"));
 }
 
 ProcessCode GbtsTrainingAlgorithm::finalize() {
-  const auto layerTable = m_layerConnectionTool->createConnectionTable();
-
-  std::vector<Acts::Experimental::GbtsLayerConnection> connections;
-  for (const auto& layerPair : layerTable) {
-    // swap order as we want outward -> inward ordering
-    connections.push_back({.src = layerPair.second,
-                           .dst = layerPair.first,
-                           .minSeedLevel = m_cfg.minSeedLevel});
+  auto connections = m_binConnectionTool->createConnectionTable();
+  for (auto& connection : connections) {
+    connection.minSeedLevel = m_cfg.minSeedLevel;
   }
-  Acts::Experimental::writeGbtsConnections(m_cfg.outputFileDir, connections);
+  // field and material of every connection, for the tracking filter, filled
+  // on the links of a geometry built from them; an unbounded z0 window keeps
+  // every trained pair, the seeding cuts them with its own
+  constexpr float inf = std::numeric_limits<float>::infinity();
+  Acts::Experimental::GbtsGeometry trained(
+      m_layerDescriptions, connections, m_cfg.etaBinWidth,
+      Acts::Experimental::GbtsZ0Range{.min = -inf, .max = inf}, logger());
+  trained.fillLinkFieldAndMaterial(
+      m_cfg.magneticField.get(), Acts::MagneticFieldContext{},
+      m_cfg.trackingGeometry,
+      Acts::GeometryContext::dangerouslyDefaultConstruct());
+  Acts::Experimental::writeGbtsConnections(
+      m_cfg.outputFileDir, {.etaBinWidth = m_cfg.etaBinWidth,
+                            .useLayerTilt = m_cfg.useLayerTilt,
+                            .connections = trained.binConnections()});
 
   return ProcessCode::SUCCESS;
 }
@@ -155,9 +171,8 @@ ProcessCode GbtsTrainingAlgorithm::execute(const AlgorithmContext& ctx) const {
     ACTS_VERBOSE(measurements.size()
                  << " measurements for particle " << particle);
 
-    // the time and the GBTS layer of every hit on one of the layers
-    std::vector<std::pair<double, Acts::Experimental::GbtsExperimentLayerId>>
-        hits;
+    // the time and the GBTS bin of every hit on one of the layers
+    std::vector<std::pair<double, Acts::Experimental::GbtsLayerBin>> hits;
 
     hits.reserve(measurements.size());
 
@@ -192,23 +207,38 @@ ProcessCode GbtsTrainingAlgorithm::execute(const AlgorithmContext& ctx) const {
         continue;
       }
 
-      hits.emplace_back(simHitIt->time(), *layer);
+      const auto layerIndex = m_geometry->layerIndex(layer->layerId);
+      if (!layerIndex.has_value()) {
+        ACTS_DEBUG("GBTS layer " << layer->layerId
+                                 << " has no surface in the geometry");
+        continue;
+      }
+
+      // the eta bin of the hit, as the seeding bins its space point
+      const Acts::Vector3 position = simHitIt->position();
+      const auto z = static_cast<float>(position.z());
+      const auto r =
+          static_cast<float>(Acts::fastHypot(position.x(), position.y()));
+      hits.emplace_back(simHitIt->time(),
+                        Acts::Experimental::GbtsLayerBin{
+                            .layer = layer->layerId,
+                            .bin = m_geometry->etaBin(*layerIndex, z, r)});
     }
 
-    // the layers in the order the particle passed them
+    // the bins in the order the particle passed them
     std::ranges::sort(hits, {}, [](const auto& hit) { return hit.first; });
 
-    std::vector<Acts::Experimental::GbtsExperimentLayerId> layers;
+    std::vector<Acts::Experimental::GbtsLayerBin> bins;
 
-    layers.reserve(hits.size());
+    bins.reserve(hits.size());
 
-    for (const auto& [time, layer] : hits) {
-      layers.push_back(layer);
+    for (const auto& [time, bin] : hits) {
+      bins.push_back(bin);
     }
 
     {
-      std::lock_guard<std::mutex> lock(m_gbtsLayerConnectionToolMutex);
-      m_layerConnectionTool->addTrack(layers);
+      std::lock_guard<std::mutex> lock(m_gbtsBinConnectionToolMutex);
+      m_binConnectionTool->addTrack(bins);
     }
   }
 

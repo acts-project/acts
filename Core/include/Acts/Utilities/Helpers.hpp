@@ -132,8 +132,9 @@ decltype(auto) template_switch(std::size_t v, Args&&... args) {
   std::abort();
 }
 
-/// Alternative version of @c template_switch which accepts a generic
-/// lambda and communicates the dimension via an integral constant type
+/// Alternative version of @c template_switch which accepts a generic lambda. It
+/// gets the value as a template argument, i.e. `[]<std::size_t N>() {}`, or
+/// otherwise as an integral constant, i.e. `[](auto N) {}`
 /// @tparam N Value from which to start the dispatch chain, i.e. 0 in most cases
 /// @tparam NMAX Maximum value up to which to attempt a dispatch
 /// @param v The runtime value to dispatch on
@@ -144,8 +145,14 @@ template <std::size_t N, std::size_t NMAX, typename Lambda, typename... Args>
 decltype(auto) template_switch_lambda(std::size_t v, Lambda&& func,
                                       Args&&... args) {
   if (v == N) {
-    return func(std::integral_constant<std::size_t, N>{},
-                std::forward<Args>(args)...);
+    if constexpr (requires {
+                    func.template operator()<N>(std::forward<Args>(args)...);
+                  }) {
+      return func.template operator()<N>(std::forward<Args>(args)...);
+    } else {
+      return func(std::integral_constant<std::size_t, N>{},
+                  std::forward<Args>(args)...);
+    }
   }
   if (v == 0) {
     std::cerr << "template_switch<Fn, " << N << ", " << NMAX << ">(v=" << v

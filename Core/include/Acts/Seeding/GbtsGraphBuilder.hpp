@@ -9,11 +9,12 @@
 #pragma once
 
 #include "Acts/Definitions/Units.hpp"
+#include "Acts/Seeding/GbtsEdge.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
 #include "Acts/Seeding/GbtsRoiDescriptor.hpp"
-#include "Acts/Seeding/detail/GbtsGraphTypes.hpp"
+#include "Acts/Seeding/detail/GbtsProfiler.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
 #include <cstdint>
@@ -27,7 +28,7 @@ namespace Acts::Experimental {
 /// The doublet graph of the GBTS workflow, as built by `GbtsGraphBuilder`.
 struct GbtsGraph {
   /// The graph edges, i.e. the doublets.
-  std::vector<detail::GbtsEdge> edgeStorage;
+  std::vector<GbtsEdge> edgeStorage;
 
   /// The inner neighbours of edge `e` are `neighbours[neighbourOffsets[e]]` up
   /// to, not including, `neighbours[neighbourOffsets[e + 1]]`, in the order
@@ -66,7 +67,7 @@ class GbtsGraphBuilder {
     bool validateTriplets = true;
 
     /// Tau ratio scale of the `validateTriplets` high-pT check. The linking cut
-    /// comes from the layer pairs, see `GbtsLayerConnection`.
+    /// comes from the bin pairs, see `GbtsBinConnection`.
     float tauRatioCut = 0.007f;
 
     /// Tau ratio precut threshold.
@@ -196,11 +197,21 @@ class GbtsGraphBuilder {
   /// @param roi Region of interest descriptor
   /// @param nodeStorage Data storage containing nodes
   /// @param bFieldInZ Magnetic field in z, in GeV/(e*mm)
+  /// @param profile Records the doublets and triplets accepted and rejected,
+  ///                if not null
   /// @return The graph, with its edges and the links between them
-  GbtsGraph buildTheGraph(const GbtsRoiDescriptor& roi,
-                          GbtsNodeStorage& nodeStorage, float bFieldInZ) const;
+  GbtsGraph buildTheGraph(
+      const GbtsRoiDescriptor& roi, GbtsNodeStorage& nodeStorage,
+      float bFieldInZ, detail::GbtsProfiler::Record* profile = nullptr) const;
 
  private:
+  /// `buildTheGraph`, compiled with and without the profiling so that the
+  /// graph costs nothing extra without a profiler.
+  template <bool doProfile>
+  GbtsGraph buildTheGraphImpl(const GbtsRoiDescriptor& roi,
+                              GbtsNodeStorage& nodeStorage, float bFieldInZ,
+                              detail::GbtsProfiler::Record* profile) const;
+
   Config m_cfg;
 
   std::shared_ptr<const GbtsGeometry> m_geometry;

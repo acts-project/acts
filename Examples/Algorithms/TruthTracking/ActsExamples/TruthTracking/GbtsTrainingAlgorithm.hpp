@@ -8,11 +8,12 @@
 
 #pragma once
 
-#include "Acts/Geometry/GeometryHierarchyMap.hpp"
-#include "Acts/Geometry/GeometryIdentifier.hpp"
 #include "Acts/Geometry/TrackingGeometry.hpp"
-#include "Acts/Seeding/GbtsLayerConnection.hpp"
-#include "Acts/Seeding/GbtsLayerConnectionTool.hpp"
+#include "Acts/MagneticField/MagneticFieldProvider.hpp"
+#include "Acts/Seeding/GbtsBinConnection.hpp"
+#include "Acts/Seeding/GbtsBinConnectionTool.hpp"
+#include "Acts/Seeding/GbtsGeometry.hpp"
+#include "Acts/Seeding/GbtsLayerDescriptions.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "ActsExamples/EventData/Measurement.hpp"
 #include "ActsExamples/EventData/SimHit.hpp"
@@ -24,8 +25,10 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace ActsExamples {
 
@@ -44,20 +47,28 @@ class GbtsTrainingAlgorithm final : public IAlgorithm {
     std::string inputSimHits;
     /// The input measurement-sim hits map collection.
     std::string inputMeasurementSimHitsMap;
-    /// The layer connection tool config
-    Acts::Experimental::GbtsLayerConnectionTool::Config
-        gbtsLayerConnectionToolConfig;
+    /// The bin connection tool config
+    Acts::Experimental::GbtsBinConnectionTool::Config
+        gbtsBinConnectionToolConfig;
+    /// Width of the eta bins the layers are split into, written into the
+    /// connection table for the seeding
+    float etaBinWidth = 0.2f;
+    /// Cut the eta bins along the module tilt of inclined layers, written into
+    /// the connection table for the seeding
+    bool useLayerTilt = false;
     /// geometry file used for creating layers
     std::string geometryFileDir{};
     /// detector the layers are made of, their r and z extent is taken from
     /// the sensitive surfaces of each layer
     std::shared_ptr<const Acts::TrackingGeometry> trackingGeometry;
-    /// output directory for layer connection table
+    /// output directory for bin connection table
     std::string outputFileDir{};
-    /// `Acts::Experimental::GbtsLayerConnection::minSeedLevel` written for
+    /// Field written for every trained connection, for the tracking filter
+    std::shared_ptr<const Acts::MagneticFieldProvider> magneticField;
+    /// `Acts::Experimental::GbtsBinConnection::minSeedLevel` written for
     /// every trained connection
     std::uint8_t minSeedLevel =
-        Acts::Experimental::GbtsLayerConnection{}.minSeedLevel;
+        Acts::Experimental::GbtsBinConnection{}.minSeedLevel;
   };
 
   /// Constructor for GBTS training algorithm
@@ -95,14 +106,16 @@ class GbtsTrainingAlgorithm final : public IAlgorithm {
   ReadDataHandle<MeasurementSimHitsMap> m_inputMeasurementSimHitsMap{
       this, "MeasurementSimHitsMap"};
   /// mutex used for thread safety
-  mutable std::mutex m_gbtsLayerConnectionToolMutex;
-  /// GBTS layer of every surface of the layer file: the layer of a surface is
-  /// the one of its module or, without one, the one of its whole layer
-  Acts::GeometryHierarchyMap<Acts::Experimental::GbtsExperimentLayerId>
-      m_surfaceLayers;
-  /// layer connection tool from core
-  mutable std::optional<Acts::Experimental::GbtsLayerConnectionTool>
-      m_layerConnectionTool;
+  mutable std::mutex m_gbtsBinConnectionToolMutex;
+  /// GBTS layer of every surface of the layer file
+  Acts::Experimental::GbtsLayerMap m_surfaceLayers;
+  /// the descriptions of the GBTS layers
+  std::vector<Acts::Experimental::GbtsLayerDescription> m_layerDescriptions;
+  /// the GBTS layers and their eta bins, made as the seeding makes them
+  std::shared_ptr<const Acts::Experimental::GbtsGeometry> m_geometry;
+  /// bin connection tool from core
+  mutable std::optional<Acts::Experimental::GbtsBinConnectionTool>
+      m_binConnectionTool;
 };
 
 }  // namespace ActsExamples

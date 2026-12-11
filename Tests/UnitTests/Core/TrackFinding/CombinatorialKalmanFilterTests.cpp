@@ -38,9 +38,8 @@
 #include "Acts/Surfaces/CurvilinearSurface.hpp"
 #include "Acts/Surfaces/RectangleBounds.hpp"
 #include "Acts/Surfaces/Surface.hpp"
+#include "Acts/TrackFinding/CkfTrackStateCreatorBase.hpp"
 #include "Acts/TrackFinding/CombinatorialKalmanFilter.hpp"
-#include "Acts/TrackFinding/MeasurementSelector.hpp"
-#include "Acts/TrackFinding/TrackStateCreator.hpp"
 #include "Acts/TrackFitting/BetheHeitlerApprox.hpp"
 #include "Acts/TrackFitting/GainMatrixSmoother.hpp"
 #include "Acts/TrackFitting/GainMatrixUpdater.hpp"
@@ -58,12 +57,17 @@
 #include "ActsTests/CommonHelpers/PredefinedMaterials.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <memory>
 #include <random>
+#include <ranges>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <unordered_map>
@@ -108,52 +112,6 @@ struct Detector {
       : store(geoCtx), geometry(store()) {}
 };
 
-/// The map(-like) container accessor
-template <typename container_t>
-struct TestContainerAccessor {
-  using Container = container_t;
-  using Key = typename container_t::key_type;
-  using Value = typename container_t::mapped_type;
-
-  /// This iterator adapter is needed to have the deref operator return a single
-  /// source link instead of the map pair <GeometryIdentifier,SourceLink>
-  struct Iterator {
-    using BaseIterator = typename container_t::const_iterator;
-
-    using iterator_category = typename BaseIterator::iterator_category;
-    using value_type = typename BaseIterator::value_type;
-    using difference_type = typename BaseIterator::difference_type;
-    using pointer = typename BaseIterator::pointer;
-    using reference = typename BaseIterator::reference;
-
-    Iterator& operator++() {
-      ++m_iterator;
-      return *this;
-    }
-
-    bool operator==(const Iterator& other) const {
-      return m_iterator == other.m_iterator;
-    }
-
-    SourceLink operator*() const {
-      const auto& sl = m_iterator->second;
-      return SourceLink{sl};
-    }
-
-    BaseIterator m_iterator;
-  };
-
-  // pointer to the container
-  const Container* container = nullptr;
-
-  // get the range of elements with requested key
-  std::pair<Iterator, Iterator> range(const Surface& surface) const {
-    assert(container != nullptr);
-    auto [begin, end] = container->equal_range(surface.geometryId());
-    return {Iterator{begin}, Iterator{end}};
-  }
-};
-
 struct Fixture {
   using StraightPropagator = Propagator<StraightLineStepper, Navigator>;
   using ConstantFieldStepper = EigenStepper<>;
@@ -165,7 +123,6 @@ struct Fixture {
       CombinatorialKalmanFilter<ConstantFieldPropagator, TrackContainer>;
   using TestSourceLinkContainer =
       std::unordered_multimap<GeometryIdentifier, TestSourceLink>;
-  using TestSourceLinkAccessor = TestContainerAccessor<TestSourceLinkContainer>;
   using TestCombinatorialKalmanFilterOptions =
       CombinatorialKalmanFilterOptions<TrackContainer>;
 
@@ -187,14 +144,6 @@ struct Fixture {
 
   // CKF implementation to be tested
   TestCombinatorialKalmanFilter ckf;
-  // configuration for the measurement selector
-  MeasurementSelector::Config measurementSelectorCfg = {
-      // global default: no chi2 cut, only one measurement per surface
-      {GeometryIdentifier(), {{}, {std::numeric_limits<double>::max()}, {1u}}},
-  };
-
-  MeasurementSelector measSel{measurementSelectorCfg};
-
   CombinatorialKalmanFilterExtensions<TrackContainer> getExtensions() const {
     CombinatorialKalmanFilterExtensions<TrackContainer> extensions;
     extensions.updater.template connect<
@@ -290,40 +239,73 @@ struct Fixture {
   }
 };
 
-// set up composable track state creator from these components:
-//  - source link accessor,
-//  - measurement selector
-//  - track  state candidate creator
-template <typename source_link_accessor_t>
-inline auto makeTrackStateCreator(const source_link_accessor_t& slAccessor,
-                                  const MeasurementSelector& measSel) {
-  using TrackStateCreatorType =
-      TrackStateCreator<typename source_link_accessor_t::Iterator,
-                        TrackContainer>;
-  TrackStateCreatorType trackStateCreator;
-  trackStateCreator.sourceLinkAccessor
-      .template connect<&source_link_accessor_t::range>(&slAccessor);
-  trackStateCreator.calibrator.template connect<
-      &testSourceLinkCalibratorStrict<TrackStateContainerBackend>>();
-  trackStateCreator.measurementSelector.template connect<
-      &MeasurementSelector::select<TrackStateContainerBackend>>(&measSel);
-  return trackStateCreator;
+/// The bound parameters measured by a @ref TestSourceLink
+std::span<const BoundIndices> subspaceIndicesOf(
+    const TestSourceLink& sourceLink) {
+  const auto end = std::ranges::find(sourceLink.indices, eBoundSize);
+  return {sourceLink.indices.begin(), end};
 }
 
+/// A calibrated measurement reading straight out of a @ref TestSourceLink,
+/// which stores its values inline in a 2d buffer. Its dimension is only known
+/// at runtime.
+class CalibratedTestSourceLink {
+ public:
+  explicit CalibratedTestSourceLink(const TestSourceLink& sourceLink)
+      : m_sourceLink(&sourceLink),
+        m_size(
+            static_cast<Eigen::Index>(subspaceIndicesOf(sourceLink).size())) {}
+
+  Eigen::Map<const DynamicVector> parameters() const {
+    return {m_sourceLink->parameters.data(), m_size};
+  }
+
+  Eigen::Map<const DynamicMatrix> covariance() const {
+    return {m_sourceLink->covariance.data(), m_size, m_size};
+  }
+
+ private:
+  const TestSourceLink* m_sourceLink{};
+  Eigen::Index m_size{};
+};
+
+/// Creator for the test source links
+struct TestTrackStateCreator final
+    : public CkfTrackStateCreatorBase<TrackContainer> {
+  using Base = CkfTrackStateCreatorBase<TrackContainer>;
+  using State = typename Base::State;
+
+  const Fixture::TestSourceLinkContainer* container = nullptr;
+
+  /// Select the best measurements without a chi2 cut
+  explicit TestTrackStateCreator(std::size_t maxBranchesPerSurface = 1)
+      : Base({.chi2CutOffMeasurement = std::numeric_limits<double>::max(),
+              .chi2CutOffOutlier = std::numeric_limits<double>::max(),
+              .maxBranchesPerSurface = maxBranchesPerSurface}) {}
+
+  auto measurementRange(const State& state) const {
+    assert(container != nullptr);
+    auto [begin, end] = container->equal_range(state.surface().geometryId());
+    return std::ranges::subrange(begin, end) | std::views::values;
+  }
+
+  SourceLink sourceLink(const State& /*state*/,
+                        const TestSourceLink& measurement) const {
+    return SourceLink{measurement};
+  }
+
+  std::span<const BoundIndices> subspaceIndices(
+      const State& /*state*/, const TestSourceLink& measurement) const {
+    return subspaceIndicesOf(measurement);
+  }
+
+  CalibratedTestSourceLink preCalibrate(
+      const State& /*state*/, const TestSourceLink& measurement) const {
+    return CalibratedTestSourceLink{measurement};
+  }
+};
+
 }  // namespace ActsTests
-
-namespace Acts {
-
-// somehow this is not automatically instantiated
-template Result<std::pair<
-    std::vector<
-        ActsTests::TrackStateContainerBackend::TrackStateProxy>::iterator,
-    std::vector<
-        ActsTests::TrackStateContainerBackend::TrackStateProxy>::iterator>>
-MeasurementSelector::select<ActsTests::TrackStateContainerBackend>(
-    std::vector<ActsTests::TrackStateContainerBackend::TrackStateProxy>&, bool&,
-    const Logger&) const;
-}  // namespace Acts
 
 namespace ActsTests {
 
@@ -340,14 +322,10 @@ BOOST_AUTO_TEST_CASE(ZeroFieldForward) {
       CurvilinearSurface(Vector3{-3_m, 0., 0.}, Vector3{1., 0., 0})
           .planeSurface();
 
-  Fixture::TestSourceLinkAccessor slAccessor;
-  slAccessor.container = &f.sourceLinks;
+  TestTrackStateCreator trackStateCreator;
+  trackStateCreator.container = &f.sourceLinks;
 
-  auto trackStateCreator = makeTrackStateCreator(slAccessor, f.measSel);
-
-  options.extensions.createTrackStates
-      .template connect<&decltype(trackStateCreator)::createTrackStates>(
-          &trackStateCreator);
+  trackStateCreator.connect(options.extensions.createTrackStates);
 
   TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
 
@@ -400,18 +378,10 @@ BOOST_AUTO_TEST_CASE(PathLengthGrowsAfterBranchSwitch) {
   // two branches on every surface make about 64 branches
   options.propagatorPlainOptions.maxSteps = 100000;
 
-  MeasurementSelector measSel{MeasurementSelector::Config{
-      {GeometryIdentifier(), {{}, {std::numeric_limits<double>::max()}, {2u}}},
-  }};
+  TestTrackStateCreator trackStateCreator(2);
+  trackStateCreator.container = &f.sourceLinks;
 
-  Fixture::TestSourceLinkAccessor slAccessor;
-  slAccessor.container = &f.sourceLinks;
-
-  auto trackStateCreator = makeTrackStateCreator(slAccessor, measSel);
-
-  options.extensions.createTrackStates
-      .template connect<&decltype(trackStateCreator)::createTrackStates>(
-          &trackStateCreator);
+  trackStateCreator.connect(options.extensions.createTrackStates);
 
   TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
   auto res = f.ckf.findTracks(f.startParameters.front(), options, tc);
@@ -426,6 +396,57 @@ BOOST_AUTO_TEST_CASE(PathLengthGrowsAfterBranchSwitch) {
       BOOST_CHECK_LT(trackState.pathLength(), next - 1_mm);
       next = trackState.pathLength();
     }
+  }
+}
+
+/// Following the unexplored branches one by one must find the same tracks as
+/// the exhaustive search
+BOOST_AUTO_TEST_CASE(FollowBranchesOneByOne) {
+  Fixture f(0_T);
+
+  auto options = f.makeCkfOptions();
+  options.propagatorPlainOptions.maxSteps = 100000;
+
+  TestTrackStateCreator trackStateCreator(2);
+  trackStateCreator.container = &f.sourceLinks;
+
+  trackStateCreator.connect(options.extensions.createTrackStates);
+
+  TrackContainer tcAll{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  auto all = f.ckf.findTracks(f.startParameters.front(), options, tcAll);
+  BOOST_REQUIRE(all.ok());
+  BOOST_REQUIRE_GT(all->size(), 1u);
+
+  TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  std::vector<TrackContainer::TrackProxy> tracks;
+  std::vector<TrackContainer::TrackProxy> pending;
+  auto path =
+      f.ckf.findTrack(f.startParameters.front(), options, tc, tc.makeTrack());
+  BOOST_REQUIRE(path.ok());
+  // one measurement per surface is left for later
+  BOOST_CHECK_EQUAL(path->pendingBranches.size(), f.detector.numMeasurements);
+
+  while (true) {
+    BOOST_REQUIRE(path.ok());
+    if (path->track.has_value()) {
+      tracks.push_back(*path->track);
+    }
+    pending.insert(pending.end(), path->pendingBranches.begin(),
+                   path->pendingBranches.end());
+    if (pending.empty()) {
+      break;
+    }
+    const auto branch = pending.back();
+    pending.pop_back();
+    path = f.ckf.continueBranch(branch, options);
+  }
+
+  BOOST_REQUIRE_EQUAL(tracks.size(), all->size());
+  for (std::size_t i = 0; i < tracks.size(); ++i) {
+    BOOST_CHECK_EQUAL(tracks[i].nMeasurements(), (*all)[i].nMeasurements());
+    BOOST_CHECK_EQUAL(tracks[i].chi2(), (*all)[i].chi2());
+    BOOST_CHECK_EQUAL(tracks[i].outermostTrackState().filtered(),
+                      (*all)[i].outermostTrackState().filtered());
   }
 }
 
@@ -474,13 +495,10 @@ BOOST_AUTO_TEST_CASE(ZeroFieldBackward) {
       CurvilinearSurface(Vector3{3_m, 0., 0.}, Vector3{1., 0., 0})
           .planeSurface();
 
-  Fixture::TestSourceLinkAccessor slAccessor;
-  slAccessor.container = &f.sourceLinks;
+  TestTrackStateCreator trackStateCreator;
+  trackStateCreator.container = &f.sourceLinks;
 
-  auto trackStateCreator = makeTrackStateCreator(slAccessor, f.measSel);
-  options.extensions.createTrackStates
-      .template connect<&decltype(trackStateCreator)::createTrackStates>(
-          &trackStateCreator);
+  trackStateCreator.connect(options.extensions.createTrackStates);
 
   TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
 
@@ -612,7 +630,6 @@ struct MaterialFixture {
   using KalmanUpdater = Fixture::KalmanUpdater;
   using TestCombinatorialKalmanFilter = Fixture::TestCombinatorialKalmanFilter;
   using TestSourceLinkContainer = Fixture::TestSourceLinkContainer;
-  using TestSourceLinkAccessor = Fixture::TestSourceLinkAccessor;
   using BremPropagator =
       Propagator<MultiStepperLoop<ConstantFieldStepper>, Navigator>;
   using BremCombinatorialKalmanFilter =
@@ -642,10 +659,6 @@ struct MaterialFixture {
   TestSourceLinkContainer sourceLinks;
 
   KalmanUpdater kfUpdater;
-  MeasurementSelector::Config measurementSelectorCfg = {
-      {GeometryIdentifier(), {{}, {std::numeric_limits<double>::max()}, {1u}}},
-  };
-  MeasurementSelector measSel{measurementSelectorCfg};
 
   TestCombinatorialKalmanFilter ckf;
   BremCombinatorialKalmanFilter bremCkf;
@@ -693,20 +706,28 @@ struct MaterialFixture {
 
   /// Run the CKF once and return the container holding the single found track
   TrackContainer find(bool recordMaterialStates) {
+    return find(recordMaterialStates, startParameters, false);
+  }
+
+  /// Run the CKF once from the given parameters and return the container
+  /// holding the single found track
+  TrackContainer find(bool recordMaterialStates,
+                      const BoundTrackParameters& parameters,
+                      bool skipPrePropagationUpdate) {
     auto options = CombinatorialKalmanFilterOptions(
         geoCtx, magCtx, calCtx, getExtensions(),
         PropagatorPlainOptions(geoCtx, magCtx));
     options.recordMaterialStates = recordMaterialStates;
+    options.skipPrePropagationUpdate = skipPrePropagationUpdate;
 
-    TestSourceLinkAccessor slAccessor;
-    slAccessor.container = &sourceLinks;
-    auto trackStateCreator = makeTrackStateCreator(slAccessor, measSel);
-    options.extensions.createTrackStates
-        .template connect<&decltype(trackStateCreator)::createTrackStates>(
-            &trackStateCreator);
+    // the creator defaults keep one measurement per surface without a chi2
+    // cut, which is all this material test needs
+    TestTrackStateCreator trackStateCreator;
+    trackStateCreator.container = &sourceLinks;
+    trackStateCreator.connect(options.extensions.createTrackStates);
 
     TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
-    auto res = ckf.findTracks(startParameters, options, tc);
+    auto res = ckf.findTracks(parameters, options, tc);
     BOOST_REQUIRE(res.ok());
     BOOST_REQUIRE_EQUAL(tc.size(), 1u);
     return tc;
@@ -725,12 +746,9 @@ struct MaterialFixture {
     options.betheHeitlerApprox = std::make_shared<PolynomialBetheHeitlerApprox>(
         makeDefaultBetheHeitlerApprox());
 
-    TestSourceLinkAccessor slAccessor;
-    slAccessor.container = &sourceLinks;
-    auto trackStateCreator = makeTrackStateCreator(slAccessor, measSel);
-    options.extensions.createTrackStates
-        .template connect<&decltype(trackStateCreator)::createTrackStates>(
-            &trackStateCreator);
+    TestTrackStateCreator trackStateCreator;
+    trackStateCreator.container = &sourceLinks;
+    trackStateCreator.connect(options.extensions.createTrackStates);
 
     const BoundTrackParameters electronParameters(
         startParameters.referenceSurface().getSharedPtr(),
@@ -894,6 +912,39 @@ BOOST_AUTO_TEST_CASE(MaterialStatesSkippedSmoothingAgrees) {
 
   check(GainMatrixSmoother());
   check(MbfSmoother());
+}
+
+// A track which starts from a filtered state must leave the start surface with
+// the same material effects as the track the state belongs to
+BOOST_AUTO_TEST_CASE(SkippedStartSurfaceKeepsMaterial) {
+  MaterialFixture f;
+  auto tcFull = f.find(false);
+
+  std::vector<TrackContainer::TrackStateProxy> full;
+  for (auto state : tcFull.getTrack(0).trackStatesReversed()) {
+    full.push_back(state);
+  }
+  std::ranges::reverse(full);
+  BOOST_REQUIRE_EQUAL(full.size(), MaterialTelescope::nSensitive);
+  BOOST_REQUIRE(full.front().referenceSurface().hasMaterial());
+
+  const BoundTrackParameters parameters(
+      full.front().referenceSurface().getSharedPtr(), full.front().filtered(),
+      full.front().filteredCovariance(), pion);
+  auto tcRest = f.find(false, parameters, true);
+
+  std::vector<TrackContainer::TrackStateProxy> rest;
+  for (auto state : tcRest.getTrack(0).trackStatesReversed()) {
+    rest.push_back(state);
+  }
+  std::ranges::reverse(rest);
+  BOOST_REQUIRE_EQUAL(rest.size(), full.size() - 1);
+
+  for (std::size_t i = 0; i < rest.size(); ++i) {
+    CHECK_CLOSE_ABS(rest[i].predicted(), full[i + 1].predicted(), 1e-8);
+    CHECK_CLOSE_ABS(rest[i].predictedCovariance(),
+                    full[i + 1].predictedCovariance(), 1e-8);
+  }
 }
 
 // With bremsstrahlung recovery, every state carries the transport jacobian of

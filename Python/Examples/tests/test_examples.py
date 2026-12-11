@@ -774,6 +774,159 @@ def test_ckf_tracks_example(
     assert all([f.stat().st_size > 300 for f in csv.iterdir()])
 
 
+def test_ckf_seed_deduplication_measurement_subset(generic_detector_config):
+    """CKF with seed deduplication on a real measurement subset.
+
+    Source links of a subset keep their original-container indices, so the
+    seed deduplicator has to cover the full container, not only the subset.
+    Every fourth measurement is dropped, so most indices are past the subset
+    size.
+    """
+    from acts.examples import (
+        ConstTrackContainer,
+        IndexSourceLink,
+        MeasurementContainer,
+        MeasurementSubset,
+        ReadDataHandle,
+        WriteDataHandle,
+    )
+    from acts.examples.simulation import (
+        addParticleGun,
+        MomentumConfig,
+        EtaConfig,
+        PhiConfig,
+        ParticleConfig,
+        addFatras,
+        addDigitization,
+        ParticleSelectorConfig,
+        addDigiParticleSelection,
+    )
+    from acts.examples.reconstruction import (
+        addSeeding,
+        SeedFinderConfigArg,
+        SeedFinderOptionsArg,
+        addCKFTracks,
+        CkfConfig,
+    )
+
+    prefix = "subset_"
+    dropEvery = 4
+
+    class DropMeasurements(acts.examples.IAlgorithm):
+        def __init__(self):
+            super().__init__(name="DropMeasurements", level=acts.logging.INFO)
+            self._measurements = ReadDataHandle(
+                self, MeasurementContainer, "InputMeasurements"
+            )
+            self._measurements.initialize("measurements")
+            self._subset = WriteDataHandle(
+                self, MeasurementSubset, "OutputMeasurementSubset"
+            )
+            self._subset.initialize(f"{prefix}measurement_subset")
+
+        def execute(self, context):
+            measurements = self._measurements(context.eventStore)
+            indices = [i for i in range(len(measurements)) if i % dropEvery != 0]
+            self._subset(context, MeasurementSubset(measurements, indices))
+            return acts.examples.ProcessCode.SUCCESS
+
+    class CheckTracks(acts.examples.IAlgorithm):
+        nTracks = 0
+
+        def __init__(self):
+            super().__init__(name="CheckTracks", level=acts.logging.INFO)
+            self._tracks = ReadDataHandle(self, ConstTrackContainer, "InputTracks")
+            self._tracks.initialize(f"{prefix}ckf_tracks")
+
+        def execute(self, context):
+            tracks = self._tracks(context.eventStore)
+            for track in tracks:
+                for state in track.trackStates:
+                    if not state.hasUncalibratedSourceLink:
+                        continue
+                    sourceLink = IndexSourceLink.fromSourceLink(
+                        state.uncalibratedSourceLink
+                    )
+                    # the CKF only picks measurements from the subset
+                    assert sourceLink.index() % dropEvery != 0
+            CheckTracks.nTracks += len(tracks)
+            return acts.examples.ProcessCode.SUCCESS
+
+    field = acts.ConstantBField(acts.Vector3(0, 0, 2 * u.T))
+    rnd = acts.examples.RandomNumbers(seed=42)
+    s = Sequencer(events=3, numThreads=1)
+
+    with generic_detector_config.detector:
+        trackingGeometry = generic_detector_config.trackingGeometry
+
+        addParticleGun(
+            s,
+            MomentumConfig(1 * u.GeV, 10 * u.GeV, transverse=True),
+            EtaConfig(-2.0, 2.0, uniform=True),
+            PhiConfig(0.0, 360.0 * u.degree),
+            ParticleConfig(4, acts.PdgParticle.eMuon, randomizeCharge=True),
+            multiplicity=5,
+            rnd=rnd,
+        )
+        addFatras(s, trackingGeometry, field, rnd=rnd)
+        addDigitization(
+            s,
+            trackingGeometry,
+            field,
+            digiConfigFile=generic_detector_config.digiConfigFile,
+            rnd=rnd,
+        )
+        addDigiParticleSelection(
+            s,
+            ParticleSelectorConfig(
+                pt=(0.5 * u.GeV, None),
+                measurements=(9, None),
+                removeNeutral=True,
+            ),
+        )
+
+        s.addAlgorithm(DropMeasurements())
+
+        addSeeding(
+            s,
+            trackingGeometry,
+            field,
+            SeedFinderConfigArg(
+                r=(None, 200 * u.mm),
+                deltaR=(1 * u.mm, 300 * u.mm),
+                collisionRegion=(-250 * u.mm, 250 * u.mm),
+                z=(-2000 * u.mm, 2000 * u.mm),
+                maxSeedsPerSpM=1,
+                sigmaScattering=5,
+                radLengthPerSeed=0.1,
+                minPt=500 * u.MeV,
+                impactMax=3 * u.mm,
+            ),
+            SeedFinderOptionsArg(bFieldInZ=2 * u.T, beamPos=(0.0, 0.0)),
+            geoSelectionConfigFile=generic_detector_config.geometrySelection,
+            prefix=prefix,
+        )
+        addCKFTracks(
+            s,
+            trackingGeometry,
+            field,
+            ckfConfig=CkfConfig(
+                chi2CutOffMeasurement=15.0,
+                chi2CutOffOutlier=25.0,
+                numMeasurementsCutOff=10,
+                seedDeduplication=True,
+                stayOnSeed=True,
+            ),
+            prefix=prefix,
+        )
+
+        s.addAlgorithm(CheckTracks())
+
+        s.run()
+
+    assert CheckTracks.nTracks > 0
+
+
 @pytest.mark.pypi
 def test_pypi_finding_fitting_demo(tmp_path, generic_detector_config):
     """Pytest wrapper for pypi_finding_fitting_demo.py, the script used as

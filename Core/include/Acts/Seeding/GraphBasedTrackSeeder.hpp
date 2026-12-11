@@ -19,9 +19,9 @@
 #include "Acts/Seeding/GbtsTauLookupTable.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "Acts/Seeding/detail/GbtsGraphTypes.hpp"
+#include "Acts/Seeding/detail/GbtsProfiler.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
-#include <array>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -52,20 +52,18 @@ class GraphBasedTrackSeeder {
     /// Longest chain of edges taken into account. Edges in longer chains take
     /// no part in the seed extraction.
     std::uint32_t maxChainLength = 15;
-    /// Smallest seed size that is split into drop-out candidates.
-    std::uint32_t minSplitSeedSize = 4;
-    /// Largest seed size that is split.
-    std::uint32_t maxSplitSeedSize = 5;
+    /// Number of edges of a chain a seed is searched from, inwards to the root
+    /// of the chain. No limit by default.
+    std::uint32_t maxHeadsPerChain = std::numeric_limits<std::uint32_t>::max();
+    /// Whether these are the outermost edges of the chain, which keeps the
+    /// seeds long, or the innermost ones that can make a seed, which is faster
+    /// but leaves the outer hits of a long chain out.
+    bool headsFromOutside = true;
     /// Threshold for hit sharing between seeds.
     float hitShareThreshold = 0.49;
-    /// Max seed eta value considered for splitting.
-    float maxSeedSplitEta = 0.6;
-    /// Max allowed curvature for seed self consistency check.
-    float maxInvRadDiff = 0.7e-2 / UnitConstants::m;
-    /// Reject a complete chain whose fitted |curvature| times this factor
-    /// exceeds `GbtsTrackingFilter::Config::maxCurvature`: a tighter minimum
-    /// pT once the whole chain has been fitted. Values below 1 does nothing.
-    float postFitCurvatureFactor = 0.0f;
+    /// Tighter |q/pT| cut on the fitted chain, as a factor on the filter's
+    /// largest |q/pT|; values below 1 do nothing.
+    float postFitQOverPtFactor = 0.0f;
     // GbtsNodeStorage options
     /// Maximum endcap cluster width.
     float maxEndcapClusterWidth = 0.35f * Acts::UnitConstants::mm;
@@ -128,11 +126,14 @@ class GraphBasedTrackSeeder {
   /// @param filter Tracking filter to be applied
   /// @param options Event based options such as magnetic field strength
   /// @param outputSeeds Container with generated seeds
+  /// @param profile Filled with what every cut accepts and rejects, replacing
+  ///                what it held, if not null. Costs time and memory.
   void createSeeds(const SpacePointContainer& spacePoints,
                    const GbtsRoiDescriptor& roi,
                    const GbtsGraphBuilder& graphBuilder,
                    const GbtsTrackingFilter& filter, const Options& options,
-                   SeedContainer& outputSeeds) const;
+                   SeedContainer& outputSeeds,
+                   detail::GbtsProfiler::Record* profile = nullptr) const;
 
   /// Create seeds from a finalized node storage in a region of interest.
   /// @param nodeStorage Finalized graph node storage
@@ -142,11 +143,14 @@ class GraphBasedTrackSeeder {
   /// @param options Event based options such as magnetic field strength
   /// @param outputSeeds Container with generated seeds
   /// @param outputFits Fit of the tracking filter to each generated seed
+  /// @param profile Filled with what every cut accepts and rejects, replacing
+  ///                what it held, if not null. Costs time and memory.
   void createSeeds(
       GbtsNodeStorage& nodeStorage, const GbtsRoiDescriptor& roi,
       const GbtsGraphBuilder& graphBuilder, const GbtsTrackingFilter& filter,
       const Options& options, SeedContainer& outputSeeds,
-      std::vector<std::optional<GbtsSeedFit>>* outputFits = nullptr) const;
+      std::vector<std::optional<GbtsSeedFit>>* outputFits = nullptr,
+      detail::GbtsProfiler::Record* profile = nullptr) const;
 
  private:
   /// candidate seed metadata produced by the GBTS algorithm.
@@ -154,13 +158,9 @@ class GraphBasedTrackSeeder {
     /// @param quality Seed quality score
     /// @param clone Whether the candidate was rejected as a clone
     /// @param sps Vector of graph node indices
-    /// @param splitFlag used to flag if seed needs to be split in two
     SeedCandidateProperties(float quality, bool clone,
-                            std::vector<SpacePointIndex> sps, bool splitFlag)
-        : seedQuality(quality),
-          isClone(clone),
-          nodes(std::move(sps)),
-          forSeedSplitting(splitFlag) {}
+                            std::vector<SpacePointIndex> sps)
+        : seedQuality(quality), isClone(clone), nodes(std::move(sps)) {}
 
     /// Seed quality score.
     float seedQuality{};
@@ -168,8 +168,6 @@ class GraphBasedTrackSeeder {
     bool isClone{};
     /// Graph node indices.
     std::vector<SpacePointIndex> nodes;
-    /// Flag for seed splitting.
-    bool forSeedSplitting{};
     /// Fit of the tracking filter.
     std::optional<GbtsSeedFit> fit;
   };
@@ -195,7 +193,7 @@ class GraphBasedTrackSeeder {
 
   /// Smallest minimum seed level over the geometry's bin links
   std::uint8_t m_smallestMinSeedLevel =
-      GbtsLayerConnection::kSmallestMinSeedLevel;
+      GbtsBinConnection::kSmallestMinSeedLevel;
 
   std::unique_ptr<const Acts::Logger> m_logger =
       Acts::getDefaultLogger("Finder", Acts::Logging::Level::INFO);
@@ -208,11 +206,13 @@ class GraphBasedTrackSeeder {
   /// @param vOutputSeeds Output vector for seed candidates
   /// @param filter Tracking filter to be applied
   /// @param withFits Whether the fit of the filter to each seed is kept
+  /// @param profile Records the path heads, the filter rejections and the seed
+  ///                candidates, if not null
   void extractSeedsFromTheGraph(const GbtsNodeStorage& nodeStorage,
                                 const GbtsGraph& graph,
                                 std::vector<OutputSeedProperties>& vOutputSeeds,
-                                const GbtsTrackingFilter& filter,
-                                bool withFits) const;
+                                const GbtsTrackingFilter& filter, bool withFits,
+                                detail::GbtsProfiler::Record* profile) const;
 
   /// A fitted path: the filter's state at its end, and its edges, the head
   /// edge first.
@@ -222,20 +222,25 @@ class GraphBasedTrackSeeder {
   };
 
   /// Extract the best fitted path from every edge inwards to a root edge.
-  /// @param nodeView View of the node positions and layers
+  /// @param nodeStorage Storage containing the graph nodes
   /// @param graph The graph
   /// @param filter Tracking filter fitting the paths
+  /// @param outerHits Set for the outer node of each edge too far out to head
+  ///                  a path, which the clone removal counts as taken twice
+  /// @param profile Records the path heads and the filter rejections, if not
+  ///                null
   /// @return The fitted paths
   std::vector<FittedPath> extractBestPathPerEdge(
-      const detail::GbtsNodeView& nodeView, const GbtsGraph& graph,
-      const GbtsTrackingFilter& filter) const;
+      const GbtsNodeStorage& nodeStorage, const GbtsGraph& graph,
+      const GbtsTrackingFilter& filter, std::vector<std::uint8_t>& outerHits,
+      detail::GbtsProfiler::Record* profile) const;
 
-  /// Estimate the inverse radius of the circle through three nodes.
-  /// @param nodeView View of the node positions and layers
-  /// @param nodes The three graph nodes, innermost first
-  /// @return The estimated inverse radius
-  float estimateCurvature(const detail::GbtsNodeView& nodeView,
-                          const std::array<SpacePointIndex, 3>& nodes) const;
+  /// `extractBestPathPerEdge`, compiled with and without the profiling.
+  template <bool doProfile>
+  std::vector<FittedPath> extractBestPathPerEdgeImpl(
+      const GbtsNodeStorage& nodeStorage, const GbtsGraph& graph,
+      const GbtsTrackingFilter& filter, std::vector<std::uint8_t>& outerHits,
+      detail::GbtsProfiler::Record* profile) const;
 };
 
 }  // namespace Acts::Experimental

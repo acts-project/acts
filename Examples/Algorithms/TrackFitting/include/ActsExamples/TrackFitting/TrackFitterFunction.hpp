@@ -39,6 +39,9 @@ class TrackFitterFunction {
     const Acts::Surface* referenceSurface = nullptr;
     Acts::PropagatorPlainOptions propOptions;
     bool doRefit = false;
+    /// Navigate a refit directly along the given surfaces. Otherwise the
+    /// standard navigation is used, which also finds the material in between.
+    bool directNavigation = true;
 
     GeneralFitterOptions(const Acts::GeometryContext& gCtx,
                          const Acts::MagneticFieldContext& mCtx,

@@ -10,22 +10,18 @@
 
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
-#include "Acts/Geometry/Polyhedron.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
+#include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
-#include "Acts/Seeding/GbtsLayerConnection.hpp"
 #include "Acts/Seeding/GbtsTauLookupTable.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
-#include "Acts/Surfaces/Surface.hpp"
-#include "Acts/Utilities/MathHelpers.hpp"
 #include "ActsExamples/EventData/IndexSourceLink.hpp"
 #include "ActsPlugins/Json/GbtsConfigJsonConverter.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <limits>
 #include <map>
 #include <numbers>
 #include <stdexcept>
@@ -37,22 +33,23 @@ namespace ActsExamples {
 GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
     const Config &cfg, std::unique_ptr<const Acts::Logger> logger)
     : IAlgorithm("GraphBasedSeedingAlgorithm", std::move(logger)), m_cfg(cfg) {
+  if (m_cfg.trackingGeometry == nullptr) {
+    throw std::invalid_argument("Missing tracking geometry");
+  }
+
   // initialise the space point, seed and cluster handles
   m_inputSpacePoints.initialize(m_cfg.inputSpacePoints);
   m_outputSeeds.initialize(m_cfg.outputSeeds);
   m_outputFreeParameters.maybeInitialize(m_cfg.outputFreeParameters);
-  if (m_outputFreeParameters.isInitialized() &&
-      m_cfg.magneticField == nullptr) {
-    throw std::invalid_argument(
-        "The free parameters of the seeds need a magnetic field");
-  }
   m_inputClusters.initialize(m_cfg.inputClusters);
 
   // parse the mapping file and turn into map
-  m_actsGbtsMap = makeActsGbtsMap();
+  m_actsGbtsMap = Acts::Experimental::makeGbtsLayerMap(
+      Acts::Experimental::readGbtsLayers(m_cfg.layerMappingFile));
 
-  // read which layers may be connected
-  auto connections =
+  // read which eta bins may be connected, and the eta binning they were made
+  // with
+  auto [etaBinWidth, useLayerTilt, connections] =
       Acts::Experimental::readGbtsConnections(m_cfg.connectorInputFile);
 
   // keep the connections between layers of the seeded technology
@@ -63,7 +60,7 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
   std::map<Acts::Experimental::GbtsExperimentLayerId,
            Acts::Experimental::GbtsLayerTechnology>
       layerTechnology;
-  for (const GbtsLayerInfo &layerInfo : m_actsGbtsMap) {
+  for (const Acts::Experimental::GbtsLayerInfo &layerInfo : m_actsGbtsMap) {
     layerTechnology.emplace(layerInfo.layerId, layerInfo.technology);
   }
   const auto isSeededTechnology =
@@ -73,9 +70,9 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
                technology->second == seededTechnology;
       };
   std::erase_if(connections,
-                [&](const Acts::Experimental::GbtsLayerConnection &connection) {
-                  return !isSeededTechnology(connection.src) ||
-                         !isSeededTechnology(connection.dst);
+                [&](const Acts::Experimental::GbtsBinConnection &connection) {
+                  return !isSeededTechnology(connection.src.layer) ||
+                         !isSeededTechnology(connection.dst.layer);
                 });
 
   // the cluster width cuts are the only user of the tau lookup table
@@ -86,8 +83,10 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
 
   // create the TrigInDetSiLayers (Logical Layers),
   // as well as a map that tracks there index in m_layerGeometry
-  const auto layerGeometry =
-      layerNumbering(Acts::GeometryContext::dangerouslyDefaultConstruct());
+  const auto layerGeometry = Acts::Experimental::makeGbtsLayerDescriptions(
+      *m_cfg.trackingGeometry, m_actsGbtsMap,
+      Acts::GeometryContext::dangerouslyDefaultConstruct(), useLayerTilt,
+      this->logger());
 
   Acts::Experimental::GbtsAdaptiveTauRatioCuts tauRatioCuts =
       m_cfg.tauRatioCuts;
@@ -104,7 +103,14 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
   // initialise the object that holds all the geometry information needed for
   // the algorithm
   m_geometry = std::make_shared<Acts::Experimental::GbtsGeometry>(
-      layerGeometry, connections, m_cfg.etaBinWidth, z0Range, this->logger());
+      layerGeometry, connections, etaBinWidth, z0Range, this->logger());
+  // field and material of every bin link, over the table's
+  if (m_cfg.fillLinkFieldAndMaterial) {
+    m_geometry->fillLinkFieldAndMaterial(
+        m_cfg.magneticField.get(), Acts::MagneticFieldContext{},
+        m_cfg.trackingGeometry,
+        Acts::GeometryContext::dangerouslyDefaultConstruct());
+  }
 
   // ROI file:Defines what region in detector we are interested in, currently
   // set to entire detector
@@ -121,7 +127,7 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
                    m_geometry, this->logger().cloneWithSuffix("GbtsFinder"));
 
   m_filter = Acts::Experimental::GbtsTrackingFilter(
-      m_cfg.trackingFilterConfig, m_geometry,
+      m_cfg.trackingFilterConfig, m_geometry, m_cfg.graphConfig.minPt,
       this->logger().cloneWithSuffix("GbtsFilter"));
 
   printConfig();
@@ -174,7 +180,6 @@ ProcessCode GraphBasedSeedingAlgorithm::execute(
   // free track parameters from the fit of the tracking filter
   if (m_outputFreeParameters.isInitialized()) {
     std::vector<Acts::FreeVector> freeParameters;
-    auto fieldCache = m_cfg.magneticField->makeCache(ctx.magFieldContext);
     freeParameters.reserve(seeds.size());
     for (std::size_t i = 0; i < seeds.size(); ++i) {
       // zeros for a seed without a fit
@@ -182,20 +187,9 @@ ProcessCode GraphBasedSeedingAlgorithm::execute(
         freeParameters.push_back(Acts::FreeVector::Zero());
         continue;
       }
-      const Acts::Experimental::GbtsSeedFit &fit = fits.at(i).value();
-      // the field halfway between the innermost and outermost space point
-      const auto outer = spacePoints[seeds.at(i).spacePointIndices().back()];
-      const Acts::Vector3 outerPosition(outer.x(), outer.y(), outer.z());
-      const Acts::Vector3 fieldPosition = 0.5 * (fit.position + outerPosition);
-      const auto field =
-          m_cfg.magneticField->getField(fieldPosition, fieldCache);
-      if (!field.ok()) {
-        ACTS_ERROR("Field lookup error: " << field.error());
-        return ProcessCode::ABORT;
-      }
       freeParameters.push_back(
-          Acts::Experimental::freeParametersFromGbtsSeedFit(fit, *field)
-              .value_or(Acts::FreeVector::Zero()));
+          Acts::Experimental::freeParametersFromGbtsSeedFit(
+              fits.at(i).value()));
     }
     m_outputFreeParameters(ctx, std::move(freeParameters));
   }
@@ -203,25 +197,6 @@ ProcessCode GraphBasedSeedingAlgorithm::execute(
   m_outputSeeds(ctx, std::move(seeds));
 
   return ProcessCode::SUCCESS;
-}
-
-Acts::GeometryHierarchyMap<GraphBasedSeedingAlgorithm::GbtsLayerInfo>
-GraphBasedSeedingAlgorithm::makeActsGbtsMap() const {
-  std::vector<Acts::GeometryHierarchyMap<GbtsLayerInfo>::InputElement>
-      actsToGbtsMap;
-
-  // one entry per surface of a layer, sensitive 0 for a whole geometry layer
-  for (const Acts::Experimental::GbtsLayerConfig &layer :
-       Acts::Experimental::readGbtsLayers(m_cfg.layerMappingFile)) {
-    for (const Acts::GeometryIdentifier &surface : layer.surfaces) {
-      const GbtsLayerInfo layerInfo{.layerId = layer.id,
-                                    .type = layer.type,
-                                    .technology = layer.technology};
-      actsToGbtsMap.emplace_back(surface, layerInfo);
-    }
-  }
-
-  return Acts::GeometryHierarchyMap<GbtsLayerInfo>(std::move(actsToGbtsMap));
 }
 
 std::optional<Acts::Experimental::GbtsLayerIndex>
@@ -252,145 +227,11 @@ GraphBasedSeedingAlgorithm::gbtsLayerIndex(
   return m_geometry->layerIndex(find->layerId);
 }
 
-void GraphBasedSeedingAlgorithm::addSurfaceToGbtsLayers(
-    const Acts::Surface &surface, const Acts::GeometryContext &gctx,
-    std::vector<Acts::Experimental::GbtsLayerDescription> &inputVector,
-    std::vector<std::size_t> &countVector) const {
-  Acts::GeometryIdentifier geoId = surface.geometryId();
-  auto actsVolId = geoId.volume();
-  auto actsLayId = geoId.layer();
-  auto mod_id = geoId.sensitive();
-  auto center = surface.center(gctx);
-
-  // A polygonal surface gives its corners whatever the segment count
-  // is, curved bounds an approximation of that resolution.
-  const std::vector<Acts::Vector3> corners =
-      surface.polyhedronRepresentation(gctx, 4u).vertices;
-
-  float rc = 0.0;
-  float minBound = std::numeric_limits<float>::infinity();
-  float maxBound = -std::numeric_limits<float>::infinity();
-
-  // convert to Gbts ID
-  const auto find = m_actsGbtsMap.find(geoId);
-
-  // a surface off the GBTS layers takes no part in the seeding
-  if (find == m_actsGbtsMap.end()) {
-    ACTS_DEBUG("No GBTS layer for volume: "
-               << geoId.volume() << " Layer: " << geoId.layer()
-               << " Surface: " << geoId.sensitive());
-    return;  // skip this surface
-  }
-
-  const Acts::Experimental::GbtsExperimentLayerId gbtsId = find->layerId;
-
-  // a variable that says if barrrel, 0 = barrel
-  Acts::Experimental::GbtsLayerType barrelEc = find->type;
-
-  if (barrelEc == Acts::Experimental::GbtsLayerType::Barrel) {
-    rc = Acts::fastHypot(center.x(), center.y());  // barrel center in r
-    // bounds of z
-    for (const Acts::Vector3 &corner : corners) {
-      minBound = std::min(minBound, static_cast<float>(corner.z()));
-      maxBound = std::max(maxBound, static_cast<float>(corner.z()));
-    }
-  } else if (barrelEc == Acts::Experimental::GbtsLayerType::Endcap) {
-    rc = center.z();  // not barrel center in Z
-    // bounds of r
-    for (const Acts::Vector3 &corner : corners) {
-      const auto r =
-          static_cast<float>(Acts::fastHypot(corner.x(), corner.y()));
-      minBound = std::min(minBound, r);
-      maxBound = std::max(maxBound, r);
-    }
-  } else {
-    throw std::runtime_error("Invalid barrel/endcap assignment for GbtsLayer");
-  }
-
-  // tilt of a plane module in r-z, along which n_r dr + n_z dz = 0
-  float slope = 0.f;
-  if (surface.type() == Acts::Surface::Plane) {
-    const Acts::Vector3 normal =
-        surface.normal(gctx, center, Acts::Vector3::UnitZ());
-    const double nr = normal.head<2>().dot(center.head<2>().normalized());
-    const double nz = normal.z();
-    slope = static_cast<float>(
-        barrelEc == Acts::Experimental::GbtsLayerType::Barrel ? -nz / nr
-                                                              : -nr / nz);
-  }
-
-  const auto currentIndex =
-      find_if(inputVector.begin(), inputVector.end(),
-              [gbtsId](auto n) { return n.id == gbtsId; });
-  if (currentIndex != inputVector.end()) {  // not end so does exist
-    const auto index = static_cast<std::size_t>(
-        std::distance(inputVector.begin(), currentIndex));
-    inputVector[index].refCoord += rc;
-    inputVector[index].minBound =
-        std::min(inputVector[index].minBound, minBound);
-    inputVector[index].maxBound =
-        std::max(inputVector[index].maxBound, maxBound);
-    inputVector[index].slope += slope;
-    countVector[index] += 1;  // increase count at the index
-
-  } else {  // end so doesn't exists
-    // make new if one with Gbts ID doesn't exist:
-    inputVector.push_back(
-        Acts::Experimental::GbtsLayerDescription{.id = gbtsId,
-                                                 .type = barrelEc,
-                                                 .technology = find->technology,
-                                                 .refCoord = rc,
-                                                 .minBound = minBound,
-                                                 .maxBound = maxBound,
-                                                 .slope = slope});
-    // so the element exists and not divinding by 0
-    countVector.push_back(1);
-  }
-
-  // add to file each time,
-  // print to csv for each module, no repeats so dont need to make
-  // map for averaging
-  if (m_cfg.fillModuleCsv) {
-    std::fstream fout;
-    fout.open("ACTS_modules.csv", std::ios::out | std::ios::app);
-    fout << actsVolId << ", "                        // vol
-         << actsLayId << ", "                        // lay
-         << mod_id << ", "                           // module
-         << gbtsId << ","                            // Gbts id
-         << center.z() << ", "                       // z
-         << Acts::fastHypot(center.x(), center.y())  // r
-         << "\n";
-  }
-}
-
-std::vector<Acts::Experimental::GbtsLayerDescription>
-GraphBasedSeedingAlgorithm::layerNumbering(
-    const Acts::GeometryContext &gctx) const {
-  std::vector<Acts::Experimental::GbtsLayerDescription> inputVector;
-  std::vector<std::size_t> countVector;
-
-  m_cfg.trackingGeometry->visitSurfaces(
-      [this, &inputVector, &countVector, &gctx](const Acts::Surface *surface) {
-        addSurfaceToGbtsLayers(*surface, gctx, inputVector, countVector);
-      });
-
-  for (std::size_t i = 0; i < inputVector.size(); i++) {
-    inputVector[i].refCoord = inputVector[i].refCoord / countVector[i];
-    // mean module tilt; below 1e-3 it is rounding in the module placement
-    const float slope = inputVector[i].slope / countVector[i];
-    inputVector[i].slope =
-        m_cfg.useLayerTilt && std::abs(slope) >= 1e-3f ? slope : 0.f;
-  }
-
-  return inputVector;
-}
-
 void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("===== GraphBasedSeedingAlgorithm =====");
   ACTS_DEBUG("layerMappingFile: " << m_cfg.layerMappingFile);
   ACTS_DEBUG("connectorInputFile: " << m_cfg.connectorInputFile);
   ACTS_DEBUG("lutInputFile: " << m_cfg.lutInputFile);
-  ACTS_DEBUG("etaBinWidth: " << m_cfg.etaBinWidth);
   ACTS_DEBUG("collisionRegionMin: " << m_cfg.collisionRegionMin);
   ACTS_DEBUG("collisionRegionMax: " << m_cfg.collisionRegionMax);
   ACTS_DEBUG("useStripConnections: " << m_cfg.useStripConnections);
@@ -400,9 +241,9 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("useClusterWidthCuts: " << cfg1.useClusterWidthCuts);
   ACTS_DEBUG("hitShareThreshold: " << cfg1.hitShareThreshold);
   ACTS_DEBUG("maxEndcapClusterWidth: " << cfg1.maxEndcapClusterWidth);
-  ACTS_DEBUG("maxSeedSplitEta: " << cfg1.maxSeedSplitEta);
-  ACTS_DEBUG("maxInvRadDiff: " << cfg1.maxInvRadDiff);
   ACTS_DEBUG("maxChainLength: " << cfg1.maxChainLength);
+  ACTS_DEBUG("maxHeadsPerChain: " << cfg1.maxHeadsPerChain);
+  ACTS_DEBUG("headsFromOutside: " << cfg1.headsFromOutside);
   ACTS_DEBUG("=====GbtsGraphBuilder=====");
   const auto &cfg2 = m_cfg.graphConfig;
   ACTS_DEBUG("matchBeforeCreate: " << cfg2.matchBeforeCreate);
@@ -424,16 +265,16 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("tauRatioCorrStrip: " << m_cfg.tauRatioCuts.tauRatioCorrStrip);
   ACTS_DEBUG("===== GbtsTrackFilter =====");
   const auto &cfg3 = m_cfg.trackingFilterConfig;
-  ACTS_DEBUG("sigmaMS: " << cfg3.sigmaMS);
-  ACTS_DEBUG("radLen: " << cfg3.radLen);
-  ACTS_DEBUG("sigmaX: " << cfg3.sigmaX);
-  ACTS_DEBUG("sigmaY: " << cfg3.sigmaY);
-  ACTS_DEBUG("weightX: " << cfg3.weightX);
-  ACTS_DEBUG("weightY: " << cfg3.weightY);
-  ACTS_DEBUG("maxDChi2X: " << cfg3.maxDChi2X);
-  ACTS_DEBUG("maxDChi2Y: " << cfg3.maxDChi2Y);
+  ACTS_DEBUG("sigmaTransverse: " << cfg3.sigmaTransverse);
+  ACTS_DEBUG("sigmaLongitudinal: " << cfg3.sigmaLongitudinal);
+  ACTS_DEBUG("weightTransverse: " << cfg3.weightTransverse);
+  ACTS_DEBUG("weightLongitudinal: " << cfg3.weightLongitudinal);
+  ACTS_DEBUG("maxDChi2Transverse: " << cfg3.maxDChi2Transverse);
+  ACTS_DEBUG("maxDChi2Longitudinal: " << cfg3.maxDChi2Longitudinal);
   ACTS_DEBUG("addHit: " << cfg3.addHit);
-  ACTS_DEBUG("maxCurvature: " << cfg3.maxCurvature);
+  ACTS_DEBUG("minPtFraction: " << cfg3.minPtFraction);
+  ACTS_DEBUG("fillLinkFieldAndMaterial: " << m_cfg.fillLinkFieldAndMaterial);
+  ACTS_DEBUG("link field: " << (m_cfg.magneticField != nullptr));
   ACTS_DEBUG("================================");
 }
 

@@ -17,6 +17,7 @@
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Surfaces/PerigeeSurface.hpp"
 #include "Acts/TrackFitting/GainMatrixSmoother.hpp"
+#include "Acts/TrackFitting/KalmanFitterError.hpp"
 #include "Acts/TrackFitting/MbfSmoother.hpp"
 #include "Acts/TrackFitting/TrackletJoiner.hpp"
 #include "Acts/TrackFitting/detail/TrackletJoining.hpp"
@@ -812,6 +813,42 @@ BOOST_AUTO_TEST_CASE(LinkOnlyJoinsUnsmoothedTracklets) {
     BOOST_CHECK_EQUAL_COLLECTIONS(forward.begin(), forward.end(),
                                   backward.begin(), backward.end());
   }
+}
+
+BOOST_AUTO_TEST_CASE(RejectOverflowInTrackletUpdates) {
+  Container tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  auto t = buildTracklets(tc, makeModel(Variant::Base), Variant::Base);
+  const BoundMatrix identity = BoundMatrix::Identity();
+  t.shared.predictedCovariance() = identity;
+  t.shared.smoothedCovariance() = identity;
+  t.shared.jacobian() = identity;
+  BoundVector large = BoundVector::Zero();
+  large[eBoundLoc0] = std::numeric_limits<double>::max();
+  t.shared.smoothed() = large;
+  t.shared.predicted() = -large;
+  const AnyConstTrackStateProxy shared{t.shared};
+  const auto checkFailed = [](const auto& result) {
+    BOOST_REQUIRE(!result.ok());
+    BOOST_CHECK(result.error() == KalmanFitterError::SmoothFailed);
+  };
+  checkFailed(detail::smoothPriorNode(shared, BoundVector::Zero(), identity,
+                                      getDummyLogger()));
+  checkFailed(detail::makeSharedStateCondition(shared, -large, identity,
+                                               getDummyLogger()));
+
+  // Now the residual is finite, but adding the correction overflows.
+  t.shared.predicted().setZero();
+  checkFailed(
+      detail::smoothPriorNode(shared, large, identity, getDummyLogger()));
+  detail::SharedStateCondition condition;
+  condition.u = large;
+  BoundMatrix psi = BoundMatrix::Zero();
+  checkFailed(detail::conditionTrackState(AnyMutableTrackStateProxy{t.shared},
+                                          identity, identity, psi, condition,
+                                          getDummyLogger()));
+  BOOST_CHECK_EQUAL(t.shared.smoothed(), large);
+  BOOST_CHECK_EQUAL(t.shared.smoothedCovariance(), identity);
+  BOOST_CHECK(psi.isZero());
 }
 
 BOOST_AUTO_TEST_CASE(RejectInvalidCovariances) {

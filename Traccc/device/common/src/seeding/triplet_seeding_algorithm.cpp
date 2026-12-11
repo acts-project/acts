@@ -295,7 +295,9 @@ auto triplet_seeding_algorithm::execute(
   edm::seed_collection::buffer::size_type n_seeds = 0u;
   if (mr().host) {
     vecmem::async_size size = copy().get_size(seed_buffer, *(mr().host));
-    n_seeds = size.get();
+    // Block or suspend execution until the size is available.
+    await(size);
+    n_seeds = size.unsafe_get();
   } else {
     n_seeds = copy().get_size(seed_buffer);
   }
@@ -305,13 +307,13 @@ auto triplet_seeding_algorithm::execute(
 
   vecmem::data::vector_buffer<unsigned int> best_weight_buffer{
       n_all_spacepoints, mr().main};
-  copy().setup(best_weight_buffer)->ignore();
-  copy().memset(best_weight_buffer, 0)->ignore();
+  copy().setup(vecmem::ignore_event, best_weight_buffer);
+  copy().memset(vecmem::ignore_event, best_weight_buffer, 0);
   mark_seed_weights_kernel({n_seeds, seed_buffer, best_weight_buffer});
 
   edm::seed_collection::buffer selected_seed_buffer(
       n_seeds, mr().main, vecmem::data::buffer_type::resizable);
-  copy().setup(selected_seed_buffer)->ignore();
+  copy().setup(vecmem::ignore_event, selected_seed_buffer);
   suppress_seeds_kernel(
       {n_seeds, seed_buffer, best_weight_buffer, selected_seed_buffer});
 

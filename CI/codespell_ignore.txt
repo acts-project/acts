@@ -28,6 +28,7 @@ strack
 te
 tge
 transformin
+unexpect
 vart
 writet
 optiona
