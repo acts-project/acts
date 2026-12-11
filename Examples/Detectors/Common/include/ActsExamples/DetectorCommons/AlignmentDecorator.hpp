@@ -50,6 +50,9 @@ class AlignmentDecorator : public IContextDecorator {
     eReco,  ///< only the reconstruction geometry
     eBoth,  ///< both, i.e. a misaligned but perfectly known detector
   };
+  /// mapping of updator functions to identifiers.
+  /// Each callable will update the transform associated
+  /// with the geometry ID it is assigned to.
   using GeoIdTransformUpdaterMap =
       std::unordered_map<Acts::GeometryIdentifier,
                          std::function<void(Acts::Transform3*)>>;
