@@ -170,8 +170,8 @@ ModuleMapCuda::ModuleMapCuda(const Config &cfg,
   m_impl->cudaModuleMapVals =
       vecmem::data::vector_buffer<int>(size, m_impl->moduleMapMemory);
   vecmem::cuda::copy copy;
-  copy.setup(m_impl->cudaModuleMapKeys)->ignore();
-  copy.setup(m_impl->cudaModuleMapVals)->ignore();
+  copy.setup(vecmem::ignore_event, m_impl->cudaModuleMapKeys);
+  copy.setup(vecmem::ignore_event, m_impl->cudaModuleMapVals);
   copy(vecmem::get_data(keys), m_impl->cudaModuleMapKeys,
        vecmem::copy::type::host_to_device)
       ->wait();
@@ -218,25 +218,23 @@ PipelineTensors ModuleMapCuda::operator()(
 
   auto nodeFeatures = Tensor<float>::Create({nHits, nFeatures}, execContext);
   float *cudaNodeFeaturePtr = nodeFeatures.data();
-  copy(vecmem::get_data(features),
+  copy(vecmem::ignore_event, vecmem::get_data(features),
        vecmem::data::vector_view<float>(
            static_cast<unsigned int>(features.size()), cudaNodeFeaturePtr),
-       vecmem::copy::type::host_to_device)
-      ->ignore();
+       vecmem::copy::type::host_to_device);
 
   // Module IDs to device
   vecmem::data::vector_buffer<std::uint64_t> cudaModuleIds(
       static_cast<unsigned int>(nHits), mr);
-  copy.setup(cudaModuleIds)->ignore();
-  copy(vecmem::get_data(moduleIds), cudaModuleIds,
-       vecmem::copy::type::host_to_device)
-      ->ignore();
+  copy.setup(vecmem::ignore_event, cudaModuleIds);
+  copy(vecmem::ignore_event, vecmem::get_data(moduleIds), cudaModuleIds,
+       vecmem::copy::type::host_to_device);
 
   // Allocate memory for transposed node features that are needed for the
   // module map kernels in one block
   vecmem::data::vector_buffer<float> cudaNodeFeaturesTransposed(
       static_cast<unsigned int>(6 * nHits), mr);
-  copy.setup(cudaNodeFeaturesTransposed)->ignore();
+  copy.setup(vecmem::ignore_event, cudaNodeFeaturesTransposed);
 
   CUDA_hit_data<float> inputData{};
   inputData.m_size = nHits;
@@ -275,8 +273,8 @@ PipelineTensors ModuleMapCuda::operator()(
   // Allocate helper nb hits memory
   vecmem::data::vector_buffer<int> cudaNbHits(
       static_cast<unsigned int>(m_impl->cudaModuleMapSize + 1), mr);
-  copy.setup(cudaNbHits)->ignore();
-  copy.memset(cudaNbHits, 0)->ignore();
+  copy.setup(vecmem::ignore_event, cudaNbHits);
+  copy.memset(vecmem::ignore_event, cudaNbHits, 0);
 
   // Preprocess features
   detail::rescaleFeature<<<gridDimHits, blockDim, 0, stream>>>(
@@ -381,7 +379,7 @@ CUDA_edge_data ModuleMapCuda::Impl::makeEdges(
 
   vecmem::data::vector_buffer<int> cuda_edge_sum(
       static_cast<unsigned int>(nb_doublets + 1), mr);
-  copy.setup(cuda_edge_sum)->ignore();
+  copy.setup(vecmem::ignore_event, cuda_edge_sum);
 
   int nb_doublet_edges{};
 
@@ -412,7 +410,7 @@ CUDA_edge_data ModuleMapCuda::Impl::makeEdges(
 
   vecmem::data::vector_buffer<int> cuda_nb_src_hits_per_doublet(
       static_cast<unsigned int>(nb_doublets + 1), mr);
-  copy.setup(cuda_nb_src_hits_per_doublet)->ignore();
+  copy.setup(vecmem::ignore_event, cuda_nb_src_hits_per_doublet);
 
   count_source_hits_per_doublet<<<grid_dim, block_dim, 0, stream>>>(
       cuda_nb_src_hits_per_doublet.ptr(), cudaModuleMapDoublet->cuda_module1(),
@@ -439,7 +437,7 @@ CUDA_edge_data ModuleMapCuda::Impl::makeEdges(
 
   vecmem::data::vector_buffer<int> cuda_edge_sum_per_src_hit(
       static_cast<unsigned int>(sum_nb_src_hits_per_doublet + 1), mr);
-  copy.setup(cuda_edge_sum_per_src_hit)->ignore();
+  copy.setup(vecmem::ignore_event, cuda_edge_sum_per_src_hit);
 
   dim3 grid_dim_shpd =
       ((sum_nb_src_hits_per_doublet + block_dim.x - 1) / block_dim.x);
@@ -475,10 +473,10 @@ CUDA_edge_data ModuleMapCuda::Impl::makeEdges(
                          << " MB for edges");
   cuda_reduced_M1_hits = vecmem::data::vector_buffer<int>(
       static_cast<unsigned int>(nb_doublet_edges), mr);
-  copy.setup(cuda_reduced_M1_hits)->ignore();
+  copy.setup(vecmem::ignore_event, cuda_reduced_M1_hits);
   cuda_reduced_M2_hits = vecmem::data::vector_buffer<int>(
       static_cast<unsigned int>(nb_doublet_edges), mr);
-  copy.setup(cuda_reduced_M2_hits)->ignore();
+  copy.setup(vecmem::ignore_event, cuda_reduced_M2_hits);
 
   build_doublet_edges<float><<<grid_dim_shpd, block_dim, 0, stream>>>(
       cuda_reduced_M1_hits.ptr(), cuda_reduced_M2_hits.ptr(), nb_doublets,
@@ -515,16 +513,16 @@ CUDA_edge_data ModuleMapCuda::Impl::makeEdges(
 
   vecmem::data::vector_buffer<float> cuda_z0(
       static_cast<unsigned int>(nb_doublet_edges), mr);
-  copy.setup(cuda_z0)->ignore();
+  copy.setup(vecmem::ignore_event, cuda_z0);
   vecmem::data::vector_buffer<float> cuda_phi_slope(
       static_cast<unsigned int>(nb_doublet_edges), mr);
-  copy.setup(cuda_phi_slope)->ignore();
+  copy.setup(vecmem::ignore_event, cuda_phi_slope);
   vecmem::data::vector_buffer<float> cuda_deta(
       static_cast<unsigned int>(nb_doublet_edges), mr);
-  copy.setup(cuda_deta)->ignore();
+  copy.setup(vecmem::ignore_event, cuda_deta);
   vecmem::data::vector_buffer<float> cuda_dphi(
       static_cast<unsigned int>(nb_doublet_edges), mr);
-  copy.setup(cuda_dphi)->ignore();
+  copy.setup(vecmem::ignore_event, cuda_dphi);
   grid_dim = ((nb_doublet_edges + block_dim.x - 1) / block_dim.x);
   hits_geometric_cuts<<<grid_dim, block_dim, 0, stream>>>(
       cuda_z0.ptr(), cuda_phi_slope.ptr(), cuda_deta.ptr(), cuda_dphi.ptr(),
@@ -538,8 +536,8 @@ CUDA_edge_data ModuleMapCuda::Impl::makeEdges(
   // vecmem has no bool containers, the flags are bytes for the MMG kernels
   vecmem::data::vector_buffer<unsigned char> cuda_mask_bytes(
       static_cast<unsigned int>(nb_doublet_edges + 1), mr);
-  copy.setup(cuda_mask_bytes)->ignore();
-  copy.memset(cuda_mask_bytes, 0)->ignore();
+  copy.setup(vecmem::ignore_event, cuda_mask_bytes);
+  copy.memset(vecmem::ignore_event, cuda_mask_bytes, 0);
   bool *cuda_mask = reinterpret_cast<bool *>(cuda_mask_bytes.ptr());
   ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
 
@@ -551,15 +549,15 @@ CUDA_edge_data ModuleMapCuda::Impl::makeEdges(
 
   vecmem::data::vector_buffer<unsigned char> cuda_vertices_bytes(
       static_cast<unsigned int>(cuda_TThits.size()), mr);
-  copy.setup(cuda_vertices_bytes)->ignore();
-  copy.memset(cuda_vertices_bytes, 0)->ignore();
+  copy.setup(vecmem::ignore_event, cuda_vertices_bytes);
+  copy.memset(vecmem::ignore_event, cuda_vertices_bytes, 0);
   bool *cuda_vertices = reinterpret_cast<bool *>(cuda_vertices_bytes.ptr());
   ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
 
   // Allocate memory for the number of hits per triplet
   vecmem::data::vector_buffer<int> cuda_src_hits_per_triplet(
       static_cast<unsigned int>(nb_triplets + 1), mr);
-  copy.setup(cuda_src_hits_per_triplet)->ignore();
+  copy.setup(vecmem::ignore_event, cuda_src_hits_per_triplet);
 
   count_triplet_hits<<<grid_dim, block_dim, 0, stream>>>(
       cuda_src_hits_per_triplet.ptr(),
@@ -624,7 +622,7 @@ CUDA_edge_data ModuleMapCuda::Impl::makeEdges(
   //----------------
   vecmem::data::vector_buffer<int> cuda_mask_sum(
       static_cast<unsigned int>(nb_doublet_edges + 1), mr);
-  copy.setup(cuda_mask_sum)->ignore();
+  copy.setup(vecmem::ignore_event, cuda_mask_sum);
   ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
   thrust::transform_exclusive_scan(
       thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream),
@@ -646,7 +644,7 @@ CUDA_edge_data ModuleMapCuda::Impl::makeEdges(
   edge_data.nEdges = nb_graph_edges;
   edge_data.edges = vecmem::data::vector_buffer<int>(
       static_cast<unsigned int>(2 * nb_graph_edges), mr);
-  copy.setup(edge_data.edges)->ignore();
+  copy.setup(vecmem::ignore_event, edge_data.edges);
   int *cuda_graph_M1_hits = edge_data.edges.ptr();
   int *cuda_graph_M2_hits = edge_data.edges.ptr() + nb_graph_edges;
 

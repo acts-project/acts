@@ -9,6 +9,7 @@
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 
 #include "Acts/Seeding/GbtsGeometry.hpp"
+#include "Acts/Seeding/detail/GbtsProfiler.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 
 #include <algorithm>
@@ -111,6 +112,21 @@ GbtsTrackingFilter::GbtsTrackingFilter(
 bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
                                 const GbtsEdge& edge,
                                 detail::GbtsEdgeState& state) const {
+  return updateImpl<false>(nodeView, edge, state, nullptr);
+}
+
+bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
+                                const GbtsEdge& edge,
+                                detail::GbtsEdgeState& state,
+                                detail::GbtsCutFailure& failure) const {
+  return updateImpl<true>(nodeView, edge, state, &failure);
+}
+
+template <bool doProfile>
+bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
+                                    const GbtsEdge& edge,
+                                    detail::GbtsEdgeState& state,
+                                    detail::GbtsCutFailure* failure) const {
   // scattering at the outer node, prediction to the inner node, chi2 cuts and
   // score, Kalman update, then the q/pT and z0 cuts
   const detail::GbtsNodeProxy innerNode = nodeView[edge.n1];
@@ -152,6 +168,10 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   const float dSinPhidQOverPt = stepField * edgeFrameStep;
   const float sinPhiEnd = sinPhiStart + state.transverse[2] * dSinPhidQOverPt;
   if (!(std::abs(sinPhiEnd) < 1)) {
+    if constexpr (doProfile) {
+      *failure = {detail::GbtsCut::Filter::TurnedPastHeadFrame,
+                  std::abs(sinPhiEnd), 1.f};
+    }
     return false;
   }
   const float cosPhiStart = std::sqrt(cosPhiStart2);
@@ -242,6 +262,15 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   const float chi2Z = residualZ * residualZ * invResidualVarZ;
   if (!(chi2Y <= m_cfg.maxDChi2Transverse &&
         chi2Z <= m_cfg.maxDChi2Longitudinal)) {
+    if constexpr (doProfile) {
+      if (!(chi2Y <= m_cfg.maxDChi2Transverse)) {
+        *failure = {detail::GbtsCut::Filter::Chi2Transverse, chi2Y,
+                    m_cfg.maxDChi2Transverse};
+      } else {
+        *failure = {detail::GbtsCut::Filter::Chi2Longitudinal, chi2Z,
+                    m_cfg.maxDChi2Longitudinal};
+      }
+    }
     return false;
   }
 
@@ -264,6 +293,15 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   // |sin(phi)| >= 1 or |q/pT| > maxQOverPt
   if (std::abs(state.transverse[1]) >= 1 ||
       std::abs(state.transverse[2]) > m_maxQOverPt) {
+    if constexpr (doProfile) {
+      if (std::abs(state.transverse[1]) >= 1) {
+        *failure = {detail::GbtsCut::Filter::TurnedPastHeadFrame,
+                    std::abs(state.transverse[1]), 1.f};
+      } else {
+        *failure = {detail::GbtsCut::Filter::QOverPt,
+                    std::abs(state.transverse[2]), m_maxQOverPt};
+      }
+    }
     return false;
   }
   for (std::uint32_t i = 0; i < 2; ++i) {
@@ -274,6 +312,10 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
   const float z0 = state.longitudinal[0] - radius * state.longitudinal[1];
   const GbtsZ0Range& z0Range = m_geometry->z0Range();
   if (z0 < z0Range.min || z0 > z0Range.max) {
+    if constexpr (doProfile) {
+      *failure = {detail::GbtsCut::Filter::Z0, z0,
+                  z0 < z0Range.min ? z0Range.min : z0Range.max};
+    }
     return false;
   }
 

@@ -372,6 +372,21 @@ separately controls the chain-following filter of @ref gbts-extraction "seed ext
 | `addHit`, `weightTransverse`, `weightLongitudinal` | the reward and the two @f$\chi^2@f$ weights in the branch score |
 | `minPtFraction` | softest track kept, as a fraction of the graph builder's `minPt`: a state with larger @f$\lvert q/p_T\rvert@f$ is dropped after each update, with @f$z_0@f$ against the geometry's `GbtsZ0Range` |
 
+## Profiling {#gbts-profiling}
+
+To study where seeds are lost, hand `createSeeds` a
+`detail::GbtsProfiler::Record`. It is filled with the doublets, links and paths
+the cuts accept, and those they reject with the first cut that failed, the value
+and the threshold, all by the caller's space point indices, so that they can be
+matched to truth. The names of the cuts are in
+`Acts/Seeding/detail/GbtsProfiler.hpp`. The seeds are the same with and without
+it, but recording costs time and memory, on the order of ten million rejections
+in a busy event.
+
+Not recorded are pairs never formed, i.e. outside the phi window or the bin
+connections, and space points the node storage rejects, for which
+`GbtsNodeStorage::insert` returns no value.
+
 ## Implementation pointers {#gbts-implementation}
 
 - Seeder and configuration: @ref Acts::Experimental::GraphBasedTrackSeeder.

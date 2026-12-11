@@ -1,3 +1,26 @@
+# Serialize memory-heavy translation units across participating targets.
+# Call alongside target_sources(), e.g. acts_mark_heavy_sources(MyTarget a.cpp b.cpp).
+function(acts_mark_heavy_sources target)
+    if(CMAKE_VERSION VERSION_LESS 4.2 OR NOT CMAKE_GENERATOR MATCHES "^Ninja")
+        return()
+    endif()
+
+    get_property(pools GLOBAL PROPERTY JOB_POOLS)
+    if(NOT pools)
+        # CMake uses this variable as its default until JOB_POOLS is set.
+        set(pools ${CMAKE_JOB_POOLS})
+    endif()
+    if(NOT "acts_heavy_compile=1" IN_LIST pools)
+        list(APPEND pools acts_heavy_compile=1)
+        set_property(GLOBAL PROPERTY JOB_POOLS "${pools}")
+    endif()
+
+    set_property(
+        SOURCE ${ARGN} TARGET_DIRECTORY ${target}
+        PROPERTY JOB_POOL_COMPILE acts_heavy_compile
+    )
+endfunction()
+
 # This function creates a library with Acts namespace support
 # It takes the library name without the "Acts" prefix and creates:
 # 1. A direct CMake target named "Acts${library_name}"
