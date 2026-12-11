@@ -11,13 +11,13 @@
                     {
                         "index": 0,
                         "mean": 0.0,
-                        "stddev": 0.025,
+                        "stddev": 0.015,
                         "type": "Gauss"
                     },
                     {
                         "index": 1,
                         "mean": 0.0,
-                        "stddev": 0.1,
+                        "stddev": 0.015,
                         "type": "Gauss"
                     }
                 ]

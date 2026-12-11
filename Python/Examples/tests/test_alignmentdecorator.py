@@ -69,14 +69,23 @@ def test_alignmentdecorator_gen_mode(capfd):
     geoIdMap[geoId1] = trf1
     alignDecoConfig.nominalStore = GeoIdAlignmentStore(geoIdMap)
 
-    gShift = AlignmentGeneratorGlobalShift()
-    gShift.shift = acts.Vector3(0.0, 0.0, 100.0)
+    gShift1 = AlignmentGeneratorGlobalShift()
+    gShift1.shift = acts.Vector3(0.0, 0.0, 100.0)
+    gShift2 = AlignmentGeneratorGlobalShift()
+    gShift2.shift = acts.Vector3(0.0, 0.0, 150.0)
 
-    gRot = AlignmentGeneratorGlobalRotation()
-    gRot.axis = acts.Vector3(1.0, 0.0, 0.0)
-    gRot.angle = 0.15
+    gRot1 = AlignmentGeneratorGlobalRotation()
+    gRot1.axis = acts.Vector3(1.0, 0.0, 0.0)
+    gRot1.angle = 0.15
 
-    alignDecoConfig.iovGenerators = [((10, 20), gShift), ((50, 75), gRot)]
+    gRot2 = AlignmentGeneratorGlobalRotation()
+    gRot2.axis = acts.Vector3(1.0, 0.0, 0.0)
+    gRot2.angle = 0.35
+
+    alignDecoConfig.iovGenerators = [
+        ((10, 20), {geoId0: gShift1, geoId1: gShift2}),
+        ((50, 75), {geoId0: gRot1, geoId1: gRot2}),
+    ]
     alignDecoConfig.garbageCollection = True
     alignDecoConfig.gcInterval = 20
 

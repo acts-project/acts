@@ -40,6 +40,9 @@ codegen/src/codegen.egg-info/
 !docs/examples/material-map-v1/*.json
 # generated code shipped in source archives, never committed
 /prebuilt-codegen/
+# alignment output in the examples
+Examples/Scripts/Python/mpali_output*
+Examples/Scripts/Python/mpTmp*
 
 # dont ignore hidden configs
 !.clang-format

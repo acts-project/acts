@@ -74,7 +74,7 @@ def addMisalignment(
         )
     )
     # A single IOV covering the whole run, no time dependence
-    cfg.iovGenerators = [((0, 10000000), generator)]
+    cfg.iovGenerators = [((0, 10000000), {geoId: generator})]
 
     decorator = AlignmentDecorator(cfg, logLevel)
     s.addContextDecorator(decorator)
