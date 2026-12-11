@@ -90,7 +90,6 @@ void Acts::from_json(const nlohmann::json& j,
 }
 
 void Acts::to_json(nlohmann::json& j, const DoubletSeedFinder::Config& config) {
-  j["spacePointsSortedByRadius"] = config.spacePointsSortedByRadius;
   j["candidateDirection"] = config.candidateDirection;
   j["deltaRMin"] = config.deltaRMin;
   j["deltaRMax"] = config.deltaRMax;
@@ -182,7 +181,6 @@ void Acts::to_json(nlohmann::json& j,
 
 void Acts::from_json(const nlohmann::json& j,
                      DoubletSeedFinder::Config& config) {
-  j["spacePointsSortedByRadius"].get_to(config.spacePointsSortedByRadius);
   j["candidateDirection"].get_to(config.candidateDirection);
   j["deltaRMin"].get_to(config.deltaRMin);
   j["deltaRMax"].get_to(config.deltaRMax);

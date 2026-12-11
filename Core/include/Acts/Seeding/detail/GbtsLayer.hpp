@@ -11,6 +11,7 @@
 #include "Acts/Seeding/GbtsBinning.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -40,6 +41,11 @@ class GbtsLayer final {
   const GbtsLayerDescription& layerDescription() const {
     return m_layerDescription;
   }
+
+  /// @param localBin Eta bin within the layer
+  /// @param fraction 0 at the bin's lower bound, 1 at its upper bound
+  /// @return (r, z) of that point of the bin
+  std::array<float, 2> binPoint(std::uint32_t localBin, float fraction) const;
 
   /// Verify bin compatibility
   /// @param otherLayer Other layer to compare with

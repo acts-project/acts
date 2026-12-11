@@ -29,6 +29,7 @@ EXCLUDE_PATHS = (
     "Tests/UnitTests/Plugins/DD4hep",
     "thirdparty",
     "white_papers/figures",
+    "figures/white_papers",
 )
 EXCLUDE_FILES = (
     ".gersemirc",

@@ -135,8 +135,7 @@ class TripletSeedFinder {
     /// Minimum transverse momentum (pT) used to check the r-z slope
     /// compatibility of triplets with maximum multiple scattering effect
     /// (produced by the minimum allowed pT particle) + a certain uncertainty
-    /// term. Check the documentation for more information
-    /// https://acts.readthedocs.io/en/latest/core/reconstruction/pattern_recognition/seeding.html
+    /// term. See @ref seeding "the seeding documentation" for details.
     float minPt = 400 * UnitConstants::MeV;
     /// Number of sigmas of scattering angle to be considered in the minimum pT
     /// scattering term

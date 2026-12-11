@@ -15,6 +15,7 @@
     </tab>
 
     <tab type="usergroup" title="Contribution" url="[none]">
+      <tab type="user" url="@ref codeguide" visible="yes" title="Code guidelines"/>
       <tab type="user" url="@ref contribution_clang_tidy" visible="yes" title="Clang Tidy"/>
       <tab type="user" url="@ref howto_profiling" visible="yes" title="Profiling"/>
       <tab type="user" url="@ref howto_release" visible="yes" title="How to make a release"/>
@@ -67,6 +68,7 @@
     <!-- </tab> -->
     <!-- <tab type="examples" visible="yes" title="" intro=""/> -->
 
+    <tab type="user" url="@ref white_papers" visible="yes" title="White papers"/>
     <tab type="user" url="@ref citelist" visible="yes" title="Bibliography"/>
     <tab type="user" url="@ref deprecated" visible="yes" title="Deprecated" />
     <tab type="user" url="@ref todo" visible="yes" title="Todos" />

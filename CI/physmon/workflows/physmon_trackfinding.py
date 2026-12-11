@@ -273,9 +273,6 @@ def seedingSettings(seeding):
             layerMappingConfigFile=GBTS_LAYER_MAP,
             connectorInputConfigFile=GBTS_CONNECTION_TABLE,
             gbtsConfigArg=GbtsConfigArg(
-                seederConfig=acts.examples.GraphBasedSeedingConfig(
-                    minSeedLevel=2,
-                ),
                 graphConfig=acts.examples.GbtsGraphBuilderConfig(
                     minPt=0.9 * u.GeV,
                     z0HistogramMaxBarrelOrder=-1,
