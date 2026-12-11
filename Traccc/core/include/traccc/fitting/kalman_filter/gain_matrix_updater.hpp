@@ -86,7 +86,13 @@ struct gain_matrix_updater {
 
     // Predicted vector and covariance of bound track parameters
     const bound_vector_type& predicted_vec = bound_params.vector();
-    const bound_matrix_type& predicted_cov = bound_params.covariance();
+    const bound_matrix_type& asym_predicted_cov = bound_params.covariance();
+
+    // HACK: Temporarily symmetrize the predicted C matrix until the
+    // known-substructure matrix library is merged and we can capture this
+    // symmetry structurally.
+    const bound_matrix_type predicted_cov =
+        0.5f * (asym_predicted_cov + matrix::transpose(asym_predicted_cov));
 
     // Measurement data on surface
     const matrix_type<D, 1> meas_local =
