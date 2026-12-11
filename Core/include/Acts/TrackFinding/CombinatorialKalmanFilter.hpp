@@ -728,7 +728,8 @@ class CombinatorialKalmanFilter {
     /// Process new, incomplete track states and set the filtered state
     ///
     /// @note will process the given list of new states, run the updater
-    ///     or share the predicted state for states flagged as outliers.
+    ///     for measurements or share the predicted state for outliers, holes
+    ///     and states without an expected hit.
     ///     The current branch takes the first state, which is the best one. The
     ///     other states fork branches which are left for later.
     ///
@@ -797,11 +798,20 @@ class CombinatorialKalmanFilter {
         branch.nMeasurements()++;
         branch.nDoF() += trackState.calibratedSize();
         branch.chi2() += trackState.chi2();
+      } else if (typeFlags.hasParameters() &&
+                 (typeFlags.isHole() || typeFlags.hasNoExpectedHit())) {
+        // No Kalman update, as for an outlier
+        trackState.shareFrom(PM::Predicted, PM::Filtered);
+        if (typeFlags.isHole()) {
+          branch.nHoles()++;
+        }
+        ACTS_VERBOSE("Appended track state without measurement with tip = "
+                     << branch.tipIndex());
       } else {
         ACTS_DEBUG("Track state " << trackState.index() << " with flags "
                                   << typeFlags
-                                  << " is neither a measurement nor an "
-                                     "outlier");
+                                  << " is neither a measurement, an outlier "
+                                     "nor a hole");
         return CombinatorialKalmanFilterError::UnsupportedTrackState;
       }
 
