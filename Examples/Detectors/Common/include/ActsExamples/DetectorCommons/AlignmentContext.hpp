@@ -66,9 +66,12 @@ class GeoIdAlignmentStore : public IAlignmentStore {
       : m_transformMap(std::move(transformMap)) {}
 
   /// Constructor from a tracking geometry and geometry context.
-  /// Collects all sensitive surfaces with nominal transforms,
+  /// Collects all sensitive surfaces with associated transforms,
   /// for use in combination
-  /// with the alignment generators for on-the-fly misalignment
+  /// with the alignment generators for on-the-fly misalignment.
+  /// @param geo: Tracking geometry to load the surfaces from
+  /// @param ctx: geometry context defining the starting transforms
+  ///             that can then be modified by alignment generators
   explicit GeoIdAlignmentStore(const Acts::TrackingGeometry& geo,
                                const Acts::GeometryContext& ctx) {
     for (const auto& [id, surf] : geo.geoIdSurfaceMap()) {
@@ -103,9 +106,27 @@ class GeoIdAlignmentStore : public IAlignmentStore {
     return nullptr;
   }
 
-  /// @copydoc IAlignmentStore::visitStore
-  void visitStore(const std::function<void(GeoIdTransformMap&)>& visitor) {
-    visitor(m_transformMap);
+  /// @brief updator function
+  /// Will attempt to modify the transform associated with id
+  /// in-place by letting the updator function act on it.
+  /// Returns whether the update was performed (i.e. if the ID was found
+  /// and the updator a valid function)
+  /// @param id: Geometry identifier of the surface to modify the associated transform for
+  /// @param updator: function acting on the existing transform in order to modify it
+  /// @return a boolean - true if the ID was found and the update successful, false else.
+  bool updateTransform(const Acts::GeometryIdentifier& id,
+                       const std::function<void(Acts::Transform3*)>& updator) {
+    // invalid updator
+    if (!updator) {
+      return false;
+    }
+    auto foundIt = m_transformMap.find(id);
+    // invalid / missing ID
+    if (foundIt == m_transformMap.end()) {
+      return false;
+    }
+    updator(&(foundIt->second));
+    return true;
   }
 
  private:

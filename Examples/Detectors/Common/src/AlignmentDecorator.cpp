@@ -43,25 +43,6 @@ bool eventWithinIOV(const std::array<std::size_t, 2>& iov,
   return eventNumber >= iov[0] && eventNumber <= iov[1];
 }
 
-void updateTransforms(
-    GeoIdAlignmentStore::GeoIdTransformMap& target,
-    const AlignmentDecorator::GeoIdTransformUpdaterMap& updators,
-    const Acts::Logger& logger) {
-  for (auto& [id, updator] : updators) {
-    auto transform = target.find(id);
-    // raise an error if an identifier was not found in the destination store
-    if (transform == target.end()) {
-      ACTS_ERROR(
-          "Geo ID "
-          << id
-          << " targeted by alignment generator not found in destination store");
-    } else {
-      auto& tf = transform->second;
-      updator(&tf);
-    }
-  }
-}
-
 }  // namespace
 
 AlignmentDecorator::AlignmentDecorator(const AlignmentDecorator::Config& config,
@@ -126,11 +107,13 @@ ProcessCode AlignmentDecorator::decorate(AlgorithmContext& context) {
         auto alignmentStorePtr = std::dynamic_pointer_cast<GeoIdAlignmentStore>(
             m_cfg.nominalStore->clone());
         // bind the updateTransforms call to the updator map for this IOV
-        auto updator = [&](GeoIdAlignmentStore::GeoIdTransformMap& target) {
-          updateTransforms(target, updatorMap, logger());
-        };
         std::scoped_lock lock(m_iovMutex);
-        alignmentStorePtr->visitStore(updator);
+        for (const auto& [target, updator] : updatorMap) {
+          if (!alignmentStorePtr->updateTransform(target, updator)) {
+            ACTS_ERROR("Did not update transform for target ID "
+                       << target << " - not in store or invalid updator");
+          }
+        }
         m_iovStores.emplace_back(iov, alignmentStorePtr,
                                  1);  // Add to the IOV stores
         alignmentStore = alignmentStorePtr.get();
