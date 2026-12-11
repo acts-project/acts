@@ -12,6 +12,7 @@
 #include "traccc/device/abstract_awaitable.hpp"
 #include "traccc/device/algorithm_base.hpp"
 #include "traccc/seeding/detail/hough_seeding_config.hpp"
+#include "traccc/seeding/device/peak_filter.hpp"
 
 // Project include(s).
 #include "traccc/bfield/magnetic_field.hpp"
@@ -42,7 +43,8 @@ class hough_transform_seeding_algorithm
 
   hough_transform_seeding_algorithm(
       const traccc::memory_resource& mr, const vecmem::copy& copy,
-      const traccc::hough_seeding_config& config,
+      const traccc::hough_seeding_config& config, int nn_device_id,
+      void* nn_stream,
       std::unique_ptr<const Logger> logger = getDummyLogger().clone());
 
   output_type operator()(
@@ -157,10 +159,7 @@ class hough_transform_seeding_algorithm
   struct evaluate_nn_payload {
     // Number of images
     unsigned int n_images;
-    // The images
-    const vecmem::data::jagged_vector_view<const scalar>& images;
-    // The x values
-    const vecmem::data::vector_view<const scalar>& maxima_x;
+    const vecmem::data::vector_view<const scalar>& scores;
     // The NN outcome
     vecmem::data::vector_view<unsigned int>& nn_outcome;
   };
@@ -301,6 +300,7 @@ class hough_transform_seeding_algorithm
   virtual void make_seeds_kernel(const make_seeds_payload& payload) const = 0;
 
   config_type m_config;
+  peak_filter m_peak_filter;
 };
 
 }  // namespace traccc::device

@@ -16,11 +16,12 @@ namespace traccc::device {
 
 hough_transform_seeding_algorithm::hough_transform_seeding_algorithm(
     const traccc::memory_resource& mr, const vecmem::copy& copy,
-    const traccc::hough_seeding_config& config,
-    std::unique_ptr<const Logger> logger)
+    const traccc::hough_seeding_config& config, const int nn_device_id,
+    void* nn_stream, std::unique_ptr<const Logger> logger)
     : messaging(std::move(logger)),
       algorithm_base{mr, copy},
-      m_config{config} {}
+      m_config{config},
+      m_peak_filter{config.nn_model_path, nn_device_id, nn_stream} {}
 
 auto hough_transform_seeding_algorithm::operator()(
     const magnetic_field& bfield,
@@ -149,6 +150,9 @@ auto hough_transform_seeding_algorithm::operator()(
   unsigned int total_maxima = 0u;
   for (unsigned int i(0); i < maxima_sizes_host.size(); ++i)
     total_maxima += maxima_sizes_host[i];
+  if (total_maxima == 0) {
+    return {};
+  }
 
   const unsigned int scratch_size =
       contributing_hits_scratch_size(n_spacepoints, total_maxima);
@@ -195,11 +199,18 @@ auto hough_transform_seeding_algorithm::operator()(
   // ---------------------------------------------------
   // Run NN
   // ---------------------------------------------------
+  vecmem::data::vector_buffer<scalar> scores(2 * total_maxima, mr().main);
+  copy().setup(vecmem::ignore_event, scores);
+  const auto* image_views =
+      (images.host_ptr() != nullptr) ? images.host_ptr() : images.ptr();
+  m_peak_filter(image_views[0].ptr(), maxima_x_value.ptr(), total_maxima,
+                scores.ptr());
+
   vecmem::data::vector_buffer<unsigned int> nn_outcome(total_maxima, mr().main);
   copy().setup(vecmem::ignore_event, nn_outcome);
   copy().memset(vecmem::ignore_event, nn_outcome, 0);
 
-  evaluate_nn_kernel({total_maxima, images, maxima_x_value, nn_outcome});
+  evaluate_nn_kernel({total_maxima, scores, nn_outcome});
 
   // ---------------------------------------------------
   // Count and find the contributing hits

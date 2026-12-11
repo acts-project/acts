@@ -83,6 +83,8 @@ traccc_add_library( traccc_device_common device_common
    "src/seeding/seed_parameter_estimation_algorithm.cpp"
    "include/traccc/seeding/device/hough_transform_seeding_algorithm.hpp"
    "src/seeding/hough_transform_seeding_algorithm.cpp"
+   "include/traccc/seeding/device/peak_filter.hpp"
+   "src/seeding/peak_filter.cpp"
    "include/traccc/seeding/device/impl/define_plane_edges.ipp"
    "include/traccc/seeding/device/impl/fill_hough_plane.ipp"
    # GBTS seed finding code.
@@ -154,3 +156,11 @@ traccc_add_library( traccc_device_common device_common
    "src/fitting/kalman_fitting_algorithm.cpp"
 )
 target_link_libraries(traccc_device_common PUBLIC traccc::core vecmem::core)
+
+if(TRACCC_USE_ONNXRUNTIME)
+    target_link_libraries(traccc_device_common PRIVATE onnxruntime::onnxruntime)
+    target_compile_definitions(
+        traccc_device_common
+        PRIVATE TRACCC_USE_ONNXRUNTIME
+    )
+endif()

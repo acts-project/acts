@@ -123,6 +123,7 @@ if(PROJECT_IS_TOP_LEVEL)
     option(TRACCC_USE_SYSTEM_LIBS "Use system libraries be default" FALSE)
     option(TRACCC_USE_SPACK_LIBS "Use Spack libraries by default" FALSE)
     option(TRACCC_USE_ROOT "Use ROOT in the build (if needed)" TRUE)
+    set(TRACCC_USE_ONNXRUNTIME FALSE)
 else()
     set(CMAKE_CXX_STANDARD "${ACTS_CXX_STANDARD}")
 
@@ -244,6 +245,11 @@ else()
         TRACCC_USE_ROOT
         "${ACTS_BUILD_PLUGIN_ROOT}"
         ACTS_BUILD_PLUGIN_ROOT
+    )
+    traccc_set_from_acts(
+        TRACCC_USE_ONNXRUNTIME
+        "${ACTS_BUILD_PLUGIN_ONNX}"
+        ACTS_BUILD_PLUGIN_ONNX
     )
     traccc_set_from_acts(TRACCC_FAIL_ON_WARNINGS OFF ACTS_FAIL_ON_WARNINGS)
     set_option_if(TRACCC_FAIL_ON_WARNINGS ACTS_FAIL_ON_WARNINGS)
