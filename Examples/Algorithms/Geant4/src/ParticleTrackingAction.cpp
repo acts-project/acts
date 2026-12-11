@@ -18,6 +18,7 @@
 
 #include <cassert>
 #include <ostream>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 
@@ -78,7 +79,12 @@ ActsFatras::GenerationProcess g4CreatorToGenerationProcess(
 
 ParticleTrackingAction::ParticleTrackingAction(
     const Config& cfg, std::unique_ptr<const Acts::Logger> logger)
-    : G4UserTrackingAction(), m_cfg(cfg), m_logger(std::move(logger)) {}
+    : G4UserTrackingAction(), m_cfg(cfg), m_logger(std::move(logger)) {
+  if (!m_cfg.eventContext) {
+    throw std::invalid_argument(
+        "ParticleTrackingAction requires an event context");
+  }
+}
 
 void ParticleTrackingAction::PreUserTrackingAction(const G4Track* trackPtr) {
   assert(trackPtr != nullptr);

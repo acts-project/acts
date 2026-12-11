@@ -104,6 +104,8 @@ ProcessCode Geant4SimulationBase::initialize() {
 }
 
 ProcessCode Geant4SimulationBase::finalize() {
+  // The base destructor also calls finalize() if derived construction fails
+  // before assigning the session.
   if (m_session) {
     m_session->endRun();
   }
@@ -229,10 +231,11 @@ Geant4Simulation::Geant4Simulation(const Config& cfg,
     delete previous;
 
     if (!cfg.steppingActionFactories.empty()) {
-      m_session->configureActions = [this, steppingAction] {
+      m_session->configureActions = [factories = cfg.steppingActionFactories,
+                                     context = eventContext(), steppingAction] {
         Geant4::SteppingActionList::Config extensions;
-        for (const auto& factory : m_cfg.steppingActionFactories) {
-          auto action = factory(eventContext());
+        for (const auto& factory : factories) {
+          auto action = factory(context);
           if (!action) {
             throw std::invalid_argument(
                 "Geant4 stepping action factory returned null");

@@ -14,6 +14,7 @@
 #include "ActsExamples/Geant4/UnitConversion.hpp"
 
 #include <ostream>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 
@@ -30,9 +31,12 @@ namespace ActsExamples::Geant4 {
 
 SimParticleTranslation::SimParticleTranslation(
     const Config& cfg, std::unique_ptr<const Acts::Logger> logger)
-    : G4VUserPrimaryGeneratorAction(),
-      m_cfg(cfg),
-      m_logger(std::move(logger)) {}
+    : G4VUserPrimaryGeneratorAction(), m_cfg(cfg), m_logger(std::move(logger)) {
+  if (!m_cfg.eventContext) {
+    throw std::invalid_argument(
+        "SimParticleTranslation requires an event context");
+  }
+}
 
 void SimParticleTranslation::GeneratePrimaries(G4Event* eventPtr) {
   assert(eventPtr != nullptr);

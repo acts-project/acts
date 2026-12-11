@@ -10,6 +10,11 @@
 
 #include "ActsExamples/Geant4/EventStore.hpp"
 #include "ActsExamples/Geant4/Geant4Simulation.hpp"
+#include "ActsExamples/Geant4/MaterialSteppingAction.hpp"
+#include "ActsExamples/Geant4/ParticleKillAction.hpp"
+#include "ActsExamples/Geant4/ParticleTrackingAction.hpp"
+#include "ActsExamples/Geant4/SensitiveSteppingAction.hpp"
+#include "ActsExamples/Geant4/SimParticleTranslation.hpp"
 #include "ActsExamples/TelescopeDetector/TelescopeDetector.hpp"
 #include "ActsTests/CommonHelpers/WhiteBoardUtilities.hpp"
 
@@ -103,6 +108,22 @@ BOOST_AUTO_TEST_CASE(OrderedDiagnosticsAndIndependentEventOutputs) {
         });
   }
   Geant4Simulation simulation(cfg);
+  // Geant4 permits action construction once the physics list is installed.
+  BOOST_CHECK_THROW((void)Geant4::MaterialSteppingAction(
+                        Geant4::MaterialSteppingAction::Config{}),
+                    std::invalid_argument);
+  BOOST_CHECK_THROW(
+      (void)Geant4::ParticleKillAction(Geant4::ParticleKillAction::Config{}),
+      std::invalid_argument);
+  BOOST_CHECK_THROW((void)Geant4::ParticleTrackingAction(
+                        Geant4::ParticleTrackingAction::Config{}),
+                    std::invalid_argument);
+  BOOST_CHECK_THROW((void)Geant4::SensitiveSteppingAction(
+                        Geant4::SensitiveSteppingAction::Config{}),
+                    std::invalid_argument);
+  BOOST_CHECK_THROW((void)Geant4::SimParticleTranslation(
+                        Geant4::SimParticleTranslation::Config{}),
+                    std::invalid_argument);
   BOOST_CHECK(constructed.empty());
   BOOST_CHECK_THROW(simulation.initialize(), std::runtime_error);
   BOOST_CHECK_THROW(simulation.initialize(), std::invalid_argument);

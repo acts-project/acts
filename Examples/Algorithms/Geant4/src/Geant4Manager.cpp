@@ -60,8 +60,8 @@ void Geant4Handle::clearMagneticField() {
   if (!m_fieldManager) {
     return;
   }
-  // Multiple detector constructions may reuse logical volumes. Remove only
-  // the field manager that this handle installed, wherever it is still used.
+  // A later configuration on this handle may reuse logical volumes, even
+  // when it has no field. Detach our field manager before destroying it.
   for (auto* volume : *G4LogicalVolumeStore::GetInstance()) {
     if (volume->GetFieldManager() == m_fieldManager.get()) {
       volume->AssignFieldManager(nullptr);

@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -98,7 +99,12 @@ Acts::detail::Step stepFromG4Step(const G4Step& step) {
 
 SensitiveSteppingAction::SensitiveSteppingAction(
     const Config& cfg, std::unique_ptr<const Acts::Logger> logger)
-    : G4UserSteppingAction(), m_cfg(cfg), m_logger(std::move(logger)) {}
+    : G4UserSteppingAction(), m_cfg(cfg), m_logger(std::move(logger)) {
+  if (!m_cfg.eventContext) {
+    throw std::invalid_argument(
+        "SensitiveSteppingAction requires an event context");
+  }
+}
 
 void SensitiveSteppingAction::UserSteppingAction(const G4Step* stepPtr) {
   assert(stepPtr != nullptr);

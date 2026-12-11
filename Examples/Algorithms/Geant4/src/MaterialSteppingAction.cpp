@@ -13,6 +13,7 @@
 #include <cassert>
 #include <cstddef>
 #include <ostream>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 
@@ -27,7 +28,12 @@ MaterialSteppingAction::MaterialSteppingAction(
       m_cfg(cfg),
       m_stepConverter({.excludeMaterials = cfg.excludeMaterials,
                        .recordElementFractions = cfg.recordElementFractions}),
-      m_logger(std::move(logger)) {}
+      m_logger(std::move(logger)) {
+  if (!m_cfg.eventContext) {
+    throw std::invalid_argument(
+        "MaterialSteppingAction requires an event context");
+  }
+}
 
 void MaterialSteppingAction::UserSteppingAction(const G4Step* stepPtr) {
   assert(stepPtr != nullptr);

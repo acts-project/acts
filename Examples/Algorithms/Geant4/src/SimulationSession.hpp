@@ -43,8 +43,7 @@ class SimulationSession {
   const std::shared_ptr<Geant4Handle> handle;
   const std::shared_ptr<EventContext> eventContext =
       std::make_shared<EventContext>();
-  /// Install optional actions once before the first run. A failed callback
-  /// keeps the session available for another initialization attempt.
+  /// Install optional actions once before the first run.
   std::function<void()> configureActions;
 
  private:
