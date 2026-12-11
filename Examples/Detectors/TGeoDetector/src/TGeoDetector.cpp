@@ -275,8 +275,18 @@ std::shared_ptr<const TrackingGeometry> buildTGeoDetector(
     volumeConfig.trackingVolumeHelper = cylinderVolumeHelper;
     volumeConfig.volumeName = lbc.configurationName;
     volumeConfig.buildToRadiusZero = volumeBuilders.empty();
-    volumeConfig.layerEnvelopeR = {config.layerEnvelopeR,
-                                   config.layerEnvelopeR};
+    // per-volume radial envelope if configured, otherwise the global one
+    std::pair<double, double> envelopeR = {config.layerEnvelopeR,
+                                           config.layerEnvelopeR};
+    for (const auto& volume : config.volumes) {
+      if (volume.name == lbc.configurationName) {
+        envelopeR = {
+            volume.volumeEnvelopeR.lower.value_or(config.layerEnvelopeR),
+            volume.volumeEnvelopeR.upper.value_or(config.layerEnvelopeR)};
+        break;
+      }
+    }
+    volumeConfig.layerEnvelopeR = envelopeR;
     auto ringLayoutConfiguration =
         [&](const std::vector<ActsPlugins::TGeoLayerBuilder::LayerConfig>&
                 lConfigs) {
