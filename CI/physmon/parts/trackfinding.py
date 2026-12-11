@@ -14,12 +14,12 @@ PhysmonTrackFinding(
     ],
 )
 PhysmonTrackFinding(
-    sample="4muon_50vertices",
+    sample="10muon_50vertices",
     mem_mb=1100,
     seeding=["GridTriplet"],
     ambiguity_solvers=["ambi"],
     vertexing=["ivf_notime", "amvf_gauss_notime", "amvf_grid_time"],
-    vertexing_config="vertexing_4muon_50vertices.yml",
+    vertexing_config="vertexing_10muon_50vertices.yml",
 )
 PhysmonTrackFinding(
     sample="ttbar_pu200",

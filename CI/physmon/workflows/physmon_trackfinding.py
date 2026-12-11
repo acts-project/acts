@@ -204,7 +204,7 @@ SAMPLES = {
             SeedingAlgorithm.Gbts,
         ],
     ),
-    "4muon_50vertices": Sample(
+    "10muon_50vertices": Sample(
         generate=muonGun(muons=10, vertices=50),
         events=3,
         seeding=[SeedingAlgorithm.GridTriplet],

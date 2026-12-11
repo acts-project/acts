@@ -36,7 +36,7 @@ HISTCMP_MEM_MB = 1500
 SAMPLES = {
     "1muon": "Single muon",
     "1electron": "Single electron",
-    "4muon_50vertices": "4 muons &times; 50 vertices",
+    "10muon_50vertices": "10 muons &times; 50 vertices",
     "ttbar_pu200": "tt&#772;, &langle;&mu;&rangle; = 200",
 }
 
