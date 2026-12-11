@@ -8,6 +8,8 @@
 
 #include "ActsPlugins/DD4hep/DD4hepDetectorElement.hpp"
 
+#include "Acts/Surfaces/LineBounds.hpp"
+
 #include <utility>
 
 #include <DD4hep/Alignments.h>
@@ -26,6 +28,14 @@ DD4hepDetectorElement::DD4hepDetectorElement(
           *(detElement.placement().ptr()),
           detElement.nominal().worldTransformation(), axes, scalor,
           std::move(material)),
+      m_detElement(detElement) {}
+
+DD4hepDetectorElement::DD4hepDetectorElement(
+    const dd4hep::DetElement detElement, const Transform3& transform,
+    const std::shared_ptr<const LineBounds>& bounds, double thickness)
+    : TGeoDetectorElement(
+          static_cast<TGeoDetectorElement::Identifier>(detElement.volumeID()),
+          *(detElement.placement().ptr()), transform, bounds, thickness),
       m_detElement(detElement) {}
 
 }  // namespace ActsPlugins
