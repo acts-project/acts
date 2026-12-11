@@ -10,13 +10,14 @@
 
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Definitions/Units.hpp"
+#include "Acts/Utilities/CompilerAttributes.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
+#include "Acts/Utilities/Result.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <expected>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -108,10 +109,14 @@ class SpacePointFilter final {
     std::array<float, 6> transverseCov{};
     /// Covariance of `longitudinal`, upper triangle by rows: 00 01 11
     std::array<float, 3> longitudinalCov{};
-    /// x' of the last space point
-    float frameX{};
+    /// Global x of the last space point
+    float x{};
+    /// Global y of the last space point
+    float y{};
     /// r of the last space point
     float radius{};
+    /// x' of the last space point
+    float frameX{};
     /// Cosine of the frame against the global x axis
     float cosFrame{1};
     /// Sine of the frame against the global x axis
@@ -169,6 +174,8 @@ class SpacePointFilter final {
     State state;
     state.cosFrame = dx / chord;
     state.sinFrame = dy / chord;
+    state.x = from.x;
+    state.y = from.y;
     state.radius = from.r;
     const auto [frameX, frameY] = toFrame(state, from.x, from.y);
     state.frameX = frameX;
@@ -187,15 +194,13 @@ class SpacePointFilter final {
     return state;
   }
 
-  /// Scatter at `previous` and step to `measured`.
-  /// @param state State at the previous space point
-  /// @param previous Previous space point
+  /// Scatter at the last space point and step to `measured`.
+  /// @param state State at the last space point
   /// @param measured Measured space point
   /// @param step Field and material between the two
   /// @return Prediction with the residuals
-  std::expected<Prediction, TurnedPastFrame> predict(
-      const State& state, const SpacePointFilterInput& previous,
-      const SpacePointFilterInput& measured,
+  ACTS_ALWAYS_INLINE Result<Prediction, TurnedPastFrame> predict(
+      const State& state, const SpacePointFilterInput& measured,
       const SpacePointFilterStep& step) const {
     // Highland scattering widens the direction in both planes
     const float cotTheta2 = state.longitudinal[1] * state.longitudinal[1];
@@ -226,7 +231,8 @@ class SpacePointFilter final {
     const float dSinPhidQOverPt = stepField * frameStep;
     const float sinPhiEnd = sinPhiStart + state.transverse[2] * dSinPhidQOverPt;
     if (!(std::abs(sinPhiEnd) < 1)) {
-      return std::unexpected(TurnedPastFrame{sinPhiEnd});
+      return Result<Prediction, TurnedPastFrame>::failure(
+          TurnedPastFrame{sinPhiEnd});
     }
     const float cosPhiStart = std::sqrt(cosPhiStart2);
     const float cosPhiEnd = std::sqrt(1 - sinPhiEnd * sinPhiEnd);
@@ -238,8 +244,10 @@ class SpacePointFilter final {
     State& out = p.state;
     out.cosFrame = state.cosFrame;
     out.sinFrame = state.sinFrame;
-    out.frameX = frameX;
+    out.x = measured.x;
+    out.y = measured.y;
     out.radius = measured.r;
+    out.frameX = frameX;
 
     out.transverse = {state.transverse[0] + frameStep * tanMeanPhi, sinPhiEnd,
                       state.transverse[2]};
@@ -250,8 +258,7 @@ class SpacePointFilter final {
 
     // z follows the transverse arc, 2 asin(chord k / 2) / k to second order,
     // signed with the step in r
-    const float chord =
-        fastHypot(measured.x - previous.x, measured.y - previous.y);
+    const float chord = fastHypot(measured.x - state.x, measured.y - state.y);
     const float arc = chord * (1 + chord * chord * stepCurvature *
                                        stepCurvature * (1.f / 24));
     const float arcStep = std::copysign(arc, measured.r - state.radius);
@@ -308,9 +315,9 @@ class SpacePointFilter final {
   }
 
   /// Take the measured space point of a prediction.
-  /// @param state State to update
   /// @param prediction Prediction to the measured space point
-  void apply(State& state, const Prediction& prediction) const {
+  /// @return State at the measured space point
+  ACTS_ALWAYS_INLINE State apply(const Prediction& prediction) const {
     const State& pr = prediction.state;
     const std::array<float, 6>& ct = pr.transverseCov;
     const std::array<float, 3>& cl = pr.longitudinalCov;
@@ -319,7 +326,7 @@ class SpacePointFilter final {
     const std::array<float, 3> gainT = {dT * ct[0], dT * ct[1], dT * ct[2]};
     const std::array<float, 2> gainL = {dL * cl[0], dL * cl[1]};
 
-    state = pr;
+    State state = pr;
     for (std::size_t i = 0; i < 3; ++i) {
       state.transverse[i] =
           pr.transverse[i] + gainT[i] * prediction.residualTransverse;
@@ -339,6 +346,7 @@ class SpacePointFilter final {
                            ct[4] - gainT[1] * ct[2],
                            ct[5] - gainT[2] * ct[2]};
     state.longitudinalCov = {cl[0] * kL, cl[1] * kL, cl[2] - gainL[1] * cl[1]};
+    return state;
   }
 
   /// @param state State at the last space point

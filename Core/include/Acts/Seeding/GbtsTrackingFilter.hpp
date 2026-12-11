@@ -98,13 +98,6 @@ class GbtsTrackingFilter final {
   /// @return Logger reference
   const Logger& logger() const { return *m_logger; }
 
-  /// Node as the space point filter reads it.
-  /// @param nodeView View of the node positions and layers
-  /// @param index Index of the node
-  /// @return Filter input
-  SpacePointFilterInput input(const detail::GbtsNodeView& nodeView,
-                              SpacePointIndex index) const;
-
   /// State at the outer node of a head edge, fitting inwards.
   /// @param nodeView View of the node positions and layers
   /// @param edge Head edge of the chain

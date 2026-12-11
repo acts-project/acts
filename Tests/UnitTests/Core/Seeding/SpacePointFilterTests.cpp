@@ -97,9 +97,9 @@ SpacePointFilter::State fit(const SpacePointFilter& filter,
                             const SpacePointFilterStep& step) {
   SpacePointFilter::State state = filter.initialize(nodes[0], nodes[1]);
   for (std::size_t k = 1; k < nodes.size(); ++k) {
-    const auto p = filter.predict(state, nodes[k - 1], nodes[k], step);
-    BOOST_REQUIRE(p.has_value());
-    filter.apply(state, *p);
+    const auto p = filter.predict(state, nodes[k], step);
+    BOOST_REQUIRE(p.ok());
+    state = filter.apply(*p);
   }
   return state;
 }
@@ -147,9 +147,9 @@ BOOST_AUTO_TEST_CASE(OutlierChi2) {
 
   auto shifted = nodes.back();
   shifted.z += static_cast<float>(10_mm);
-  const auto good = filter.predict(state, head.back(), nodes.back(), step);
-  const auto bad = filter.predict(state, head.back(), shifted, step);
-  BOOST_REQUIRE(good.has_value() && bad.has_value());
+  const auto good = filter.predict(state, nodes.back(), step);
+  const auto bad = filter.predict(state, shifted, step);
+  BOOST_REQUIRE(good.ok() && bad.ok());
   BOOST_CHECK_LT(good->chi2Longitudinal(), 1.);
   BOOST_CHECK_GT(bad->chi2Longitudinal(), 100.);
   BOOST_CHECK_EQUAL(bad->chi2Transverse(), good->chi2Transverse());
@@ -165,7 +165,7 @@ BOOST_AUTO_TEST_CASE(TurnPastFrame) {
   SpacePointFilter::State state = filter.initialize(outer, inner);
   state.transverse[1] = 0.9f;
   state.transverse[2] = static_cast<float>(1 / 0.1_GeV);
-  BOOST_CHECK(!filter.predict(state, outer, inner, {.bz = kBz}).has_value());
+  BOOST_CHECK(!filter.predict(state, inner, {.bz = kBz}).ok());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -10,9 +10,9 @@
 
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/detail/GbtsProfiler.hpp"
+#include "Acts/Utilities/CompilerAttributes.hpp"
 
 #include <cmath>
-#include <expected>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -34,11 +34,15 @@ GbtsTrackingFilter::GbtsTrackingFilter(
            .initialVarianceLongitudinal = config.initialVarianceLongitudinal}),
       m_logger(std::move(logger)) {}
 
-SpacePointFilterInput GbtsTrackingFilter::input(
-    const detail::GbtsNodeView& nodeView, const SpacePointIndex index) const {
+namespace {
+
+/// Node as the space point filter reads it; inlined, as it runs per filter
+/// step.
+ACTS_ALWAYS_INLINE inline SpacePointFilterInput input(
+    const GbtsGeometry& geometry, const detail::GbtsNodeView& nodeView,
+    const SpacePointIndex index) {
   const detail::GbtsNodeProxy node = nodeView[index];
-  const GbtsLayerType layerType =
-      m_geometry->layerDescription(node.layer()).type;
+  const GbtsLayerType layerType = geometry.layerDescription(node.layer()).type;
   if (layerType != GbtsLayerType::Barrel &&
       layerType != GbtsLayerType::Endcap) {
     throw std::runtime_error("invalid layer type");
@@ -54,12 +58,14 @@ SpacePointFilterInput GbtsTrackingFilter::input(
                                  : std::nullopt};
 }
 
+}  // namespace
+
 detail::GbtsEdgeState GbtsTrackingFilter::initialize(
     const detail::GbtsNodeView& nodeView, const GbtsEdge& edge) const {
   // from the outer node of the head edge, inwards
   return {.score = 0,
-          .filter = m_filter.initialize(input(nodeView, edge.n2),
-                                        input(nodeView, edge.n1))};
+          .filter = m_filter.initialize(input(*m_geometry, nodeView, edge.n2),
+                                        input(*m_geometry, nodeView, edge.n1))};
 }
 
 bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
@@ -83,14 +89,12 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
   // step to the inner node, chi2 cuts and score, Kalman update, then the q/pT
   // and z0 cuts
   const GbtsBinLink& link = m_geometry->binLink(edge.linkIndex);
-  const std::expected<SpacePointFilter::Prediction,
-                      SpacePointFilter::TurnedPastFrame>
-      prediction = m_filter.predict(state.filter, input(nodeView, edge.n2),
-                                    input(nodeView, edge.n1),
-                                    {.bz = link.magneticField[0],
-                                     .br = link.magneticField[1],
-                                     .radLen = link.radLen});
-  if (!prediction.has_value()) {
+  const auto prediction =
+      m_filter.predict(state.filter, input(*m_geometry, nodeView, edge.n1),
+                       {.bz = link.magneticField[0],
+                        .br = link.magneticField[1],
+                        .radLen = link.radLen});
+  if (!prediction.ok()) {
     if constexpr (doProfile) {
       *failure = {detail::GbtsCut::Filter::TurnedPastHeadFrame,
                   std::abs(prediction.error().sinPhi), 1.f};
@@ -120,7 +124,7 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
                  chi2Z * m_cfg.weightLongitudinal;
 
   SpacePointFilter::State& fs = state.filter;
-  m_filter.apply(fs, *prediction);
+  fs = m_filter.apply(*prediction);
   const float maxQOverPt = m_filter.config().maxQOverPt;
   if (std::abs(fs.transverse[1]) >= 1 ||
       std::abs(fs.transverse[2]) > maxQOverPt) {
