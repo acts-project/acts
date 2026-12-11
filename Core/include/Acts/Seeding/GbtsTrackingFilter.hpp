@@ -10,10 +10,11 @@
 
 #include "Acts/Definitions/Units.hpp"
 #include "Acts/Seeding/GbtsEdge.hpp"
-#include "Acts/Seeding/SpacePointFilter.hpp"
+#include "Acts/Seeding/SpacePointKalmanFilter.hpp"
 #include "Acts/Seeding/detail/GbtsFilterTypes.hpp"
 #include "Acts/Seeding/detail/GbtsGraphTypes.hpp"
 #include "Acts/Seeding/detail/GbtsProfiler.hpp"
+#include "Acts/Utilities/CompilerAttributes.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
 #include <array>
@@ -27,8 +28,8 @@ class GbtsGeometry;
 class GraphBasedTrackSeeder;
 
 /// Follows a chain of the GBTS edge graph inwards, node by node, with a
-/// `SpacePointFilter` framed along the chain's head edge (edgeFrameY is its
-/// y'), and holds the chi2 gates, the score and the q/pT and z0 cuts.
+/// `SpacePointKalmanFilter` framed along the chain's head edge (edgeFrameY is
+/// its y'), and holds the chi2 gates, the score and the q/pT and z0 cuts.
 class GbtsTrackingFilter final {
  public:
   /// Configuration for the tracking filter.
@@ -89,7 +90,7 @@ class GbtsTrackingFilter final {
 
   /// Filter on the nodes; its `maxQOverPt` is the largest |q/pT| kept, from
   /// `minPt` and `Config::minPtFraction`
-  SpacePointFilter m_filter;
+  SpacePointKalmanFilter m_filter;
 
   /// Logging instance
   std::unique_ptr<const Logger> m_logger;
@@ -125,9 +126,10 @@ class GbtsTrackingFilter final {
 
   /// Both `update`s, with the failure reported only if not null.
   template <bool doProfile>
-  bool updateImpl(const detail::GbtsNodeView& nodeView, const GbtsEdge& edge,
-                  detail::GbtsEdgeState& state,
-                  detail::GbtsCutFailure* failure) const;
+  ACTS_FLATTEN bool updateImpl(const detail::GbtsNodeView& nodeView,
+                               const GbtsEdge& edge,
+                               detail::GbtsEdgeState& state,
+                               detail::GbtsCutFailure* failure) const;
 };
 
 }  // namespace Acts::Experimental

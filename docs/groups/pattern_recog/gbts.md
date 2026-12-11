@@ -273,7 +273,7 @@ count twice as lost in the clone removal below, so that a shorter chain through
 them is dropped.
 
 The filter is a small Kalman filter over the chain,
-@ref Acts::Experimental::SpacePointFilter, which can also be used on its own.
+@ref Acts::Experimental::SpacePointKalmanFilter, which can also be used on its own.
 It carries a state of two
 independent parts — a circle in the bending plane, as a position, the sine of
 the direction @f$\sin\phi@f$ and @f$q/p_T@f$, and @f$z@f$ with @f$\cot\theta@f$, linear in the
@@ -401,7 +401,7 @@ connections, and space points the node storage rejects, for which
   @ref Acts::Experimental::GbtsBinConnection, the binning it hands back in
   `Acts/Seeding/GbtsBinning.hpp`, and the internal `GbtsLayer`.
 - Chain following: @ref Acts::Experimental::GbtsTrackingFilter and its internal
-  `GbtsEdgeState`, on @ref Acts::Experimental::SpacePointFilter.
+  `GbtsEdgeState`, on @ref Acts::Experimental::SpacePointKalmanFilter.
 - Region of interest: @ref Acts::Experimental::GbtsRoiDescriptor.
 - Connection-table training: @ref Acts::Experimental::GbtsBinConnectionTool.
 - Examples integration: `ActsExamples::GraphBasedSeedingAlgorithm`, driven from

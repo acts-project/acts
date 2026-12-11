@@ -191,7 +191,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 
     if (withFits) {
       // filter state at the innermost node
-      const SpacePointFilterParameters par =
+      const SpacePointKalmanFilterParameters par =
           filter.m_filter.parameters(rs.filter);
       vSeedCandidates.back().fit =
           GbtsSeedFit{.position = par.position.cast<double>(),

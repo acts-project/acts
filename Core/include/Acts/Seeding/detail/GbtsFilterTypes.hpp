@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "Acts/Seeding/SpacePointFilter.hpp"
+#include "Acts/Seeding/SpacePointKalmanFilter.hpp"
 
 namespace Acts::Experimental::detail {
 
@@ -16,8 +16,8 @@ namespace Acts::Experimental::detail {
 struct GbtsEdgeState final {
   /// Score of the chain so far
   float score{};
-  /// State of the space point filter, framed along the head edge
-  SpacePointFilter::State filter;
+  /// State of the space point Kalman filter, framed along the head edge
+  SpacePointKalmanFilter::State filter;
 };
 
 }  // namespace Acts::Experimental::detail

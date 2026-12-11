@@ -10,7 +10,6 @@
 
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Definitions/Units.hpp"
-#include "Acts/Utilities/CompilerAttributes.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 #include "Acts/Utilities/Result.hpp"
 
@@ -24,8 +23,8 @@
 
 namespace Acts::Experimental {
 
-/// Space point as the space point filter reads it.
-struct SpacePointFilterInput final {
+/// Space point as the space point Kalman filter reads it.
+struct SpacePointKalmanFilterInput final {
   /// Global x.
   float x{};
   /// Global y.
@@ -43,7 +42,7 @@ struct SpacePointFilterInput final {
 };
 
 /// Field and material between two space points.
-struct SpacePointFilterStep final {
+struct SpacePointKalmanFilterStep final {
   /// Axial field.
   float bz{};
   /// Radial field, for an axially symmetric field.
@@ -53,7 +52,7 @@ struct SpacePointFilterStep final {
 };
 
 /// Track parameters at the last space point of a fit.
-struct SpacePointFilterParameters final {
+struct SpacePointKalmanFilterParameters final {
   /// Position at the last space point.
   Eigen::Vector3f position{Eigen::Vector3f::Zero()};
   /// Transverse unit direction of the fit, (cos(phi), sin(phi)).
@@ -79,7 +78,7 @@ struct SpacePointFilterParameters final {
 /// gives the residuals and their chi2, `apply` takes the space point, and
 /// `parameters` gives the track at the last one. Gates, cuts and scores belong
 /// to the caller, which decides between `predict` and `apply`.
-class SpacePointFilter final {
+class SpacePointKalmanFilter final {
  public:
   /// Configuration of the filter.
   struct Config {
@@ -158,15 +157,15 @@ class SpacePointFilter final {
   };
 
   /// @param config Configuration
-  explicit SpacePointFilter(const Config& config) : m_cfg(config) {}
+  explicit SpacePointKalmanFilter(const Config& config) : m_cfg(config) {}
 
   /// State at `from`, in the frame along the line to `to`. The fit runs from
   /// `from` towards `to`.
   /// @param from First space point
   /// @param to Second space point
   /// @return Initial state
-  State initialize(const SpacePointFilterInput& from,
-                   const SpacePointFilterInput& to) const {
+  State initialize(const SpacePointKalmanFilterInput& from,
+                   const SpacePointKalmanFilterInput& to) const {
     const float dx = to.x - from.x;
     const float dy = to.y - from.y;
     const float chord = std::sqrt(dx * dx + dy * dy);
@@ -199,9 +198,9 @@ class SpacePointFilter final {
   /// @param measured Measured space point
   /// @param step Field and material between the two
   /// @return Prediction with the residuals
-  ACTS_ALWAYS_INLINE Result<Prediction, TurnedPastFrame> predict(
-      const State& state, const SpacePointFilterInput& measured,
-      const SpacePointFilterStep& step) const {
+  Result<Prediction, TurnedPastFrame> predict(
+      const State& state, const SpacePointKalmanFilterInput& measured,
+      const SpacePointKalmanFilterStep& step) const {
     // Highland scattering widens the direction in both planes
     const float cotTheta2 = state.longitudinal[1] * state.longitudinal[1];
     const float invSin2Theta = 1 + cotTheta2;
@@ -317,7 +316,7 @@ class SpacePointFilter final {
   /// Take the measured space point of a prediction.
   /// @param prediction Prediction to the measured space point
   /// @return State at the measured space point
-  ACTS_ALWAYS_INLINE State apply(const Prediction& prediction) const {
+  State apply(const Prediction& prediction) const {
     const State& pr = prediction.state;
     const std::array<float, 6>& ct = pr.transverseCov;
     const std::array<float, 3>& cl = pr.longitudinalCov;
@@ -351,11 +350,11 @@ class SpacePointFilter final {
 
   /// @param state State at the last space point
   /// @return Track parameters at the last space point
-  SpacePointFilterParameters parameters(const State& state) const {
+  SpacePointKalmanFilterParameters parameters(const State& state) const {
     const float cosPhi =
         std::sqrt(1 - state.transverse[1] * state.transverse[1]);
     const float sinPhi = state.transverse[1];
-    SpacePointFilterParameters out;
+    SpacePointKalmanFilterParameters out;
     out.position = Eigen::Vector3f(
         state.frameX * state.cosFrame - state.transverse[0] * state.sinFrame,
         state.frameX * state.sinFrame + state.transverse[0] * state.cosFrame,

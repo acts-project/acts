@@ -10,7 +10,6 @@
 
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/detail/GbtsProfiler.hpp"
-#include "Acts/Utilities/CompilerAttributes.hpp"
 
 #include <cmath>
 #include <memory>
@@ -36,11 +35,10 @@ GbtsTrackingFilter::GbtsTrackingFilter(
 
 namespace {
 
-/// Node as the space point filter reads it; inlined, as it runs per filter
-/// step.
-ACTS_ALWAYS_INLINE inline SpacePointFilterInput input(
-    const GbtsGeometry& geometry, const detail::GbtsNodeView& nodeView,
-    const SpacePointIndex index) {
+/// Node as the space point Kalman filter reads it
+SpacePointKalmanFilterInput input(const GbtsGeometry& geometry,
+                                  const detail::GbtsNodeView& nodeView,
+                                  const SpacePointIndex index) {
   const detail::GbtsNodeProxy node = nodeView[index];
   const GbtsLayerType layerType = geometry.layerDescription(node.layer()).type;
   if (layerType != GbtsLayerType::Barrel &&
@@ -123,7 +121,7 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
   state.score += m_cfg.addHit - chi2Y * m_cfg.weightTransverse -
                  chi2Z * m_cfg.weightLongitudinal;
 
-  SpacePointFilter::State& fs = state.filter;
+  SpacePointKalmanFilter::State& fs = state.filter;
   fs = m_filter.apply(*prediction);
   const float maxQOverPt = m_filter.config().maxQOverPt;
   if (std::abs(fs.transverse[1]) >= 1 ||

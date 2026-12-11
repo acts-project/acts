@@ -10,7 +10,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include "Acts/Definitions/Units.hpp"
-#include "Acts/Seeding/SpacePointFilter.hpp"
+#include "Acts/Seeding/SpacePointKalmanFilter.hpp"
 
 #include <array>
 #include <cmath>
@@ -75,9 +75,9 @@ constexpr std::array<double, 5> kDiscZ = {300, 400, 550, 700, 900};
 
 /// Space points along the helix, inwards as GBTS fits, and the arc length at
 /// the innermost one.
-std::pair<std::vector<SpacePointFilterInput>, double> helixInputs(
+std::pair<std::vector<SpacePointKalmanFilterInput>, double> helixInputs(
     const Helix& h, bool discs) {
-  std::vector<SpacePointFilterInput> out;
+  std::vector<SpacePointKalmanFilterInput> out;
   double s = 0;
   for (const double w : discs ? kDiscZ : kBarrelRadii) {
     s = discs ? h.sAtZ(w) : h.sAtRadius(w);
@@ -92,10 +92,11 @@ std::pair<std::vector<SpacePointFilterInput>, double> helixInputs(
   return {out, discs ? h.sAtZ(kDiscZ.front()) : h.sAtRadius(kBarrelRadii[0])};
 }
 
-SpacePointFilter::State fit(const SpacePointFilter& filter,
-                            const std::vector<SpacePointFilterInput>& nodes,
-                            const SpacePointFilterStep& step) {
-  SpacePointFilter::State state = filter.initialize(nodes[0], nodes[1]);
+SpacePointKalmanFilter::State fit(
+    const SpacePointKalmanFilter& filter,
+    const std::vector<SpacePointKalmanFilterInput>& nodes,
+    const SpacePointKalmanFilterStep& step) {
+  SpacePointKalmanFilter::State state = filter.initialize(nodes[0], nodes[1]);
   for (std::size_t k = 1; k < nodes.size(); ++k) {
     const auto p = filter.predict(state, nodes[k], step);
     BOOST_REQUIRE(p.ok());
@@ -122,7 +123,7 @@ BOOST_DATA_TEST_CASE(HelixParameters, boost::unit_test::data::make(kHelixCases),
                      c) {
   const Helix h{.pT = c.pT, .eta = c.eta, .q = c.q};
   const auto [nodes, s] = helixInputs(h, c.discs);
-  const SpacePointFilter filter({});
+  const SpacePointKalmanFilter filter({});
   const auto par =
       filter.parameters(fit(filter, nodes, {.bz = kBz, .radLen = kRadLen}));
 
@@ -140,9 +141,10 @@ BOOST_DATA_TEST_CASE(HelixParameters, boost::unit_test::data::make(kHelixCases),
 BOOST_AUTO_TEST_CASE(OutlierChi2) {
   const Helix h;
   const auto [nodes, s] = helixInputs(h, false);
-  const SpacePointFilter filter({});
-  const SpacePointFilterStep step{.bz = kBz, .radLen = kRadLen};
-  const std::vector<SpacePointFilterInput> head(nodes.begin(), nodes.end() - 1);
+  const SpacePointKalmanFilter filter({});
+  const SpacePointKalmanFilterStep step{.bz = kBz, .radLen = kRadLen};
+  const std::vector<SpacePointKalmanFilterInput> head(nodes.begin(),
+                                                      nodes.end() - 1);
   const auto state = fit(filter, head, step);
 
   auto shifted = nodes.back();
@@ -157,12 +159,12 @@ BOOST_AUTO_TEST_CASE(OutlierChi2) {
 
 // A track turning past 90 degrees to the frame has no prediction.
 BOOST_AUTO_TEST_CASE(TurnPastFrame) {
-  SpacePointFilterInput outer;
+  SpacePointKalmanFilterInput outer;
   outer.x = outer.r = 100;
-  SpacePointFilterInput inner;
+  SpacePointKalmanFilterInput inner;
   inner.x = inner.r = 50;
-  const SpacePointFilter filter({});
-  SpacePointFilter::State state = filter.initialize(outer, inner);
+  const SpacePointKalmanFilter filter({});
+  SpacePointKalmanFilter::State state = filter.initialize(outer, inner);
   state.transverse[1] = 0.9f;
   state.transverse[2] = static_cast<float>(1 / 0.1_GeV);
   BOOST_CHECK(!filter.predict(state, inner, {.bz = kBz}).ok());
