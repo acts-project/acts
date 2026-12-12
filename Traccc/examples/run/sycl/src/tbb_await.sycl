@@ -9,6 +9,9 @@
 // Local include(s).
 #include "traccc/examples/sycl/tbb_await.hpp"
 
+// SYCL include(s).
+#include <sycl/sycl.hpp>
+
 // TBB include(s).
 #include <tbb/task.h>
 
@@ -16,9 +19,11 @@ namespace traccc::sycl {
 void tbb_await_callback(vecmem::abstract_event& event,
                         const queue_wrapper& queue) {
   event.ignore();  // ignore the event, as it is not needed for resumption
-  tbb::task::suspend([&queue](auto suspend_point) {
-    queue.enqueue_callback(
-        [suspend_point]() { tbb::task::resume(suspend_point); });
+  auto& sycl_queue = *static_cast<::sycl::queue*>(queue.queue());
+  tbb::task::suspend([&sycl_queue](auto suspend_point) {
+    sycl_queue.submit([suspend_point](::sycl::handler& cgh) {
+      cgh.host_task([suspend_point]() { tbb::task::resume(suspend_point); });
+    });
     // Exceptions thrown by a function passed to tbb::task::suspend occur
     // before the actual suspension, so the exception does not cause a deadlock.
   });
