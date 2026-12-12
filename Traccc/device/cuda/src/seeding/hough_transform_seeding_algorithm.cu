@@ -105,6 +105,8 @@ __global__ void find_maxima(
                       config.n_rows, houghplanes, thresholds, global_indexes);
 }
 
+constexpr unsigned int picture_column_threads = 8u;
+
 __global__ void take_pictures(
     const traccc::hough_seeding_config config,
     const vecmem::data::vector_view<const unsigned short> houghplanes,
@@ -114,11 +116,12 @@ __global__ void take_pictures(
     const unsigned int n_maxima,
     vecmem::data::jagged_vector_view<scalar> images,
     vecmem::data::vector_view<scalar> maxima_x) {
-  device::take_pictures(blockIdx.x,
-                        threadIdx.y,  // cols
-                        threadIdx.x,  // rows
-                        config.n_cols, config.n_rows, n_maxima, houghplanes,
-                        edges_x, global_indexes, images, maxima_x);
+  device::take_pictures<picture_column_threads>(
+      blockIdx.x,
+      threadIdx.y,  // cols
+      threadIdx.x,  // rows
+      config.n_cols, config.n_rows, n_maxima, houghplanes, edges_x,
+      global_indexes, images, maxima_x);
 }
 
 __global__ void evaluate_nn(
@@ -357,7 +360,8 @@ void hough_transform_seeding_algorithm::find_maxima_kernel(
 
 void hough_transform_seeding_algorithm::take_picture_kernel(
     const take_picture_payload& payload) const {
-  const dim3 n_threads(32, 32);
+  const dim3 n_threads(device::hough_picture_side,
+                       kernels::picture_column_threads);
   const unsigned int n_blocks = payload.n_maxima;
   kernels::
       take_pictures<<<n_blocks, n_threads, 0, details::get_stream(stream())>>>(

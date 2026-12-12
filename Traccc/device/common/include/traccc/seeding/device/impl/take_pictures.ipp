@@ -8,49 +8,17 @@
 
 #pragma once
 
-#include <mutex>
-
 #include "traccc/device/global_index.hpp"
-#include "traccc/device/mutex.hpp"
-#include "traccc/device/unique_lock.hpp"
-#include "vecmem/memory/device_atomic_ref.hpp"
+#include "traccc/seeding/device/impl/hough_seeding_utilities.ipp"
+#include "vecmem/containers/device_vector.hpp"
+#include "vecmem/containers/jagged_device_vector.hpp"
 
 namespace traccc::device {
 
-TRACCC_HOST_DEVICE
-inline void take_the_picture(
-    const global_index_t index, const global_index_t n_cols,
-    const global_index_t n_rows, const int width, const int height,
-    const int ix, const int iy, const unsigned short* wedge,
-    vecmem::jagged_device_vector<scalar>::reference image) {
-  static constexpr scalar normalization = 1.f / 256.f;
-  const int wedge_width = static_cast<int>(n_cols);
-  const int wedge_height = static_cast<int>(n_rows);
+inline constexpr unsigned int hough_picture_side = 32u;
 
-  const auto [col, row] = get_col_row(index, n_cols, n_rows);
-  const int center_x = static_cast<int>(col);
-  const int center_y = static_cast<int>(row);
-
-  const global_index_t output_index =
-      static_cast<global_index_t>(ix) * height + iy;
-  const int x = center_x + ix - width / 2;
-  if (x < 0 || x >= wedge_width) {
-    image[output_index] = scalar{0};
-    return;
-  }
-
-  int y = (center_y + iy - height / 2) % wedge_height;
-  if (y < 0) {
-    y += wedge_height;
-  }
-
-  const global_index_t input_index =
-      static_cast<global_index_t>(x) * wedge_height + y;
-  image[output_index] = static_cast<scalar>(wedge[input_index]) * normalization;
-}
-
-TRACCC_HOST_DEVICE
-inline void take_pictures(
+template <unsigned int column_stride = hough_picture_side>
+TRACCC_HOST_DEVICE inline void take_pictures(
     const global_index_t globalIndex, const global_index_t colIndex,
     const global_index_t rowIndex, const global_index_t n_cols,
     const global_index_t n_rows, const unsigned int n_maxima,
@@ -60,6 +28,8 @@ inline void take_pictures(
         maxima_index_view,
     vecmem::data::jagged_vector_view<scalar>& images_view,
     vecmem::data::vector_view<scalar>& maxima_x_view) {
+  static_assert(column_stride > 0u && hough_picture_side % column_stride == 0u);
+
   if (globalIndex >= n_maxima) {
     return;
   }
@@ -75,15 +45,42 @@ inline void take_pictures(
   const auto [wedge_idx, element_idx] =
       get_wedge_element<global_index_t>(globalIndex, maxima_index);
 
-  // get variables
   const global_index_t maxima_idx = maxima_index[wedge_idx][element_idx];
-  take_the_picture(maxima_idx, n_cols, n_rows, 32, 32, colIndex, rowIndex,
-                   &houghplanes[wedge_idx * n_cols * n_rows],
-                   images[globalIndex]);
+  const auto [col, row] = get_col_row(maxima_idx, n_cols, n_rows);
+  const int wedge_height = static_cast<int>(n_rows);
+  constexpr int half_picture = static_cast<int>(hough_picture_side / 2u);
+  int y = (static_cast<int>(row) + static_cast<int>(rowIndex) - half_picture) %
+          wedge_height;
+  if (y < 0) {
+    y += wedge_height;
+  }
+
+  const int wedge_width = static_cast<int>(n_cols);
+  const global_index_t wedge_offset = wedge_idx * n_cols * n_rows;
+  auto image = images[globalIndex];
+  constexpr scalar normalization = 1.f / 256.f;
+  // Columns handled by the same thread share the wrapped row.
+  for (unsigned int offset = 0u; offset < hough_picture_side;
+       offset += column_stride) {
+    const unsigned int image_col = colIndex + offset;
+    const global_index_t output_index =
+        image_col * hough_picture_side + rowIndex;
+    const int x =
+        static_cast<int>(col) + static_cast<int>(image_col) - half_picture;
+    if (x < 0 || x >= wedge_width) {
+      image[output_index] = scalar{0};
+      continue;
+    }
+
+    const global_index_t input_index = wedge_offset +
+                                       static_cast<global_index_t>(x) * n_rows +
+                                       static_cast<global_index_t>(y);
+    image[output_index] =
+        static_cast<scalar>(houghplanes[input_index]) * normalization;
+  }
 
   if (colIndex == 0 && rowIndex == 0) {
     vecmem::device_vector<scalar> maxima_x(maxima_x_view);
-    const auto [col, _] = get_col_row(maxima_idx, n_cols, n_rows);
     maxima_x[globalIndex] = 0.50f * (edges_x[col] + edges_x[col + 1]);
   }
 }
