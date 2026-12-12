@@ -156,6 +156,10 @@ struct gain_matrix_updater {
         i_minus_kh * predicted_cov * matrix::transpose(i_minus_kh) +
         K * V * matrix::transpose(K);
 
+    // HACK: Symmetrize the new covariance matrix until we can structurally
+    // capture this symmetry.
+    filtered_cov = 0.5f * (filtered_cov + matrix::transpose(filtered_cov));
+
     TRACCC_DEBUG_HOST("-> Filtered cov:\n" << filtered_cov);
 
     // Check the covariance for consistency
