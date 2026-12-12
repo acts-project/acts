@@ -19,23 +19,22 @@
 
 // System include(s).
 #include <cstdint>
-#include <type_traits>
 
 namespace traccc::device {
 
 /// Key type used for sorting the measurements.
 ///
-/// A single 64 bit key, holding the index of the measurement's surface in the
-/// upper 32 bits and the measurement identifier assigned by the clusterization
-/// (the index of the first cell of the cluster) in the lower 32 bits. The key
-/// is unique for every measurement, and is sorted using a radix sort.
+/// The index of the measurement's surface. The key is not unique: the keys are
+/// sorted with a stable sort, which keeps measurements on the same surface in
+/// their input order. The output order is therefore deterministic whenever the
+/// input order is.
 ///
-/// The measurements are ordered by surface first, as track finding looks up
+/// The measurements are ordered by surface, as track finding looks up
 /// the measurements of a surface with a binary search over the surface links.
 /// Ordering by cell index alone is not enough for this, as the cell sorting
 /// only orders the cells within each module, not the modules themselves.
 ///
-using measurement_sort_key_t = std::uint64_t;
+using measurement_sort_key_t = std::uint32_t;
 
 /// Functor returning the sorting key of a measurement.
 class measurement_sort_key_getter {
@@ -57,14 +56,8 @@ class measurement_sort_key_getter {
   operator()(unsigned int index) const {
     const edm::measurement_collection::const_device measurements{
         m_measurements};
-    static_assert(sizeof(std::remove_cvref_t<
-                         decltype(measurements.identifier().at(index))>) <= 4u,
-                  "The measurement identifier must fit into 32 bits");
     return (static_cast<measurement_sort_key_t>(
-                measurements.surface_link().at(index).index())
-            << 32u) |
-           static_cast<measurement_sort_key_t>(
-               measurements.identifier().at(index));
+        measurements.surface_link().at(index).index()));
   }
 
  private:

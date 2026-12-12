@@ -55,6 +55,18 @@ inline auto getExecutionPolicy([[maybe_unused]] queue &q,
 #endif
 }
 
+template <typename RandomAccessIterator>
+void sort(queue &q, const memory_resource &mr, RandomAccessIterator first,
+          RandomAccessIterator last) {
+  auto execPolicy = getExecutionPolicy(q, mr);
+
+#if defined(ALPAKA_ACC_SYCL_ENABLED)
+  oneapi::dpl::sort(execPolicy, first, last);
+#else
+  thrust::sort(execPolicy, first, last);
+#endif
+}
+
 template <typename RandomAccessIterator1, typename RandomAccessIterator2,
           typename Compare>
 void sort_by_key(queue &q, const memory_resource &mr,
@@ -82,6 +94,21 @@ void sort_by_key(queue &q, const memory_resource &mr,
   oneapi::dpl::sort_by_key(execPolicy, keys_first, keys_last, values_first);
 #else
   thrust::sort_by_key(execPolicy, keys_first, keys_last, values_first);
+#endif
+}
+
+template <typename RandomAccessIterator1, typename RandomAccessIterator2>
+void stable_sort_by_key(queue &q, const memory_resource &mr,
+                        RandomAccessIterator1 keys_first,
+                        RandomAccessIterator1 keys_last,
+                        RandomAccessIterator2 values_first) {
+  auto execPolicy = getExecutionPolicy(q, mr);
+
+#if defined(ALPAKA_ACC_SYCL_ENABLED)
+  oneapi::dpl::stable_sort_by_key(execPolicy, keys_first, keys_last,
+                                  values_first);
+#else
+  thrust::stable_sort_by_key(execPolicy, keys_first, keys_last, values_first);
 #endif
 }
 
