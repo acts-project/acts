@@ -18,8 +18,14 @@
 namespace traccc::sycl {
 void tbb_await_callback(vecmem::abstract_event& event,
                         const queue_wrapper& queue) {
+#if defined(__ACPP__) || defined(__ADAPTIVECPP__)
+#warning \
+    "Adaptive C++ does not support SYCL host tasks, await will synchronously wait instead of suspend."
+  event.wait();
+  (void)queue;  // avoid unused parameter warning
+#else
   event.ignore();  // ignore the event, as it is not needed for resumption
-  auto& sycl_queue = *static_cast<::sycl::queue*>(queue.queue());
+  auto& sycl_queue = *static_cast< ::sycl::queue*>(queue.queue());
   tbb::task::suspend([&sycl_queue](auto suspend_point) {
     sycl_queue.submit([suspend_point](::sycl::handler& cgh) {
       cgh.host_task([suspend_point]() { tbb::task::resume(suspend_point); });
@@ -27,5 +33,6 @@ void tbb_await_callback(vecmem::abstract_event& event,
     // Exceptions thrown by a function passed to tbb::task::suspend occur
     // before the actual suspension, so the exception does not cause a deadlock.
   });
+#endif
 }
 }  // namespace traccc::sycl
