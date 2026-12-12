@@ -79,6 +79,42 @@ __global__ void fill_hough_plane(
       bins);
 }
 
+constexpr unsigned int hough_phi_tile_rows = 4096u;
+
+struct shared_hough_or {
+  __device__ void operator()(unsigned long long& bin,
+                             const unsigned long long mask) const {
+    atomicOr(&bin, mask);
+  }
+};
+
+__global__ void fill_hough_plane_tiled(
+    const unsigned int n_cols, const unsigned int n_rows,
+    const edm::spacepoint_collection::const_view::size_type n_spacepoints,
+    const vecmem::data::vector_view<const device::global_index_t>
+        wedge_hit_counts,
+    const vecmem::data::vector_view<const device::global_index_t> wedge_hit_ids,
+    const vecmem::data::vector_view<const unsigned long long>
+        spacepoint_detector_id,
+    const vecmem::data::vector_view<const scalar> spacepoint_r,
+    const vecmem::data::vector_view<const scalar> spacepoint_phi,
+    const vecmem::data::vector_view<const scalar> spacepoint_bfield_z,
+    const vecmem::data::vector_view<const scalar> edges_x,
+    const vecmem::data::vector_view<const scalar> edges_y,
+    vecmem::data::vector_view<unsigned long long> bins) {
+  extern __shared__ unsigned long long tile_masks[];
+  const unsigned int tile_begin = blockIdx.z * hough_phi_tile_rows;
+  const unsigned int remaining = n_rows - tile_begin;
+  const unsigned int tile_rows =
+      remaining < hough_phi_tile_rows ? remaining : hough_phi_tile_rows;
+  vecmem::data::vector_view<unsigned long long> tile(tile_rows, tile_masks);
+  device::fill_hough_plane_tile(
+      blockIdx.y, blockIdx.x, tile_begin, n_cols, n_rows, n_spacepoints,
+      threadIdx.x, blockDim.x, barrier{}, shared_hough_or{}, wedge_hit_counts,
+      wedge_hit_ids, spacepoint_detector_id, spacepoint_r, spacepoint_phi,
+      spacepoint_bfield_z, edges_x, edges_y, tile, bins);
+}
+
 __global__ void count_bits(
     const traccc::device::global_index_t n_entries,
     const vecmem::data::vector_view<const unsigned long long> bits,
@@ -306,16 +342,44 @@ void hough_transform_seeding_algorithm::precompute_spacepoint_variables_kernel(
 
 void hough_transform_seeding_algorithm::fill_hough_plane_kernel(
     const fill_hough_planes_kernel_payload& payload) const {
+  const auto stream_handle = details::get_stream(stream());
+  kernels::build_wedge_hit_lists<<<
+      payload.config.n_wedges, kernels::wedge_list_threads, 0, stream_handle>>>(
+      payload.spacepoint_wedge_association, payload.wedge_hit_counts,
+      payload.wedge_hit_ids);
+  TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
+
+  const unsigned int n_rows = payload.config.n_rows;
+  const unsigned int n_tiles =
+      (n_rows - 1u) / kernels::hough_phi_tile_rows + 1u;
   const unsigned int n_threads = 256;
-  const unsigned int n_blocks =
-      (payload.n_spacepoints + n_threads - 1) / n_threads;
-  kernels::fill_hough_plane<unsigned short>
-      <<<n_blocks, n_threads, 0, details::get_stream(stream())>>>(
-          payload.config, payload.n_spacepoints,
-          payload.spacepoint_wedge_association, payload.spacepoint_detector_id,
-          payload.spacepoint_r, payload.spacepoint_phi,
-          payload.spacepoint_bfield_z, payload.edges_x, payload.edges_y,
-          payload.bins);
+  // Use the direct kernel for shapes outside the tiled launch's grid limits.
+  if (n_tiles > std::numeric_limits<std::uint16_t>::max() ||
+      payload.config.n_cols >
+          static_cast<unsigned int>(std::numeric_limits<int>::max())) {
+    const unsigned int n_blocks = (payload.n_spacepoints - 1u) / n_threads + 1u;
+    kernels::fill_hough_plane<unsigned short>
+        <<<n_blocks, n_threads, 0, stream_handle>>>(
+            payload.config, payload.n_spacepoints,
+            payload.spacepoint_wedge_association,
+            payload.spacepoint_detector_id, payload.spacepoint_r,
+            payload.spacepoint_phi, payload.spacepoint_bfield_z,
+            payload.edges_x, payload.edges_y, payload.bins);
+  } else {
+    const dim3 grid(payload.config.n_cols, payload.config.n_wedges, n_tiles);
+    const unsigned int tile_rows = n_rows < kernels::hough_phi_tile_rows
+                                       ? n_rows
+                                       : kernels::hough_phi_tile_rows;
+    const std::size_t shared_bytes =
+        static_cast<std::size_t>(tile_rows) * sizeof(unsigned long long);
+    kernels::fill_hough_plane_tiled<<<grid, n_threads, shared_bytes,
+                                      stream_handle>>>(
+        payload.config.n_cols, n_rows, payload.n_spacepoints,
+        payload.wedge_hit_counts, payload.wedge_hit_ids,
+        payload.spacepoint_detector_id, payload.spacepoint_r,
+        payload.spacepoint_phi, payload.spacepoint_bfield_z, payload.edges_x,
+        payload.edges_y, payload.bins);
+  }
   TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
 }
 
@@ -385,11 +449,8 @@ unsigned int hough_transform_seeding_algorithm::contributing_hits_scratch_size(
       n_peaks == 0u) {
     return 0u;
   }
-  const std::uint64_t wedge_ids =
-      device::wedge_hit_id_capacity(n_wedges, n_spacepoints);
-  const std::uint64_t cached_ids =
+  const std::uint64_t size =
       static_cast<std::uint64_t>(n_peaks) * device::hits_per_peak_cache;
-  const std::uint64_t size = n_wedges + wedge_ids + cached_ids;
   if (size > std::numeric_limits<unsigned int>::max()) {
     return 0u;
   }
@@ -399,12 +460,6 @@ unsigned int hough_transform_seeding_algorithm::contributing_hits_scratch_size(
 void hough_transform_seeding_algorithm::count_contributing_hits_kernel(
     const count_contributing_hits_payload& payload) const {
   const auto cuda_stream = details::get_stream(stream());
-  kernels::build_wedge_hit_lists<<<
-      payload.config.n_wedges, kernels::wedge_list_threads, 0, cuda_stream>>>(
-      payload.spacepoint_wedge_association, payload.wedge_hit_counts,
-      payload.wedge_hit_ids);
-  TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
-
   const unsigned int n_blocks =
       (payload.n_images - 1u) / kernels::peaks_per_block + 1u;
   kernels::count_contributing_hits<<<n_blocks, kernels::hit_search_threads, 0,
