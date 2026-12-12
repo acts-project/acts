@@ -4,6 +4,7 @@ target_sources(
         EstimateTrackParamsFromSeed.cpp
         TrackParamsEstimationError.cpp
         CompSpacePointAuxiliaries.cpp
+        CompSpacePointFitPlane.cpp
         CompositeSpacePointLineFitter.cpp
         FastStrawLineFitter.cpp
         CompositeSpacePointLineSeeder.cpp

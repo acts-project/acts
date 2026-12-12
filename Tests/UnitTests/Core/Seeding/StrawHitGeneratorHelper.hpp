@@ -18,6 +18,7 @@
 #include "Acts/Utilities/VectorHelpers.hpp"
 #include "Acts/Utilities/detail/Polynomials.hpp"
 
+#include <numbers>
 #include <random>
 #include <ranges>
 
@@ -257,8 +258,16 @@ class FitTestSpacePoint {
     m_toNextSen = v.normalized();
     m_planeNorm = m_sensorDir.cross(m_toNextSen).normalized();
   }
+  /// @brief Sets the half length of a 1D strip. As in the experiment's
+  ///        space points, it is stored as the covariance of the unmeasured
+  ///        coordinate, without changing the measured coordinates.
+  void setStripHalfLength(const double halfLength) {
+    using enum ResidualIdx;
+    m_covariance[toUnderlying(m_measLoc0 ? bending : nonBending)] =
+        Acts::square(halfLength);
+  }
 
- private:
+ protected:
   Vector3 m_position{Vector3::Zero()};
   Vector3 m_sensorDir{Vector3::UnitX()};
   Vector3 m_toNextSen{Vector3::UnitY()};
@@ -601,6 +610,29 @@ class MeasurementGenerator {
     /// @brief Local to global transform
     Acts::Transform3 localToGlobal{Acts::Transform3::Identity()};
   };
+  /// @brief Number of tube layers per multilayer
+  static constexpr std::size_t nLayersPerMl = 8;
+  /// @brief Number of overall tube layers
+  static constexpr std::size_t nTubeLayers = nLayersPerMl * 2;
+  /// @brief Position in z of the first tube layer
+  static constexpr double chamberDistance = 5._m;
+  /// @brief Radius of each straw
+  static constexpr double tubeRadius = 15._mm;
+  /// @brief Distance between the first <nLayersPerMl> layers and the second
+  ///        pack
+  static constexpr double tubeLayerDist = 1.2_m;
+  /// @brief Distance between the tube multilayers and to the first strip layer
+  static constexpr double tubeStripDist = 30._cm;
+  /// @brief Distance between two strip layers
+  static constexpr double stripLayDist = 0.5_cm;
+  /// @brief Position in z half way between the first and the last tube layer.
+  ///        Consecutive tube layers are staggered by 2 * tubeRadius in the
+  ///        honeycomb grid, i.e. by 2 * tubeRadius * sin(60 deg) in z.
+  static constexpr double tubeLayersCentreZ() {
+    return chamberDistance +
+           0.5 * ((nTubeLayers - 1) * tubeRadius * std::numbers::sqrt3 +
+                  tubeLayerDist);
+  }
   /// @brief Extrapolate the straight line track through the straw layers to
   ///        evaluate which tubes were crossed by the track. The straw layers
   ///        are staggered in the z-direction and each layer expands in y. To
@@ -621,21 +653,6 @@ class MeasurementGenerator {
     /// Direction vector to go a negative step in the tube honeycomb grid
     const Vector3 negStaggering{0., -std::cos(60._degree),
                                 std::sin(60._degree)};
-    /// Number of tube layers per multilayer
-    constexpr std::size_t nLayersPerMl = 8;
-    /// Number of overall tubelayers
-    constexpr std::size_t nTubeLayers = nLayersPerMl * 2;
-    /// Position in z of the first tube layer
-    constexpr double chamberDistance = 5._m;
-    /// Radius of each straw
-    constexpr double tubeRadius = 15._mm;
-    /// Distance between the first <nLayersPerMl> layers and the second pack
-    constexpr double tubeLayerDist = 1.2_m;
-    /// Distance between the tube multilayers and to the first strip layer
-    constexpr double tubeStripDist = 30._cm;
-    /// Distance between two strip layers
-    constexpr double stripLayDist = 0.5_cm;
-
     std::array<Vector3, nTubeLayers> tubePositions{
         filledArray<Vector3, nTubeLayers>(chamberDistance * Vector3::UnitZ())};
     /// Fill the positions of the reference tubes 1
@@ -833,8 +850,8 @@ class MeasurementGenerator {
 ParamVec_t startParameters(const Line_t& line, const Container_t& hits) {
   ParamVec_t pars{};
 
-  double tanAlpha{0.};
-  double tanBeta{0.};
+  FitPlane etaPlane{.eY = Vector3::UnitY()};
+  FitPlane phiPlane{.eY = Vector3::UnitX()};
   /// Setup the seed parameters in x0 && phi
   auto firstPhi = std::ranges::find_if(
       hits, [](const auto& sp) { return sp->measuresLoc0(); });
@@ -843,13 +860,20 @@ ParamVec_t startParameters(const Line_t& line, const Container_t& hits) {
                            [](const auto& sp) { return sp->measuresLoc0(); });
 
   if (firstPhi != hits.end() && lastPhi != hits.rend()) {
-    const Vector3 firstToLastPhi =
-        (**lastPhi).localPosition() - (**firstPhi).localPosition();
-    tanAlpha = firstToLastPhi.x() / firstToLastPhi.z();
-    /// -> x = tanPhi * z + x_{0} ->
-    pars[toUnderlying(FitParIndex::x0)] =
-        (**lastPhi).localPosition().x() -
-        (**lastPhi).localPosition().z() * tanAlpha;
+    const auto& first{**firstPhi};
+    const auto& last{**lastPhi};
+    /// The plane through the two phi measurements, in the frame of the first:
+    /// the direction measured by the phi strip and its plane normal
+    phiPlane.eZ = first.planeNormal();
+    phiPlane.eY = first.measuresLoc1()
+                      ? first.toNextSensor().cross(phiPlane.eZ)
+                      : first.toNextSensor();
+    const Vector3 firstToLast{last.localPosition() - first.localPosition()};
+    const double tanT{firstToLast.dot(phiPlane.eY) /
+                      firstToLast.dot(phiPlane.eZ)};
+    phiPlane.theta = std::atan(tanT);
+    phiPlane.y0 = last.localPosition().dot(phiPlane.eY) -
+                  tanT * last.localPosition().dot(phiPlane.eZ);
   }
   /// Setup the seed parameters in y0 && theta
   auto firstTube =
@@ -863,13 +887,9 @@ ParamVec_t startParameters(const Line_t& line, const Container_t& hits) {
         CompSpacePointAuxiliaries::strawSign(line, **firstTube);
     const int signLast = CompSpacePointAuxiliaries::strawSign(line, **lastTube);
 
-    auto seedPars = CompositeSpacePointLineSeeder::constructTangentSeed(
+    etaPlane = CompositeSpacePointLineSeeder::constructTangentSeed(
         **lastTube, **firstTube,
         CompositeSpacePointLineSeeder::encodeAmbiguity(signLast, signFirst));
-    const auto seedDir = CompositeSpacePointLineSeeder::makeDirection(
-        **firstTube, seedPars.theta);
-    tanBeta = seedDir.y() / seedDir.z();
-    pars[toUnderlying(FitParIndex::y0)] = seedPars.y0;
   } else {
     auto firstEta = std::ranges::find_if(hits, [](const auto& sp) {
       return !sp->isStraw() && sp->measuresLoc1();
@@ -879,19 +899,22 @@ ParamVec_t startParameters(const Line_t& line, const Container_t& hits) {
         [](const auto& sp) { return !sp->isStraw() && sp->measuresLoc1(); });
 
     if (firstEta != hits.end() && lastEta != hits.rend()) {
-      const Vector3 firstToLastEta =
-          (**lastEta).localPosition() - (**firstEta).localPosition();
-      tanBeta = firstToLastEta.y() / firstToLastEta.z();
-      /// -> y = tanTheta * z + y_{0} ->
-      pars[toUnderlying(FitParIndex::y0)] =
-          (**lastEta).localPosition().y() -
-          (**lastEta).localPosition().z() * tanBeta;
+      const auto& first{**firstEta};
+      const auto& last{**lastEta};
+      /// The plane through the two eta measurements, in the frame of the first:
+      /// the direction measured by the eta strip and its plane normal
+      etaPlane.eZ = first.planeNormal();
+      etaPlane.eY = etaPlane.eZ.cross(first.sensorDirection());
+      const Vector3 firstToLast{last.localPosition() - first.localPosition()};
+      const double tanT{firstToLast.dot(etaPlane.eY) /
+                        firstToLast.dot(etaPlane.eZ)};
+      etaPlane.y0 = last.localPosition().dot(etaPlane.eY) -
+                    tanT * last.localPosition().dot(etaPlane.eZ);
+      etaPlane.theta = std::atan(tanT);
     }
   }
-  const Vector3 seedDir = makeDirectionFromAxisTangents(tanAlpha, tanBeta);
-
-  pars[toUnderlying(FitParIndex::theta)] = theta(seedDir);
-  pars[toUnderlying(FitParIndex::phi)] = phi(seedDir);
+  const auto [seedPars, _] = FitPlane::intersect(etaPlane, phiPlane);
+  std::ranges::copy(seedPars, pars.begin());
   return pars;
 }
 

@@ -247,26 +247,6 @@ class CompositeSpacePointLineFitter {
   /// @param parValue: Value of the line parameter to check
   /// @param fitPar: Parameter index to which the value corresponds and which interval shall be picked
   bool withinRange(const double parValue, const FitParIndex fitPar) const;
-  /// Covariance of the line parameters from the fast fit in one plane alone.
-  /// The parameters of the other plane are not fitted and keep their identity
-  /// rows: in the bending plane theta is the polar angle at fixed phi, in the
-  /// non-bending plane phi is the azimuth at fixed theta.
-  /// @param planeResult: Fast fit in one plane, in the chamber frame ((tanBeta, y0) or (tanAlpha, x0))
-  /// @param projection: Plane of the fit (bending or non-bending)
-  /// @param pars: Fitted line parameters (theta and phi used for the slopes Jacobian)
-  /// @param cov: Covariance whose (y0, theta) or (x0, phi) block is set
-  static void fastFitCovariance(const FastFitter_t::FitResult& planeResult,
-                                const FastFitter_t::ResidualIdx projection,
-                                const ParamVec_t& pars, CovMat_t& cov);
-  /// Covariance of the line parameters from the fast fits in the bending and in
-  /// the non-bending plane: (y0, x0, tanBeta, tanAlpha) -> (y0, theta, x0, phi)
-  /// @param precResult: Fast fit in the bending plane, in the chamber frame (tanBeta, y0)
-  /// @param nonPrecResult: Fast fit in the non-bending plane, in the chamber frame (tanAlpha, x0)
-  /// @param pars: Fitted line parameters (theta and phi used for the slopes Jacobian)
-  /// @param cov: Covariance whose (y0, theta, x0, phi) block is set
-  static void fastFitCovariance(const FastFitter_t::FitResult& precResult,
-                                const FastFitter_t::FitResult& nonPrecResult,
-                                const ParamVec_t& pars, CovMat_t& cov);
   /// Abrivation of the fit result returned by the FastStrawLineFitter
   using FastFitResult = std::optional<FastFitter_t::FitResult>;
   using FastFitResultT0 = std::optional<FastFitter_t::FitResultT0>;
@@ -285,8 +265,10 @@ class CompositeSpacePointLineFitter {
   ///        (theta, y0) are fitted using the straw measurements only, if
   ///        present. Otherwise, strips measuring the bending direction are
   ///        used. If non-bending information (x0, phi) is also available, a
-  ///        second strip fit is executed and the directional parameters are
-  ///        combined, but the covariance ignores a correlation between them.
+  ///        second strip fit is executed. The line is the intersection of the 
+  ///        two fitted planes; a projection that is not fitted is replaced by 
+  ///        the plane of the initial guess, so the covariance is then
+  ///        conditional on it (zero for the parameters that are not fitted).
   /// @param measurements: List of measurements to fit
   /// @param initialGuess: Line representing the start parameters parsed by the user. Needed to determine
   ///                      the L<->R ambiguity of the straws
