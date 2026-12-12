@@ -32,12 +32,14 @@ from acts.mille import (
     MillePedeSolverConfig,
 )
 
-from millepede_alignment import (
-    addAlignmentSandbox,
+from millepede_alignment import addAlignmentSandbox
+from alignmentExampleUtils import (
+    generateRandomisedShifts,
+    getTelescopeDetector,
     addMisalignmentDeco,
     addTrackingSequence,
-    getTelescopeDetector,
 )
+
 
 from telescope_alignment_visualiser import plot_all_modes
 
@@ -121,7 +123,7 @@ def drawResult(
     extraText=None,
 ):
     # package our dictionary of injections to a vector
-    injectedVals = np.zeros(54, dtype=float)
+    injectedVals = np.zeros(len(paramsMP2), dtype=float)
     for label, value in truthInjected.items():
         injectedVals[label - 1] = value
 
@@ -129,7 +131,7 @@ def drawResult(
         # translate the injected result
         # into the sub-space permitted
         # by the constraints
-        blindSpace = np.zeros(shape=(54, len(constraints)), dtype=float)
+        blindSpace = np.zeros(shape=(len(paramsMP2), len(constraints)), dtype=float)
         # build the matrix representing the blind
         # directions (constraints as columns)
         for i, constraint in enumerate(constraints):
@@ -194,7 +196,19 @@ def drawResult(
 
 def main():
 
-    logger = acts.getDefaultLogger("MillePedeResultReader", acts.logging.INFO)
+    # Top level settings
+    nLayers = 10
+
+    injectedMisalignments = generateRandomisedShifts(
+        layersToTouch=range(nLayers),
+        amplitudeShift=50.0e-3,
+        amplitudeRot=1.0e-4,
+        fixedLayerList=[],
+    )
+
+    logger = acts.getDefaultLogger(
+        "MillePedeAlignmentConstraintDemo", acts.logging.INFO
+    )
     parser = argparse.ArgumentParser(
         description="MillePede alignment demo with the Telescope Detector and equality constraints"
     )
@@ -226,6 +240,7 @@ def main():
     s = Sequencer(
         events=args.events,
         skip=args.skip,
+        trackFpes=False,
         numThreads=8,
         outputDir=str(outputDir),
     )
@@ -234,12 +249,12 @@ def main():
     field = acts.ConstantBField(acts.Vector3(0, 0, 2 * acts.UnitConstants.T))
 
     # build the detector
-    detector = getTelescopeDetector()
+    detector = getTelescopeDetector(nLayers=nLayers)
     trackingGeometry = detector.trackingGeometry()
 
     # Add a context with the alignment shift - sim and digi will "see" the
     # distorted detector, reconstruction will not
-    addMisalignmentDeco(detector, trackingGeometry, s)
+    addMisalignmentDeco(detector, trackingGeometry, injectedMisalignments, s)
 
     # Add single particle generation, FATRAS, and reco
     # via CKF
@@ -281,7 +296,7 @@ def main():
         # along each of the three axes must be zero
         # (equivalent: centre of gravity is fixed).
         eqc = MillePedeEqualityConstraint()
-        eqc.labelsAndWeights = [(1 + 6 * k + j, 1) for k in range(9)]
+        eqc.labelsAndWeights = [(1 + 6 * k + j, 1) for k in range(nLayers)]
         eqc.constraint = 0.0
         constraintsStep1.append(eqc)
 
@@ -329,7 +344,7 @@ def main():
         thing.prune(0.03).print()
 
     # and also make plots of the least constrained eigenmodes
-    plot_all_modes(theFilteredEv)
+    plot_all_modes(theFilteredEv, nLayers)
     print("Please see also 'alignment_mode_XYZ.png' in your working dir")
 
     # Here, we would usually analyse the result and try to understand the Eigenmodes.
@@ -393,7 +408,7 @@ def main():
     # constrain them. Use different values for translations
     # and rotations to account for their different units
     preSigmas = []
-    for label in range(54):
+    for label in range(nLayers * 6):
         s = MillePedeParameterSeed()
         s.label = 1 + label
         # 100 microns or 2 mrad
@@ -435,23 +450,27 @@ def main():
     res_MPII_constraints = readMillePedeResult(str(millePedeSolution), logger)
     res_MPII_softMode = readMillePedeResult(str(millePedeSolutionSoftMode), logger)
 
+    injectionForPlots = {}
+    for injection in injectedMisalignments:
+        injection.addToInjectionMap(injectionForPlots)
+
     # visualise the outcome!
     drawResult(
         res_MPII_constraints,
         constraints + constraintsStep1,
-        {9: 0.05},
-        xLim=(-0.2, 0.2),
+        injectionForPlots,
+        xLim=(-200, 200),
         fname="AlignmentWithConstraints",
         extraText=[
             f"ACTS Telescope detector, {args.events} tracks",
-            "Alignment with cpnstraints",
+            "Alignment with equality constraints",
         ],
     )
     drawResult(
         res_MPII_softMode,
-        [],
-        {9: 0.05},
-        xLim=(-0.4, 0.4),
+        constraintsStep1,
+        injectionForPlots,
+        xLim=(-200, 200),
         fname="AlignmentWithSoftMode",
         extraText=[
             f"ACTS Telescope detector, {args.events} tracks",
