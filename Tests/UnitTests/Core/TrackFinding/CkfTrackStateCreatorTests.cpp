@@ -47,8 +47,6 @@ using TrackContainer =
     TrackContainer<VectorTrackContainer, VectorMultiTrajectory,
                    detail::ValueHolder>;
 
-namespace {
-
 /// A 1d measurement on `eBoundLoc0` with an identity-scaled variance.
 struct TestMeasurement {
   double value{};
@@ -255,22 +253,38 @@ struct Fixture {
   Result<CkfTypes::BranchVector<TrackIndexType>> run() {
     return creator.createTrackStates(arguments(), *logger);
   }
-};
 
-}  // namespace
+  /// The result must be the only track state, without a measurement and with
+  /// the prediction, flagged as a hole or with no expected hit
+  void checkHole(const Result<CkfTypes::BranchVector<TrackIndexType>>& result,
+                 bool isHole = true) const {
+    BOOST_REQUIRE(result.ok());
+    BOOST_REQUIRE_EQUAL(result->size(), 1u);
+
+    const auto trackState = trajectory.getTrackState(result->front());
+    BOOST_CHECK_EQUAL(trackState.typeFlags().isHole(), isHole);
+    BOOST_CHECK_EQUAL(trackState.typeFlags().hasNoExpectedHit(), !isHole);
+    BOOST_CHECK(trackState.typeFlags().hasParameters());
+    BOOST_CHECK(!trackState.typeFlags().hasMeasurement());
+    BOOST_CHECK(!trackState.hasCalibrated());
+    BOOST_CHECK(!trackState.hasFiltered());
+    BOOST_CHECK_EQUAL(trackState.predicted(),
+                      boundState.parameters.parameters());
+    BOOST_CHECK_EQUAL(trackState.jacobian(), boundState.jacobian);
+    BOOST_CHECK_EQUAL(trackState.pathLength(), boundState.pathLength);
+    BOOST_CHECK_EQUAL(&trackState.referenceSurface(), surface.get());
+  }
+};
 
 BOOST_AUTO_TEST_SUITE(TrackFindingSuite)
 
 /// A surface without measurements is a hole and never a selection error, even
 /// if the configuration allows no branch.
-BOOST_AUTO_TEST_CASE(NoMeasurementsCreatesNothing) {
+BOOST_AUTO_TEST_CASE(NoMeasurementsCreatesHole) {
   Fixture f(0u, 10., 100.);
 
-  auto result = f.run();
-
-  BOOST_REQUIRE(result.ok());
-  BOOST_CHECK(result->empty());
-  BOOST_CHECK_EQUAL(f.trajectory.size(), 0u);
+  f.checkHole(f.run());
+  BOOST_CHECK_EQUAL(f.trajectory.size(), 1u);
 }
 
 /// If no measurement is expected, a surface without a selected one must not
@@ -280,23 +294,19 @@ BOOST_AUTO_TEST_CASE(NoMeasurementExpected) {
   f.creator.measurementExpected = false;
 
   // no measurement on the surface
-  auto result = f.run();
-  BOOST_REQUIRE(!result.ok());
-  BOOST_CHECK_EQUAL(result.error(),
-                    CombinatorialKalmanFilterError::NoMeasurementExpected);
+  f.checkHole(f.run(), false);
 
   // no compatible measurement
   f.creator.measurements = {{4., 1., 0u}};
-  result = f.run();
-  BOOST_REQUIRE(!result.ok());
-  BOOST_CHECK_EQUAL(result.error(),
-                    CombinatorialKalmanFilterError::NoMeasurementExpected);
+  f.checkHole(f.run(), false);
 
   // a compatible measurement is used anyway
   f.creator.measurements = {{1., 1., 0u}};
-  result = f.run();
+  const auto result = f.run();
   BOOST_REQUIRE(result.ok());
-  BOOST_CHECK_EQUAL(result->size(), 1u);
+  BOOST_REQUIRE_EQUAL(result->size(), 1u);
+  BOOST_CHECK(
+      f.trajectory.getTrackState(result->front()).typeFlags().isMeasurement());
 }
 
 /// A non-finite chi2 is never selected, neither as a measurement nor as an
@@ -307,9 +317,7 @@ BOOST_AUTO_TEST_CASE(NonFiniteChi2IsRejected) {
   {
     Fixture f(1u, 15., std::numeric_limits<double>::infinity());
     f.creator.measurements = {{nan, 1., 0u}};
-    auto result = f.run();
-    BOOST_REQUIRE(result.ok());
-    BOOST_CHECK(result->empty());
+    f.checkHole(f.run());
   }
 
   // chi2 = 2 is a measurement, chi2 = 18 an outlier
@@ -355,14 +363,14 @@ BOOST_AUTO_TEST_CASE(SelectionCutsPerSurface) {
   // chi2 = 8
   f.creator.measurements = {{4., 1., 0u}};
 
-  auto result = f.run();
-  BOOST_REQUIRE(result.ok());
-  BOOST_CHECK(result->empty());
+  f.checkHole(f.run());
 
   f.creator.surfaceCuts = {.chi2Measurement = 10., .maxBranches = 1u};
-  result = f.run();
+  const auto result = f.run();
   BOOST_REQUIRE(result.ok());
-  BOOST_CHECK_EQUAL(result->size(), 1u);
+  BOOST_REQUIRE_EQUAL(result->size(), 1u);
+  BOOST_CHECK(
+      f.trajectory.getTrackState(result->front()).typeFlags().isMeasurement());
 }
 
 /// The selection can use another calibration than the track state.
@@ -398,7 +406,7 @@ BOOST_AUTO_TEST_CASE(PostCalibrationUpdatesOutlierFlag) {
 }
 
 /// The legacy creator with the @ref MeasurementSelector creates the same track
-/// states.
+/// states, except for the hole, which it leaves to the CKF.
 BOOST_AUTO_TEST_CASE(SameTrackStatesAsLegacyCreator) {
   const std::vector<std::vector<TestMeasurement>> surfaces = {
       {},
@@ -434,8 +442,12 @@ BOOST_AUTO_TEST_CASE(SameTrackStatesAsLegacyCreator) {
     const auto result = f.run();
     const auto expected = legacy.createTrackStates(f.arguments(), *f.logger);
 
-    BOOST_REQUIRE(result.ok());
     BOOST_REQUIRE(expected.ok());
+    if (expected->empty()) {
+      f.checkHole(result);
+      continue;
+    }
+    BOOST_REQUIRE(result.ok());
     BOOST_REQUIRE_EQUAL(result->size(), expected->size());
     for (std::size_t i = 0; i < result->size(); ++i) {
       const auto a = f.trajectory.getTrackState(result->at(i));
@@ -498,17 +510,13 @@ BOOST_AUTO_TEST_CASE(BestCandidateBecomesSingleOutlier) {
   BOOST_CHECK_EQUAL(f.trajectory.size(), 1u);
 }
 
-/// Nothing passes either cut: no track state at all, the caller creates the
-/// hole. Creating one here would make the CKF produce two states.
-BOOST_AUTO_TEST_CASE(NothingCompatibleCreatesNoTrackState) {
+/// Nothing passes either cut: a single hole and no measurement track state.
+BOOST_AUTO_TEST_CASE(NothingCompatibleCreatesHole) {
   Fixture f(3u, 5., 6.);
   f.creator.measurements = {{4., 1., 0u}, {6., 1., 1u}};
 
-  auto result = f.run();
-
-  BOOST_REQUIRE(result.ok());
-  BOOST_CHECK(result->empty());
-  BOOST_CHECK_EQUAL(f.trajectory.size(), 0u);
+  f.checkHole(f.run());
+  BOOST_CHECK_EQUAL(f.trajectory.size(), 1u);
 }
 
 BOOST_AUTO_TEST_CASE(SinglePassingCandidateIsPicked) {

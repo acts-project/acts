@@ -1,6 +1,6 @@
 # GNN Plugin
 
-This plugin contains a track finding module based on Graph Neural Networks (GNNs). More background information can be found in the [documentation](https://acts.readthedocs.io/en/latest/plugins/gnn.html).
+This plugin contains a track finding module based on Graph Neural Networks (GNNs). More background information can be found in the [documentation](https://acts-project.github.io/group__gnn__plugin.html).
 
 ## Building
 

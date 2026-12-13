@@ -238,14 +238,14 @@ class hough_transform_seeding_algorithm
   struct select_hits_payload {
     // Number of images
     const unsigned int n_images;
+    // Largest number of associated hits for a peak
+    const unsigned int max_n_hits;
     // The NN outcome
     const vecmem::data::vector_view<const unsigned int>& nn_outcome;
     // The associated hits
-    const vecmem::data::jagged_vector_view<const unsigned int>& hits;
+    const vecmem::data::jagged_vector_view<const global_index_t>& hits;
     // Cot-Theta matrix for filtering
     const vecmem::data::jagged_vector_view<const scalar>& cot_theta_matrix;
-    // indexes
-    vecmem::data::jagged_vector_view<unsigned int>& indexes;
     // Cot-Theta mode
     vecmem::data::vector_view<scalar>& mode_values;
     // Number of filtered hits

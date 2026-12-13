@@ -19,6 +19,15 @@
 #define ACTS_ALWAYS_INLINE
 #endif
 
+/// Inline every call made in a function, recursively, regardless of the
+/// inlining heuristics of the compiler. Meant for a hot function built from
+/// calls into components that should stay free of inlining attributes.
+#if defined(__GNUC__) || defined(__clang__)
+#define ACTS_FLATTEN [[gnu::flatten]]
+#else
+#define ACTS_FLATTEN
+#endif
+
 /// Prevent a function from being inlined, for example to preserve a call
 /// boundary when benchmarking out-of-line implementations.
 #if defined(__GNUC__) || defined(__clang__)

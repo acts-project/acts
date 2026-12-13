@@ -288,7 +288,6 @@ ProcessCode GridTripletSeedingAlgorithm::execute(
   }();
 
   Acts::DoubletSeedFinder::Config bottomDoubletFinderConfig;
-  bottomDoubletFinderConfig.spacePointsSortedByRadius = true;
   bottomDoubletFinderConfig.candidateDirection = Acts::Direction::Backward();
   bottomDoubletFinderConfig.deltaRMin = std::isnan(m_cfg.deltaRMinBottom)
                                             ? m_cfg.deltaRMin
