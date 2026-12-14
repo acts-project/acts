@@ -161,7 +161,7 @@ BOOST_AUTO_TEST_CASE(OrderedDiagnosticsAndIndependentEventOutputs) {
   for (bool returnNull : {false, true}) {
     auto failing = cfg;
     failing.steppingActionFactories.emplace_back(
-        [&](auto) -> std::unique_ptr<G4UserSteppingAction> {
+        [returnNull](const auto&) -> std::unique_ptr<G4UserSteppingAction> {
           if (returnNull) {
             return nullptr;
           }
