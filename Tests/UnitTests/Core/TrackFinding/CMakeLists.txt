@@ -1,5 +1,10 @@
 add_unittest(MeasurementSelector MeasurementSelectorTests.cpp)
 add_unittest(CombinatorialKalmanFilter CombinatorialKalmanFilterTests.cpp)
+acts_mark_heavy_sources(
+    ActsUnitTestCombinatorialKalmanFilter
+    CombinatorialKalmanFilterTests.cpp
+)
+add_unittest(CkfTrackStateCreator CkfTrackStateCreatorTests.cpp)
 add_unittest(TrackSelector TrackSelectorTests.cpp)
 add_unittest(TrackParamsLookupAccumulator TrackParamsLookupAccumulatorTests.cpp)
 add_unittest(SeedDeduplicator SeedDeduplicatorTests.cpp)

@@ -9,7 +9,7 @@
 #pragma once
 
 #include "Acts/EventData/AnyTrackStateProxy.hpp"
-#include "Acts/EventData/TrackParameterHelpers.hpp"
+#include "Acts/EventData/BoundParametrization.hpp"
 #include "Acts/TrackFitting/GainMatrixUpdater.hpp"
 #include "Acts/TrackFitting/KalmanFitterError.hpp"
 #include "Acts/Utilities/Logger.hpp"
@@ -64,7 +64,7 @@ Result<void> GainMatrixUpdater::visitMeasurementImpl(
 
   filtered = predicted + K * (calibrated - H * predicted);
   // Normalize phi and theta
-  filtered = normalizeBoundParameters(filtered);
+  filtered = BoundParametrization::globalSpherical().canonicalize(filtered);
 
   const auto tmp = (BoundMatrix::Identity() - K * H).eval();
   if (!m_useJosephFormulation) {

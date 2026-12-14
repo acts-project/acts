@@ -11,8 +11,6 @@
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Definitions/TrackParametrization.hpp"
 
-#include <optional>
-
 namespace Acts::Experimental {
 
 /// Fit of the GBTS tracking filter to a seed, at its innermost space point.
@@ -21,21 +19,16 @@ struct GbtsSeedFit final {
   Vector3 position{Vector3::Zero()};
   /// Azimuthal angle of the direction.
   double phi{0};
-  /// dz/dr of the direction.
+  /// cot(theta) of the direction.
   double cotTheta{0};
-  /// Signed curvature in the transverse plane.
-  double curvature{0};
+  /// Charge over transverse momentum.
+  double qOverPt{0};
 };
 
-/// Estimate free track parameters from the fit of the GBTS tracking filter.
-///
-/// The momentum uses the field bending the seed in the transverse plane,
-/// Bz - cot(theta) * Bt, with Bt the transverse field along the seed.
+/// Free track parameters from the fit of the GBTS tracking filter.
 ///
 /// @param fit Fit of the tracking filter
-/// @param bField Magnetic field at a point along the seed
-/// @return Free track parameters, or nothing without a bending field
-std::optional<FreeVector> freeParametersFromGbtsSeedFit(const GbtsSeedFit& fit,
-                                                        const Vector3& bField);
+/// @return Free track parameters, with q/p zero for a fit without a momentum
+FreeVector freeParametersFromGbtsSeedFit(const GbtsSeedFit& fit);
 
 }  // namespace Acts::Experimental

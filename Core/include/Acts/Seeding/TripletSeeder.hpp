@@ -15,6 +15,7 @@
 #include "Acts/Seeding/TripletSeedFinder.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
+#include <cstddef>
 #include <vector>
 
 namespace Acts {
@@ -23,6 +24,13 @@ namespace Acts {
 /// a triplet seed filter.
 class TripletSeeder {
  public:
+  /// Configuration of the triplet seeder
+  struct Config {
+    /// Middle space points that share one radial cut of the bottom and top
+    /// groups. Performance only, the seeds do not depend on it.
+    std::size_t middleSpBatchSize = 16;
+  };
+
   /// Cache for storing intermediate results during triplet seeding to avoid
   /// reallocation.
   struct Cache {
@@ -46,6 +54,12 @@ class TripletSeeder {
     std::vector<SpacePointContainer::ConstRange> bottomSpGroups;
     /// Cursors into the top space point groups, advanced the same way
     std::vector<SpacePointContainer::ConstRange> topSpGroups;
+    /// Each bottom group as passed to the doublet finder, cut to the radial
+    /// range of the current batch of middle space points
+    std::vector<SpacePointContainer::ConstRange> bottomCandidateSpGroups;
+    /// Each top group as passed to the doublet finder, cut to the radial
+    /// range of the current batch of middle space points
+    std::vector<SpacePointContainer::ConstRange> topCandidateSpGroups;
   };
 
   /// Construct a TripletSeeder with optional logger.
@@ -53,6 +67,18 @@ class TripletSeeder {
   explicit TripletSeeder(std::unique_ptr<const Logger> logger =
                              getDefaultLogger("TripletSeeder",
                                               Logging::Level::INFO));
+
+  /// Construct a TripletSeeder with a configuration and optional logger.
+  /// @param config Configuration of the seeder
+  /// @param logger Logger instance for debug output (defaults to INFO level)
+  explicit TripletSeeder(const Config& config,
+                         std::unique_ptr<const Logger> logger =
+                             getDefaultLogger("TripletSeeder",
+                                              Logging::Level::INFO));
+
+  /// Returns the configuration of the seeder.
+  /// @return Reference to the configuration object
+  const Config& config() const { return m_cfg; }
 
   /// Create all possible seeds from bottom, middle, and top space points.
   ///
@@ -77,6 +103,7 @@ class TripletSeeder {
                             SeedContainer& outputSeeds) const;
 
   /// Create all possible seeds from bottom, middle, and top space points.
+  /// All groups must be sorted by radius.
   ///
   /// @param cache Cache object to store intermediate results
   /// @param bottomFinder Finder for bottom doublets
@@ -101,6 +128,7 @@ class TripletSeeder {
       SeedContainer& outputSeeds) const;
 
  private:
+  Config m_cfg;
   std::unique_ptr<const Logger> m_logger;
 
   const Logger& logger() const { return *m_logger; }

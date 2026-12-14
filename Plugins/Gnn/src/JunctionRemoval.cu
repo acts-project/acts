@@ -129,8 +129,8 @@ junctionRemovalCuda(std::size_t nEdges, std::size_t nNodes, const float *scores,
   vecmem::data::vector_buffer<int> numInEdges(nNodes + 1, mr);
   vecmem::data::vector_buffer<int> numOutEdges(nNodes + 1, mr);
   // Initialize the number of in and out edges to 0
-  copy.memset(numInEdges, 0)->ignore();
-  copy.memset(numOutEdges, 0)->ignore();
+  copy.memset(vecmem::ignore_event, numInEdges, 0);
+  copy.memset(vecmem::ignore_event, numOutEdges, 0);
 
   // Launch the kernel to find the number of in and out edges
   const dim3 blockSize = 512;
@@ -150,10 +150,10 @@ junctionRemovalCuda(std::size_t nEdges, std::size_t nNodes, const float *scores,
 
   // Find the total number of in and out edges involved in junctions
   int numJunctionInEdges{}, numJunctionOutEdges{};
-  copy(vecmem::data::vector_view<const int>(1, numInEdges.ptr() + nNodes),
+  copy(vecmem::ignore_event,
+       vecmem::data::vector_view<const int>(1, numInEdges.ptr() + nNodes),
        vecmem::data::vector_view<int>(1, &numJunctionInEdges),
-       vecmem::copy::type::device_to_host)
-      ->ignore();
+       vecmem::copy::type::device_to_host);
   copy(vecmem::data::vector_view<const int>(1, numOutEdges.ptr() + nNodes),
        vecmem::data::vector_view<int>(1, &numJunctionOutEdges),
        vecmem::copy::type::device_to_host)
@@ -167,8 +167,8 @@ junctionRemovalCuda(std::size_t nEdges, std::size_t nNodes, const float *scores,
   // node
   vecmem::data::vector_buffer<int> junctionInEdgeOffset(nNodes, mr);
   vecmem::data::vector_buffer<int> junctionOutEdgeOffset(nNodes, mr);
-  copy.memset(junctionInEdgeOffset, 0)->ignore();
-  copy.memset(junctionOutEdgeOffset, 0)->ignore();
+  copy.memset(vecmem::ignore_event, junctionInEdgeOffset, 0);
+  copy.memset(vecmem::ignore_event, junctionOutEdgeOffset, 0);
 
   // Fill the junction edges for in and out edges
   fillJunctionEdges<<<gridSizeEdges, blockSize, 0, stream>>>(
@@ -182,7 +182,7 @@ junctionRemovalCuda(std::size_t nEdges, std::size_t nNodes, const float *scores,
 
   // Allocate device memory for the edge mask
   vecmem::data::vector_buffer<unsigned char> edgesToRemoveMask(nEdges, mr);
-  copy.memset(edgesToRemoveMask, 0)->ignore();
+  copy.memset(vecmem::ignore_event, edgesToRemoveMask, 0);
 
   // Fill the edge mask with the edges to be removed
   const dim3 gridSizeNodes = (nNodes + blockSize.x - 1) / blockSize.x;

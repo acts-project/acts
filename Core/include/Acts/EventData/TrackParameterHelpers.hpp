@@ -9,7 +9,7 @@
 #pragma once
 
 #include "Acts/Definitions/TrackParametrization.hpp"
-#include "Acts/Utilities/detail/periodic.hpp"
+#include "Acts/EventData/BoundParametrization.hpp"
 
 #include <limits>
 
@@ -17,15 +17,17 @@ namespace Acts {
 
 /// Check if a bound vector is valid. This checks the following:
 /// - All values are finite
-/// - (optionally) The phi value is in the range [-pi, pi)
-/// - (optionally) The theta value is in the range [0, pi]
+/// - (optionally) @f$\phi \in [-\pi,\pi)@f$
+/// - (optionally) @f$\theta \in [0,\pi]@f$
 ///
 /// @param v The bound vector to check
-/// @param validateAngleRange If true, the phi and theta values are range checked
+/// @param validateAngleRange If true, the ranges of @f$\phi@f$ and @f$\theta@f$ are checked
 /// @param epsilon The epsilon to use for the checks
-/// @param maxAbsEta The maximum allowed eta value
+/// @param maxAbsEta Maximum allowed @f$|\eta|@f$
 ///
 /// @return True if the bound vector is valid
+/// @deprecated Use BoundParametrization::isValid instead.
+[[deprecated("Use BoundParametrization::isValid instead")]]
 bool isBoundVectorValid(
     const BoundVector& v, bool validateAngleRange, double epsilon = 1e-6,
     double maxAbsEta = std::numeric_limits<double>::infinity());
@@ -43,43 +45,46 @@ bool isFreeVectorValid(
     const FreeVector& v, double epsilon = 1e-6,
     double maxAbsEta = std::numeric_limits<double>::infinity());
 
-/// Normalize the bound parameter angles
+/// Normalize the canonical global-spherical bound parameter angles
 ///
 /// @param boundParams The bound parameters to normalize
 ///
 /// @return The normalized bound parameters
+/// @pre Inputs and arithmetic results are finite (asserted).
+/// @deprecated Use BoundParametrization::canonicalize instead.
+[[deprecated("Use BoundParametrization::canonicalize instead")]]
 inline BoundVector normalizeBoundParameters(const BoundVector& boundParams) {
-  BoundVector result = boundParams;
-  std::tie(result[eBoundDir0], result[eBoundDir1]) =
-      detail::normalizePhiTheta(result[eBoundDir0], result[eBoundDir1]);
-  return result;
+  return BoundParametrization::globalSpherical().canonicalize(boundParams);
 }
 
-/// Add bound parameters and take care of angle periodicity for phi and theta.
-/// This is intended for small differences only i.e. KF updates.
+/// Add canonical global-spherical bound parameters, respecting angle
+/// periodicity. This is intended for small differences only i.e. KF updates.
 ///
 /// @param lhs The left hand side bound parameters
 /// @param rhs The right hand side bound parameters
 ///
 /// @return The sum of the bound parameters
+/// @pre Inputs and arithmetic results are finite (asserted).
+/// @deprecated Use BoundParametrization::update instead.
+[[deprecated("Use BoundParametrization::update instead")]]
 inline BoundVector addBoundParameters(const BoundVector& lhs,
                                       const BoundVector& rhs) {
-  return normalizeBoundParameters(lhs + rhs);
+  return BoundParametrization::globalSpherical().update(lhs, rhs);
 }
 
-/// Subtract bound parameters and take care of angle periodicity for phi and
-/// theta. This is intended for small differences only i.e. KF updates.
+/// Subtract canonical global-spherical bound parameters, respecting angle
+/// periodicity. This is intended for small differences only i.e. KF updates.
 ///
 /// @param lhs The left hand side bound parameters
 /// @param rhs The right hand side bound parameters
 ///
 /// @return The difference of the bound parameters
+/// @pre Inputs and arithmetic results are finite (asserted).
+/// @deprecated Use BoundParametrization::difference instead.
+[[deprecated("Use BoundParametrization::difference instead")]]
 inline BoundVector subtractBoundParameters(const BoundVector& lhs,
                                            const BoundVector& rhs) {
-  BoundVector result = lhs - rhs;
-  result[eBoundDir0] = detail::radian_sym(result[eBoundDir0]);
-  result[eBoundDir1] = detail::radian_sym(result[eBoundDir1]);
-  return result;
+  return BoundParametrization::globalSpherical().difference(lhs, rhs);
 }
 
 }  // namespace Acts
