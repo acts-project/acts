@@ -35,10 +35,10 @@ TRACCC_HOST_DEVICE inline void gather_best_tips_per_measurement(
   vecmem::device_vector<unsigned long long int> insertion_mutex(
       payload.insertion_mutex);
   vecmem::device_vector<unsigned int> tip_index(payload.tip_index);
-  vecmem::device_vector<typename algebra_t::scalar> tip_pval(payload.tip_pval);
+  vecmem::device_vector<typename algebra_t::scalar> tip_score(payload.tip_pval);
   const unsigned int n_meas = measurements.size();
 
-  typename algebra_t::scalar pval = 0.f;
+  typename algebra_t::scalar score = 0.f;
   unsigned int link_idx = 0;
   unsigned int num_states = 0;
 
@@ -57,9 +57,16 @@ TRACCC_HOST_DEVICE inline void gather_best_tips_per_measurement(
   if (thread_id < tips.size()) {
     link_idx = tips.at(thread_id);
     const candidate_link link = links.at(link_idx);
-    pval = prob(link.chi2_sum,
+    score = prob(link.chi2_sum,
                 static_cast<typename algebra_t::scalar>(link.ndf_sum) - 5.f);
     num_states = link.step + 1 - link.n_skipped;
+
+    if (payload.track_score ==
+        voting_ambiguity_resolution_track_score::length_then_p_value) {
+      // The p-value is in [0, 1], so it only breaks ties between tracks with
+      // the same number of measurements.
+      score += static_cast<typename algebra_t::scalar>(num_states);
+    }
 
     L = link;
 
@@ -86,7 +93,7 @@ TRACCC_HOST_DEVICE inline void gather_best_tips_per_measurement(
         auto [locked, size, worst] = decode_insertion_mutex(assumed);
 
         if (need_to_write && size >= payload.max_num_tracks_per_measurement &&
-            pval <= worst) {
+            score <= worst) {
           need_to_write = false;
         }
 
@@ -109,13 +116,13 @@ TRACCC_HOST_DEVICE inline void gather_best_tips_per_measurement(
           if (size == payload.max_num_tracks_per_measurement) {
             new_size = size;
 
-            typename algebra_t::scalar worst_pval =
+            typename algebra_t::scalar worst_score =
                 std::numeric_limits<typename algebra_t::scalar>::max();
 
             out_idx = std::numeric_limits<unsigned int>::max();
             for (unsigned int i = 0; i < size; ++i) {
-              if (tip_pval.at(offset + i) < worst_pval) {
-                worst_pval = tip_pval.at(offset + i);
+              if (tip_score.at(offset + i) < worst_score) {
+                worst_score = tip_score.at(offset + i);
                 out_idx = i;
               }
             }
@@ -126,13 +133,13 @@ TRACCC_HOST_DEVICE inline void gather_best_tips_per_measurement(
           }
 
           tip_index.at(offset + out_idx) = thread_id;
-          tip_pval.at(offset + out_idx) = pval;
+          tip_score.at(offset + out_idx) = score;
 
           float new_worst = std::numeric_limits<float>::max();
 
           for (unsigned int i = 0; i < new_size; ++i) {
             new_worst = std::min(new_worst,
-                                 static_cast<float>(tip_pval.at(offset + i)));
+                                 static_cast<float>(tip_score.at(offset + i)));
           }
 
           [[maybe_unused]] bool cas_result = mutex.compare_exchange_strong(

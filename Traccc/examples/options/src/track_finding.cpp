@@ -42,6 +42,13 @@ track_finding::track_finding() : interface("Track Finding Options") {
           ->default_value(m_config.min_measurement_voting_fraction),
       "Min fraction of voting measurements; only used if "
       "`max-num-tracks-per-measurement` is non-zero");
+  m_desc.add_options()(
+      "voting-track-score",
+      po::value(&m_config.voting_track_score)
+          ->default_value(m_config.voting_track_score),
+      "Score used to rank tracks in the voting [p_value, "
+      "length_then_p_value]; only used if `max-num-tracks-per-measurement` "
+      "is non-zero");
   m_desc.add_options()("track-candidates-range",
                        po::value(&m_track_candidates_range)
                            ->value_name("MIN:MAX")
@@ -135,6 +142,10 @@ std::unique_ptr<configuration_printable> track_finding::as_printable() const {
   cat->add_child(std::make_unique<configuration_kv_pair>(
       "Min measurement voting fraction",
       std::to_string(m_config.min_measurement_voting_fraction)));
+  std::ostringstream voting_score_ss;
+  voting_score_ss << m_config.voting_track_score;
+  cat->add_child(std::make_unique<configuration_kv_pair>(
+      "Voting track score", voting_score_ss.str()));
   std::ostringstream candidate_ss;
   candidate_ss << m_track_candidates_range;
   cat->add_child(std::make_unique<configuration_kv_pair>(
