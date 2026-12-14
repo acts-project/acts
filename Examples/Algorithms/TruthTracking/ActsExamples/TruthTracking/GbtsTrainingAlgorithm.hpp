@@ -9,6 +9,7 @@
 #pragma once
 
 #include "Acts/Geometry/TrackingGeometry.hpp"
+#include "Acts/MagneticField/MagneticFieldProvider.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsBinConnectionTool.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
@@ -27,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace ActsExamples {
 
@@ -61,6 +63,8 @@ class GbtsTrainingAlgorithm final : public IAlgorithm {
     std::shared_ptr<const Acts::TrackingGeometry> trackingGeometry;
     /// output directory for bin connection table
     std::string outputFileDir{};
+    /// Field written for every trained connection, for the tracking filter
+    std::shared_ptr<const Acts::MagneticFieldProvider> magneticField;
     /// `Acts::Experimental::GbtsBinConnection::minSeedLevel` written for
     /// every trained connection
     std::uint8_t minSeedLevel =
@@ -105,6 +109,8 @@ class GbtsTrainingAlgorithm final : public IAlgorithm {
   mutable std::mutex m_gbtsBinConnectionToolMutex;
   /// GBTS layer of every surface of the layer file
   Acts::Experimental::GbtsLayerMap m_surfaceLayers;
+  /// the descriptions of the GBTS layers
+  std::vector<Acts::Experimental::GbtsLayerDescription> m_layerDescriptions;
   /// the GBTS layers and their eta bins, made as the seeding makes them
   std::shared_ptr<const Acts::Experimental::GbtsGeometry> m_geometry;
   /// bin connection tool from core

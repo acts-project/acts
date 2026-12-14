@@ -36,6 +36,7 @@
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Utilities/TrackHelpers.hpp"
 
+#include <cstddef>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -408,7 +409,7 @@ void fillGx2fSystem(
 
       extendedSystem.ndf() += measDim;
 
-      visit_measurement(measDim, [&](auto N) {
+      visit_measurement(measDim, [&]<std::size_t N>() {
         addMeasurementToGx2fSums<N>(extendedSystem, jacobianFromStart,
                                     trackState, logger);
       });

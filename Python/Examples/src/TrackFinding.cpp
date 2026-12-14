@@ -92,10 +92,32 @@ void addTrackFinding(py::module& mex) {
                std::shared_ptr<Alg::TrackFinderFunction>>(
         alg, "TrackFinderFunction");
 
+    py::class_<Acts::CkfTrackStateCreatorConfig>(mex,
+                                                 "CkfTrackStateCreatorConfig")
+        .def(py::init([](double chi2CutOffMeasurement, double chi2CutOffOutlier,
+                         std::size_t maxBranchesPerSurface,
+                         bool chi2CutPerDimension) {
+               return Acts::CkfTrackStateCreatorConfig{
+                   chi2CutOffMeasurement, chi2CutOffOutlier,
+                   maxBranchesPerSurface, chi2CutPerDimension};
+             }),
+             py::arg("chi2CutOffMeasurement") = 15.,
+             py::arg("chi2CutOffOutlier") = 25.,
+             py::arg("maxBranchesPerSurface") = 1,
+             py::arg("chi2CutPerDimension") = true)
+        .def_readwrite("chi2CutOffMeasurement",
+                       &Acts::CkfTrackStateCreatorConfig::chi2CutOffMeasurement)
+        .def_readwrite("chi2CutOffOutlier",
+                       &Acts::CkfTrackStateCreatorConfig::chi2CutOffOutlier)
+        .def_readwrite("maxBranchesPerSurface",
+                       &Acts::CkfTrackStateCreatorConfig::maxBranchesPerSurface)
+        .def_readwrite("chi2CutPerDimension",
+                       &Acts::CkfTrackStateCreatorConfig::chi2CutPerDimension);
+
     ACTS_PYTHON_STRUCT(
         c, inputMeasurements, inputInitialTrackParameters, inputSeeds,
         outputTracks, trackingGeometry, magneticField, findTracks,
-        findTracksBrem, measurementSelectorCfg, trackSelectorCfg, maxSteps,
+        findTracksBrem, trackStateCreatorCfg, trackSelectorCfg, maxSteps,
         twoWay, twoWaySmoothing, seedParamsEstimation, reverseSearch,
         reverseSearchMinR, reverseSearchMinAbsZ, inwardOnlyMinR,
         inwardOnlyMinAbsZ, seedDeduplication, seedDeduplicatorCfg, stayOnSeed,

@@ -20,6 +20,7 @@
 #include "Acts/Utilities/CalibrationContext.hpp"
 #include "Acts/Utilities/HashedString.hpp"
 
+#include <cstddef>
 #include <random>
 #include <stdexcept>
 
@@ -584,8 +585,7 @@ class MultiTrajectoryTestsCommon {
       auto expCov =
           pc.sourceLink.covariance.topLeftCorner(nMeasurements, nMeasurements);
 
-      visit_measurement(ts.calibratedSize(), [&](auto N) {
-        constexpr std::size_t measdim = decltype(N)::value;
+      visit_measurement(ts.calibratedSize(), [&]<std::size_t measdim>() {
         BOOST_CHECK_EQUAL(ts.template calibrated<measdim>(), expMeas);
         BOOST_CHECK_EQUAL(ts.template calibratedCovariance<measdim>(), expCov);
       });
@@ -823,8 +823,7 @@ class MultiTrajectoryTestsCommon {
         ts1.getUncalibratedSourceLink().template get<TestSourceLink>(),
         ts2.getUncalibratedSourceLink().template get<TestSourceLink>());
 
-    visit_measurement(ts1.calibratedSize(), [&](auto N) {
-      constexpr std::size_t measdim = decltype(N)::value;
+    visit_measurement(ts1.calibratedSize(), [&]<std::size_t measdim>() {
       BOOST_CHECK_EQUAL(ts1.template calibrated<measdim>(),
                         ts2.template calibrated<measdim>());
       BOOST_CHECK_EQUAL(ts1.template calibratedCovariance<measdim>(),
@@ -870,8 +869,7 @@ class MultiTrajectoryTestsCommon {
     BOOST_CHECK_EQUAL(ts1.predicted(), ts2.predicted());
     BOOST_CHECK_EQUAL(ts1.predictedCovariance(), ts2.predictedCovariance());
 
-    visit_measurement(ts1.calibratedSize(), [&](auto N) {
-      constexpr std::size_t measdim = decltype(N)::value;
+    visit_measurement(ts1.calibratedSize(), [&]<std::size_t measdim>() {
       BOOST_CHECK_EQUAL(ts1.template calibrated<measdim>(),
                         ts2.template calibrated<measdim>());
       BOOST_CHECK_EQUAL(ts1.template calibratedCovariance<measdim>(),

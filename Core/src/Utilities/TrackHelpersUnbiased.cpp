@@ -10,6 +10,8 @@
 #include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Utilities/TrackHelpers.hpp"
 
+#include <cstddef>
+
 // This translation unit exists solely to instantiate the (very expensive)
 // calculateUnbiasedParametersCovariance() once, against the type-erased
 // AnyConstTrackStateProxy. Callers use the non-template overload declared in
@@ -36,8 +38,7 @@ std::pair<BoundVector, BoundMatrix> calculateUnbiasedParametersCovariance(
   }
 
   return visit_measurement(
-      trackState.calibratedSize(),
-      [&]<std::size_t measdim>(std::integral_constant<std::size_t, measdim>) {
+      trackState.calibratedSize(), [&]<std::size_t measdim>() {
         FixedBoundSubspaceHelper<measdim> subspaceHelper =
             trackState.template projectorSubspaceHelper<measdim>();
 

@@ -60,6 +60,12 @@ inline T radian_sym(T x) {
   return wrap_periodic<T>(x, -std::numbers::pi_v<T>, T{2 * std::numbers::pi});
 }
 
+/// Wrap both angular components of a spherical coordinate residual.
+inline void wrapPhiThetaResidual(double& phi, double& theta) {
+  phi = radian_sym(phi);
+  theta = radian_sym(theta);
+}
+
 /// Ensure both phi and theta direction angles are within the allowed range.
 ///
 /// @param[in] phi Transverse direction angle

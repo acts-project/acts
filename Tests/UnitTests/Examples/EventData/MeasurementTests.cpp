@@ -163,6 +163,28 @@ BOOST_AUTO_TEST_CASE(VariableBoundReassign) {
   BOOST_CHECK(meas.contains(eBoundQOverP));
 }
 
+BOOST_AUTO_TEST_CASE(SameSubspacePerSurface) {
+  MeasurementContainer container;
+  const auto add = [&](GeometryIdentifier surface, const auto& indices) {
+    container.makeMeasurement(indices.size(), surface)
+        .setSubspaceIndices(indices);
+  };
+  const auto check = [&]() {
+    return haveSameSubspacePerSurface(container, container.orderedIndices());
+  };
+
+  BOOST_CHECK(check());
+
+  // different surfaces can have different subspaces
+  add(GeometryIdentifier{1}, std::array{eBoundLoc0, eBoundLoc1});
+  add(GeometryIdentifier{2}, std::array{eBoundLoc0});
+  add(GeometryIdentifier{1}, std::array{eBoundLoc0, eBoundLoc1});
+  BOOST_CHECK(check());
+
+  add(GeometryIdentifier{2}, std::array{eBoundLoc1});
+  BOOST_CHECK(!check());
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 }  // namespace ActsTests

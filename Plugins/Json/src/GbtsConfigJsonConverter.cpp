@@ -8,6 +8,7 @@
 
 #include "ActsPlugins/Json/GbtsConfigJsonConverter.hpp"
 
+#include "Acts/Definitions/Units.hpp"
 #include "ActsPlugins/Json/detail/JsonIo.hpp"
 
 void Acts::Experimental::to_json(nlohmann::json& j, const GbtsLayerBin& bin) {
@@ -39,6 +40,10 @@ void Acts::Experimental::to_json(nlohmann::json& j,
   j["outer"] = connection.src;
   j["inner"] = connection.dst;
   j["minSeedLevel"] = connection.minSeedLevel;
+  // in tesla
+  j["magneticField"] = {connection.magneticField[0] / Acts::UnitConstants::T,
+                        connection.magneticField[1] / Acts::UnitConstants::T};
+  j["radLen"] = connection.radLen;
 }
 
 void Acts::Experimental::from_json(const nlohmann::json& j,
@@ -47,6 +52,15 @@ void Acts::Experimental::from_json(const nlohmann::json& j,
   connection.dst = j.at("inner").get<GbtsLayerBin>();
   connection.minSeedLevel =
       j.value("minSeedLevel", GbtsBinConnection{}.minSeedLevel);
+  if (j.contains("magneticField")) {
+    const auto field = j.at("magneticField").get<std::array<float, 2>>();
+    connection.magneticField = {
+        static_cast<float>(field[0] * Acts::UnitConstants::T),
+        static_cast<float>(field[1] * Acts::UnitConstants::T)};
+  }
+  if (j.contains("radLen")) {
+    connection.radLen = j.at("radLen").get<float>();
+  }
 }
 
 void Acts::Experimental::to_json(nlohmann::json& j,

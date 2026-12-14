@@ -9,7 +9,7 @@
 #include "Acts/TrackFitting/GainMatrixSmoother.hpp"
 
 #include "Acts/Definitions/TrackParametrization.hpp"
-#include "Acts/EventData/TrackParameterHelpers.hpp"
+#include "Acts/EventData/BoundParametrization.hpp"
 #include "Acts/EventData/detail/CovarianceHelper.hpp"
 #include "Acts/TrackFitting/KalmanFitterError.hpp"
 
@@ -61,11 +61,12 @@ Result<void> GainMatrixSmoother::calculate(AnyMutableTrackStateProxy ts,
   ACTS_VERBOSE("Prev. smoothed parameters: " << prevSmoothed.transpose());
   ACTS_VERBOSE("Prev. predicted parameters: " << prevPredicted.transpose());
 
+  constexpr auto parametrization = BoundParametrization::globalSpherical();
   // Calculate the smoothed parameters
   smoothed =
-      filtered + G * subtractBoundParameters(prevSmoothed, prevPredicted);
+      filtered + G * parametrization.difference(prevSmoothed, prevPredicted);
   // Normalize phi and theta
-  smoothed = normalizeBoundParameters(smoothed);
+  smoothed = parametrization.canonicalize(smoothed);
 
   ACTS_VERBOSE("Smoothed parameters are: " << smoothed.transpose());
   ACTS_VERBOSE("Calculate smoothed covariance:");

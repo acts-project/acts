@@ -180,7 +180,10 @@ concept HasLayerNameMember =
 /// @ref BlueprintBuilder::makePassiveElement, which wraps the returned volume
 /// into a @ref StaticBlueprintNode. The backend only has to translate its
 /// native shape description into placement and bounds; tracking volume and
-/// node creation are generic.
+/// node creation are generic. The volume should follow the element's shape
+/// (e.g. keep the phi sector of a tube segment); whether it fits into its
+/// container (e.g. a @ref CylinderVolumeStack only takes full phi sectors) is
+/// left to the blueprint.
 template <typename BackendT>
 concept HasPassiveVolume =
     requires(const BackendT& backend, const typename BackendT::Element& elem) {
@@ -1194,9 +1197,19 @@ class BlueprintBuilder {
   /// @param volumeName Name of the created volume. Defaults to the element's
   ///                   own name; pass an explicit, unique name if the
   ///                   element's name is shared by several instances.
+  /// @param envelope   Envelope applied in r and z to the volume reported by
+  ///                   the backend, which has to be cylindrical and aligned
+  ///                   with the z axis unless the envelope is zero. Negative
+  ///                   values cut the volume, e.g. where the element reaches
+  ///                   into a neighbouring volume. Other axes are ignored,
+  ///                   the phi sector of the volume is kept.
   /// @return Shared pointer to the created @ref StaticBlueprintNode.
+  /// @throws std::invalid_argument if a non-zero envelope is given for a
+  ///         volume that is not cylindrical or not aligned with the z axis,
+  ///         or if the envelope leaves nothing of the volume
   std::shared_ptr<StaticBlueprintNode> makePassiveElement(
-      const Element& element, const std::string& volumeName = "") const
+      const Element& element, const std::string& volumeName = "",
+      const ExtentEnvelope& envelope = ExtentEnvelope::Zero()) const
     requires(detail::HasPassiveVolume<Backend>);
 
   /// @brief Create a static blueprint node for a synthetic

@@ -1,4 +1,18 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#     "aiohttp",
+#     "fsspec",
+#     "gidgethub",
+#     "jinja2",
+#     "pydantic>=2",
+#     "rich",
+#     "toml",
+#     "typer",
+# ]
+# ///
+
 from datetime import datetime
 from pathlib import Path
 import shutil

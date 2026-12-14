@@ -99,9 +99,8 @@ std::vector<std::vector<int>> CudaTrackBuilding::operator()(
 
   // Postprocess labels
   vecmem::data::vector_buffer<int> cudaSpacePointIds(numSpacePoints, mr);
-  copy(vecmem::get_data(spacePointIds), cudaSpacePointIds,
-       vecmem::copy::type::host_to_device)
-      ->ignore();
+  copy(vecmem::ignore_event, vecmem::get_data(spacePointIds), cudaSpacePointIds,
+       vecmem::copy::type::host_to_device);
 
   // Allocate space for the bounds
   vecmem::data::vector_buffer<int> cudaBounds(numberLabels + 1, mr);
@@ -113,8 +112,8 @@ std::vector<std::vector<int>> CudaTrackBuilding::operator()(
 
   // Copy the bounds to the host
   std::vector<int> bounds(numberLabels + 1);
-  copy(cudaBounds, vecmem::get_data(bounds), vecmem::copy::type::device_to_host)
-      ->ignore();
+  copy(vecmem::ignore_event, cudaBounds, vecmem::get_data(bounds),
+       vecmem::copy::type::device_to_host);
 
   // Copy the sorted space point IDs to the host
   copy(cudaSpacePointIds, vecmem::get_data(spacePointIds),

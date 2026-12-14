@@ -9,8 +9,8 @@
 #pragma once
 
 #include "Acts/Definitions/Tolerance.hpp"
+#include "Acts/EventData/BoundParametrization.hpp"
 #include "Acts/EventData/ParticleHypothesis.hpp"
-#include "Acts/EventData/TrackParameterHelpers.hpp"
 #include "Acts/EventData/TransformationHelpers.hpp"
 #include "Acts/EventData/detail/PrintParameters.hpp"
 #include "Acts/Surfaces/CurvilinearSurface.hpp"
@@ -130,7 +130,7 @@ class BoundTrackParameters {
         m_surface(std::move(surface)),
         m_particleHypothesis(particleHypothesis) {
     // TODO set `validateAngleRange` to `true` after fixing caller code
-    assert(isBoundVectorValid(m_params, false) &&
+    assert(BoundParametrization::globalSpherical().isValid(m_params, false) &&
            "Invalid bound parameters vector");
     assert(m_surface != nullptr && "Reference surface must not be null");
     normalizePhiTheta();

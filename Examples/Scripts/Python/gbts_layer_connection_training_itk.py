@@ -93,6 +93,7 @@ addGbtsTraining(
     outputConnectionTable=outputDir / "new_implementation_symm_1000k_singleMu.json",
     probThreshold=-1.0,
     doSymmetrization=True,
+    magneticField=field,
     logLevel=acts.logging.INFO,
 )
 

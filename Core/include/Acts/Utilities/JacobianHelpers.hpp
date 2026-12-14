@@ -13,6 +13,32 @@
 
 namespace Acts {
 
+namespace detail {
+
+// Assemble the columns from the supplied azimuth and transverse fraction.
+// Callers choose how to evaluate them, including their pole convention.
+inline Matrix<3, 2> sphericalDirectionJacobian(const Vector3& direction,
+                                               double cosPhi, double sinPhi,
+                                               double sinTheta) {
+  Matrix<3, 2> jacobian;
+  jacobian << -direction.y(), cosPhi * direction.z(), direction.x(),
+      sinPhi * direction.z(), 0., -sinTheta;
+  return jacobian;
+}
+
+inline Matrix<2, 3> sphericalCoordinatesJacobian(double cosPhi, double sinPhi,
+                                                 double cosTheta,
+                                                 double sinTheta,
+                                                 double cosPhiOverSinTheta,
+                                                 double sinPhiOverSinTheta) {
+  Matrix<2, 3> jacobian;
+  jacobian << -sinPhiOverSinTheta, cosPhiOverSinTheta, 0., cosPhi * cosTheta,
+      sinPhi * cosTheta, -sinTheta;
+  return jacobian;
+}
+
+}  // namespace detail
+
 /// @brief Calculates the Jacobian for spherical to free
 ///        direction vector transformation
 ///
@@ -27,15 +53,8 @@ inline Matrix<3, 2> sphericalToFreeDirectionJacobian(const Vector3& direction) {
   auto [cosPhi, sinPhi, cosTheta, sinTheta] =
       VectorHelpers::evaluateTrigonomics(direction);
 
-  // clang-format off
-  Matrix<3, 2> jacobian;
-  jacobian <<
-    -direction.y(),  cosTheta * cosPhi,
-     direction.x(),  cosTheta * sinPhi,
-     0,             -sinTheta;
-  // clang-format on
-
-  return jacobian;
+  return detail::sphericalDirectionJacobian(direction, cosPhi, sinPhi,
+                                            sinTheta);
 }
 
 /// @brief Calculates the Jacobian for free to spherical
@@ -53,14 +72,9 @@ inline Matrix<2, 3> freeToSphericalDirectionJacobian(const Vector3& direction) {
       VectorHelpers::evaluateTrigonomics(direction);
   double invSinTheta = 1. / sinTheta;
 
-  // clang-format off
-  Matrix<2, 3> jacobian;
-  jacobian <<
-    -sinPhi * invSinTheta, cosPhi * invSinTheta, 0,
-     cosPhi * cosTheta,    sinPhi * cosTheta,    -sinTheta;
-  // clang-format on
-
-  return jacobian;
+  return detail::sphericalCoordinatesJacobian(cosPhi, sinPhi, cosTheta,
+                                              sinTheta, cosPhi * invSinTheta,
+                                              sinPhi * invSinTheta);
 }
 
 /// @brief Calculates the Jacobian for spherical to free

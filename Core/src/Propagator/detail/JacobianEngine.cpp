@@ -33,7 +33,7 @@ void detail::boundToBoundTransportJacobian(
   // Calculate the jacobian from free to bound at the final surface
   freeToBoundJacobian =
       surface.freeToBoundJacobian(geoContext, position, direction);
-  // https://acts.readthedocs.io/en/latest/white_papers/correction-for-transport-jacobian.html
+  // https://acts-project.github.io/white_paper_correction-for-transport-jacobian.html
   // Calculate the full jacobian from the local/bound parameters at the start
   // surface to local/bound parameters at the final surface
   // @note jac(locA->locB) = jac(gloB->locB)*(1+
