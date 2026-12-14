@@ -167,8 +167,8 @@ class Geant4Simulation final : public Geant4SimulationBase {
 
     bool recordPropagationSummaries = false;
 
-    /// Initialization installs the actions only after every factory succeeds.
-    /// A factory exception or null action permanently fails this session.
+    /// Invoked during simulation construction. A factory exception or null
+    /// action fails construction before the stepping actions are installed.
     /// Installed actions run in configuration order after the built-in
     /// particle-kill and hit actions on every run.
     std::vector<SteppingActionFactory> steppingActionFactories;

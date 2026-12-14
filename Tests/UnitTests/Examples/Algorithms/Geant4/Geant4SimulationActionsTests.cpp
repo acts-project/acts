@@ -113,10 +113,9 @@ BOOST_AUTO_TEST_CASE(OrderedDiagnosticsAndIndependentEventOutputs) {
   BOOST_CHECK_THROW((void)Geant4::SimParticleTranslation(
                         Geant4::SimParticleTranslation::Config{}),
                     std::invalid_argument);
-  BOOST_CHECK(constructed.empty());
-  BOOST_REQUIRE(simulation.initialize() == ProcessCode::SUCCESS);
   const std::vector<int> expectedOrder{1, 2};
   BOOST_CHECK(constructed == expectedOrder);
+  BOOST_REQUIRE(simulation.initialize() == ProcessCode::SUCCESS);
 
   const auto barcode = SimBarcode().withVertexPrimary(1).withParticle(1);
   SimParticle particle(barcode, Acts::PdgParticle::eInvalid, 0, 0);
@@ -161,22 +160,17 @@ BOOST_AUTO_TEST_CASE(OrderedDiagnosticsAndIndependentEventOutputs) {
   cfg.geant4Handle = simulation.geant4Handle();
   for (bool returnNull : {false, true}) {
     auto failing = cfg;
-    int attempts = 0;
     failing.steppingActionFactories.emplace_back(
         [&](auto) -> std::unique_ptr<G4UserSteppingAction> {
-          ++attempts;
           if (returnNull) {
             return nullptr;
           }
           throw std::runtime_error("diagnostic unavailable");
         });
-    Geant4Simulation failed(failing);
     if (returnNull) {
-      BOOST_CHECK_THROW(failed.initialize(), std::invalid_argument);
+      BOOST_CHECK_THROW(Geant4Simulation{failing}, std::invalid_argument);
     } else {
-      BOOST_CHECK_THROW(failed.initialize(), std::runtime_error);
+      BOOST_CHECK_THROW(Geant4Simulation{failing}, std::runtime_error);
     }
-    BOOST_CHECK_THROW(failed.initialize(), std::logic_error);
-    BOOST_CHECK_EQUAL(attempts, 1);
   }
 }

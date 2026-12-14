@@ -224,27 +224,19 @@ Geant4Simulation::Geant4Simulation(const Config& cfg,
     sensitiveSteppingActionAccess = sensitiveSteppingAction.get();
 
     steppingCfg.actions.push_back(std::move(sensitiveSteppingAction));
+    for (const auto& factory : cfg.steppingActionFactories) {
+      auto action = factory(eventContext());
+      if (!action) {
+        throw std::invalid_argument(
+            "Geant4 stepping action factory returned null");
+      }
+      steppingCfg.actions.push_back(std::move(action));
+    }
     // G4RunManager will take care of deletion
     auto steppingAction = new Geant4::SteppingActionList(steppingCfg);
     const auto* previous = runManager().GetUserSteppingAction();
     runManager().SetUserAction(steppingAction);
     delete previous;
-
-    if (!cfg.steppingActionFactories.empty()) {
-      m_session->configureActions = [factories = cfg.steppingActionFactories,
-                                     context = eventContext(), steppingAction] {
-        Geant4::SteppingActionList::Config extensions;
-        for (const auto& factory : factories) {
-          auto action = factory(context);
-          if (!action) {
-            throw std::invalid_argument(
-                "Geant4 stepping action factory returned null");
-          }
-          extensions.actions.push_back(std::move(action));
-        }
-        steppingAction->appendActions(extensions);
-      };
-    }
   }
 
   // Get the g4World cache

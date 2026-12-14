@@ -14,7 +14,6 @@
 #include "ActsExamples/Geant4/RunManager.hpp"
 
 #include <cstdint>
-#include <functional>
 #include <memory>
 
 class G4VPhysicalVolume;
@@ -43,13 +42,10 @@ class SimulationSession {
   const std::shared_ptr<Geant4Handle> handle;
   const std::shared_ptr<EventContext> eventContext =
       std::make_shared<EventContext>();
-  /// Install optional actions once before the first run.
-  std::function<void()> configureActions;
 
  private:
   RunManager& m_manager;
   double m_largestStep;
-  bool m_actionSetupFailed = false;
   bool m_runStarted = false;
 };
 

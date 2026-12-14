@@ -101,21 +101,6 @@ void SimulationSession::beginRun() {
         "This Geant4 session was replaced on the shared handle");
   }
   ActsPlugins::FpeMonitor mon{0};
-  if (m_actionSetupFailed) {
-    throw std::logic_error("Geant4 stepping action setup previously failed");
-  }
-  if (configureActions) {
-    if (m_manager.isRunActive()) {
-      throw std::logic_error("Cannot configure actions during an active run");
-    }
-    try {
-      auto configure = std::exchange(configureActions, {});
-      configure();
-    } catch (...) {
-      m_actionSetupFailed = true;
-      throw;
-    }
-  }
   m_manager.beginRun();
   m_runStarted = true;
 }
