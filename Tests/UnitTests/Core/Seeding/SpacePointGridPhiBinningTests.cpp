@@ -45,6 +45,13 @@ BOOST_AUTO_TEST_CASE(ZeroFieldUsesMaxPhiBins) {
   BOOST_CHECK_EQUAL(detail::computeSpacePointGridPhiBins(config), 42u);
 }
 
+BOOST_AUTO_TEST_CASE(ZeroRMaxThrows) {
+  auto config = makeConfig();
+  config.rMax = 0;
+  BOOST_CHECK_THROW(detail::computeSpacePointGridPhiBins(config),
+                    std::domain_error);
+}
+
 BOOST_AUTO_TEST_CASE(BaselineGivesFinitePositiveBinCount) {
   const auto config = makeConfig();
   const std::uint32_t phiBins = detail::computeSpacePointGridPhiBins(config);

@@ -27,6 +27,10 @@ std::uint32_t computeSpacePointGridPhiBins(
     return config.maxPhiBins;
   }
 
+  if (config.rMax <= 0.f) {
+    throw std::domain_error("rMax must be greater than zero");
+  }
+
   // calculate circle intersections of helix and max detector radius in mm.
   // bFieldInZ is in (pT/radius) natively, no need for conversion
   const float minHelixRadius = config.minPt / config.bFieldInZ;
