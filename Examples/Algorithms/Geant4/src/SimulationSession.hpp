@@ -49,6 +49,7 @@ class SimulationSession {
  private:
   RunManager& m_manager;
   double m_largestStep;
+  bool m_actionSetupFailed = false;
   bool m_runStarted = false;
 };
 

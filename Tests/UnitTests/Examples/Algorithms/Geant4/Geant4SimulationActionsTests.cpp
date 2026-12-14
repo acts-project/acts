@@ -87,22 +87,11 @@ BOOST_AUTO_TEST_CASE(OrderedDiagnosticsAndIndependentEventOutputs) {
 
   std::vector<int> constructed;
   std::vector<int> calls;
-  int attempts = 0;
   for (int i : {1, 2}) {
     cfg.steppingActionFactories.emplace_back(
         [&, i](std::shared_ptr<const Geant4::EventContext> context)
             -> std::unique_ptr<G4UserSteppingAction> {
           constructed.push_back(i);
-          // The first diagnostic has been constructed when the second fails.
-          if (i == 2) {
-            ++attempts;
-            if (attempts == 1) {
-              throw std::runtime_error("diagnostic unavailable");
-            }
-            if (attempts == 2) {
-              return nullptr;
-            }
-          }
           return std::make_unique<DiagnosticAction>(std::move(context), i,
                                                     calls);
         });
@@ -125,10 +114,8 @@ BOOST_AUTO_TEST_CASE(OrderedDiagnosticsAndIndependentEventOutputs) {
                         Geant4::SimParticleTranslation::Config{}),
                     std::invalid_argument);
   BOOST_CHECK(constructed.empty());
-  BOOST_CHECK_THROW(simulation.initialize(), std::runtime_error);
-  BOOST_CHECK_THROW(simulation.initialize(), std::invalid_argument);
   BOOST_REQUIRE(simulation.initialize() == ProcessCode::SUCCESS);
-  const std::vector<int> expectedOrder{1, 2, 1, 2, 1, 2};
+  const std::vector<int> expectedOrder{1, 2};
   BOOST_CHECK(constructed == expectedOrder);
 
   const auto barcode = SimBarcode().withVertexPrimary(1).withParticle(1);
@@ -170,4 +157,26 @@ BOOST_AUTO_TEST_CASE(OrderedDiagnosticsAndIndependentEventOutputs) {
   BOOST_CHECK(
       ActsTests::getFromWhiteBoard<SimHitContainer>(cfg.outputSimHits, second)
           .empty());
+
+  cfg.geant4Handle = simulation.geant4Handle();
+  for (bool returnNull : {false, true}) {
+    auto failing = cfg;
+    int attempts = 0;
+    failing.steppingActionFactories.emplace_back(
+        [&](auto) -> std::unique_ptr<G4UserSteppingAction> {
+          ++attempts;
+          if (returnNull) {
+            return nullptr;
+          }
+          throw std::runtime_error("diagnostic unavailable");
+        });
+    Geant4Simulation failed(failing);
+    if (returnNull) {
+      BOOST_CHECK_THROW(failed.initialize(), std::invalid_argument);
+    } else {
+      BOOST_CHECK_THROW(failed.initialize(), std::runtime_error);
+    }
+    BOOST_CHECK_THROW(failed.initialize(), std::logic_error);
+    BOOST_CHECK_EQUAL(attempts, 1);
+  }
 }
