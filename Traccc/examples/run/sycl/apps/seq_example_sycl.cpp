@@ -155,7 +155,8 @@ int seq_run(const traccc::opts::detector& detector_opts,
   const traccc::spacepoint_grid_config spacepoint_grid_config(seeding_opts);
 
   // GBTS seeding configuration
-  const traccc::gbts_seedfinder_config gbts_config(seeding_gbts_opts);
+  const traccc::gbts_seedfinder_config gbts_config =
+      seeding_gbts_opts.config(host_det);
 
   detray::propagation::config propagation_config(propagation_opts);
 

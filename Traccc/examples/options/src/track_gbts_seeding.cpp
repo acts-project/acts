@@ -10,11 +10,10 @@
 #include "traccc/options/track_gbts_seeding.hpp"
 
 #include "traccc/examples/utils/printable.hpp"
+#include "traccc/io/read_gbts_config.hpp"
 
 // System include(s).
-#include <filesystem>
 #include <format>
-#include <fstream>
 #include <stdexcept>
 
 namespace traccc::opts {
@@ -24,10 +23,14 @@ namespace po = boost::program_options;
 
 track_gbts_seeding::track_gbts_seeding() : interface("GBTS Options") {
   // get linking scheme
-  m_desc.add_options()(
-      "gbts_config_dir",
-      boost::program_options::value(&config_dir)->default_value(config_dir),
-      "directory for gbts config files");
+  m_desc.add_options()("gbts_layer_map_file",
+                       boost::program_options::value(&layer_map_file)
+                           ->default_value(layer_map_file),
+                       "ACTS GBTS layer map file");
+  m_desc.add_options()("gbts_connection_table_file",
+                       boost::program_options::value(&connection_table_file)
+                           ->default_value(connection_table_file),
+                       "ACTS GBTS connection table file");
   m_desc.add_options()("useGBTS", boost::program_options::bool_switch(&useGBTS),
                        "use gbts algorithm");
   // set CLI tunings for graph building
@@ -168,78 +171,22 @@ track_gbts_seeding::track_gbts_seeding() : interface("GBTS Options") {
       "inv_max_curvature to stop following a seed [1/mm]");
 }
 
-track_gbts_seeding::operator gbts_seedfinder_config() const {
-  return gbts_config;
+void track_gbts_seeding::read(const boost::program_options::variables_map&) {
+  if (useGBTS && (layer_map_file.empty() || connection_table_file.empty())) {
+    throw std::invalid_argument(
+        "GBTS needs --gbts_layer_map_file and --gbts_connection_table_file");
+  }
 }
 
-void track_gbts_seeding::read(const boost::program_options::variables_map&) {
-  // fill config
-  if (!useGBTS) {
-    return;
+gbts_seedfinder_config track_gbts_seeding::config(
+    const host_detector& detector) const {
+  gbts_seedfinder_config result = gbts_config;
+  if (useGBTS) {
+    io::read_gbts_config(result, detector, layer_map_file,
+                         connection_table_file, min_pt,
+                         getDefaultLogger("GBTSconfig"));
   }
-  // config info from file
-  std::vector<std::pair<std::uint64_t, std::int16_t>> geoidBinning;
-  std::vector<std::pair<unsigned int, std::vector<unsigned int>>> binTables;
-  traccc::device::gbts_layerInfo layerInfo;
-
-  auto geoidBinningPath =
-      std::filesystem::path(config_dir + "/geoidBinning.txt");
-  if (!std::filesystem::exists(geoidBinningPath)) {
-    throw std::runtime_error("geoidBinning.txt file not found");
-  }
-  std::ifstream geoidBinningFile(geoidBinningPath);
-
-  unsigned int nGeoIDs = 0;
-  geoidBinningFile >> nGeoIDs;
-  geoidBinning.reserve(nGeoIDs);
-
-  std::pair<std::uint64_t, std::int16_t> geoidLayerPair;
-  for (; nGeoIDs > 0u; --nGeoIDs) {
-    geoidBinningFile >> geoidLayerPair.first;
-    geoidBinningFile >> geoidLayerPair.second;
-
-    geoidBinning.push_back(geoidLayerPair);
-  }
-
-  auto binTablesPath = std::filesystem::path(config_dir + "/binTables.txt");
-  if (!std::filesystem::exists(binTablesPath)) {
-    throw std::runtime_error("binTables.txt file not found");
-  }
-  std::ifstream binTablesFile(binTablesPath);
-
-  unsigned int nBinPairs = 0;
-  binTablesFile >> nBinPairs;
-  binTables.reserve(nBinPairs);
-  unsigned int bin1 = 0;
-  std::vector<unsigned int> bin2 = {0};
-  for (; nBinPairs > 0; --nBinPairs) {
-    binTablesFile >> bin1;
-    binTablesFile >> bin2[0];
-    binTables.emplace_back(bin1, bin2);
-  }
-
-  auto layerInfoPath = std::filesystem::path(config_dir + "/layerInfo.txt");
-  if (!std::filesystem::exists(layerInfoPath)) {
-    throw std::runtime_error("layerInfo.txt file not found");
-  }
-  std::ifstream layerInfoFile(layerInfoPath);
-
-  unsigned int nLayers = 0;
-  layerInfoFile >> nLayers;
-  layerInfo.reserve(nLayers);
-  unsigned int type = 0;
-  std::array<unsigned int, 2> info = {0, 0};
-  std::array<float, 2> geo = {0, 0};
-  for (; nLayers > 0u; --nLayers) {
-    layerInfoFile >> type;
-    layerInfoFile >> info[0] >> info[1];
-    layerInfoFile >> geo[0] >> geo[1];
-    layerInfo.addLayer(static_cast<char>(type), info[0], info[1], geo[0],
-                       geo[1]);
-  }
-  // Set linking scheme
-  gbts_config.setLinkingScheme(binTables, layerInfo, geoidBinning, min_pt,
-                               getDefaultLogger("GBTSconfig"));
+  return result;
 }
 
 std::unique_ptr<configuration_printable> track_gbts_seeding::as_printable()
@@ -248,8 +195,10 @@ std::unique_ptr<configuration_printable> track_gbts_seeding::as_printable()
 
   cat->add_child(std::make_unique<configuration_kv_pair>(
       "using gbts algorithm ", std::to_string(useGBTS)));
+  cat->add_child(std::make_unique<configuration_kv_pair>("gbts layer map file ",
+                                                         layer_map_file));
   cat->add_child(std::make_unique<configuration_kv_pair>(
-      "gbts config directory ", config_dir));
+      "gbts connection table file ", connection_table_file));
   // Graph building flags
   cat->add_child(std::make_unique<configuration_kv_pair>(
       "min_delta_phi ",
