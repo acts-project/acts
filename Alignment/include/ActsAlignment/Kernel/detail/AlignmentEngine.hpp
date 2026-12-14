@@ -108,7 +108,7 @@ void solveAlignmentParameters(
 /// @return The track alignment state containing fundamental alignment
 /// ingredients, or an error from the alignment derivative
 template <typename traj_t>
-Acts::Result<TrackAlignmentState> trackAlignmentState(
+Acts::Result<ActsAlignment::TrackAlignmentState> trackAlignmentState(
     const Acts::GeometryContext& gctx, const traj_t& multiTraj,
     Acts::TrackIndexType entryIndex,
     const std::pair<Acts::DynamicMatrix,
