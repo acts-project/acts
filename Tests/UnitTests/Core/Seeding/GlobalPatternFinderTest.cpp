@@ -587,7 +587,7 @@ class GlobalPatternFinderHitGen {
 
     /// Line parameters are defined at the local z = 0 plane
     const Vector3 lineIntercept{
-        PlanarHelper::intersectPlane(locLinePos, locLineDir, Vector3::UnitZ(),
+        Acts::detail::PlanarHelper::intersectPlane(locLinePos, locLineDir, Vector3::UnitZ(),
                                      0.)
             .position()};
     Line_t::ParamVector linePars{};
@@ -612,7 +612,7 @@ class GlobalPatternFinderHitGen {
       /// endcap chambers the local y is the radial distance, always positive.
       const bool isPhiOnly{!sp->measuresLoc1()};
       const Vector3 locTrackPos{
-          PlanarHelper::intersectPlane(locLinePos, locLineDir, Vector3::UnitZ(),
+          Acts::detail::PlanarHelper::intersectPlane(locLinePos, locLineDir, Vector3::UnitZ(),
                                        sp->localPosition().z())
               .position()};
       if (isPhiOnly) {
@@ -1190,26 +1190,6 @@ BOOST_AUTO_TEST_CASE(ConfigValidation) {
   BOOST_CHECK_NO_THROW(makeFinder(cfg));
   cfg.phiOnlyHits.connect<&hitPhiOnlyHits>();
   BOOST_CHECK_NO_THROW(makeFinder(cfg));
-}
-
-/// GlobalHit: the four vectors transformed with the bucket transform, the space point and its bucket kept
-BOOST_AUTO_TEST_CASE(GlobalHitConversion) {
-  TestBucket_t bucket{};
-  bucket.push_back(std::make_shared<FitTestSpacePoint>(
-      Vector3{10._mm, 20._mm, 30._mm}, 5._mm, 0.1_mm));
-  const FitTestSpacePoint& local{*bucket.front()};
-  Transform3 trf{Transform3::Identity()};
-  trf.rotate(AngleAxis3{30._degree, Vector3::UnitZ()});
-  trf.pretranslate(Vector3{1._m, 2._m, 3._m});
-  const v2::GlobalHit<TestBucket_t> hit{local, bucket, trf, 4u, 2u};
-  BOOST_CHECK(hit.position.isApprox(trf * local.localPosition()));
-  BOOST_CHECK(hit.sensorDirection.isApprox(trf.linear() * local.sensorDirection()));
-  BOOST_CHECK(hit.toNextSensor.isApprox(trf.linear() * local.toNextSensor()));
-  BOOST_CHECK(hit.planeNormal.isApprox(trf.linear() * local.planeNormal()));
-  BOOST_CHECK(hit.hit == &local);
-  BOOST_CHECK(hit.bucket == &bucket);
-  BOOST_CHECK_EQUAL(hit.group, 4u);
-  BOOST_CHECK_EQUAL(hit.layer, 2u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

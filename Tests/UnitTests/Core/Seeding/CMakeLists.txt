@@ -9,6 +9,8 @@ add_unittest(GbtsSeeding GbtsSeedingTests.cpp)
 add_unittest(SpacePointGridPhiBinning SpacePointGridPhiBinningTests.cpp)
 add_unittest(SortByCotTheta SortByCotThetaTests.cpp)
 add_unittest(DoubletSeedFinder DoubletSeedFinderTests.cpp)
+add_unittest(CompSpacePointFitPlane CompSpacePointFitPlaneTests.cpp)
+add_unittest(GlobalPatternFinderAuxiliaries2 GlobalPatternFinderAuxiliaries2Test.cpp)
 
 if(ACTS_BUILD_PLUGIN_ROOT)
     add_unittest(FastStrawLineFitTests FastStrawLineFitTests.cpp)

@@ -311,7 +311,7 @@ template <CompositeSpacePoint Hit_t, SectorType Sector_t,
           std::uint8_t nGroups>
 Vector3 PatternStateAux<Hit_t, Sector_t, nGroups>::projToPhiPlane(
     const Hit_t& hit) const {
-  return Acts::PlanarHelper::intersectPlane(
+  return Acts::detail::PlanarHelper::intersectPlane(
              hit.localPosition(), hit.sensorDirection(),
              bendPlaneNorm, patPhiOffset * bendPlaneNorm)
       .position();
