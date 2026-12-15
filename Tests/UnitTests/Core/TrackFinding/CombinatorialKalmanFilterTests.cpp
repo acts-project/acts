@@ -538,6 +538,57 @@ struct ParameterlessHoleTrackStateCreator {
   }
 };
 
+BOOST_AUTO_TEST_CASE(PathLimitOfThePropagatorIsIgnored) {
+  // The CKF owns its path limit, so the one of the propagator options leaves
+  // the tracks unchanged
+  Fixture f(0_T);
+
+  TestTrackStateCreator trackStateCreator;
+  trackStateCreator.container = &f.sourceLinks;
+  const auto reference = findTracks(f, trackStateCreator);
+
+  auto options = f.makeCkfOptions();
+  options.propagatorPlainOptions.pathLimit = 1_mm;
+  trackStateCreator.connect(options.extensions.createTrackStates);
+  TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  for (const auto& startParameters : f.startParameters) {
+    auto res = f.ckf.findTracks(startParameters, options, tc);
+    BOOST_REQUIRE(res.ok());
+  }
+  checkSameTracks(reference, tc);
+}
+
+BOOST_AUTO_TEST_CASE(BranchOnTheTargetSurfaceEndsThere) {
+  // Branches that split on a sensitive target surface all end there, also the
+  // ones that are continued from it
+  Fixture f(0_T);
+
+  std::vector<const Surface*> surfaces;
+  for (const auto& [geoId, sourceLink] : f.sourceLinks) {
+    surfaces.push_back(f.detector.geometry->findSurface(geoId));
+  }
+  const auto positionX = [&](const Surface* surface) {
+    return surface->center(f.geoCtx).x();
+  };
+  const Surface* target = *std::ranges::max_element(surfaces, {}, positionX);
+
+  auto options = f.makeCkfOptions();
+  options.targetSurface = target;
+  TestTrackStateCreator trackStateCreator(2);
+  trackStateCreator.container = &f.sourceLinks;
+  trackStateCreator.connect(options.extensions.createTrackStates);
+
+  TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  const auto res = f.ckf.findTracks(f.startParameters[0], options, tc);
+  BOOST_REQUIRE(res.ok());
+  BOOST_REQUIRE_GE(res->size(), 2u);
+  for (const auto& track : *res) {
+    BOOST_REQUIRE(track.hasReferenceSurface());
+    BOOST_CHECK_EQUAL(&track.referenceSurface(), target);
+    BOOST_CHECK_EQUAL(&track.outermostTrackState().referenceSurface(), target);
+  }
+}
+
 BOOST_AUTO_TEST_CASE(UnsupportedTrackStateFails) {
   Fixture f(0_T);
 
