@@ -153,18 +153,9 @@ class GbtsNodeStorage final {
     /// Distance to the module edge below which a cluster may be shortened,
     /// which switches to the tau lookup table's near-edge bounds.
     float moduleEdgeTolerance = 0.3f;
-    /// Width of the phi slice used to build the phi indexing.
-    float phiSliceWidth = 0.f;
-    /// Multiples of `phiSliceWidth` duplicated either side of the wrap-around,
-    /// so a sliding window never has to wrap.
-    float phiIndexMargin = 1.5f;
     /// Cluster width covered by one bin of the tau lookup table.
     float tauLutBinWidth = 0.05f;
   };
-
-  /// Access the node loading configuration.
-  /// @return The configuration
-  const Config& config() const { return m_cfg; }
 
   /// @param config Node loading configuration
   /// @param geometry Shared pointer to GBTS geometry

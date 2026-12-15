@@ -66,17 +66,62 @@ struct SlidingWindow {
   float maxZ{};
 };
 
-/// Half-width of the phi window of a pair of eta bins.
+/// (phi, node index) pairs in phi order
+using PhiNodes = std::vector<std::pair<float, SpacePointIndex>>;
+
+/// The nodes of a bin in phi order, those within `margin` of the wrap-around
+/// repeated shifted by 2pi, so that a window up to that wide never wraps.
+/// @param nodes Range of the nodes of the bin, which are in phi order
+/// @param params Per-node parameters
+/// @param margin Half-width of the widest window
+/// @return The phi index of the bin
+PhiNodes makePhiNodes(const SpacePointIndexRange& nodes,
+                      const std::span<const detail::GbtsNodeParams> params,
+                      const float margin) {
+  constexpr float pi = std::numbers::pi_v<float>;
+  constexpr float twoPi = 2 * pi;
+
+  // nodes [first, head) lie within the margin above -pi, nodes [tail, last)
+  // within the margin below pi
+  const auto [first, last] = nodes;
+  SpacePointIndex head = first;
+  while (head < last && params[head].phi < -pi + margin) {
+    ++head;
+  }
+  SpacePointIndex tail = last;
+  while (tail > first && params[tail - 1].phi > pi - margin) {
+    --tail;
+  }
+
+  PhiNodes phiNodes;
+  phiNodes.reserve((last - first) + (head - first) + (last - tail));
+  for (SpacePointIndex node = tail; node < last; ++node) {
+    phiNodes.emplace_back(params[node].phi - twoPi, node);
+  }
+  for (SpacePointIndex node = first; node < last; ++node) {
+    phiNodes.emplace_back(params[node].phi, node);
+  }
+  for (SpacePointIndex node = first; node < head; ++node) {
+    phiNodes.emplace_back(params[node].phi + twoPi, node);
+  }
+  return phiNodes;
+}
+
+/// Half-width of the phi window of a pair of eta bins, at most half a turn.
 /// @param cfg Graph builder configuration
 /// @param ptScale `tuningPt / minPt`, which scales the slopes
-/// @param absDr Largest radial separation of the nodes of the bins
+/// @param innerBin Inner bin, not empty
+/// @param outerBin Outer bin, not empty
 /// @return The half-width
 float phiWindow(const GbtsGraphBuilder::Config& cfg, const float ptScale,
-                const float absDr) {
-  if (absDr < cfg.phiWindowSplitDeltaRadius) {
-    return cfg.phiWindowNearOffset + cfg.phiWindowNearSlope * ptScale * absDr;
-  }
-  return cfg.phiWindowFarOffset + cfg.phiWindowFarSlope * ptScale * absDr;
+                const detail::GbtsEtaBinInfo& innerBin,
+                const detail::GbtsEtaBinInfo& outerBin) {
+  const float absDr = std::fabs(outerBin.maxRadius - innerBin.minRadius);
+  const bool isNear = absDr < cfg.phiWindowSplitDeltaRadius;
+  const float offset =
+      isNear ? cfg.phiWindowNearOffset : cfg.phiWindowFarOffset;
+  const float slope = isNear ? cfg.phiWindowNearSlope : cfg.phiWindowFarSlope;
+  return std::min(offset + slope * ptScale * absDr, std::numbers::pi_v<float>);
 }
 
 /// Check a triplet against the pT and d0 cuts.
@@ -346,6 +391,34 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
   const std::span<detail::GbtsNodeEdgeInfo> edgeInfo =
       nodeStorage.nodeEdgeInfo();
 
+  // the widest window slid over each bin, which is how far its phi index has to
+  // reach past the wrap-around
+  std::vector<float> maxPhiWindow(m_geometry->numBins(), 0.f);
+  for (const GbtsBinGroup& bg : m_geometry->binGroups()) {
+    const detail::GbtsEtaBinInfo& innerBin = nodeStorage.etaBin(bg.bin);
+    if (innerBin.empty()) {
+      continue;
+    }
+    for (const GbtsBinLink& link : bg.links) {
+      const detail::GbtsEtaBinInfo& outerBin = nodeStorage.etaBin(link.bin);
+      if (!outerBin.empty()) {
+        maxPhiWindow[link.bin] =
+            std::max(maxPhiWindow[link.bin],
+                     phiWindow(m_cfg, ptScale, innerBin, outerBin));
+      }
+    }
+  }
+
+  // the phi index of every bin a window slides over
+  std::vector<PhiNodes> phiNodes(m_geometry->numBins());
+  for (std::uint32_t bin = 0; bin < m_geometry->numBins(); ++bin) {
+    if (maxPhiWindow[bin] > 0) {
+      // the shift by 2pi rounds, so a little more than the window
+      phiNodes[bin] = makePhiNodes(nodeStorage.etaBin(bin).nodes, params,
+                                   maxPhiWindow[bin] + 1e-4f);
+    }
+  }
+
   // reused across bin groups so that the windows are allocated once
   std::vector<SlidingWindow> phiSlidingWindow;
 
@@ -353,7 +426,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
   // per window: the nodes of its bin that the z0 histogram or the chain pruning
   // keeps; reused across bin groups as the windows are
-  std::vector<std::vector<std::pair<float, SpacePointIndex>>> connectedPhiNodes;
+  std::vector<PhiNodes> connectedPhiNodes;
 
   // per edge its level, the longest chain outwards, saturated; per node the
   // highest level of its edges
@@ -418,8 +491,6 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
       continue;
     }
 
-    const float rb1 = innerBin.minRadius;
-
     const std::int32_t barrelOrder1 = innerBin.barrelOrder;
 
     const bool isPixel1 = innerBin.technology == GbtsLayerTechnology::Pixel;
@@ -449,16 +520,14 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
         continue;
       }
 
-      const float rb2 = outerBin.maxRadius;
+      const PhiNodes& binPhiNodes = phiNodes[link.bin];
 
-      const float deltaPhi = phiWindow(m_cfg, ptScale, std::fabs(rb2 - rb1));
-
-      kept.ensureSize(outerBin.phiNodes.size());
+      kept.ensureSize(binPhiNodes.size());
 
       SlidingWindow& window = phiSlidingWindow.emplace_back();
-      window.phiNodes = outerBin.phiNodes.data();
-      window.numPhiNodes = static_cast<std::uint32_t>(outerBin.phiNodes.size());
-      window.deltaPhi = deltaPhi;
+      window.phiNodes = binPhiNodes.data();
+      window.numPhiNodes = static_cast<std::uint32_t>(binPhiNodes.size());
+      window.deltaPhi = phiWindow(m_cfg, ptScale, innerBin, outerBin);
       window.barrelOrder = outerBin.barrelOrder;
       window.tauRatioCutInner = link.tauRatioCutInner;
       window.tauRatioCutOuter = link.tauRatioCutOuter;
@@ -489,10 +558,9 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
         if (connectedPhiNodes.size() <= windowIdx) {
           connectedPhiNodes.resize(windowIdx + 1);
         }
-        std::vector<std::pair<float, SpacePointIndex>>& connected =
-            connectedPhiNodes[windowIdx];
+        PhiNodes& connected = connectedPhiNodes[windowIdx];
         connected.clear();
-        for (const auto& phiNode : outerBin.phiNodes) {
+        for (const auto& phiNode : binPhiNodes) {
           const detail::GbtsNodeEdgeInfo& n2Info = edgeInfo[phiNode.second];
           const bool keep =
               (!useZ0Histogram || n2Info.isConnected != 0) &&

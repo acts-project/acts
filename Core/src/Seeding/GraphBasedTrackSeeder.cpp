@@ -19,7 +19,6 @@
 #include <iterator>
 #include <limits>
 #include <memory>
-#include <numbers>
 #include <ranges>
 #include <span>
 #include <stdexcept>
@@ -30,13 +29,8 @@
 
 namespace Acts::Experimental {
 
-GraphBasedTrackSeeder::DerivedConfig::DerivedConfig(const Config& config)
-    : Config(config) {
-  phiSliceWidth = 2 * std::numbers::pi_v<float> / config.nMaxPhiSlice;
-}
-
 GraphBasedTrackSeeder::GraphBasedTrackSeeder(
-    const DerivedConfig& config, std::shared_ptr<GbtsGeometry> geometry,
+    const Config& config, std::shared_ptr<GbtsGeometry> geometry,
     std::unique_ptr<const Acts::Logger> logger)
     : m_cfg(config),
       m_geometry(std::move(geometry)),
@@ -71,8 +65,6 @@ GbtsNodeStorage GraphBasedTrackSeeder::makeNodeStorage() const {
   config.maxEndcapClusterWidth = m_cfg.maxEndcapClusterWidth;
   config.moduleHalfLengthY = m_cfg.moduleHalfLengthY;
   config.moduleEdgeTolerance = m_cfg.moduleEdgeTolerance;
-  config.phiSliceWidth = m_cfg.phiSliceWidth;
-  config.phiIndexMargin = m_cfg.phiIndexMargin;
   config.tauLutBinWidth = m_cfg.tauLutBinWidth;
 
   return GbtsNodeStorage(config, m_geometry, m_cfg.tauLookupTable);

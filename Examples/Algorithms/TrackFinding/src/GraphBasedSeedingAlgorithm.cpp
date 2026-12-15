@@ -116,9 +116,8 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
       m_cfg.graphConfig, m_geometry,
       this->logger().cloneWithSuffix("GbtsGraphBuilder"));
 
-  m_finder.emplace(Acts::Experimental::GraphBasedTrackSeeder::DerivedConfig(
-                       m_cfg.seedFinderConfig),
-                   m_geometry, this->logger().cloneWithSuffix("GbtsFinder"));
+  m_finder.emplace(m_cfg.seedFinderConfig, m_geometry,
+                   this->logger().cloneWithSuffix("GbtsFinder"));
 
   m_filter = Acts::Experimental::GbtsTrackingFilter(
       m_cfg.trackingFilterConfig, m_geometry, m_cfg.graphConfig.minPt,
@@ -231,7 +230,6 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("useStripConnections: " << m_cfg.useStripConnections);
   ACTS_DEBUG("===== GraphBasedTrackSeeder =====");
   const auto &cfg1 = m_cfg.seedFinderConfig;
-  ACTS_DEBUG("nMaxPhiSlice: " << cfg1.nMaxPhiSlice);
   ACTS_DEBUG("useClusterWidthCuts: " << cfg1.useClusterWidthCuts);
   ACTS_DEBUG("hitShareThreshold: " << cfg1.hitShareThreshold);
   ACTS_DEBUG("maxEndcapClusterWidth: " << cfg1.maxEndcapClusterWidth);
