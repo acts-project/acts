@@ -58,8 +58,7 @@ class GbtsTrainingAlgorithm final : public IAlgorithm {
     bool useLayerTilt = false;
     /// geometry file used for creating layers
     std::string geometryFileDir{};
-    /// detector the layers are made of, their r and z extent is taken from
-    /// the sensitive surfaces of each layer
+    /// detector the layers are made of
     std::shared_ptr<const Acts::TrackingGeometry> trackingGeometry;
     /// output directory for bin connection table
     std::string outputFileDir{};

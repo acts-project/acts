@@ -60,7 +60,7 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
            Acts::Experimental::GbtsLayerTechnology>
       layerTechnology;
   for (const Acts::Experimental::GbtsLayerInfo &layerInfo : m_actsGbtsMap) {
-    layerTechnology.emplace(layerInfo.layerId, layerInfo.technology);
+    layerTechnology.emplace(layerInfo.id, layerInfo.technology);
   }
   const auto isSeededTechnology =
       [&](Acts::Experimental::GbtsExperimentLayerId id) {
@@ -208,7 +208,7 @@ GraphBasedSeedingAlgorithm::gbtsLayerIndex(
     return std::nullopt;
   }
 
-  return m_geometry->layerIndex(find->layerId);
+  return m_geometry->layerIndex(find->id);
 }
 
 void GraphBasedSeedingAlgorithm::printConfig() const {

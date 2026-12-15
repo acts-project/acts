@@ -62,7 +62,7 @@ void addSurfaceToGbtsLayers(const Acts::Surface &surface,
     return;  // skip this surface
   }
 
-  const GbtsExperimentLayerId gbtsId = find->layerId;
+  const GbtsExperimentLayerId gbtsId = find->id;
 
   // a variable that says if barrrel, 0 = barrel
   GbtsLayerType barrelEc = find->type;
@@ -139,9 +139,8 @@ GbtsLayerMap makeGbtsLayerMap(std::span<const GbtsLayerConfig> layers) {
   // one entry per surface of a layer, sensitive 0 for a whole geometry layer
   for (const GbtsLayerConfig &layer : layers) {
     for (const Acts::GeometryIdentifier &surface : layer.surfaces) {
-      const GbtsLayerInfo layerInfo{.layerId = layer.id,
-                                    .type = layer.type,
-                                    .technology = layer.technology};
+      const GbtsLayerInfo layerInfo{
+          .id = layer.id, .type = layer.type, .technology = layer.technology};
       actsToGbtsMap.emplace_back(surface, layerInfo);
     }
   }

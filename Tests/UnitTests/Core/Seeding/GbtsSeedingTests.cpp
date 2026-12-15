@@ -15,6 +15,7 @@
 #include "Acts/MagneticField/ConstantBField.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
+#include "Acts/Seeding/GbtsBinConnectionTool.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
 #include "Acts/Seeding/GbtsProfiler.hpp"
@@ -661,6 +662,36 @@ BOOST_AUTO_TEST_CASE(BinConnectionsJoinOnlyTheirBins) {
       BOOST_CHECK(group.links.empty());
     }
   }
+}
+
+// A detector symmetric in z gives every trained connection a mirrored one: a
+// barrel layer is its own mirror image, with its bins in the opposite order.
+BOOST_AUTO_TEST_CASE(ConnectionToolMirrorsTheConnections) {
+  const auto geometry = std::make_shared<const Experimental::GbtsGeometry>(
+      makeLayerDescriptions(forwardDetector()),
+      std::span<const Experimental::GbtsBinConnection>{}, kEtaBinWidth);
+  const auto numBins = [&](const Experimental::GbtsExperimentLayerId id) {
+    return geometry->layerBinning(geometry->layerIndex(id).value()).numBins;
+  };
+
+  Experimental::GbtsBinConnectionTool tool({.doSymmetrization = true},
+                                           geometry);
+  const std::vector<Experimental::GbtsLayerBin> track = {
+      {.layer = 80000, .bin = 1u}, {.layer = 90000, .bin = 0u}};
+  tool.addTrack(track);
+
+  const std::vector<Experimental::GbtsBinConnection> connections =
+      tool.createConnectionTable();
+  BOOST_REQUIRE_EQUAL(connections.size(), 2u);
+  const auto isListed = [&](const Experimental::GbtsLayerBin& outer,
+                            const Experimental::GbtsLayerBin& inner) {
+    return std::ranges::any_of(connections, [&](const auto& c) {
+      return c.outer == outer && c.inner == inner;
+    });
+  };
+  BOOST_CHECK(isListed(track[1], track[0]));
+  BOOST_CHECK(isListed({.layer = 70000, .bin = numBins(70000) - 1},
+                       {.layer = 80000, .bin = numBins(80000) - 2}));
 }
 
 // A connection side without a bin stands for all bins of its layer, so it has

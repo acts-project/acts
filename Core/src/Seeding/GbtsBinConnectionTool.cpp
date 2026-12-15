@@ -8,6 +8,8 @@
 
 #include "Acts/Seeding/GbtsBinConnectionTool.hpp"
 
+#include "Acts/Definitions/Units.hpp"
+
 #include <cmath>
 #include <set>
 #include <stdexcept>
@@ -21,9 +23,6 @@ GbtsBinConnectionTool::GbtsBinConnectionTool(
     : m_cfg(config),
       m_geometry(std::move(geometry)),
       m_logger(std::move(logger)) {
-  if (m_cfg.detectorGeometry.empty()) {
-    throw std::runtime_error("File does not exist or could not be opened");
-  }
   if (m_geometry == nullptr) {
     throw std::invalid_argument("Missing GBTS geometry of the bins");
   }
@@ -106,32 +105,33 @@ std::vector<GbtsBinConnection> GbtsBinConnectionTool::createConnectionTable()
   return connections;
 }
 
-std::uint32_t GbtsBinConnectionTool::getIndexByGbtsId(
-    GbtsExperimentLayerId gbtsId) const {
-  for (std::uint32_t idx = 0; idx < m_cfg.detectorGeometry.size(); idx++) {
-    if (gbtsId == m_cfg.detectorGeometry[idx].gbtsId) {
-      return idx;
+std::optional<GbtsLayerIndex> GbtsBinConnectionTool::mirroredLayer(
+    const GbtsLayerIndex layer) const {
+  // above the rounding of the mean module position of a layer
+  constexpr float tolerance = 1.f * UnitConstants::mm;
+  const auto isClose = [](const float a, const float b) {
+    return std::abs(a - b) < tolerance;
+  };
+
+  const GbtsLayerDescription& d = m_geometry->layerDescription(layer);
+
+  for (std::uint32_t i = 0; i < m_geometry->numLayers(); ++i) {
+    const auto index = static_cast<GbtsLayerIndex>(i);
+    const GbtsLayerDescription& m = m_geometry->layerDescription(index);
+    if (m.type != d.type || m.technology != d.technology) {
+      continue;
     }
-  }
 
-  throw std::runtime_error("index not found for GBTS ID");
-}
-
-std::optional<GbtsExperimentLayerId> GbtsBinConnectionTool::mirroredLayer(
-    GbtsExperimentLayerId layerId) const {
-  const std::uint32_t layerIndex = getIndexByGbtsId(layerId);
-
-  const auto& layer = m_cfg.detectorGeometry[layerIndex];
-
-  for (const auto& switchedLayer : m_cfg.detectorGeometry) {
-    const bool switchedMinZ = (switchedLayer.minZ == -layer.maxZ);
-    const bool switchedMaxZ = (switchedLayer.maxZ == -layer.minZ);
-
-    const bool sameMaxR = (switchedLayer.maxR == layer.maxR);
-    const bool sameMinR = (switchedLayer.minR == layer.minR);
-
-    if (switchedMinZ && switchedMaxZ && sameMaxR && sameMinR) {
-      return switchedLayer.gbtsId;
+    // a barrel layer runs along z at a radius, an endcap layer along r at a z
+    const bool isMirrored = d.type == GbtsLayerType::Barrel
+                                ? isClose(m.refCoord, d.refCoord) &&
+                                      isClose(m.minBound, -d.maxBound) &&
+                                      isClose(m.maxBound, -d.minBound)
+                                : isClose(m.refCoord, -d.refCoord) &&
+                                      isClose(m.minBound, d.minBound) &&
+                                      isClose(m.maxBound, d.maxBound);
+    if (isMirrored) {
+      return index;
     }
   }
 
@@ -140,14 +140,12 @@ std::optional<GbtsExperimentLayerId> GbtsBinConnectionTool::mirroredLayer(
 
 std::optional<GbtsLayerBin> GbtsBinConnectionTool::mirroredBin(
     const GbtsLayerBin& bin) const {
-  const auto mirrorLayerId = mirroredLayer(bin.layer);
-  if (!mirrorLayerId.has_value()) {
+  const auto layerIndex = m_geometry->layerIndex(bin.layer);
+  if (!layerIndex.has_value()) {
     return std::nullopt;
   }
-
-  const auto layerIndex = m_geometry->layerIndex(bin.layer);
-  const auto mirrorIndex = m_geometry->layerIndex(mirrorLayerId.value());
-  if (!layerIndex.has_value() || !mirrorIndex.has_value()) {
+  const auto mirrorIndex = mirroredLayer(*layerIndex);
+  if (!mirrorIndex.has_value()) {
     return std::nullopt;
   }
 
@@ -158,7 +156,7 @@ std::optional<GbtsLayerBin> GbtsBinConnectionTool::mirroredBin(
     return std::nullopt;
   }
 
-  return GbtsLayerBin{.layer = mirrorLayerId.value(),
+  return GbtsLayerBin{.layer = m_geometry->layerDescription(*mirrorIndex).id,
                       .bin = numBins - 1 - bin.bin.value()};
 }
 

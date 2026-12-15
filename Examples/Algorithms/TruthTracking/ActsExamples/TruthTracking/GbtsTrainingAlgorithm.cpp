@@ -9,10 +9,7 @@
 #include "ActsExamples/TruthTracking/GbtsTrainingAlgorithm.hpp"
 
 #include "Acts/Geometry/GeometryContext.hpp"
-#include "Acts/Geometry/GeometryIdentifier.hpp"
-#include "Acts/Geometry/ProtoLayer.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
-#include "Acts/Surfaces/Surface.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 #include "ActsExamples/EventData/SimParticle.hpp"
 #include "ActsExamples/Utilities/Range.hpp"
@@ -21,7 +18,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
-#include <map>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -81,47 +77,11 @@ GbtsTrainingAlgorithm::GbtsTrainingAlgorithm(
       std::span<const Acts::Experimental::GbtsBinConnection>{},
       m_cfg.etaBinWidth, Acts::Experimental::GbtsZ0Range{}, logger());
 
-  // the sensitive surfaces of every layer
-  std::map<Acts::Experimental::GbtsExperimentLayerId,
-           std::vector<const Acts::Surface*>>
-      layerSurfaces;
-  m_cfg.trackingGeometry->visitSurfaces([&](const Acts::Surface* surface) {
-    // the entry of the module or, without one, the one of its whole layer
-    const auto layer = m_surfaceLayers.find(surface->geometryId());
-
-    if (layer == m_surfaceLayers.end()) {
-      ACTS_DEBUG("No GBTS layer for volume: "
-                 << surface->geometryId().volume()
-                 << " Layer: " << surface->geometryId().layer()
-                 << " Surface: " << surface->geometryId().sensitive());
-      return;
-    }
-
-    layerSurfaces[layer->layerId].push_back(surface);
-  });
-
-  // the symmetrization finds the mirrored layer through the r and z extent of
-  // every layer, measured by a proto layer of its surfaces, which takes the
-  // closest approach of a surface to the beam line and the thickness of a
-  // sensitive surface into account
-  auto& detectorGeometry = m_cfg.gbtsBinConnectionToolConfig.detectorGeometry;
-  detectorGeometry.clear();
   for (const auto& layer : layers) {
-    const auto surfaces = layerSurfaces.find(layer.id);
-    if (surfaces == layerSurfaces.end()) {
+    if (!m_geometry->layerIndex(layer.id).has_value()) {
       ACTS_WARNING("No surface of GBTS layer " << layer.id
                                                << " is in the geometry");
-      continue;
     }
-    using enum Acts::AxisDirection;
-    const Acts::ProtoLayer protoLayer(gctx, surfaces->second);
-    detectorGeometry.push_back(
-        {.minR = static_cast<float>(protoLayer.min(AxisR)),
-         .maxR = static_cast<float>(protoLayer.max(AxisR)),
-         .minZ = static_cast<float>(protoLayer.min(AxisZ)),
-         .maxZ = static_cast<float>(protoLayer.max(AxisZ)),
-         .gbtsId = layer.id});
-    ACTS_DEBUG("GBTS layer " << layer.id << ": " << protoLayer.extent);
   }
 
   m_binConnectionTool.emplace(
@@ -207,9 +167,9 @@ ProcessCode GbtsTrainingAlgorithm::execute(const AlgorithmContext& ctx) const {
         continue;
       }
 
-      const auto layerIndex = m_geometry->layerIndex(layer->layerId);
+      const auto layerIndex = m_geometry->layerIndex(layer->id);
       if (!layerIndex.has_value()) {
-        ACTS_DEBUG("GBTS layer " << layer->layerId
+        ACTS_DEBUG("GBTS layer " << layer->id
                                  << " has no surface in the geometry");
         continue;
       }
@@ -221,7 +181,7 @@ ProcessCode GbtsTrainingAlgorithm::execute(const AlgorithmContext& ctx) const {
           static_cast<float>(Acts::fastHypot(position.x(), position.y()));
       hits.emplace_back(simHitIt->time(),
                         Acts::Experimental::GbtsLayerBin{
-                            .layer = layer->layerId,
+                            .layer = layer->id,
                             .bin = m_geometry->etaBin(*layerIndex, z, r)});
     }
 
