@@ -66,7 +66,7 @@ class GradientField final : public MagneticFieldProvider {
 
 BoundTrackParameters makeParameters(const Vector3& pos, const Vector3& dir,
                                     double qop,
-                                    std::optional<BoundMatrix> cov) {
+                                    const std::optional<BoundMatrix>& cov) {
   return BoundTrackParameters::createCurvilinear(
       makeVector4(pos, 0.), dir, qop, cov, ParticleHypothesis::pion());
 }

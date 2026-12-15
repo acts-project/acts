@@ -170,7 +170,7 @@ class EigenStepper final {
   /// @param surface Surface associated with the parameters
   void initialize(State& state, const BoundVector& boundParams,
                   const std::optional<BoundMatrix>& cov,
-                  ParticleHypothesis particleHypothesis,
+                  const ParticleHypothesis& particleHypothesis,
                   const Surface& surface) const;
 
   /// Get the field for the stepping, it checks first if the access is still

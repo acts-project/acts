@@ -28,11 +28,11 @@ void StraightLineStepper::initialize(State& state,
              par.particleHypothesis(), par.referenceSurface());
 }
 
-void StraightLineStepper::initialize(State& state,
-                                     const BoundVector& boundParams,
-                                     const std::optional<BoundMatrix>& cov,
-                                     ParticleHypothesis particleHypothesis,
-                                     const Surface& surface) const {
+void StraightLineStepper::initialize(
+    State& state, const BoundVector& boundParams,
+    const std::optional<BoundMatrix>& cov,
+    const ParticleHypothesis& particleHypothesis,
+    const Surface& surface) const {
   FreeVector freeParams = transformBoundToFreeParameters(
       surface, state.options.geoContext, boundParams);
 

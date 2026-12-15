@@ -33,8 +33,8 @@ namespace Acts::detail {
 /// @param ts The state to update
 /// @param mean The smoothed parameters
 /// @param cov The smoothed covariance
-void setSmoothedWithoutSharing(AnyMutableTrackStateProxy ts, BoundVector mean,
-                               BoundMatrix cov);
+void setSmoothedWithoutSharing(AnyMutableTrackStateProxy ts,
+                               const BoundVector& mean, const BoundMatrix& cov);
 
 /// One smoothing step from the first state of a smoothed segment onto the
 /// prior node it was predicted from, in the Rauch-Tung-Striebel gain form of
