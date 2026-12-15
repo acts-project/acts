@@ -67,7 +67,7 @@ class GbtsGeometry final {
   /// @return The window
   const GbtsZ0Range& z0Range() const { return m_z0Range; }
 
-  /// Resolve a layer id into the index GbtsNodeStorage::insert takes.
+  /// Resolve a layer id into the index GbtsSpacePoint::layer takes.
   /// @param id Layer id, as the layer descriptions carry it
   /// @return The layer's index, or nullopt if this geometry has no such layer
   std::optional<GbtsLayerIndex> layerIndex(GbtsExperimentLayerId id) const;

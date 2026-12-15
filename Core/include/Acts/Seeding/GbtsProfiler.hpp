@@ -246,15 +246,13 @@ inline constexpr std::array<GbtsCandidateFate, 2> GbtsCandidateFate::all = {
 ///
 /// A caller that wants the records of a `GraphBasedTrackSeeder::createSeeds`
 /// call hands it a `Record` to fill. A space point is always identified by the
-/// index the caller inserted it with, so the records can be matched to truth
+/// index the caller gave it, so the records can be matched to truth
 /// afterwards.
 ///
 /// Each candidate is recorded once, at the first cut it fails, in the order the
 /// cuts are applied. A pair or triplet that is never formed, because it falls
 /// outside the phi window or the layer connections, does not appear at all.
-/// Neither does a space point the node storage rejects: `insert` tells the
-/// caller by returning no value, which a caller using the space point container
-/// overload of `createSeeds` does not see.
+/// Neither does a space point dropped for its cluster width.
 ///
 /// The cut a doublet, triplet or path failed is a `GbtsCut`, e.g.
 /// `GbtsCut::Doublet::Curvature`, whose kind also lists every cut in `all`.

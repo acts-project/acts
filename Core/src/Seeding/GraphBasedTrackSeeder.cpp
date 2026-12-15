@@ -61,32 +61,13 @@ GraphBasedTrackSeeder::GraphBasedTrackSeeder(
   }
 }
 
-GbtsNodeStorage GraphBasedTrackSeeder::makeNodeStorage() const {
-  return GbtsNodeStorage(m_cfg.clusterWidth, m_geometry);
-}
-
 void GraphBasedTrackSeeder::createSeeds(
-    const SpacePointContainer& spacePoints, const Options& options,
-    SeedContainer& outputSeeds, GbtsProfiler::Record* const profile) const {
-  GbtsNodeStorage nodeStorage = makeNodeStorage();
-
-  const auto layerColumn = spacePoints.column<GbtsLayerIndex>("gbtsLayerIndex");
-  const auto clusterWidthColumn = spacePoints.column<float>("clusterWidth");
-  const auto localPositionColumn = spacePoints.column<float>("localPositionY");
-
-  nodeStorage.extend(spacePoints, layerColumn, clusterWidthColumn,
-                     localPositionColumn);
-
-  nodeStorage.finalize();
-
-  createSeeds(nodeStorage, options, outputSeeds, nullptr, profile);
-}
-
-void GraphBasedTrackSeeder::createSeeds(
-    const GbtsNodeStorage& nodeStorage, const Options& options,
+    const std::span<const GbtsSpacePoint> spacePoints, const Options& options,
     SeedContainer& outputSeeds,
     std::vector<std::optional<GbtsSeedFit>>* outputFits,
     GbtsProfiler::Record* const profile) const {
+  const detail::GbtsNodeStorage nodeStorage(m_cfg.clusterWidth, *m_geometry,
+                                            spacePoints);
   ACTS_DEBUG("Loaded " << nodeStorage.numberOfNodes() << " graph nodes");
 
   // the records refer to each other by index, so a reused record starts empty
@@ -125,7 +106,7 @@ void GraphBasedTrackSeeder::createSeeds(
 }
 
 void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
-    const GbtsNodeStorage& nodeStorage, const detail::GbtsGraph& graph,
+    const detail::GbtsNodeStorage& nodeStorage, const detail::GbtsGraph& graph,
     std::vector<OutputSeedProperties>& vOutputSeeds, const bool withFits,
     GbtsProfiler::Record* const profile) const {
   std::vector<SeedCandidateProperties> vSeedCandidates;
@@ -331,7 +312,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 
 std::vector<GraphBasedTrackSeeder::FittedPath>
 GraphBasedTrackSeeder::extractBestPathPerEdge(
-    const GbtsNodeStorage& nodeStorage, const detail::GbtsGraph& graph,
+    const detail::GbtsNodeStorage& nodeStorage, const detail::GbtsGraph& graph,
     std::vector<std::uint8_t>& outerHits,
     GbtsProfiler::Record* const profile) const {
   return profile != nullptr ? extractBestPathPerEdgeImpl<true>(
@@ -343,7 +324,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdge(
 template <bool doProfile>
 std::vector<GraphBasedTrackSeeder::FittedPath>
 GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
-    const GbtsNodeStorage& nodeStorage, const detail::GbtsGraph& graph,
+    const detail::GbtsNodeStorage& nodeStorage, const detail::GbtsGraph& graph,
     std::vector<std::uint8_t>& outerHits,
     GbtsProfiler::Record* const profile) const {
   const detail::GbtsNodeView nodeView = nodeStorage.nodeView();

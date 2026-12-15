@@ -68,7 +68,7 @@ struct GbtsEtaBinInfo final {
   SpacePointIndexRange nodes{0, 0};
 
   /// Radial and z extent of the bin's nodes, empty until a node widens it.
-  /// Only the storage's finalize widens them; an empty bin's are never read.
+  /// Only the node storage widens them; an empty bin's are never read.
   float minRadius{std::numeric_limits<float>::max()};
   float maxRadius{std::numeric_limits<float>::lowest()};
   float minZ{std::numeric_limits<float>::max()};

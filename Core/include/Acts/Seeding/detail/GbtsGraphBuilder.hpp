@@ -11,9 +11,9 @@
 #include "Acts/Seeding/GbtsConfig.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
-#include "Acts/Seeding/GbtsNodeStorage.hpp"
 #include "Acts/Seeding/GbtsProfiler.hpp"
 #include "Acts/Seeding/detail/GbtsEdge.hpp"
+#include "Acts/Seeding/detail/GbtsNodeStorage.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
 #include <cstdint>
@@ -48,7 +48,7 @@ struct GbtsGraph {
 
 /// Builds the doublet graph of the GBTS workflow.
 ///
-/// Turns a finalized `GbtsNodeStorage` into a graph whose edges are doublets
+/// Turns a `GbtsNodeStorage` into a graph whose edges are doublets
 /// and whose links are the doublet pairs that a triplet cut accepted.
 /// `GraphBasedTrackSeeder` follows the best fitted path along those links
 /// from every edge to produce seeds.

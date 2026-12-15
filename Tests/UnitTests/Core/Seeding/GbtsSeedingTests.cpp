@@ -17,11 +17,12 @@
 #include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsBinConnectionTool.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
-#include "Acts/Seeding/GbtsNodeStorage.hpp"
 #include "Acts/Seeding/GbtsProfiler.hpp"
 #include "Acts/Seeding/GbtsSeedFit.hpp"
+#include "Acts/Seeding/GbtsSpacePoint.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
 #include "Acts/Seeding/detail/GbtsGraphBuilder.hpp"
+#include "Acts/Seeding/detail/GbtsNodeStorage.hpp"
 
 #include <algorithm>
 #include <array>
@@ -425,6 +426,35 @@ SpacePointContainer makeStripSpacePoints(const ToyDetector& detector,
   return container;
 }
 
+/// The space points as the seeder takes them. They point to the stereo pairs
+/// of the container.
+std::vector<Experimental::GbtsSpacePoint> gbtsSpacePoints(
+    const SpacePointContainer& spacePoints) {
+  const auto layerColumn =
+      spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
+  const auto clusterWidthColumn = spacePoints.column<float>("clusterWidth");
+  const auto localPositionColumn = spacePoints.column<float>("localPositionY");
+  const bool strips =
+      spacePoints.hasColumns(SpacePointColumns::StripCalibrationDetails);
+
+  std::vector<Experimental::GbtsSpacePoint> result;
+  result.reserve(spacePoints.size());
+  for (const auto& sp : spacePoints) {
+    result.push_back(
+        {.index = sp.index(),
+         .x = sp.x(),
+         .y = sp.y(),
+         .z = sp.z(),
+         .r = sp.r(),
+         .phi = sp.phi(),
+         .layer = sp.extra(layerColumn),
+         .clusterWidth = sp.extra(clusterWidthColumn),
+         .localPositionY = sp.extra(localPositionColumn),
+         .strip = strips ? &sp.outerStripCalibrationDetails() : nullptr});
+  }
+  return result;
+}
+
 using SeederConfig = Experimental::GraphBasedTrackSeeder::Config;
 
 /// The seeder and everything it needs, for one toy detector.
@@ -434,9 +464,16 @@ struct SeederSetup {
   Experimental::GraphBasedTrackSeeder seeder;
   Experimental::GraphBasedTrackSeeder::Options options;
 
+  /// The nodes the seeder makes, for the tests looking into them.
+  Experimental::detail::GbtsNodeStorage makeNodes(
+      const std::span<const Experimental::GbtsSpacePoint> spacePoints) const {
+    return Experimental::detail::GbtsNodeStorage(config.clusterWidth, *geometry,
+                                                 spacePoints);
+  }
+
   /// The graph the seeder builds, for the tests looking into it.
   Experimental::detail::GbtsGraph buildTheGraph(
-      const Experimental::GbtsNodeStorage& storage) const {
+      const Experimental::detail::GbtsNodeStorage& storage) const {
     return Experimental::detail::GbtsGraphBuilder(
                config.graph, config.minPt, geometry, getDummyLogger().clone())
         .buildTheGraph(storage, options.bFieldInZ);
@@ -480,7 +517,7 @@ SeedContainer runSeeding(const ToyDetector& detector,
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
 
-  setup.seeder.createSeeds(spacePoints, setup.options, seeds);
+  setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options, seeds);
 
   return seeds;
 }
@@ -750,53 +787,33 @@ BOOST_AUTO_TEST_CASE(BinConnectionWithoutBinJoinsAllBins) {
   checkSameGroups(outerListed, outerLayerOnly);
 }
 
-// Filling the node storage from a caller's own EDM has to give the same seeds
-// as the overload that fills it from a space point container.
-BOOST_AUTO_TEST_CASE(SeedsFromCallerFilledNodeStorage) {
+// The nodes are a permutation of the space points, and a seed refers to these
+// by the index the caller gave them, whatever their order.
+BOOST_AUTO_TEST_CASE(SeedsFromSpacePointsInAnyOrder) {
   const ToyDetector detector = barrelDetector();
-  const std::vector<Track> tracks = makeSparseTracks();
-  const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
-
+  const SpacePointContainer container =
+      makeSpacePoints(detector, makeSparseTracks());
   const SeederSetup setup = makeSeeder(detector);
 
-  Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
+  std::vector<Experimental::GbtsSpacePoint> spacePoints =
+      gbtsSpacePoints(container);
+  std::ranges::reverse(spacePoints);
 
-  // r and phi as stored, so both paths see the same numbers - deriving them
-  // from x and y instead costs the last bits and the seed quality with it
-  auto layerColumn =
-      spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
-  for (const auto& sp : spacePoints) {
-    const std::optional<std::uint32_t> bin =
-        storage.insert(sp.index(), sp.x(), sp.y(), sp.z(), sp.r(), sp.phi(),
-                       sp.extra(layerColumn));
-    BOOST_CHECK(bin.has_value());
-  }
-  storage.finalize();
-
-  BOOST_REQUIRE_EQUAL(storage.numberOfNodes(), spacePoints.size());
-
-  // finalize reorders by (eta bin, phi), so this has to be a permutation
+  const Experimental::detail::GbtsNodeStorage storage =
+      setup.makeNodes(spacePoints);
   std::vector<SpacePointIndex> mapped;
   for (std::uint32_t node = 0; node < storage.numberOfNodes(); ++node) {
     mapped.push_back(storage.spacePointIndex(node));
   }
   std::ranges::sort(mapped);
   BOOST_CHECK(std::ranges::equal(
-      mapped, std::views::iota(SpacePointIndex{0},
-                               static_cast<SpacePointIndex>(mapped.size()))));
+      mapped, std::views::iota(SpacePointIndex{0}, container.size())));
 
   SeedContainer seeds;
-  seeds.assignSpacePointContainer(spacePoints);
-  setup.seeder.createSeeds(storage, setup.options, seeds);
-
-  const std::string expected = formatSeeds(runSeeding(detector, spacePoints));
-  BOOST_CHECK_EQUAL(formatSeeds(seeds), expected);
-
-  // the storage is only read, so it can be used again
-  SeedContainer again;
-  again.assignSpacePointContainer(spacePoints);
-  setup.seeder.createSeeds(storage, setup.options, again);
-  BOOST_CHECK_EQUAL(formatSeeds(again), expected);
+  seeds.assignSpacePointContainer(container);
+  setup.seeder.createSeeds(spacePoints, setup.options, seeds);
+  BOOST_CHECK_EQUAL(formatSeeds(seeds),
+                    formatSeeds(runSeeding(detector, container)));
 }
 
 // The width of a pixel barrel cluster bounds |cot(theta)|, with other bounds
@@ -823,7 +840,8 @@ BOOST_AUTO_TEST_CASE(ClusterWidthCuts) {
     const SeederSetup setup = makeSeeder(detector, config, /*quiet=*/true);
     SeedContainer seeds;
     seeds.assignSpacePointContainer(spacePoints);
-    setup.seeder.createSeeds(spacePoints, setup.options, seeds);
+    setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options,
+                             seeds);
     return seeds.size();
   };
 
@@ -848,8 +866,8 @@ BOOST_AUTO_TEST_CASE(ClusterWidthCuts) {
 }
 
 // Nodes with identical phi are ordered by position, so the node order does not
-// depend on the order in which the caller inserts them.
-BOOST_AUTO_TEST_CASE(NodeOrderIgnoresInsertionOrderAtEqualPhi) {
+// depend on the order of the space points.
+BOOST_AUTO_TEST_CASE(NodeOrderIgnoresInputOrderAtEqualPhi) {
   const ToyDetector detector = barrelDetector();
   const SeederSetup setup = makeSeeder(detector);
 
@@ -858,13 +876,21 @@ BOOST_AUTO_TEST_CASE(NodeOrderIgnoresInsertionOrderAtEqualPhi) {
   const std::array<float, 4> zs = {1.f, -2.f, 3.f, 0.5f};
 
   const auto nodeOrder = [&](bool reversed) {
-    Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
-    for (std::size_t k = 0; k < zs.size(); ++k) {
-      const std::size_t i = reversed ? zs.size() - 1 - k : k;
-      storage.insert(static_cast<SpacePointIndex>(i), r * std::cos(phi),
-                     r * std::sin(phi), zs[i], r, phi, 0);
+    std::vector<Experimental::GbtsSpacePoint> spacePoints;
+    for (std::size_t i = 0; i < zs.size(); ++i) {
+      spacePoints.push_back({.index = static_cast<SpacePointIndex>(i),
+                             .x = r * std::cos(phi),
+                             .y = r * std::sin(phi),
+                             .z = zs[i],
+                             .r = r,
+                             .phi = phi,
+                             .layer = 0});
     }
-    storage.finalize();
+    if (reversed) {
+      std::ranges::reverse(spacePoints);
+    }
+    const Experimental::detail::GbtsNodeStorage storage =
+        setup.makeNodes(spacePoints);
 
     std::vector<SpacePointIndex> order;
     for (std::uint32_t node = 0; node < storage.numberOfNodes(); ++node) {
@@ -882,7 +908,7 @@ BOOST_AUTO_TEST_CASE(NodeOrderIgnoresInsertionOrderAtEqualPhi) {
 BOOST_AUTO_TEST_CASE(NodeOrderMatchesStableSortAcrossBins) {
   const ToyDetector detector = barrelDetector();
   const SeederSetup setup = makeSeeder(detector);
-  Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
+  std::vector<Experimental::GbtsSpacePoint> spacePoints;
 
   struct Node {
     SpacePointIndex index;
@@ -904,14 +930,22 @@ BOOST_AUTO_TEST_CASE(NodeOrderMatchesStableSortAcrossBins) {
       const float phi = 0.1f - 0.2f * (k % 2);
       const float z = 1.f + 0.1f * ((k / 2) % 2);
       const float r = detector.layers[layer].refCoord + 0.1f * ((k / 4) % 2);
-      const auto bin =
-          storage.insert(index, r * std::cos(phi), r * std::sin(phi), z, r, phi,
-                         static_cast<Experimental::GbtsLayerIndex>(layer));
-      BOOST_REQUIRE(bin.has_value());
-      expected.push_back({index, *bin, phi, z, r});
+      const auto layerIndex = static_cast<Experimental::GbtsLayerIndex>(layer);
+      spacePoints.push_back({.index = index,
+                             .x = r * std::cos(phi),
+                             .y = r * std::sin(phi),
+                             .z = z,
+                             .r = r,
+                             .phi = phi,
+                             .layer = layerIndex});
+      const std::uint32_t bin =
+          setup.geometry->layerBinning(layerIndex).firstBin +
+          setup.geometry->etaBin(layerIndex, z, r);
+      expected.push_back({index, bin, phi, z, r});
     }
   }
-  storage.finalize();
+  const Experimental::detail::GbtsNodeStorage storage =
+      setup.makeNodes(spacePoints);
 
   std::ranges::stable_sort(expected, {}, [](const Node& node) {
     return std::tuple(node.bin, node.phi, node.z, node.r);
@@ -953,14 +987,17 @@ BOOST_AUTO_TEST_CASE(EdgesKeepEveryInnerNeighbour) {
   const Track track{.phi = 0.3f, .tau = 0.2f};
   constexpr std::size_t nInner = 8;
 
-  Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
-  SpacePointIndex index = 0;
+  std::vector<Experimental::GbtsSpacePoint> spacePoints;
   const auto insert = [&](std::size_t layer, float dz) {
     const float r = detector.layers[layer].refCoord;
-    storage.insert(index, r * std::cos(track.phi), r * std::sin(track.phi),
-                   r * track.tau + dz, r, track.phi,
-                   static_cast<Experimental::GbtsLayerIndex>(layer));
-    index++;
+    spacePoints.push_back(
+        {.index = static_cast<SpacePointIndex>(spacePoints.size()),
+         .x = r * std::cos(track.phi),
+         .y = r * std::sin(track.phi),
+         .z = r * track.tau + dz,
+         .r = r,
+         .phi = track.phi,
+         .layer = static_cast<Experimental::GbtsLayerIndex>(layer)});
   };
   // the hit on layer 3 links the outer edge on outwards, without which the
   // graph builder treats its inner node as isolated
@@ -970,7 +1007,8 @@ BOOST_AUTO_TEST_CASE(EdgesKeepEveryInnerNeighbour) {
   for (std::size_t k = 0; k < nInner; ++k) {
     insert(0, 0.002f * static_cast<float>(k));
   }
-  storage.finalize();
+  const Experimental::detail::GbtsNodeStorage storage =
+      setup.makeNodes(spacePoints);
 
   const Experimental::detail::GbtsGraph graph = setup.buildTheGraph(storage);
 
@@ -1012,13 +1050,10 @@ BOOST_AUTO_TEST_CASE(GraphPrunesEdgesBelowTheirBinLevel) {
   // three, one from the next layer two, the others are not pruned
   const std::array<std::uint32_t, 4> layerMinLevel = {3, 2, 1, 1};
 
-  Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
   const auto layerColumn =
       spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
-  storage.extend(spacePoints, layerColumn,
-                 spacePoints.column<float>("clusterWidth"),
-                 spacePoints.column<float>("localPositionY"));
-  storage.finalize();
+  const Experimental::detail::GbtsNodeStorage storage =
+      setup.makeNodes(gbtsSpacePoints(spacePoints));
   const Experimental::detail::GbtsGraph graph = setup.buildTheGraph(storage);
 
   // the inner neighbours of an edge are created after it
@@ -1062,7 +1097,8 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesThePrunedSeedsAlone) {
         const auto run = [&](Experimental::GbtsProfiler::Record* profile) {
           SeedContainer result;
           result.assignSpacePointContainer(spacePoints);
-          setup.seeder.createSeeds(spacePoints, setup.options, result, profile);
+          setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options,
+                                   result, nullptr, profile);
           return formatSeeds(result);
         };
 
@@ -1158,7 +1194,8 @@ BOOST_AUTO_TEST_CASE(SeedLevelOfTheInnermostConnection) {
         makeSeeder(detector, config, /*quiet=*/true, levels);
     SeedContainer seeds;
     seeds.assignSpacePointContainer(spacePoints);
-    setup.seeder.createSeeds(spacePoints, setup.options, seeds);
+    setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options,
+                             seeds);
     return seeds.size();
   };
 
@@ -1185,7 +1222,8 @@ BOOST_AUTO_TEST_CASE(SeedsFromEitherEndOfTheChain) {
         makeSeeder(detector, config, /*quiet=*/true, levels);
     SeedContainer seeds;
     seeds.assignSpacePointContainer(spacePoints);
-    setup.seeder.createSeeds(spacePoints, setup.options, seeds);
+    setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options,
+                             seeds);
     return seeds;
   };
 
@@ -1225,7 +1263,8 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheHeadsBeyondMaxHeads) {
       const auto run = [&](Experimental::GbtsProfiler::Record* profile) {
         SeedContainer seeds;
         seeds.assignSpacePointContainer(spacePoints);
-        setup.seeder.createSeeds(spacePoints, setup.options, seeds, profile);
+        setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options,
+                                 seeds, nullptr, profile);
         return formatSeeds(seeds);
       };
 
@@ -1378,7 +1417,8 @@ BOOST_AUTO_TEST_CASE(StripLayersNeedTheirPairResolved) {
     const SeederSetup setup = makeSeeder(detector, config, /*quiet=*/true);
     SeedContainer seeds;
     seeds.assignSpacePointContainer(spacePoints);
-    setup.seeder.createSeeds(spacePoints, setup.options, seeds);
+    setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options,
+                             seeds);
     return seeds.size();
   };
 
@@ -1483,19 +1523,11 @@ double fittedQOverPt(const ToyDetector& detector,
                      const MagneticFieldProvider* linkField = nullptr) {
   const SeederSetup setup = makeSeeder(detector, {}, false, {}, linkField);
 
-  Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
-  auto layerColumn =
-      spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
-  for (const auto& sp : spacePoints) {
-    storage.insert(sp.index(), sp.x(), sp.y(), sp.z(), sp.r(), sp.phi(),
-                   sp.extra(layerColumn));
-  }
-  storage.finalize();
-
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
   std::vector<std::optional<Experimental::GbtsSeedFit>> fits;
-  setup.seeder.createSeeds(storage, setup.options, seeds, &fits);
+  setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options, seeds,
+                           &fits);
 
   BOOST_REQUIRE_EQUAL(seeds.size(), 1u);
   BOOST_REQUIRE(fits.at(0).has_value());
@@ -1531,17 +1563,8 @@ BOOST_AUTO_TEST_CASE(EdgesAcrossPhiWrapAroundInAWideWindow) {
       // the outermost hit is 0.2 rad past the seam, the others before it
       const SpacePointContainer spacePoints = makeHelixSpacePoints(
           detector, charge / 0.41_GeV, 2_T, seam + charge * 0.1f, 0.2f);
-      Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
-      const auto layerColumn =
-          spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
-      for (const auto& sp : spacePoints) {
-        storage.insert(sp.index(), sp.x(), sp.y(), sp.z(),
-                       sp.extra(layerColumn));
-      }
-      storage.finalize();
-
       const Experimental::detail::GbtsGraph graph =
-          setup.buildTheGraph(storage);
+          setup.buildTheGraph(setup.makeNodes(gbtsSpacePoints(spacePoints)));
       BOOST_CHECK_EQUAL(graph.edgeStorage.size(), 3u);
       BOOST_CHECK_EQUAL(graph.neighbours.size(), 2u);
     }
@@ -1638,7 +1661,8 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
 
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
-  setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);
+  setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options, seeds,
+                           nullptr, &record);
 
   BOOST_CHECK_EQUAL(formatSeeds(seeds),
                     formatSeeds(runSeeding(detector, spacePoints)));
@@ -1761,7 +1785,8 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheCutThatRejects) {
   Experimental::GbtsProfiler::Record record;
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
-  setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);
+  setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options, seeds,
+                           nullptr, &record);
   BOOST_CHECK_EQUAL(seeds.size(), 0u);
 
   auto trackColumn = spacePoints.column<std::uint32_t>("trackId");
@@ -1833,7 +1858,8 @@ BOOST_AUTO_TEST_CASE(ProfilerReplacesTheRecord) {
   const auto run = [&]() {
     SeedContainer seeds;
     seeds.assignSpacePointContainer(spacePoints);
-    setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);
+    setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options, seeds,
+                             nullptr, &record);
     return sizes(record);
   };
   const std::vector<std::size_t> first = run();
@@ -1841,20 +1867,6 @@ BOOST_AUTO_TEST_CASE(ProfilerReplacesTheRecord) {
   const std::vector<std::size_t> second = run();
   BOOST_CHECK_EQUAL_COLLECTIONS(second.begin(), second.end(), first.begin(),
                                 first.end());
-
-  Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
-  storage.extend(
-      spacePoints,
-      spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex"),
-      spacePoints.column<float>("clusterWidth"),
-      spacePoints.column<float>("localPositionY"));
-  storage.finalize();
-  SeedContainer seeds;
-  seeds.assignSpacePointContainer(spacePoints);
-  setup.seeder.createSeeds(storage, setup.options, seeds, nullptr, &record);
-  const std::vector<std::size_t> fromStorage = sizes(record);
-  BOOST_CHECK_EQUAL_COLLECTIONS(fromStorage.begin(), fromStorage.end(),
-                                first.begin(), first.end());
 }
 
 // Each list holds every name of its kind once, from the first to the last, and
@@ -1910,7 +1922,8 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheSumRatioCut) {
   Experimental::GbtsProfiler::Record record;
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
-  setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);
+  setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options, seeds,
+                           nullptr, &record);
 
   std::size_t nRejected = 0;
   for (const auto& triplet : record.rejectedTriplets) {
@@ -1945,7 +1958,8 @@ BOOST_AUTO_TEST_CASE(CurvatureCutIsOnTheInverseRadius) {
     Experimental::GbtsProfiler::Record record;
     SeedContainer seeds;
     seeds.assignSpacePointContainer(spacePoints);
-    setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);
+    setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options, seeds,
+                             nullptr, &record);
     return std::pair(seeds.size(), record);
   };
 
@@ -1977,7 +1991,8 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheDeltaCurvatureCut) {
   Experimental::GbtsProfiler::Record record;
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
-  setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);
+  setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options, seeds,
+                           nullptr, &record);
 
   std::size_t nRejected = 0;
   for (const auto& triplet : record.rejectedTriplets) {
@@ -2004,7 +2019,8 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsThePostFitQOverPtCut) {
   Experimental::GbtsProfiler::Record record;
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
-  setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);
+  setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options, seeds,
+                           nullptr, &record);
   BOOST_CHECK_LT(seeds.size(), runSeeding(detector, spacePoints).size());
 
   // the filter's largest |q/pT|, from the toy setup's 1 GeV minimum pT
@@ -2071,7 +2087,8 @@ BOOST_AUTO_TEST_CASE(ProfilerAccountsForEveryPath) {
           Experimental::GbtsProfiler::Record record;
           SeedContainer seeds;
           seeds.assignSpacePointContainer(spacePoints);
-          setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);
+          setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options,
+                                   seeds, nullptr, &record);
 
           std::set<Triple> links;
           for (const auto& link : record.links) {

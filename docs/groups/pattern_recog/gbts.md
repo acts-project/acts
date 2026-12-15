@@ -123,17 +123,10 @@ configured from.
 
 ## Graph nodes {#gbts-nodes}
 
-@ref Acts::Experimental::GbtsNodeStorage holds the graph nodes. Space points are
-fed in one at a time through `insert`, which takes **plain scalars** rather than
-an ACTS container:
+`createSeeds` takes the space points as a span of plain structs rather than an
+ACTS container, for an experiment to fill straight from its own space point EDM:
 
-@snippet{trimleft} include/Acts/Seeding/GbtsNodeStorage.hpp gbts insert
-
-As with @ref Acts::CylindricalSpacePointGrid, an experiment can therefore fill
-the storage straight from its own space point EDM. Overloads exist for callers
-that already have @f$r@f$ and @f$\phi@f$, and for an
-@ref Acts::ConstSpacePointProxy together with the columns carrying the layer
-index, cluster width and local @f$y@f$ position.
+@snippet{trimleft} include/Acts/Seeding/GbtsSpacePoint.hpp gbts space point
 
 Two different layer numbers meet here, and they are separate types:
 
@@ -142,14 +135,13 @@ Two different layer numbers meet here, and they are separate types:
 | `GbtsExperimentLayerId` | the layer id the experiment assign. Sparse and structured -- the layer descriptions and connections are written in terms of it. The algorithm treats it as an opaque key. |
 | `GbtsLayerIndex` | where that layer sits in one @ref Acts::Experimental::GbtsGeometry, dense from zero. It indexes the geometry, and it is what a node carries. |
 
-`insert` takes the **index**, because it is on the per-space-point path.
+A space point takes the **index**, because it is on the per-space-point path.
 @ref Acts::Experimental::GbtsGeometry::layerIndex hands it out. It is the
 geometry's own numbering and is not derivable from the id.
 
-`insert` assigns the node to an eta bin via `GbtsLayer::getEtaBin` and buffers
-it with the other nodes of its bin. `finalize` then sorts each bin by
-@f$\phi@f$ and lays the nodes out in plain per-node arrays ordered by eta bin and
-then by @f$\phi@f$, so that every eta bin is **one contiguous range of node
+The seeder assigns every space point to an eta bin of its layer, sorts each bin
+by @f$\phi@f$ and lays the nodes out in plain per-node arrays ordered by eta bin
+and then by @f$\phi@f$, so that every eta bin is **one contiguous range of node
 indices**. A node index is therefore all that the rest of the algorithm needs to
 pass around.
 
@@ -324,8 +316,8 @@ the angle. Wide clusters in the pixel endcap are dropped entirely
 > `ActsExamples::GraphBasedSeedingAlgorithm` reads it from a JSON file.
 > It is only consulted for pixel barrel layers, and the ACTS examples framework
 > does not currently provide cluster widths or local positions, so this path is
-> exercised only by experiment-side integrations that supply them through
-> `insert`.
+> exercised only by experiment-side integrations that supply them with the
+> space points.
 
 ## Configuration {#gbts-configuration}
 
@@ -395,15 +387,15 @@ it, but recording costs time and memory, on the order of ten million rejections
 in a busy event.
 
 Not recorded are pairs never formed, i.e. outside the phi window or the bin
-connections, and space points the node storage rejects, for which
-`GbtsNodeStorage::insert` returns no value.
+connections, and the space points dropped for their cluster width.
 
 ## Implementation pointers {#gbts-implementation}
 
 - Seeder and configuration: @ref Acts::Experimental::GraphBasedTrackSeeder.
-- Node storage: @ref Acts::Experimental::GbtsNodeStorage. The graph EDM it
-  holds - `GbtsNodeParams`, `GbtsNodeEdgeInfo`, `GbtsEtaBinInfo` -
-  is internal and lives in `Acts/Seeding/detail/GbtsGraphTypes.hpp`.
+- Input: @ref Acts::Experimental::GbtsSpacePoint.
+- Graph nodes: the internal `GbtsNodeStorage` and the graph EDM -
+  `GbtsNodeParams`, `GbtsNodeEdgeInfo`, `GbtsEtaBinInfo` - in
+  `Acts/Seeding/detail/GbtsGraphTypes.hpp`.
 - Graph building: the internal `GbtsGraphBuilder`, which makes the `GbtsGraph`
   of `GbtsEdge`, in `Acts/Seeding/detail`.
 - Geometry: @ref Acts::Experimental::GbtsGeometry,

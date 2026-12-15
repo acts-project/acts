@@ -13,7 +13,9 @@
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
+#include "Acts/Seeding/GbtsSpacePoint.hpp"
 #include "Acts/Seeding/GbtsTauLookupTable.hpp"
+#include "Acts/Utilities/MathHelpers.hpp"
 #include "ActsExamples/EventData/IndexSourceLink.hpp"
 #include "ActsPlugins/Json/GbtsConfigJsonConverter.hpp"
 
@@ -125,10 +127,9 @@ ProcessCode GraphBasedSeedingAlgorithm::execute(
   const Acts::Experimental::GraphBasedTrackSeeder::Options options{
       .bFieldInZ = m_cfg.bFieldInZ};
 
-  // The node storage is filled straight from the input space points. It takes
-  // plain scalars, so no intermediate space point container is needed and the
-  // seeds come back indexed into the input container directly.
-  Acts::Experimental::GbtsNodeStorage nodeStorage = m_finder->makeNodeStorage();
+  // the seeds come back indexed into the input container
+  std::vector<Acts::Experimental::GbtsSpacePoint> gbtsSpacePoints;
+  gbtsSpacePoints.reserve(spacePoints.size());
 
   std::uint32_t nUnmapped = 0;
 
@@ -142,14 +143,18 @@ ProcessCode GraphBasedSeedingAlgorithm::execute(
 
     // Cluster width and local position are not available in the examples
     // framework, so the cluster width cuts stay switched off.
-    nodeStorage.insert(spacePoint.index(), spacePoint.x(), spacePoint.y(),
-                       spacePoint.z(), *layerIndex);
+    gbtsSpacePoints.push_back(
+        {.index = spacePoint.index(),
+         .x = spacePoint.x(),
+         .y = spacePoint.y(),
+         .z = spacePoint.z(),
+         .r = Acts::fastHypot(spacePoint.x(), spacePoint.y()),
+         .phi = std::atan2(spacePoint.y(), spacePoint.x()),
+         .layer = *layerIndex});
   }
 
-  nodeStorage.finalize();
-
-  ACTS_VERBOSE("Loaded " << nodeStorage.numberOfNodes() << " graph nodes, "
-                         << nUnmapped << " space points not in the GBTS map");
+  ACTS_VERBOSE("Seeding from " << gbtsSpacePoints.size() << " space points, "
+                               << nUnmapped << " not in the GBTS map");
 
   Acts::SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
@@ -158,7 +163,7 @@ ProcessCode GraphBasedSeedingAlgorithm::execute(
 
   std::vector<std::optional<Acts::Experimental::GbtsSeedFit>> fits;
   m_finder->createSeeds(
-      nodeStorage, options, seeds,
+      gbtsSpacePoints, options, seeds,
       m_outputFreeParameters.isInitialized() ? &fits : nullptr);
 
   // free track parameters from the fit of the tracking filter
