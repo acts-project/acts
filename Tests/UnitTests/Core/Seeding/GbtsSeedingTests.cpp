@@ -1835,7 +1835,6 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheSumRatioCut) {
   const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
 
   SeederConfig config;
-  config.graph.useSumRatioCut = true;
   config.graph.sumRatioCutMax = 0.f;
   const SeederSetup setup = makeSeeder(detector, config, /*quiet=*/true);
   Experimental::detail::GbtsProfiler::Record record;

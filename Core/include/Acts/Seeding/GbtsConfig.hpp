@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 namespace Acts::Experimental {
 
@@ -62,13 +63,11 @@ struct GbtsGraphConfig {
   float maxDeltaCurvature = 2e-3f / UnitConstants::mm;
 
   /// Reject a candidate edge connection whose tau ratio, phi and curvature
-  /// differences, each divided by its own cut, add up to more than
-  /// `sumRatioCutMax`: a pair that is marginal in all three at once.
-  bool useSumRatioCut = false;
-
-  /// Threshold of the summed ratios, between 1 (only one difference
-  /// can use its full cut) and 3 (no effect beyond the individual cuts).
-  float sumRatioCutMax = 1.3f;
+  /// differences, each divided by its own cut, add up to more than this: a pair
+  /// that is marginal in all three at once. Between 1 (only one difference can
+  /// use its full cut) and 3 (no effect beyond the individual cuts), no such
+  /// cut without a value.
+  std::optional<float> sumRatioCutMax;
 
   /// pT at which the default cut coefficients were tuned; they scale by
   /// `tuningPt / minPt`.

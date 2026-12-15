@@ -76,8 +76,7 @@ void addSeeding(py::module& mex) {
     auto c = py::class_<Config>(mex, "GbtsGraphConfig").def(py::init<>());
     ACTS_PYTHON_STRUCT(c, maxEdgesPerSP, minDeltaRadius, doubletFilterRZ,
                        matchBeforeCreate, validateTriplets, calibrateStrips,
-                       z0HistogramMaxBarrelOrder, useSumRatioCut,
-                       sumRatioCutMax);
+                       z0HistogramMaxBarrelOrder, sumRatioCutMax);
     patchKwargsConstructor(c);
   }
 

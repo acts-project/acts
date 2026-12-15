@@ -214,8 +214,8 @@ its outer pair, see @ref Acts::Experimental::GbtsBinConnection.
 @ref Acts::Experimental::assignAdaptiveTauRatioCuts fills them from the
 layers: wider for a pair that skips a pixel barrel layer or, as the outer
 pair, leaves the pixel barrel, and wider again for a pair with a strip layer.
-With `useSumRatioCut` the three differences, each divided by its own cut, may
-not add up to more than `sumRatioCutMax`, which rejects a pair that is marginal
+With a `sumRatioCutMax` the three differences, each divided by its own cut, may
+not add up to more than that, which rejects a pair that is marginal
 in all three at once. For
 pixel-barrel triplets an optional
 @ref Acts::Experimental::GbtsGraphConfig::validateTriplets "validateTriplets" step also fits
@@ -344,7 +344,7 @@ The cuts that build and link the doublets are its `graph`, a
 | `minDeltaRadius`, `maxAbsTau` | @ref gbts-graph | doublet acceptance |
 | `doubletFilterRZ` | @ref gbts-graph | luminous-region cuts on the doublet, against the geometry's `GbtsZ0Range` |
 | `cutDPhiMax`, `maxDeltaCurvature` | @ref gbts-graph | edge-to-edge linking tolerances |
-| `useSumRatioCut`, `sumRatioCutMax` | @ref gbts-graph | bound on the summed linking tolerances, against pairs marginal in all three |
+| `sumRatioCutMax` | @ref gbts-graph | optional bound on the summed linking tolerances, against pairs marginal in all three |
 | `tauRatioCut` | @ref gbts-graph | @f$\tau@f$ scale of the `validateTriplets` high-pT check. The linking cut comes from @ref Acts::Experimental::GbtsBinConnection |
 | `validateTriplets`, `d0Max` | @ref gbts-graph | circle fit on pixel-barrel triplets |
 | `maxEdgesPerSP` | @ref gbts-graph | cap on the edge array per space point (30 by default); exceeding it costs efficiency |

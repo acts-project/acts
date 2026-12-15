@@ -1050,14 +1050,14 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
               }
 
               // marginal in all three at once
-              if (m_cfg.useSumRatioCut) {
+              if (m_cfg.sumRatioCutMax.has_value()) {
                 const float sumRatio = absTauRatio / tauRatioCut +
                                        std::abs(dPhi) / m_cfg.cutDPhiMax +
                                        std::abs(deltaDPhiDr) / deltaDPhiDrCut;
-                if (sumRatio > m_cfg.sumRatioCutMax) {
+                if (sumRatio > *m_cfg.sumRatioCutMax) {
                   if constexpr (doProfile) {
                     rejectTriplet(n1Idx, n2Idx, pS->n2, TripletCut::SumRatio,
-                                  sumRatio, m_cfg.sumRatioCutMax);
+                                  sumRatio, *m_cfg.sumRatioCutMax);
                   }
                   continue;
                 }
