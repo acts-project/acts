@@ -14,7 +14,6 @@
 #include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsTauLookupTable.hpp"
-#include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "ActsExamples/EventData/IndexSourceLink.hpp"
 #include "ActsPlugins/Json/GbtsConfigJsonConverter.hpp"
 
@@ -112,16 +111,8 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
         Acts::GeometryContext::dangerouslyDefaultConstruct());
   }
 
-  m_gbtsGraphBuilder.emplace(
-      m_cfg.graphConfig, m_geometry,
-      this->logger().cloneWithSuffix("GbtsGraphBuilder"));
-
   m_finder.emplace(m_cfg.seedFinderConfig, m_geometry,
                    this->logger().cloneWithSuffix("GbtsFinder"));
-
-  m_filter = Acts::Experimental::GbtsTrackingFilter(
-      m_cfg.trackingFilterConfig, m_geometry, m_cfg.graphConfig.minPt,
-      this->logger().cloneWithSuffix("GbtsFilter"));
 
   printConfig();
 }
@@ -167,7 +158,7 @@ ProcessCode GraphBasedSeedingAlgorithm::execute(
 
   std::vector<std::optional<Acts::Experimental::GbtsSeedFit>> fits;
   m_finder->createSeeds(
-      nodeStorage, *m_gbtsGraphBuilder, *m_filter, options, seeds,
+      nodeStorage, options, seeds,
       m_outputFreeParameters.isInitialized() ? &fits : nullptr);
 
   // free track parameters from the fit of the tracking filter
@@ -230,18 +221,18 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("useStripConnections: " << m_cfg.useStripConnections);
   ACTS_DEBUG("===== GraphBasedTrackSeeder =====");
   const auto &cfg1 = m_cfg.seedFinderConfig;
+  ACTS_DEBUG("minPt: " << cfg1.minPt);
   ACTS_DEBUG("useClusterWidthCuts: " << cfg1.useClusterWidthCuts);
-  ACTS_DEBUG("hitShareThreshold: " << cfg1.hitShareThreshold);
+  ACTS_DEBUG("hitShareThreshold: " << cfg1.extraction.hitShareThreshold);
   ACTS_DEBUG("maxEndcapClusterWidth: " << cfg1.maxEndcapClusterWidth);
-  ACTS_DEBUG("maxChainLength: " << cfg1.maxChainLength);
-  ACTS_DEBUG("maxHeadsPerChain: " << cfg1.maxHeadsPerChain);
-  ACTS_DEBUG("headsFromOutside: " << cfg1.headsFromOutside);
-  ACTS_DEBUG("=====GbtsGraphBuilder=====");
-  const auto &cfg2 = m_cfg.graphConfig;
+  ACTS_DEBUG("maxChainLength: " << cfg1.extraction.maxChainLength);
+  ACTS_DEBUG("maxHeadsPerChain: " << cfg1.extraction.maxHeadsPerChain);
+  ACTS_DEBUG("headsFromOutside: " << cfg1.extraction.headsFromOutside);
+  ACTS_DEBUG("===== GbtsGraphConfig =====");
+  const auto &cfg2 = cfg1.graph;
   ACTS_DEBUG("matchBeforeCreate: " << cfg2.matchBeforeCreate);
   ACTS_DEBUG("tauRatioCut: " << cfg2.tauRatioCut);
   ACTS_DEBUG("tauRatioPrecut: " << cfg2.tauRatioPrecut);
-  ACTS_DEBUG("minPt: " << cfg2.minPt);
   ACTS_DEBUG("doubletFilterRZ: " << cfg2.doubletFilterRZ);
   ACTS_DEBUG("maxEdgesPerSP: " << cfg2.maxEdgesPerSP);
   ACTS_DEBUG("minDeltaRadius: " << cfg2.minDeltaRadius);
@@ -253,8 +244,8 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("tauRatioCut: " << m_cfg.tauRatioCuts.tauRatioCut);
   ACTS_DEBUG("tauRatioCorr: " << m_cfg.tauRatioCuts.tauRatioCorr);
   ACTS_DEBUG("tauRatioCorrStrip: " << m_cfg.tauRatioCuts.tauRatioCorrStrip);
-  ACTS_DEBUG("===== GbtsTrackFilter =====");
-  const auto &cfg3 = m_cfg.trackingFilterConfig;
+  ACTS_DEBUG("===== GbtsFilterConfig =====");
+  const auto &cfg3 = cfg1.filter;
   ACTS_DEBUG("sigmaTransverse: " << cfg3.sigmaTransverse);
   ACTS_DEBUG("sigmaLongitudinal: " << cfg3.sigmaLongitudinal);
   ACTS_DEBUG("weightTransverse: " << cfg3.weightTransverse);

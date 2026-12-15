@@ -6,7 +6,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-#include "Acts/Seeding/GbtsGraphBuilder.hpp"
+#include "Acts/Seeding/GbtsConfig.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
 #include "ActsExamples/TrackFinding/AdaptiveHoughTransformSeeder.hpp"
 #include "ActsExamples/TrackFinding/GraphBasedSeedingAlgorithm.hpp"
@@ -72,32 +72,37 @@ void addSeeding(py::module& mex) {
       useDeltaRinsteadOfTopRadius, useExtraCuts);
 
   {
-    using Config = Acts::Experimental::GraphBasedTrackSeeder::Config;
-    auto c =
-        py::class_<Config>(mex, "GraphBasedSeedingConfig").def(py::init<>());
-    ACTS_PYTHON_STRUCT(c, maxHeadsPerChain, headsFromOutside,
-                       postFitQOverPtFactor);
-    patchKwargsConstructor(c);
-  }
-
-  {
-    using Config = Acts::Experimental::GbtsGraphBuilder::Config;
-    auto c =
-        py::class_<Config>(mex, "GbtsGraphBuilderConfig").def(py::init<>());
-    ACTS_PYTHON_STRUCT(c, minPt, maxEdgesPerSP, minDeltaRadius, doubletFilterRZ,
+    using Config = Acts::Experimental::GbtsGraphConfig;
+    auto c = py::class_<Config>(mex, "GbtsGraphConfig").def(py::init<>());
+    ACTS_PYTHON_STRUCT(c, maxEdgesPerSP, minDeltaRadius, doubletFilterRZ,
                        matchBeforeCreate, validateTriplets, calibrateStrips,
                        z0HistogramMaxBarrelOrder, useSumRatioCut,
                        sumRatioCutMax);
     patchKwargsConstructor(c);
   }
 
+  {
+    using Config = Acts::Experimental::GbtsExtractionConfig;
+    auto c = py::class_<Config>(mex, "GbtsExtractionConfig").def(py::init<>());
+    ACTS_PYTHON_STRUCT(c, maxHeadsPerChain, headsFromOutside,
+                       postFitQOverPtFactor);
+    patchKwargsConstructor(c);
+  }
+
+  {
+    using Config = Acts::Experimental::GraphBasedTrackSeeder::Config;
+    auto c =
+        py::class_<Config>(mex, "GraphBasedSeedingConfig").def(py::init<>());
+    ACTS_PYTHON_STRUCT(c, minPt, graph, extraction);
+    patchKwargsConstructor(c);
+  }
+
   ACTS_PYTHON_DECLARE_ALGORITHM(
       GraphBasedSeedingAlgorithm, mex, "GraphBasedSeedingAlgorithm",
-      inputSpacePoints, outputSeeds, seedFinderConfig, graphConfig,
-      useStripConnections, useAdaptiveCuts, layerMappingFile,
-      connectorInputFile, lutInputFile, collisionRegionMin, collisionRegionMax,
-      trackingGeometry, inputClusters, bFieldInZ, magneticField,
-      outputFreeParameters, fillLinkFieldAndMaterial);
+      inputSpacePoints, outputSeeds, seedFinderConfig, useStripConnections,
+      useAdaptiveCuts, layerMappingFile, connectorInputFile, lutInputFile,
+      collisionRegionMin, collisionRegionMax, trackingGeometry, inputClusters,
+      bFieldInZ, magneticField, outputFreeParameters, fillLinkFieldAndMaterial);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(
       HoughTransformSeeder, mex, "HoughTransformSeeder", inputSpacePoints,
