@@ -34,6 +34,8 @@
 #include "ActsTests/CommonHelpers/MeasurementsCreator.hpp"
 #include "ActsTests/CommonHelpers/PredefinedMaterials.hpp"
 
+#include <algorithm>
+#include <memory>
 #include <numbers>
 #include <vector>
 
@@ -514,6 +516,93 @@ BOOST_AUTO_TEST_CASE(FreeMeasurementSurface) {
   BOOST_CHECK(freeSurfaceMeasured);
 
   ACTS_INFO("*** Test: FreeMeasurementSurface -- Finish");
+}
+
+// The navigator gives up on the boundary that leads out of the world. The
+// fitter must not handle that surface, also if a measurement is missing until
+// there
+BOOST_AUTO_TEST_CASE(WorldBoundaryIsNotHandled) {
+  std::default_random_engine rng(42);
+
+  const std::size_t nSurfaces = 5;
+  const auto parametersMeasurements = makeParameters();
+  const auto startParametersFit = makeParameters(
+      7_mm, 11_mm, 15_mm, 42_ns, 10_degree, 80_degree, 1_GeV, 1_e);
+
+  const auto geometry = makeToyDetector(geoCtx, nSurfaces);
+
+  // Material on the world boundary would give a track state
+  const auto material = std::make_shared<HomogeneousSurfaceMaterial>(
+      MaterialSlab(makeSilicon(), 5_mm));
+  std::vector<const Surface*> boundaries;
+  geometry->visitVolumes([&](const TrackingVolume* volume) {
+    for (const auto& boundary : volume->boundarySurfaces()) {
+      const auto& surface = boundary->surfaceRepresentation();
+      const_cast<RegularSurface&>(surface).assignSurfaceMaterial(material);
+      boundaries.push_back(&surface);
+    }
+  });
+
+  const auto measurements =
+      createMeasurements(makeStraightPropagator(geometry), geoCtx, magCtx,
+                         parametersMeasurements, resMapAllPixel, rng);
+  auto sourceLinks = prepareSourceLinks(measurements.sourceLinks);
+  BOOST_REQUIRE_EQUAL(sourceLinks.size(), nSurfaces);
+
+  // The measurement on this surface behind the start is never found
+  Transform3 missedTransform = Transform3::Identity();
+  missedTransform.linear() =
+      geometry->findSurface(measurements.sourceLinks.front().m_geometryId)
+          ->localToGlobalTransform(geoCtx)
+          .linear();
+  missedTransform.translation() = Vector3(-1_m, 0., 0.);
+  const auto missedSurface = Surface::makeShared<PlaneSurface>(
+      missedTransform, std::make_shared<RectangleBounds>(1_m, 1_m));
+  sourceLinks.emplace_back(
+      TestSourceLink(eBoundLoc0, eBoundLoc1, Vector2::Zero(),
+                     Vector2(25_um * 25_um, 50_um * 50_um).asDiagonal()));
+  struct SurfaceAccessor {
+    const TrackingGeometry* geometry{};
+    const Surface* missedSurface{};
+
+    const Surface* operator()(const SourceLink& sourceLink) const {
+      const GeometryIdentifier geoId =
+          sourceLink.get<TestSourceLink>().m_geometryId;
+      return geoId == GeometryIdentifier{} ? missedSurface
+                                           : geometry->findSurface(geoId);
+    }
+  };
+  SurfaceAccessor surfaceAccessor{geometry.get(), missedSurface.get()};
+
+  const auto recoPropagator =
+      makeConstantFieldPropagator<EigenStepper<>>(geometry, 0_T);
+  const Gx2Fitter<decltype(recoPropagator), VectorMultiTrajectory> fitter(
+      recoPropagator, gx2fLogger->clone());
+
+  Gx2FitterExtensions<VectorMultiTrajectory> extensions;
+  extensions.calibrator
+      .connect<&testSourceLinkCalibratorStrict<VectorMultiTrajectory>>();
+  extensions.surfaceAccessor.connect<&SurfaceAccessor::operator()>(
+      &surfaceAccessor);
+  const Gx2FitterOptions gx2fOptions(geoCtx, magCtx, calCtx, extensions,
+                                     PropagatorPlainOptions(geoCtx, magCtx),
+                                     &parametersMeasurements.referenceSurface(),
+                                     true, false, FreeToBoundCorrection(false),
+                                     5, 0);
+
+  TrackContainer tracks{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  const auto res = fitter.fit(sourceLinks.begin(), sourceLinks.end(),
+                              startParametersFit, gx2fOptions, tracks);
+  BOOST_REQUIRE(res.ok());
+  BOOST_CHECK_EQUAL(res->nMeasurements(), nSurfaces);
+
+  const auto& trackStates = tracks.trackStateContainer();
+  BOOST_CHECK_EQUAL(trackStates.size(), nSurfaces);
+  for (TrackIndexType i = 0; i < trackStates.size(); ++i) {
+    const auto trackState = trackStates.getTrackState(i);
+    BOOST_CHECK(std::ranges::find(boundaries, &trackState.referenceSurface()) ==
+                boundaries.end());
+  }
 }
 
 BOOST_AUTO_TEST_CASE(MixedDetector) {
