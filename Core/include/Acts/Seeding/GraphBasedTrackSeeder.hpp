@@ -17,7 +17,6 @@
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
 #include "Acts/Seeding/GbtsProfiler.hpp"
 #include "Acts/Seeding/GbtsSeedFit.hpp"
-#include "Acts/Seeding/GbtsTauLookupTable.hpp"
 #include "Acts/Seeding/detail/GbtsFilterTypes.hpp"
 #include "Acts/Seeding/detail/GbtsGraphBuilder.hpp"
 #include "Acts/Seeding/detail/GbtsTrackingFilter.hpp"
@@ -40,28 +39,14 @@ class GraphBasedTrackSeeder {
     /// `filter.minPtFraction` leave a margin on it.
     float minPt = 1.0f * UnitConstants::GeV;
 
+    /// Cuts on the width of the pixel clusters
+    GbtsClusterWidthConfig clusterWidth;
     /// Cuts and options of the doublet graph
     GbtsGraphConfig graph;
     /// Cuts and options of the filter following the chains of the graph
     GbtsFilterConfig filter;
     /// Cuts and options of the seed extraction
     GbtsExtractionConfig extraction;
-
-    /// Enable the cluster width cuts: wide endcap rejection and tau narrowing.
-    bool useClusterWidthCuts = false;
-    /// Accepted tau range per cluster width bin, needed by the cluster width
-    /// cuts and ignored without them.
-    GbtsTauLookupTable tauLookupTable;
-    /// Cluster width covered by one bin of the tau lookup table.
-    float tauLutBinWidth = 0.05f * UnitConstants::mm;
-    /// Maximum endcap cluster width.
-    float maxEndcapClusterWidth = 0.35f * UnitConstants::mm;
-    /// Half-length in local y of a pixel module, against which the distance of
-    /// a cluster to the module edge is measured.
-    float moduleHalfLengthY = 10.0f * UnitConstants::mm;
-    /// Distance to the module edge below which a cluster may be shortened,
-    /// which switches to the tau lookup table's near-edge bounds.
-    float moduleEdgeTolerance = 0.3f * UnitConstants::mm;
   };
 
   /// Options that may change from event to event.

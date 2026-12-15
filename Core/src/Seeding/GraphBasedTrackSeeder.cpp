@@ -38,7 +38,7 @@ GraphBasedTrackSeeder::GraphBasedTrackSeeder(
                      m_logger->cloneWithSuffix("GraphBuilder")),
       m_filter(config.filter, config.minPt, m_geometry,
                m_logger->cloneWithSuffix("Filter")) {
-  if (m_cfg.useClusterWidthCuts && m_cfg.tauLookupTable.empty()) {
+  if (m_cfg.clusterWidth.enabled && m_cfg.clusterWidth.tauLookupTable.empty()) {
     throw std::invalid_argument(
         "GraphBasedTrackSeeder: the cluster width cuts need a tau lookup "
         "table");
@@ -62,14 +62,7 @@ GraphBasedTrackSeeder::GraphBasedTrackSeeder(
 }
 
 GbtsNodeStorage GraphBasedTrackSeeder::makeNodeStorage() const {
-  GbtsNodeStorage::Config config;
-  config.useClusterWidthCuts = m_cfg.useClusterWidthCuts;
-  config.maxEndcapClusterWidth = m_cfg.maxEndcapClusterWidth;
-  config.moduleHalfLengthY = m_cfg.moduleHalfLengthY;
-  config.moduleEdgeTolerance = m_cfg.moduleEdgeTolerance;
-  config.tauLutBinWidth = m_cfg.tauLutBinWidth;
-
-  return GbtsNodeStorage(config, m_geometry, m_cfg.tauLookupTable);
+  return GbtsNodeStorage(m_cfg.clusterWidth, m_geometry);
 }
 
 void GraphBasedTrackSeeder::createSeeds(

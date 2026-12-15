@@ -75,8 +75,8 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
                 });
 
   // the cluster width cuts are the only user of the tau lookup table
-  if (m_cfg.seedFinderConfig.useClusterWidthCuts) {
-    m_cfg.seedFinderConfig.tauLookupTable =
+  if (m_cfg.seedFinderConfig.clusterWidth.enabled) {
+    m_cfg.seedFinderConfig.clusterWidth.tauLookupTable =
         Acts::Experimental::readGbtsTauLookupTable(m_cfg.lutInputFile);
   }
 
@@ -222,9 +222,10 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("===== GraphBasedTrackSeeder =====");
   const auto &cfg1 = m_cfg.seedFinderConfig;
   ACTS_DEBUG("minPt: " << cfg1.minPt);
-  ACTS_DEBUG("useClusterWidthCuts: " << cfg1.useClusterWidthCuts);
+  ACTS_DEBUG("clusterWidth: " << cfg1.clusterWidth.enabled);
   ACTS_DEBUG("hitShareThreshold: " << cfg1.extraction.hitShareThreshold);
-  ACTS_DEBUG("maxEndcapClusterWidth: " << cfg1.maxEndcapClusterWidth);
+  ACTS_DEBUG(
+      "maxEndcapClusterWidth: " << cfg1.clusterWidth.maxEndcapClusterWidth);
   ACTS_DEBUG("maxChainLength: " << cfg1.extraction.maxChainLength);
   ACTS_DEBUG("maxHeadsPerChain: " << cfg1.extraction.maxHeadsPerChain);
   ACTS_DEBUG("headsFromOutside: " << cfg1.extraction.headsFromOutside);

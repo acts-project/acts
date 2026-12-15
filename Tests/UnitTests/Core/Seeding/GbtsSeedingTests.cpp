@@ -799,6 +799,54 @@ BOOST_AUTO_TEST_CASE(SeedsFromCallerFilledNodeStorage) {
   BOOST_CHECK_EQUAL(formatSeeds(again), expected);
 }
 
+// The width of a pixel barrel cluster bounds |cot(theta)|, with other bounds
+// near the module edge, and a wide pixel endcap cluster is dropped.
+BOOST_AUTO_TEST_CASE(ClusterWidthCuts) {
+  const auto numSeeds = [](const ToyDetector& detector,
+                           const std::vector<Track>& tracks, const bool enabled,
+                           const float width, const float localY) {
+    SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+    auto widthColumn = spacePoints.column<float>("clusterWidth");
+    auto localYColumn = spacePoints.column<float>("localPositionY");
+    for (auto sp : spacePoints) {
+      sp.extra(widthColumn) = width;
+      sp.extra(localYColumn) = localY;
+    }
+
+    SeederConfig config;
+    config.clusterWidth.enabled = enabled;
+    // the tracks are below |cot(theta)| of 1: inside the bounds of the first
+    // bin, outside near the edge, and the second bin is undertrained
+    config.clusterWidth.tauLookupTable = {
+        {.minTau = 0, .maxTau = 1, .minTauNearEdge = 2, .maxTauNearEdge = 3},
+        {.minTau = 0, .maxTau = -1, .minTauNearEdge = 0, .maxTauNearEdge = -1}};
+    const SeederSetup setup = makeSeeder(detector, config, /*quiet=*/true);
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    setup.seeder.createSeeds(spacePoints, setup.options, seeds);
+    return seeds.size();
+  };
+
+  const ToyDetector barrel = barrelDetector();
+  const std::vector<Track> tracks = makeSparseTracks();
+  const std::size_t all = tracks.size();
+  // half a bin above the lower edge of the first two bins of the table, and
+  // beyond the table
+  BOOST_CHECK_EQUAL(numSeeds(barrel, tracks, true, 0.075f, 0.f), all);
+  BOOST_CHECK_EQUAL(numSeeds(barrel, tracks, true, 0.075f, 9.9f), 0u);
+  BOOST_CHECK_EQUAL(numSeeds(barrel, tracks, true, 0.075f, -9.9f), 0u);
+  BOOST_CHECK_EQUAL(numSeeds(barrel, tracks, true, 0.125f, 9.9f), all);
+  BOOST_CHECK_EQUAL(numSeeds(barrel, tracks, true, 0.5f, 9.9f), all);
+  BOOST_CHECK_EQUAL(numSeeds(barrel, tracks, false, 0.075f, 9.9f), all);
+
+  // these tracks cross the innermost barrel layer and four discs
+  const ToyDetector forward = forwardDetector();
+  const std::vector<Track> forwardTracks = makeTracks(1, 0.f, 0.f, 2.f, 2.f);
+  BOOST_CHECK_EQUAL(numSeeds(forward, forwardTracks, true, 0.34f, 0.f), 1u);
+  BOOST_CHECK_EQUAL(numSeeds(forward, forwardTracks, true, 0.36f, 0.f), 0u);
+  BOOST_CHECK_EQUAL(numSeeds(forward, forwardTracks, false, 0.36f, 0.f), 1u);
+}
+
 // Nodes with identical phi are ordered by position, so the node order does not
 // depend on the order in which the caller inserts them.
 BOOST_AUTO_TEST_CASE(NodeOrderIgnoresInsertionOrderAtEqualPhi) {

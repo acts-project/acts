@@ -308,7 +308,7 @@ node indices translated back to the caller's own space point indices.
 
 ## Cluster-width acceptance {#gbts-cluster-width}
 
-When `useClusterWidthCuts` is enabled, GBTS narrows the per-node @f$\tau@f$
+With `clusterWidth.enabled`, GBTS narrows the per-node @f$\tau@f$
 window using a lookup table of calibrated bounds indexed by **pixel cluster width**. The
 cluster a track leaves in a pixel module grows with the incidence angle, so the
 width alone constrains @f$\cot\theta@f$ before any pairing is attempted.
@@ -360,12 +360,13 @@ chain levels and the search:
 | `postFitQOverPtFactor` | @ref gbts-extraction | tighter @f$\lvert q/p_T\rvert@f$ bound on the fitted chain: rejects it if the fitted @f$\lvert q/p_T\rvert@f$ times this factor exceeds the filter's largest @f$\lvert q/p_T\rvert@f$; values below 1 do nothing |
 | `hitShareThreshold` | @ref gbts-extraction | fraction of shared hits above which a candidate is a clone |
 
-The cluster width cuts of @ref gbts-cluster-width sit on the seeder
-configuration itself:
+Its `clusterWidth`, a @ref Acts::Experimental::GbtsClusterWidthConfig, holds the
+cuts of @ref gbts-cluster-width "cluster-width acceptance":
 
 | Option | Effect |
 | --- | --- |
-| `useClusterWidthCuts`, `tauLookupTable` | cluster-width based @f$\tau@f$ windows |
+| `enabled` | switches the cuts on |
+| `tauLookupTable`, `tauLutBinWidth` | cluster-width based @f$\tau@f$ windows |
 | `maxEndcapClusterWidth`, `moduleHalfLengthY`, `moduleEdgeTolerance` | cluster-width acceptance and module-edge handling |
 
 `useStripConnections`, which takes the strip bin connections from the

@@ -23,12 +23,10 @@
 
 namespace Acts::Experimental {
 
-GbtsNodeStorage::GbtsNodeStorage(const Config& config,
-                                 std::shared_ptr<const GbtsGeometry> geometry,
-                                 GbtsTauLookupTable tauLut)
+GbtsNodeStorage::GbtsNodeStorage(const GbtsClusterWidthConfig& config,
+                                 std::shared_ptr<const GbtsGeometry> geometry)
     : m_cfg(config),
       m_geometry(std::move(geometry)),
-      m_tauLut(std::move(tauLut)),
       m_etaBins(m_geometry->numBins()),
       m_stagedPerBin(m_geometry->numBins()) {}
 
@@ -51,7 +49,7 @@ std::optional<std::uint32_t> GbtsNodeStorage::insert(
       m_geometry->layerDescription(layerIndex);
 
   // wide pixel endcap clusters are dropped when the width cuts are on
-  if (m_cfg.useClusterWidthCuts && description.type == GbtsLayerType::Endcap &&
+  if (m_cfg.enabled && description.type == GbtsLayerType::Endcap &&
       description.technology == GbtsLayerTechnology::Pixel &&
       clusterWidth > m_cfg.maxEndcapClusterWidth) {
     return std::nullopt;
@@ -155,7 +153,7 @@ void GbtsNodeStorage::finalize() {
       // minTau and maxTau keep their "do not cut" defaults unless the lookup
       // table narrows them
       detail::GbtsNodeParams params{.phi = phi, .r = node.r, .z = node.z};
-      if (m_cfg.useClusterWidthCuts) {
+      if (m_cfg.enabled) {
         applyTauCuts(node, params);
       }
       m_params.push_back(params);
@@ -200,11 +198,12 @@ void GbtsNodeStorage::applyTauCuts(const StagedNode& staged,
       1;
 
   if (lutBinIdx < 0 ||
-      lutBinIdx >= static_cast<std::int32_t>(m_tauLut.size())) {
+      lutBinIdx >= static_cast<std::int32_t>(m_cfg.tauLookupTable.size())) {
     return;
   }
 
-  const GbtsTauBounds& bounds = m_tauLut[static_cast<std::size_t>(lutBinIdx)];
+  const GbtsTauBounds& bounds =
+      m_cfg.tauLookupTable[static_cast<std::size_t>(lutBinIdx)];
 
   // close to the edge the cluster may be shortened, which the lookup table
   // covers with a separate pair of bounds

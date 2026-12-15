@@ -12,8 +12,8 @@
 #include "Acts/EventData/SpacePointContainer.hpp"
 #include "Acts/EventData/StripSpacePointCalibrationDetails.hpp"
 #include "Acts/EventData/Types.hpp"
+#include "Acts/Seeding/GbtsConfig.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
-#include "Acts/Seeding/GbtsTauLookupTable.hpp"
 #include "Acts/Seeding/detail/GbtsGraphTypes.hpp"
 
 #include <cassert>
@@ -143,29 +143,10 @@ class GbtsNodeStorage final {
   friend class GraphBasedTrackSeeder;
   friend class detail::GbtsGraphBuilder;
 
-  /// Configuration for node loading.
-  struct Config {
-    /// Enable the cluster width cuts: wide endcap rejection and tau narrowing.
-    bool useClusterWidthCuts = false;
-    /// Maximum endcap cluster width, applied to pixel endcap nodes when
-    /// the cluster width cuts are enabled.
-    float maxEndcapClusterWidth = 0.35f;
-    /// Half-length in local y of a pixel module, against which the distance of
-    /// a cluster to the module edge is measured.
-    float moduleHalfLengthY = 10.f;
-    /// Distance to the module edge below which a cluster may be shortened,
-    /// which switches to the tau lookup table's near-edge bounds.
-    float moduleEdgeTolerance = 0.3f;
-    /// Cluster width covered by one bin of the tau lookup table.
-    float tauLutBinWidth = 0.05f;
-  };
-
-  /// @param config Node loading configuration
+  /// @param config Cuts on the width of the pixel clusters
   /// @param geometry Shared pointer to GBTS geometry
-  /// @param tauLut Per-cluster-width tau bounds
-  GbtsNodeStorage(const Config& config,
-                  std::shared_ptr<const GbtsGeometry> geometry,
-                  GbtsTauLookupTable tauLut);
+  GbtsNodeStorage(const GbtsClusterWidthConfig& config,
+                  std::shared_ptr<const GbtsGeometry> geometry);
 
   /// Get eta bin info by index
   /// @param idx Eta bin index
@@ -224,11 +205,9 @@ class GbtsNodeStorage final {
   void applyTauCuts(const StagedNode& staged,
                     detail::GbtsNodeParams& params) const;
 
-  Config m_cfg;
+  GbtsClusterWidthConfig m_cfg;
 
   std::shared_ptr<const GbtsGeometry> m_geometry;
-
-  GbtsTauLookupTable m_tauLut;
 
   /// Per node, in node order, i.e. by (eta bin, phi): the packed (x, y, z, r)
   /// position, the caller's index and the derived data.
