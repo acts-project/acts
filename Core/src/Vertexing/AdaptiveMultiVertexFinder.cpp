@@ -106,8 +106,9 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::find(
     }
 
     // Perform the fit
-    auto fitResult = m_cfg.vertexFitter.addVtxToFit(fitProblem, newVerticesPtr,
-                                                    vertexingOptions, fitCache);
+    auto fitResult = m_cfg.vertexFitter.addVtxToFit(
+        fitProblem, newVerticesPtr, vertexingOptions.geoContext,
+        vertexingOptions.magFieldContext, fitCache);
     if (!fitResult.ok()) {
       return fitResult.error();
     }
@@ -618,7 +619,8 @@ Result<void> AdaptiveMultiVertexFinder::deleteLastVertex(
   if (!fitProblem.vertices.empty()) {
     // Refit after removing the rejected vertex.
     auto fitResult =
-        m_cfg.vertexFitter.fit(fitProblem, vertexingOptions, fitCache);
+        m_cfg.vertexFitter.fit(fitProblem, vertexingOptions.geoContext,
+                               vertexingOptions.magFieldContext, fitCache);
     if (!fitResult.ok()) {
       return fitResult.error();
     }
