@@ -341,7 +341,7 @@ GbtsGraphBuilder::GbtsGraphBuilder(const Config& config,
 }
 
 GbtsGraph GbtsGraphBuilder::buildTheGraph(
-    GbtsNodeStorage& nodeStorage, const float bFieldInZ,
+    const GbtsNodeStorage& nodeStorage, const float bFieldInZ,
     detail::GbtsProfiler::Record* const profile) const {
   return profile != nullptr
              ? buildTheGraphImpl<true>(nodeStorage, bFieldInZ, profile)
@@ -350,7 +350,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraph(
 
 template <bool doProfile>
 GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
-    GbtsNodeStorage& nodeStorage, const float bFieldInZ,
+    const GbtsNodeStorage& nodeStorage, const float bFieldInZ,
     detail::GbtsProfiler::Record* const profile) const {
   GbtsGraph graph;
   std::vector<GbtsEdge>& edgeStorage = graph.edgeStorage;
@@ -385,8 +385,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
   const detail::GbtsNodeView nodeView = nodeStorage.nodeView();
   const std::span<const detail::GbtsNodeParams> params =
       nodeStorage.nodeParams();
-  const std::span<detail::GbtsNodeEdgeInfo> edgeInfo =
-      nodeStorage.nodeEdgeInfo();
+  std::vector<detail::GbtsNodeEdgeInfo> edgeInfo(nodeStorage.numberOfNodes());
 
   // the widest window slid over each bin, which is how far its phi index has to
   // reach past the wrap-around

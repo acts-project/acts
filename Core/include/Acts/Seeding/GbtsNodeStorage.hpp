@@ -183,16 +183,6 @@ class GbtsNodeStorage final {
     return m_params;
   }
 
-  /// Per-node graph bookkeeping, indexed by node index
-  /// @return Mutable span over the node edge info
-  std::span<detail::GbtsNodeEdgeInfo> nodeEdgeInfo() { return m_edgeInfo; }
-
-  /// Per-node graph bookkeeping, indexed by node index
-  /// @return Span over the node edge info
-  std::span<const detail::GbtsNodeEdgeInfo> nodeEdgeInfo() const {
-    return m_edgeInfo;
-  }
-
   /// The stereo pair of a strip node, in the form the calibration reads.
   ///
   /// @pre The node carries one, i.e. its eta bin is not a pixel bin.
@@ -242,7 +232,6 @@ class GbtsNodeStorage final {
   std::vector<detail::GbtsNodePosition> m_positions;
   std::vector<SpacePointIndex> m_spacePointIndex;
   std::vector<detail::GbtsNodeParams> m_params;
-  std::vector<detail::GbtsNodeEdgeInfo> m_edgeInfo;
 
   /// Dense layer index per node, in node order.
   std::vector<GbtsLayerIndex> m_layers;

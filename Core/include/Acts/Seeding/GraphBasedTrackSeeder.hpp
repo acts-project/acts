@@ -126,7 +126,7 @@ class GraphBasedTrackSeeder {
   /// @param profile Filled with what every cut accepts and rejects, replacing
   ///                what it held, if not null. Costs time and memory.
   void createSeeds(
-      GbtsNodeStorage& nodeStorage, const GbtsGraphBuilder& graphBuilder,
+      const GbtsNodeStorage& nodeStorage, const GbtsGraphBuilder& graphBuilder,
       const GbtsTrackingFilter& filter, const Options& options,
       SeedContainer& outputSeeds,
       std::vector<std::optional<GbtsSeedFit>>* outputFits = nullptr,

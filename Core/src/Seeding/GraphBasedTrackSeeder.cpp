@@ -91,7 +91,7 @@ void GraphBasedTrackSeeder::createSeeds(
 }
 
 void GraphBasedTrackSeeder::createSeeds(
-    GbtsNodeStorage& nodeStorage, const GbtsGraphBuilder& graphBuilder,
+    const GbtsNodeStorage& nodeStorage, const GbtsGraphBuilder& graphBuilder,
     const GbtsTrackingFilter& filter, const Options& options,
     SeedContainer& outputSeeds,
     std::vector<std::optional<GbtsSeedFit>>* outputFits,

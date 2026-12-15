@@ -100,8 +100,6 @@ void GbtsNodeStorage::finalize() {
   m_spacePointIndex.reserve(nNodes);
   m_layers.reserve(nNodes);
   m_params.reserve(nNodes);
-  // filled while the graph is built
-  m_edgeInfo.resize(nNodes);
 
   // Reordered into node order, so that the pairs a bin reads sit together;
   // left empty when nothing carries one, which is what `hasStrips` reports.

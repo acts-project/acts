@@ -773,8 +773,15 @@ BOOST_AUTO_TEST_CASE(SeedsFromCallerFilledNodeStorage) {
   setup.seeder.createSeeds(storage, setup.graphBuilder, setup.filter,
                            setup.options, seeds);
 
-  BOOST_CHECK_EQUAL(formatSeeds(seeds),
-                    formatSeeds(runSeeding(detector, spacePoints)));
+  const std::string expected = formatSeeds(runSeeding(detector, spacePoints));
+  BOOST_CHECK_EQUAL(formatSeeds(seeds), expected);
+
+  // the storage is only read, so it can be used again
+  SeedContainer again;
+  again.assignSpacePointContainer(spacePoints);
+  setup.seeder.createSeeds(storage, setup.graphBuilder, setup.filter,
+                           setup.options, again);
+  BOOST_CHECK_EQUAL(formatSeeds(again), expected);
 }
 
 // Nodes with identical phi are ordered by position, so the node order does not

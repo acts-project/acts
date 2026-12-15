@@ -193,14 +193,15 @@ class GbtsGraphBuilder {
   ///                if not null
   /// @return The graph, with its edges and the links between them
   GbtsGraph buildTheGraph(
-      GbtsNodeStorage& nodeStorage, float bFieldInZ,
+      const GbtsNodeStorage& nodeStorage, float bFieldInZ,
       detail::GbtsProfiler::Record* profile = nullptr) const;
 
  private:
   /// `buildTheGraph`, compiled with and without the profiling so that the
   /// graph costs nothing extra without a profiler.
   template <bool doProfile>
-  GbtsGraph buildTheGraphImpl(GbtsNodeStorage& nodeStorage, float bFieldInZ,
+  GbtsGraph buildTheGraphImpl(const GbtsNodeStorage& nodeStorage,
+                              float bFieldInZ,
                               detail::GbtsProfiler::Record* profile) const;
 
   Config m_cfg;
