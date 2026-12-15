@@ -67,7 +67,8 @@ class TruthJetAlgorithm final : public IAlgorithm {
   ProcessCode finalize() override;
 
   void trackJetMatching(const ConstTrackContainer& tracks,
-                        TruthJetContainer& jets) const;
+                        TruthJetContainer& jets,
+                        const Acts::GeometryContext& gctx) const;
 
   const Config& config() const { return m_cfg; }
 

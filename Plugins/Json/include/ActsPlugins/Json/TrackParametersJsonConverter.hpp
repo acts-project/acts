@@ -73,7 +73,6 @@ struct adl_serializer<parameters_t> {
   static void to_json(nlohmann::json& j, const parameters_t& t) {
     // Serialize parameters
     // common to all track parameters
-    j["direction"] = t.direction();
     j["qOverP"] = t.qOverP();
     j["particleHypothesis"] = t.particleHypothesis().absolutePdg();
 
@@ -98,11 +97,13 @@ struct adl_serializer<parameters_t> {
     if constexpr (Acts::detail::isBoundTrackParams<parameters_t>) {
       Acts::GeometryContext gctx =
           Acts::GeometryContext::dangerouslyDefaultConstruct();
+      j["direction"] = t.direction(gctx);
       j["position"] = t.fourPosition(gctx);
 
       j["referenceSurface"] =
           Acts::SurfaceJsonConverter::toJson(gctx, t.referenceSurface());
     } else {
+      j["direction"] = t.direction();
       j["position"] = t.fourPosition();
     }
   }
