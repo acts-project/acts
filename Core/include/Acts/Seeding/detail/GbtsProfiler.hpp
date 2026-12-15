@@ -66,7 +66,7 @@ struct GbtsCut::Doublet {
   static constexpr GbtsCut Z0Range{"Doublet::Z0Range"};
   /// z at `maxOuterRadius` outside the RoI.
   static constexpr GbtsCut ZAtOuterRadius{"Doublet::ZAtOuterRadius"};
-  /// |curvature| above the curvature cut.
+  /// |dphi/dr|, about half the curvature, above the curvature cut.
   static constexpr GbtsCut Curvature{"Doublet::Curvature"};
   /// No incoming edge of the outer node matched in tau.
   static constexpr GbtsCut MatchBeforeCreate{"Doublet::MatchBeforeCreate"};
@@ -91,7 +91,7 @@ struct GbtsCut::Triplet {
   static constexpr GbtsCut TauRatio{"Triplet::TauRatio"};
   /// |dPhi| above `cutDPhiMax`.
   static constexpr GbtsCut DeltaPhi{"Triplet::DeltaPhi"};
-  /// |dCurvature| above `cutDCurvMax`.
+  /// The difference in dphi/dr above `cutDCurvMax`.
   static constexpr GbtsCut DeltaCurvature{"Triplet::DeltaCurvature"};
   /// The tau ratio, dPhi and dCurvature, each divided by its cut, add up to
   /// more than `sumRatioCutMax`.
@@ -294,7 +294,7 @@ struct GbtsProfiler {
     SpacePointIndex outer{};
     /// The cut it failed, one of `GbtsCut::Doublet`.
     GbtsCut cut;
-    /// The value cut on, e.g. |curvature| for the `Curvature` cut.
+    /// The value cut on, e.g. |dphi/dr| for the `Curvature` cut.
     float value{};
     /// The threshold it failed, zero for a cut without one.
     float threshold{};

@@ -54,8 +54,8 @@ struct GbtsEdge final {
   /// material.
   std::uint32_t linkIndex{};
 
-  /// Fit parameters: exp(-eta), the curvature proxy kappa and
-  /// phi1 + kappa * r1.
+  /// Fit parameters: exp(-eta), the curvature proxy kappa = dphi/dr, about
+  /// 1 / (2 R), and phi1 + kappa * r1.
   std::array<float, 3> p{};
 
   /// GbtsBinConnection::tauRatioCutOuter of this doublet's bin pair,

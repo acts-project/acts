@@ -192,7 +192,7 @@ A candidate pair @f$(n_1, n_2)@f$ becomes an edge if it survives, in order:
 | @f$\lvert\kappa\rvert@f$ below an @f$\eta@f$-dependent bound | consistent with the @f$p_T@f$ threshold |
 
 with @f$\tau = \Delta z/\Delta r@f$, @f$z_0 = z_1 - r_1\tau@f$ and the curvature
-proxy @f$\kappa = (\phi_2-\phi_1)/\Delta r@f$.
+proxy @f$\kappa = (\phi_2-\phi_1)/\Delta r \approx 1/(2R)@f$, half the curvature.
 
 Surviving pairs are appended to a flat edge array:
 
