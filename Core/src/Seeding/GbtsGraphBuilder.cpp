@@ -66,6 +66,19 @@ struct SlidingWindow {
   float maxZ{};
 };
 
+/// Half-width of the phi window of a pair of eta bins.
+/// @param cfg Graph builder configuration
+/// @param ptScale `tuningPt / minPt`, which scales the slopes
+/// @param absDr Largest radial separation of the nodes of the bins
+/// @return The half-width
+float phiWindow(const GbtsGraphBuilder::Config& cfg, const float ptScale,
+                const float absDr) {
+  if (absDr < cfg.phiWindowSplitDeltaRadius) {
+    return cfg.phiWindowNearOffset + cfg.phiWindowNearSlope * ptScale * absDr;
+  }
+  return cfg.phiWindowFarOffset + cfg.phiWindowFarSlope * ptScale * absDr;
+}
+
 /// Check a triplet against the pT and d0 cuts.
 /// @tparam doProfile Whether the failed cut is reported
 /// @param cfg Graph builder configuration
@@ -313,10 +326,6 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
   const float dPhiDrCutLowEta = 0.5f * m_cfg.maxCurvatureLowEta * ptScale;
   const float deltaDPhiDrCut = 0.5f * m_cfg.maxDeltaCurvature;
 
-  // the default sliding window along phi. Taken from the node storage so that
-  // the windows and the phi indexing they slide over cannot disagree.
-  const float deltaPhi0 = 0.5f * nodeStorage.config().phiSliceWidth;
-
   // (outer edge, inner edge) of every link, in the order they are made
   std::vector<std::pair<std::uint32_t, std::uint32_t>> links;
 
@@ -445,19 +454,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
       const float rb2 = outerBin.maxRadius;
 
-      float deltaPhi = deltaPhi0;  // the default
-
-      // override the default window width
-      if (m_cfg.useEtaBinning) {
-        const float absDr = std::fabs(rb2 - rb1);
-        if (absDr < m_cfg.phiWindowSplitDeltaRadius) {
-          deltaPhi = m_cfg.phiWindowNearOffset +
-                     m_cfg.phiWindowNearSlope * ptScale * absDr;
-        } else {
-          deltaPhi = m_cfg.phiWindowFarOffset +
-                     m_cfg.phiWindowFarSlope * ptScale * absDr;
-        }
-      }
+      const float deltaPhi = phiWindow(m_cfg, ptScale, std::fabs(rb2 - rb1));
 
       kept.ensureSize(outerBin.phiNodes.size());
 

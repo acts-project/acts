@@ -244,7 +244,6 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("tauRatioCut: " << cfg2.tauRatioCut);
   ACTS_DEBUG("tauRatioPrecut: " << cfg2.tauRatioPrecut);
   ACTS_DEBUG("minPt: " << cfg2.minPt);
-  ACTS_DEBUG("useEtaBinning: " << cfg2.useEtaBinning);
   ACTS_DEBUG("doubletFilterRZ: " << cfg2.doubletFilterRZ);
   ACTS_DEBUG("maxEdgesPerSP: " << cfg2.maxEdgesPerSP);
   ACTS_DEBUG("minDeltaRadius: " << cfg2.minDeltaRadius);
