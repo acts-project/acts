@@ -23,7 +23,6 @@ target_sources(
         GbtsSeedFit.cpp
         GbtsTrackingFilter.cpp
         GraphBasedTrackSeeder.cpp
-        GbtsRoiDescriptor.cpp
         GbtsFieldAndMaterial.cpp
         GbtsBinConnectionTool.cpp
         GbtsLayerDescriptions.cpp

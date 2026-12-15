@@ -14,7 +14,6 @@
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
-#include "Acts/Seeding/GbtsRoiDescriptor.hpp"
 #include "Acts/Seeding/GbtsSeedFit.hpp"
 #include "Acts/Seeding/GbtsTauLookupTable.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
@@ -115,13 +114,12 @@ class GraphBasedTrackSeeder {
   /// @return An empty node storage
   GbtsNodeStorage makeNodeStorage() const;
 
-  /// Create seeds from an ACTS space point container in a region of interest.
+  /// Create seeds from an ACTS space point container.
   ///
   /// Convenience wrapper that builds and finalizes the node storage itself. The
   /// container must carry the `gbtsLayerIndex`, `clusterWidth` and
   /// `localPositionY` columns.
   /// @param spacePoints Space point container
-  /// @param roi Region of interest descriptor
   /// @param graphBuilder Doublet graph builder
   /// @param filter Tracking filter to be applied
   /// @param options Event based options such as magnetic field strength
@@ -129,15 +127,13 @@ class GraphBasedTrackSeeder {
   /// @param profile Filled with what every cut accepts and rejects, replacing
   ///                what it held, if not null. Costs time and memory.
   void createSeeds(const SpacePointContainer& spacePoints,
-                   const GbtsRoiDescriptor& roi,
                    const GbtsGraphBuilder& graphBuilder,
                    const GbtsTrackingFilter& filter, const Options& options,
                    SeedContainer& outputSeeds,
                    detail::GbtsProfiler::Record* profile = nullptr) const;
 
-  /// Create seeds from a finalized node storage in a region of interest.
+  /// Create seeds from a finalized node storage.
   /// @param nodeStorage Finalized graph node storage
-  /// @param roi Region of interest descriptor
   /// @param graphBuilder Doublet graph builder
   /// @param filter Tracking filter to be applied
   /// @param options Event based options such as magnetic field strength
@@ -146,9 +142,9 @@ class GraphBasedTrackSeeder {
   /// @param profile Filled with what every cut accepts and rejects, replacing
   ///                what it held, if not null. Costs time and memory.
   void createSeeds(
-      GbtsNodeStorage& nodeStorage, const GbtsRoiDescriptor& roi,
-      const GbtsGraphBuilder& graphBuilder, const GbtsTrackingFilter& filter,
-      const Options& options, SeedContainer& outputSeeds,
+      GbtsNodeStorage& nodeStorage, const GbtsGraphBuilder& graphBuilder,
+      const GbtsTrackingFilter& filter, const Options& options,
+      SeedContainer& outputSeeds,
       std::vector<std::optional<GbtsSeedFit>>* outputFits = nullptr,
       detail::GbtsProfiler::Record* profile = nullptr) const;
 

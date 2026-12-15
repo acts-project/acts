@@ -286,29 +286,23 @@ GbtsGraphBuilder::GbtsGraphBuilder(const Config& config,
 }
 
 GbtsGraph GbtsGraphBuilder::buildTheGraph(
-    const GbtsRoiDescriptor& roi, GbtsNodeStorage& nodeStorage,
-    const float bFieldInZ, detail::GbtsProfiler::Record* const profile) const {
+    GbtsNodeStorage& nodeStorage, const float bFieldInZ,
+    detail::GbtsProfiler::Record* const profile) const {
   return profile != nullptr
-             ? buildTheGraphImpl<true>(roi, nodeStorage, bFieldInZ, profile)
-             : buildTheGraphImpl<false>(roi, nodeStorage, bFieldInZ, nullptr);
+             ? buildTheGraphImpl<true>(nodeStorage, bFieldInZ, profile)
+             : buildTheGraphImpl<false>(nodeStorage, bFieldInZ, nullptr);
 }
 
 template <bool doProfile>
 GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
-    const GbtsRoiDescriptor& roi, GbtsNodeStorage& nodeStorage,
-    const float bFieldInZ, detail::GbtsProfiler::Record* const profile) const {
+    GbtsNodeStorage& nodeStorage, const float bFieldInZ,
+    detail::GbtsProfiler::Record* const profile) const {
   GbtsGraph graph;
   std::vector<GbtsEdge>& edgeStorage = graph.edgeStorage;
 
   // the one z0 window of the seeding, held by the geometry
   const float minZ0 = m_geometry->z0Range().min;
   const float maxZ0 = m_geometry->z0Range().max;
-
-  // used to calculate Z cut on doublets
-  const float cutZMinU =
-      minZ0 + m_cfg.maxOuterRadius * static_cast<float>(roi.dzdrMin());
-  const float cutZMaxU =
-      maxZ0 + m_cfg.maxOuterRadius * static_cast<float>(roi.dzdrMax());
 
   const float tripletPtMin = m_cfg.tripletPtFraction * m_cfg.minPt;
 
@@ -562,19 +556,16 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
             const float z0 = z1c - r1c * tau;
 
-            // then the z0 histogram, the r-z cuts and the curvature cut. The
+            // then the z0 histogram, the z0 range and the curvature cut. The
             // two flags are fixed per bin group, so their branches are
             // predicted.
             const bool inZ0Histogram =
                 !useZ0Histogram ||
                 checkZ0BitMask(m_cfg, minZ0, nodeInfo, z0, z0HistoCoeff);
 
-            const float zOuter = z0 + m_cfg.maxOuterRadius * tau;
-            const bool inRZ =
-                !m_cfg.doubletFilterRZ ||
-                (static_cast<int>(z0 >= minZ0) & static_cast<int>(z0 <= maxZ0) &
-                 static_cast<int>(zOuter >= cutZMinU) &
-                 static_cast<int>(zOuter <= cutZMaxU)) != 0;
+            const bool inZ0Range =
+                !m_cfg.doubletFilterRZ || (static_cast<int>(z0 >= minZ0) &
+                                           static_cast<int>(z0 <= maxZ0)) != 0;
 
             const float dPhiDrCut = ftau < m_cfg.curvatureSplitAbsTau
                                         ? dPhiDrCutLowEta
@@ -583,7 +574,8 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
             const bool inCurvature = std::abs(dPhiDr) <= dPhiDrCut;
 
             return (static_cast<int>(inTauWindow) &
-                    static_cast<int>(inZ0Histogram) & static_cast<int>(inRZ) &
+                    static_cast<int>(inZ0Histogram) &
+                    static_cast<int>(inZ0Range) &
                     static_cast<int>(inCurvature)) != 0;
           };
 
@@ -623,16 +615,9 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
               rejectDoublet(n1Idx, n2Idx, DoubletCut::Z0Histogram, z0);
               return;
             }
-            const float zOuter = z0 + m_cfg.maxOuterRadius * tau;
             if (m_cfg.doubletFilterRZ && (z0 < minZ0 || z0 > maxZ0)) {
               rejectDoublet(n1Idx, n2Idx, DoubletCut::Z0Range, z0,
                             z0 < minZ0 ? minZ0 : maxZ0);
-              return;
-            }
-            if (m_cfg.doubletFilterRZ &&
-                (zOuter < cutZMinU || zOuter > cutZMaxU)) {
-              rejectDoublet(n1Idx, n2Idx, DoubletCut::ZAtOuterRadius, zOuter,
-                            zOuter < cutZMinU ? cutZMinU : cutZMaxU);
               return;
             }
             const float dPhiDrCut = ftau < m_cfg.curvatureSplitAbsTau
@@ -646,18 +631,13 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
           };
 
       // The tau range a doublet from n1 can pass the cuts below with: n1's own
-      // |tau| window, narrowed by the z0 and zOuter cuts when doubletFilterRZ
+      // |tau| window, narrowed by the z0 range when doubletFilterRZ
       // is on. A window whose bin it cannot reach is skipped whole below.
       float minReachTau = -maxTau1;
       float maxReachTau = maxTau1;
       if (m_cfg.doubletFilterRZ && r1 > 0) {
         minReachTau = std::max(minReachTau, (z1 - maxZ0) / r1);
         maxReachTau = std::min(maxReachTau, (z1 - minZ0) / r1);
-        const float outerDr = m_cfg.maxOuterRadius - r1;
-        if (outerDr > 0) {
-          minReachTau = std::max(minReachTau, (cutZMinU - z1) / outerDr);
-          maxReachTau = std::min(maxReachTau, (cutZMaxU - z1) / outerDr);
-        }
       }
 
       // Whether a pair with n2 in a window with tau in [tauLo, tauHi] could
@@ -703,7 +683,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
         const bool stripPair = calibrate && (!isPixel1 || !isPixel2);
 
         // No pair of the window is in reach: every one would fail the radius,
-        // |tau|, or z0/zOuter cuts below. A strip pair's ends move, so it is
+        // |tau| or z0 cuts below. A strip pair's ends move, so it is
         // not judged here. Skipping leaves firstIt behind; the next visit
         // catches up. A profiler records the cut each of those pairs fails, so
         // it sees them all.
