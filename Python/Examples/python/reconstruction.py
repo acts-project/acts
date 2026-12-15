@@ -710,7 +710,7 @@ def addGbtsTraining(
     probThreshold: float = 1e-4,
     doSymmetrization: bool = False,
     useLayerTilt: bool = False,
-    minSeedLevel: Optional[int] = None,
+    minEdges: Optional[int] = None,
     logLevel: acts.logging.Level = None,
 ):
     logLevel = acts.examples.defaultLogging(s, logLevel)()
@@ -733,7 +733,7 @@ def addGbtsTraining(
         outputFileDir=str(outputConnectionTable),
         useLayerTilt=useLayerTilt,
         magneticField=magneticField,
-        **acts.examples.defaultKWArgs(minSeedLevel=minSeedLevel),
+        **acts.examples.defaultKWArgs(minEdges=minEdges),
     )
 
     s.addAlgorithm(alg)

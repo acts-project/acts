@@ -93,7 +93,7 @@ def runGbtsTrainingOdd(
         probThreshold=probThreshold,
         doSymmetrization=True,
         useLayerTilt=useLayerTilt,
-        minSeedLevel=2,
+        minEdges=2,
         magneticField=field,
         logLevel=acts.logging.INFO,
     )

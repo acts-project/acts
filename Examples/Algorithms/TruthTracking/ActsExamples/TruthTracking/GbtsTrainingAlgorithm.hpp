@@ -65,10 +65,9 @@ class GbtsTrainingAlgorithm final : public IAlgorithm {
     std::string outputFileDir{};
     /// Field written for every trained connection, for the tracking filter
     std::shared_ptr<const Acts::MagneticFieldProvider> magneticField;
-    /// `Acts::Experimental::GbtsBinConnection::minSeedLevel` written for
+    /// `Acts::Experimental::GbtsBinConnection::minEdges` written for
     /// every trained connection
-    std::uint8_t minSeedLevel =
-        Acts::Experimental::GbtsBinConnection{}.minSeedLevel;
+    std::uint8_t minEdges = Acts::Experimental::GbtsBinConnection{}.minEdges;
   };
 
   /// Constructor for GBTS training algorithm

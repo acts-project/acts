@@ -47,17 +47,16 @@ GraphBasedTrackSeeder::GraphBasedTrackSeeder(
   if (m_geometry->binGroups().empty()) {
     return;
   }
-  m_smallestMinSeedLevel = std::numeric_limits<std::uint8_t>::max();
+  m_smallestMinEdges = std::numeric_limits<std::uint8_t>::max();
   for (const GbtsBinGroup& group : m_geometry->binGroups()) {
     for (const GbtsBinLink& link : group.links) {
-      if (link.minSeedLevel > m_cfg.extraction.maxChainLength) {
+      if (link.minEdges > m_cfg.extraction.maxChainLength) {
         throw std::invalid_argument(
-            "GraphBasedTrackSeeder: bin connection with a minimum seed level "
-            "above maxChainLength " +
+            "GraphBasedTrackSeeder: bin connection with minEdges above "
+            "maxChainLength " +
             std::to_string(m_cfg.extraction.maxChainLength));
       }
-      m_smallestMinSeedLevel =
-          std::min(m_smallestMinSeedLevel, link.minSeedLevel);
+      m_smallestMinEdges = std::min(m_smallestMinEdges, link.minEdges);
     }
   }
 }
@@ -427,7 +426,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
   // of the edge.
   std::vector<FittedPath> candidates;
   // the shortest chain any root completes, which bounds the search
-  const std::uint32_t minLength = m_smallestMinSeedLevel;
+  const std::uint32_t minLength = m_smallestMinEdges;
   std::vector<std::uint32_t> path;
   std::vector<std::uint32_t> bestPath;
   float bestQuality = 0;
@@ -518,12 +517,12 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
                   m_cfg.extraction.postFitQOverPtFactor >
               maxQOverPt;
       // the root sets how long its chain must be
-      const bool longEnough = path.size() >= edgeStorage[e].minSeedLevel;
+      const bool longEnough = path.size() >= edgeStorage[e].minEdges;
       if (!longEnough) {
         if constexpr (doProfile) {
           failure = {GbtsCut::Filter::ShortChain,
                      static_cast<float>(path.size()),
-                     static_cast<float>(edgeStorage[e].minSeedLevel)};
+                     static_cast<float>(edgeStorage[e].minEdges)};
           rejectComplete(path);
         }
       } else if (postFitQOverPtCut) {

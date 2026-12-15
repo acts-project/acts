@@ -65,8 +65,8 @@ constexpr float kDiscMaxR = 220.f;
 /// createLinkingScheme.py.
 constexpr float kEtaBinWidth = 0.2f;
 
-constexpr std::uint8_t kSmallestMinSeedLevel =
-    Experimental::GbtsBinConnection::kSmallestMinSeedLevel;
+constexpr std::uint8_t kSmallestMinEdges =
+    Experimental::GbtsBinConnection::kSmallestMinEdges;
 
 /// One layer of the toy detector. The seeder does not read the ids: it orders
 /// the pixel barrel layers by radius.
@@ -98,7 +98,7 @@ constexpr LayerSpec discLayer(Experimental::GbtsExperimentLayerId id, float z) {
           .maxBound = kDiscMaxR};
 }
 
-/// Layers plus the connector links between them, outer (src) to inner (dst).
+/// Layers plus the connector links between them, outer to inner.
 struct ToyDetector {
   std::vector<LayerSpec> layers;
   std::vector<std::pair<Experimental::GbtsExperimentLayerId,
@@ -145,7 +145,7 @@ ToyDetector forwardDetector() {
   return detector;
 }
 
-/// The minimum seed level of the connections of a toy detector.
+/// The `minEdges` of the connections of a toy detector.
 struct ConnectionLevels {
   /// Level of a connection whose inner layer is not in `byInnerLayer`
   std::uint8_t level = 3;
@@ -183,15 +183,15 @@ std::shared_ptr<Experimental::GbtsGeometry> makeGeometry(
   };
 
   std::vector<Experimental::GbtsBinConnection> connections;
-  for (const auto& [src, dst] : detector.links) {
-    const auto level = levels.byInnerLayer.find(dst);
-    const std::uint8_t minSeedLevel =
+  for (const auto& [outer, inner] : detector.links) {
+    const auto level = levels.byInnerLayer.find(inner);
+    const std::uint8_t minEdges =
         level != levels.byInnerLayer.end() ? level->second : levels.level;
-    for (std::uint32_t dstBin = 0; dstBin < numBins(dst); ++dstBin) {
-      for (std::uint32_t srcBin = 0; srcBin < numBins(src); ++srcBin) {
-        connections.push_back({.src = {.layer = src, .bin = srcBin},
-                               .dst = {.layer = dst, .bin = dstBin},
-                               .minSeedLevel = minSeedLevel});
+    for (std::uint32_t innerBin = 0; innerBin < numBins(inner); ++innerBin) {
+      for (std::uint32_t outerBin = 0; outerBin < numBins(outer); ++outerBin) {
+        connections.push_back({.outer = {.layer = outer, .bin = outerBin},
+                               .inner = {.layer = inner, .bin = innerBin},
+                               .minEdges = minEdges});
       }
     }
   }
@@ -639,11 +639,11 @@ BOOST_AUTO_TEST_CASE(BinConnectionsJoinOnlyTheirBins) {
   BOOST_CHECK_GT(bins.layerBinning(outer).firstBin, 0u);
 
   const std::vector<Experimental::GbtsBinConnection> connections = {
-      {.src = {.layer = 81000, .bin = outerBin},
-       .dst = {.layer = 80000, .bin = innerBin}},
+      {.outer = {.layer = 81000, .bin = outerBin},
+       .inner = {.layer = 80000, .bin = innerBin}},
       // a bin the layer does not have is skipped
-      {.src = {.layer = 81000, .bin = numOuterBins},
-       .dst = {.layer = 80000, .bin = innerBin}}};
+      {.outer = {.layer = 81000, .bin = numOuterBins},
+       .inner = {.layer = 80000, .bin = innerBin}}};
   const Experimental::GbtsGeometry geometry(layers, connections, kEtaBinWidth);
 
   // the outer bin gets a group too, without links
@@ -678,20 +678,20 @@ BOOST_AUTO_TEST_CASE(BinConnectionWithoutBinJoinsAllBins) {
 
   std::vector<Experimental::GbtsBinConnection> allListed;
   std::vector<Experimental::GbtsBinConnection> outerListed;
-  for (std::uint32_t dstBin = 0; dstBin < numInnerBins; ++dstBin) {
-    for (std::uint32_t srcBin = 0; srcBin < numOuterBins; ++srcBin) {
-      allListed.push_back({.src = {.layer = 81000, .bin = srcBin},
-                           .dst = {.layer = 80000, .bin = dstBin}});
-      if (dstBin == innerBin) {
-        outerListed.push_back({.src = {.layer = 81000, .bin = srcBin},
-                               .dst = {.layer = 80000, .bin = dstBin}});
+  for (std::uint32_t i = 0; i < numInnerBins; ++i) {
+    for (std::uint32_t j = 0; j < numOuterBins; ++j) {
+      allListed.push_back({.outer = {.layer = 81000, .bin = j},
+                           .inner = {.layer = 80000, .bin = i}});
+      if (i == innerBin) {
+        outerListed.push_back({.outer = {.layer = 81000, .bin = j},
+                               .inner = {.layer = 80000, .bin = i}});
       }
     }
   }
   const std::vector<Experimental::GbtsBinConnection> layersOnly = {
-      {.src = {.layer = 81000}, .dst = {.layer = 80000}}};
+      {.outer = {.layer = 81000}, .inner = {.layer = 80000}}};
   const std::vector<Experimental::GbtsBinConnection> outerLayerOnly = {
-      {.src = {.layer = 81000}, .dst = {.layer = 80000, .bin = innerBin}}};
+      {.outer = {.layer = 81000}, .inner = {.layer = 80000, .bin = innerBin}}};
 
   const auto checkSameGroups =
       [&](std::span<const Experimental::GbtsBinConnection> listed,
@@ -1053,12 +1053,13 @@ BOOST_AUTO_TEST_CASE(SeedsFromSeparatedTracks) {
 // chain shorter than two edges.
 BOOST_AUTO_TEST_CASE(GeometryRejectsSeedLevelsBelowTheSmallest) {
   const ToyDetector detector = barrelDetector();
-  BOOST_CHECK_THROW(makeGeometry(detector, {.level = static_cast<std::uint8_t>(
-                                                kSmallestMinSeedLevel - 1),
-                                            .byInnerLayer = {}}),
-                    std::invalid_argument);
-  BOOST_CHECK_NO_THROW(makeGeometry(
-      detector, {.level = kSmallestMinSeedLevel, .byInnerLayer = {}}));
+  BOOST_CHECK_THROW(
+      makeGeometry(detector,
+                   {.level = static_cast<std::uint8_t>(kSmallestMinEdges - 1),
+                    .byInnerLayer = {}}),
+      std::invalid_argument);
+  BOOST_CHECK_NO_THROW(
+      makeGeometry(detector, {.level = kSmallestMinEdges, .byInnerLayer = {}}));
 }
 
 // A chain needs the level of the connection its innermost edge is on: without
@@ -1084,10 +1085,9 @@ BOOST_AUTO_TEST_CASE(SeedLevelOfTheInnermostConnection) {
 
   BOOST_CHECK_EQUAL(numSeeds({}), 0u);
   BOOST_CHECK_EQUAL(
-      numSeeds({.level = 3, .byInnerLayer = {{82000, kSmallestMinSeedLevel}}}),
-      0u);
+      numSeeds({.level = 3, .byInnerLayer = {{82000, kSmallestMinEdges}}}), 0u);
   BOOST_CHECK_EQUAL(
-      numSeeds({.level = 3, .byInnerLayer = {{81000, kSmallestMinSeedLevel}}}),
+      numSeeds({.level = 3, .byInnerLayer = {{81000, kSmallestMinEdges}}}),
       tracks.size());
 }
 
@@ -1097,8 +1097,7 @@ BOOST_AUTO_TEST_CASE(SeedsFromEitherEndOfTheChain) {
   const ToyDetector detector = barrelDetector();
   const std::vector<Track> tracks = makeSparseTracks();
   const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
-  const ConnectionLevels levels{.level = kSmallestMinSeedLevel,
-                                .byInnerLayer = {}};
+  const ConnectionLevels levels{.level = kSmallestMinEdges, .byInnerLayer = {}};
   const auto run = [&](const std::uint32_t maxHeads, const bool outside) {
     SeederConfig config;
     config.extraction.maxHeadsPerChain = maxHeads;
@@ -1131,8 +1130,7 @@ BOOST_AUTO_TEST_CASE(SeedsFromEitherEndOfTheChain) {
 BOOST_AUTO_TEST_CASE(ProfilerRecordsTheHeadsBeyondMaxHeads) {
   using Fate = Experimental::GbtsCandidateFate;
   const ToyDetector detector = barrelDetector();
-  const ConnectionLevels levels{.level = kSmallestMinSeedLevel,
-                                .byInnerLayer = {}};
+  const ConnectionLevels levels{.level = kSmallestMinEdges, .byInnerLayer = {}};
 
   std::size_t nBeyond = 0;
   std::size_t nOuterHits = 0;
@@ -1337,12 +1335,12 @@ BOOST_AUTO_TEST_CASE(AdaptiveTauRatioCuts) {
   };
 
   std::vector<GbtsBinConnection> connections = {
-      {.src = {.layer = 2}, .dst = {.layer = 1}},  // adjacent
-      {.src = {.layer = 3}, .dst = {.layer = 1}},  // skips a layer
-      {.src = {.layer = 4}, .dst = {.layer = 3}},  // leaves the barrel
-      {.src = {.layer = 4}, .dst = {.layer = 4}},  // off the barrel
-      {.src = {.layer = 5},
-       .dst = {.layer = 3}},  // leaves the barrel onto a strip
+      {.outer = {.layer = 2}, .inner = {.layer = 1}},  // adjacent
+      {.outer = {.layer = 3}, .inner = {.layer = 1}},  // skips a layer
+      {.outer = {.layer = 4}, .inner = {.layer = 3}},  // leaves the barrel
+      {.outer = {.layer = 4}, .inner = {.layer = 4}},  // off the barrel
+      {.outer = {.layer = 5},
+       .inner = {.layer = 3}},  // leaves the barrel onto a strip
   };
   const Experimental::GbtsAdaptiveTauRatioCuts cuts;
   Experimental::assignAdaptiveTauRatioCuts(connections, layers, cuts);
@@ -1492,9 +1490,9 @@ BOOST_AUTO_TEST_CASE(LinkFieldAndBinConnectionsRoundTrip) {
       makeLayerDescriptions(detector);
   const Experimental::GbtsZ0Range z0Range{.min = -kBarrelHalfZ,
                                           .max = kBarrelHalfZ};
-  const auto& [src, dst] = detector.links.front();
+  const auto& [outer, inner] = detector.links.front();
   const std::vector<Experimental::GbtsBinConnection> wholeLayers = {
-      {.src = {.layer = src}, .dst = {.layer = dst}}};
+      {.outer = {.layer = outer}, .inner = {.layer = inner}}};
   Experimental::GbtsGeometry geometry(layers, wholeLayers, kEtaBinWidth,
                                       z0Range);
 
@@ -1526,8 +1524,8 @@ BOOST_AUTO_TEST_CASE(LinkFieldAndBinConnectionsRoundTrip) {
       geometry.binConnections();
   BOOST_CHECK_EQUAL(connections.size(), nLinks);
   for (const Experimental::GbtsBinConnection& connection : connections) {
-    BOOST_CHECK(connection.src.bin.has_value());
-    BOOST_CHECK(connection.dst.bin.has_value());
+    BOOST_CHECK(connection.outer.bin.has_value());
+    BOOST_CHECK(connection.inner.bin.has_value());
     BOOST_CHECK_CLOSE(connection.magneticField[0], 1_T, 1e-4);
   }
 

@@ -132,7 +132,7 @@ GbtsTrainingAlgorithm::GbtsTrainingAlgorithm(
 ProcessCode GbtsTrainingAlgorithm::finalize() {
   auto connections = m_binConnectionTool->createConnectionTable();
   for (auto& connection : connections) {
-    connection.minSeedLevel = m_cfg.minSeedLevel;
+    connection.minEdges = m_cfg.minEdges;
   }
   // field and material of every connection, for the tracking filter, filled
   // on the links of a geometry built from them; an unbounded z0 window keeps

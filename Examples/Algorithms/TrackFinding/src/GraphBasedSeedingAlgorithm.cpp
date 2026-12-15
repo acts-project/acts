@@ -70,8 +70,8 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
       };
   std::erase_if(connections,
                 [&](const Acts::Experimental::GbtsBinConnection &connection) {
-                  return !isSeededTechnology(connection.src.layer) ||
-                         !isSeededTechnology(connection.dst.layer);
+                  return !isSeededTechnology(connection.outer.layer) ||
+                         !isSeededTechnology(connection.inner.layer);
                 });
 
   // the cluster width cuts are the only user of the tau lookup table

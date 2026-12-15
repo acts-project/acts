@@ -135,8 +135,8 @@ struct GbtsCut::Filter {
   /// |q/pT| of a complete chain times `postFitQOverPtFactor` above the
   /// filter's largest |q/pT|.
   static constexpr GbtsCut PostFitQOverPt{"Filter::PostFitQOverPt"};
-  /// The path is complete below the `minSeedLevel` of its innermost connection,
-  /// or no way on from the edge can reach the smallest `minSeedLevel` of the
+  /// The path is complete below the `minEdges` of its innermost connection,
+  /// or no way on from the edge can reach the smallest `minEdges` of the
   /// connections: the value is the edges it has or could have, the threshold
   /// the level needed.
   static constexpr GbtsCut ShortChain{"Filter::ShortChain"};
@@ -160,7 +160,7 @@ class GbtsHeadOutcome {
   static const GbtsHeadOutcome Candidate;
   /// It lies in a chain longer than `maxChainLength`.
   static const GbtsHeadOutcome ChainTooLong;
-  /// The longest path from it is shorter than the smallest `minSeedLevel` of
+  /// The longest path from it is shorter than the smallest `minEdges` of
   /// the connections, or it has no inner neighbour, so no path from it reaches
   /// three space points.
   static const GbtsHeadOutcome ChainTooShort;
@@ -171,7 +171,7 @@ class GbtsHeadOutcome {
   /// The tracking filter rejected the edge itself.
   static const GbtsHeadOutcome FilterRejected;
   /// No path from it was accepted: the tracking filter cut it short, it ended
-  /// below the `minSeedLevel` of its innermost connection, or the post-fit
+  /// below the `minEdges` of its innermost connection, or the post-fit
   /// curvature cut rejected it.
   static const GbtsHeadOutcome NoPathSurvived;
 

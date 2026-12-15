@@ -101,7 +101,7 @@ std::vector<GbtsBinConnection> GbtsBinConnectionTool::createConnectionTable()
   std::vector<GbtsBinConnection> connections;
   connections.reserve(tempPairs.size());
   for (const auto& [inner, outer] : tempPairs) {
-    connections.push_back({.src = outer, .dst = inner});
+    connections.push_back({.outer = outer, .inner = inner});
   }
   return connections;
 }

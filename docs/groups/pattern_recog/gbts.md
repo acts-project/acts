@@ -64,9 +64,8 @@ The @f$\tau@f$ ratio tolerance comes from the bin pairs instead, see below.
 GBTS therefore runs on any layer numbering.
 
 Which *eta bin* pairs may be joined by an edge is a list of
-@ref Acts::Experimental::GbtsBinConnection, each naming a source (outer) and a
-destination (inner) @ref Acts::Experimental::GbtsLayerBin, a layer ID together
-with the index of the bin inside that layer, counted from the layer's first bin
+@ref Acts::Experimental::GbtsBinConnection, each naming an outer and an inner
+@ref Acts::Experimental::GbtsLayerBin, a layer ID together with the index of the bin inside that layer, counted from the layer's first bin
 rather than in the global numbering. A side given as a layer ID alone, without
 a bin index, stands for all bins of its layer.
 @ref Acts::Experimental::GbtsGeometry cuts the layers into their eta bins, keeps the connected bin pairs that are
@@ -117,10 +116,10 @@ configured from.
 > monitoring. A table trained with `gbts_layer_connection_training_odd.py` is
 > loaded with `--gbts-connection-table` instead.
 >
-> Each connection also carries `minSeedLevel`, the chain length a seed
-> candidate whose innermost edge is on it must reach; an entry of the table
-> without it gets 3, a triplet plus one confirmation. The graph builder copies
-> the level onto every edge of the connection.
+> Each connection also carries `minEdges`, the chain length a seed
+> candidate whose innermost edge is on it must reach, the key `minSeedLevel` of
+> the table; an entry without it gets 3, a triplet plus one confirmation. The
+> graph builder copies it onto every edge of the connection.
 
 ## Graph nodes {#gbts-nodes}
 
@@ -237,7 +236,7 @@ of the inner layer, and a negative limit switches the cut off:
   connections at all are skipped outright.
 
 The graph builder leaves out the edges that cannot be on a chain long enough
-for a seed. A chain needs the `minSeedLevel` of the connection its innermost
+for a seed. A chain needs the `minEdges` of the connection its innermost
 edge is on. An edge of a bin needs the lowest of the connections leaving the
 bin outwards, and of every bin a chain can still reach @f$k@f$ connection steps
 further in, @f$k@f$ less, and at most one more than the connections of the bins
@@ -264,7 +263,7 @@ the best fitted path from the edge inwards to a root, each step going to an edge
 longest chain outwards of that root. The paths are found by a depth first
 search from each of these edges, fitted on the way by the tracking filter, and edges and branches that cannot
 reach a root far enough in are skipped. A path is complete when it has the
-`minSeedLevel` of the connection of its root edge.
+`minEdges` of the connection of its root edge.
 
 With `headsFromOutside` these are the outermost edges, so that the seeds keep
 their outer hits. Otherwise they are the innermost ones that can make a seed,

@@ -152,9 +152,8 @@ class GraphBasedTrackSeeder {
 
   std::shared_ptr<const GbtsGeometry> m_geometry;
 
-  /// Smallest minimum seed level over the geometry's bin links
-  std::uint8_t m_smallestMinSeedLevel =
-      GbtsBinConnection::kSmallestMinSeedLevel;
+  /// Smallest `minEdges` over the geometry's bin links
+  std::uint8_t m_smallestMinEdges = GbtsBinConnection::kSmallestMinEdges;
 
   std::unique_ptr<const Logger> m_logger;
 

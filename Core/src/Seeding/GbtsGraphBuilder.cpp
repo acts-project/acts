@@ -49,8 +49,8 @@ struct SlidingWindow {
   /// Tau ratio cuts of the bin's layer pair, as inner and as outer pair
   float tauRatioCutInner{};
   float tauRatioCutOuter{};
-  /// Minimum seed level of the bin's layer pair.
-  std::uint8_t minSeedLevel{};
+  /// `minEdges` of the bin's layer pair.
+  std::uint8_t minEdges{};
   /// Index of the window's bin link, for the field and material of its edges.
   std::uint32_t linkIndex{};
   /// Type of the bin's layer.
@@ -309,7 +309,7 @@ GbtsGraphBuilder::GbtsGraphBuilder(const GbtsGraphConfig& config,
   for (const GbtsBinGroup& bg : m_geometry->binGroups()) {
     for (const GbtsBinLink& link : bg.links) {
       rootLevel[bg.bin] =
-          std::min<std::uint32_t>(rootLevel[bg.bin], link.minSeedLevel);
+          std::min<std::uint32_t>(rootLevel[bg.bin], link.minEdges);
     }
   }
 
@@ -536,7 +536,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
       window.barrelOrder = outerBin.barrelOrder;
       window.tauRatioCutInner = link.tauRatioCutInner;
       window.tauRatioCutOuter = link.tauRatioCutOuter;
-      window.minSeedLevel = link.minSeedLevel;
+      window.minEdges = link.minEdges;
       window.linkIndex =
           bg.firstLink + static_cast<std::uint32_t>(&link - bg.links.data());
       window.type = outerBin.type;
@@ -988,7 +988,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
                 static_cast<std::uint32_t>(edgeStorage.size());
 
             edgeStorage.emplace_back(n1Idx, n2Idx, slw.tauRatioCutOuter,
-                                     isPixelBarrel2, slw.minSeedLevel, expEta,
+                                     isPixelBarrel2, slw.minEdges, expEta,
                                      dPhiDr, phi1 + dPhi1);
             edgeStorage.back().linkIndex = slw.linkIndex;
 
