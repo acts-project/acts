@@ -53,11 +53,17 @@ class GnnPipeline {
   /// @param logger Logger instance
   /// @param shrinkNodes If true, unused nodes are removed from the graph
   /// before each edge classification stage
+  /// @param retainMemPool If true, freed memory is kept in the default CUDA
+  /// memory pool of the device a run uses, instead of being released to the
+  /// system at every synchronization. This avoids reallocating it in every
+  /// event, but affects all users of that pool, for the rest of the process.
+  /// Only has an effect for runs on CUDA devices.
   GnnPipeline(
       std::shared_ptr<GraphConstructionBase> graphConstructor,
       std::vector<std::shared_ptr<EdgeClassificationBase>> edgeClassifiers,
       std::shared_ptr<TrackBuildingBase> trackBuilder,
-      std::unique_ptr<const Acts::Logger> logger, bool shrinkNodes = false);
+      std::unique_ptr<const Acts::Logger> logger, bool shrinkNodes = false,
+      bool retainMemPool = false);
 
   /// @brief Run the GNN pipeline
   /// @param features Input feature vector
@@ -80,6 +86,7 @@ class GnnPipeline {
   std::vector<std::shared_ptr<EdgeClassificationBase>> m_edgeClassifiers;
   std::shared_ptr<TrackBuildingBase> m_trackBuilder;
   bool m_shrinkNodes = false;
+  bool m_retainMemPool = false;
 
   const Acts::Logger &logger() const { return *m_logger; }
 };

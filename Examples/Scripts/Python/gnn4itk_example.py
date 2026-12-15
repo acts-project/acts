@@ -24,7 +24,7 @@ from acts.examples.reconstruction import (
 from acts.examples.simulation import ParticleSelectorConfig, addDigiParticleSelection
 from acts.gnn import (
     ModuleMapCuda,
-    ModuleMapCudaFast,
+    ModuleMapCudaMixedPrecision,
     CudaTrackBuilding,
     DWalkTrackBuilding,
     EdgeLayerConnector,
@@ -165,10 +165,8 @@ def runGNN4ITk(
         "gpuBlocks": 512,
     }
     if pixelOnly:
-        # Pixel seeding: optimized graph construction kernels. Keeping freed
-        # memory in the CUDA memory pool avoids reallocating it every event,
-        # but affects all users of the default pool on the device.
-        graphConstructor = ModuleMapCudaFast(**moduleMapConfig, retainMemPool=True)
+        # Pixel seeding: mixed-precision graph construction kernels
+        graphConstructor = ModuleMapCudaMixedPrecision(**moduleMapConfig)
     else:
         # Full scan: ModuleMapGraph graph construction kernels
         graphConstructor = ModuleMapCuda(**moduleMapConfig)
@@ -268,6 +266,10 @@ def runGNN4ITk(
         inputClusters="clusters",
         outputDirRoot=str(outputDir),
         geometryIdMap=geometryIdMap,
+        # Pixel seeding: keeping freed memory in the CUDA memory pool avoids
+        # reallocating it every event, but affects all users of the default
+        # pool on the device
+        retainMemPool=pixelOnly,
         logLevel=logLevel,
     )
 

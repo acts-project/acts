@@ -6,12 +6,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// This file is not compiled on its own: it is included at the end of
-// ModuleMapCuda.cu, because the ModuleMapGraph headers define non-inline
-// functions and kernels and can only be included in one translation unit
-// (see also EdgeLayerConnector.cu).
-
-#include "ActsPlugins/Gnn/ModuleMapCudaFast.hpp"
+#include "ActsPlugins/Gnn/ModuleMapCudaMixedPrecision.hpp"
 #include "ActsPlugins/Gnn/detail/CudaUtils.cuh"
 #include "ActsPlugins/Gnn/detail/CudaUtils.hpp"
 
@@ -19,17 +14,13 @@
 #include <cassert>
 #include <chrono>
 #include <cstddef>
-#include <limits>
 #include <map>
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
-#include <MMG/CUDA_module_map_doublet>
-#include <MMG/CUDA_module_map_triplet>
 #include <cub/device/device_scan.cuh>
 #include <thrust/iterator/transform_iterator.h>
 #include <vecmem/containers/data/vector_buffer.hpp>
@@ -39,17 +30,12 @@
 #include <vecmem/utils/cuda/copy.hpp>
 
 #include "CudaStream.hpp"
-#include "ModuleMapCudaFastKernels.cuh"
+#include "ModuleMapCudaMixedPrecisionKernels.cuh"
+#include "ModuleMapCudaMixedPrecisionMap.hpp"
 
-// The double-precision reference arithmetic in ModuleMapCudaFastKernels.cuh
-// matches
-// the module map's data_type2
-static_assert(std::is_same_v<data_type2, double>);
-
-// Host helpers of ModuleMapCudaFast. Not an anonymous namespace: this file
-// shares its translation unit with ModuleMapCuda.cu, which has helpers with
-// the same names.
-namespace ActsPlugins::detail::moduleMapFast {
+// Host helpers of ModuleMapCudaMixedPrecision, in the namespace of the device
+// module map (ModuleMapCudaMixedPrecisionMap.hpp)
+namespace ActsPlugins::detail::moduleMapMixedPrecision {
 
 template <typename T>
 struct CUDA_hit_data {
@@ -134,18 +120,18 @@ std::string debugPrintEdges(std::size_t nbEdges, const T *cudaSrc,
   return ss.str();
 }
 
-}  // namespace ActsPlugins::detail::moduleMapFast
+}  // namespace ActsPlugins::detail::moduleMapMixedPrecision
 
 using namespace Acts;
 
 namespace ActsPlugins {
 
-using namespace detail::moduleMapFast;
+using namespace detail::moduleMapMixedPrecision;
 
-class ModuleMapCudaFast::Impl {
+class ModuleMapCudaMixedPrecision::Impl {
  public:
-  std::unique_ptr<CUDA_module_map_doublet<float>> cudaModuleMapDoublet;
-  std::unique_ptr<CUDA_module_map_triplet<float>> cudaModuleMapTriplet;
+  /// The module map cuts on the device
+  DeviceModuleMap moduleMap;
 
   /// Memory of the module map lookup table
   vecmem::cuda::device_memory_resource moduleMapMemory;
@@ -157,60 +143,40 @@ class ModuleMapCudaFast::Impl {
   std::pair<Tensor<std::int64_t>, Tensor<float>> makeEdges(
       CUDA_hit_data<float> cuda_TThits, int *cuda_hit_indice,
       const float *cudaNodeFeatures, std::size_t nNodeFeatures,
-      const ExecutionContext &execContext, const ModuleMapCudaFast::Config &cfg,
+      const ExecutionContext &execContext,
+      const ModuleMapCudaMixedPrecision::Config &cfg,
       const Logger &logger) const;
 };
 
-ModuleMapCudaFast::ModuleMapCudaFast(const Config &cfg,
-                                     std::unique_ptr<const Logger> logger_)
+ModuleMapCudaMixedPrecision::ModuleMapCudaMixedPrecision(
+    const Config &cfg, std::unique_ptr<const Logger> logger_)
     : m_impl(std::make_unique<Impl>()),
       m_cfg(cfg),
       m_logger(std::move(logger_)) {
   if (m_cfg.gpuBlocks <= 0 || m_cfg.gpuBlocks > detail::kMaxBlockSize) {
     throw std::invalid_argument(
-        "ModuleMapCudaFast: gpuBlocks (threads per block) must be in [1, " +
+        "ModuleMapCudaMixedPrecision: gpuBlocks (threads per block) must be in "
+        "[1, " +
         std::to_string(detail::kMaxBlockSize) + "], got " +
         std::to_string(m_cfg.gpuBlocks));
   }
 
-  module_map_triplet<float> moduleMapCpu;
-  moduleMapCpu.read_TTree(cfg.moduleMapPath.c_str());
-  if (!moduleMapCpu) {
-    throw std::runtime_error("Cannot retrieve ModuleMap from " +
-                             cfg.moduleMapPath);
-  }
-
   ACTS_DEBUG("ModuleMap GPU block dim: " << m_cfg.gpuBlocks);
 
-  if (m_cfg.retainMemPool) {
-    // By default the stream-ordered memory pool returns all free memory to the
-    // system at every synchronization, so each cudaMallocAsync after a sync
-    // becomes a real allocation. Keep the memory in the pool instead.
-    cudaMemPool_t memPool{};
-    ACTS_CUDA_CHECK(cudaDeviceGetDefaultMemPool(&memPool, m_cfg.gpuDevice));
-    std::uint64_t threshold = std::numeric_limits<std::uint64_t>::max();
-    ACTS_CUDA_CHECK(cudaMemPoolSetAttribute(
-        memPool, cudaMemPoolAttrReleaseThreshold, &threshold));
-  }
+  m_impl->moduleMap = loadDeviceModuleMap(cfg.moduleMapPath);
+  const auto &modules = m_impl->moduleMap.modules;
 
-  m_impl->cudaModuleMapDoublet =
-      std::make_unique<CUDA_module_map_doublet<float>>(moduleMapCpu);
-  m_impl->cudaModuleMapDoublet->HostToDevice();
-  m_impl->cudaModuleMapTriplet =
-      std::make_unique<CUDA_module_map_triplet<float>>(moduleMapCpu);
-  m_impl->cudaModuleMapTriplet->HostToDevice();
-
-  ACTS_DEBUG("# of modules = " << moduleMapCpu.module_map().size());
+  ACTS_DEBUG("# of modules = " << modules.size());
 
   // check if we actually have a module map
   std::map<std::uint64_t, int> test;
 
   std::vector<std::uint64_t> keys;
-  keys.reserve(m_impl->cudaModuleMapDoublet->module_map().size());
+  keys.reserve(modules.size());
   std::vector<int> vals;
-  vals.reserve(m_impl->cudaModuleMapDoublet->module_map().size());
+  vals.reserve(modules.size());
 
-  for (auto [key, value] : m_impl->cudaModuleMapDoublet->module_map()) {
+  for (auto [key, value] : modules) {
     auto [it, success] = test.insert({key, value});
     if (!success) {
       throw std::runtime_error("Duplicate key in module map");
@@ -220,7 +186,7 @@ ModuleMapCudaFast::ModuleMapCudaFast(const Config &cfg,
   }
 
   // copy module map to device
-  m_impl->cudaModuleMapSize = m_impl->cudaModuleMapDoublet->module_map().size();
+  m_impl->cudaModuleMapSize = modules.size();
   const auto size = static_cast<vecmem::data::vector_buffer<int>::size_type>(
       m_impl->cudaModuleMapSize);
   m_impl->cudaModuleMapKeys =
@@ -238,9 +204,9 @@ ModuleMapCudaFast::ModuleMapCudaFast(const Config &cfg,
       ->wait();
 }
 
-ModuleMapCudaFast::~ModuleMapCudaFast() = default;
+ModuleMapCudaMixedPrecision::~ModuleMapCudaMixedPrecision() = default;
 
-PipelineTensors ModuleMapCudaFast::operator()(
+PipelineTensors ModuleMapCudaMixedPrecision::operator()(
     std::vector<float> &inputValues, std::size_t numNodes,
     const std::vector<std::uint64_t> &moduleIds,
     const ExecutionContext &execContext) {
@@ -354,13 +320,12 @@ PipelineTensors ModuleMapCudaFast::operator()(
 }
 
 std::pair<Tensor<std::int64_t>, Tensor<float>>
-ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
-                                   int *cuda_hit_indice,
-                                   const float *cudaNodeFeatures,
-                                   std::size_t nNodeFeatures,
-                                   const ExecutionContext &execContext,
-                                   const ModuleMapCudaFast::Config &cfg,
-                                   const Logger &logger) const {
+ModuleMapCudaMixedPrecision::Impl::makeEdges(
+    CUDA_hit_data<float> cuda_TThits, int *cuda_hit_indice,
+    const float *cudaNodeFeatures, std::size_t nNodeFeatures,
+    const ExecutionContext &execContext,
+    const ModuleMapCudaMixedPrecision::Config &cfg,
+    const Logger &logger) const {
   vecmem::memory_resource &mr = *execContext.memoryResource;
   const vecmem::copy &copy = *execContext.copy;
   const cudaStream_t stream = detail::getCudaStream(execContext);
@@ -374,7 +339,7 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
   // ---------------------------------------------
   // count source hits per module doublet (sync 1)
   // ---------------------------------------------
-  const int nb_doublets = cudaModuleMapDoublet->size();
+  const int nb_doublets = moduleMap.doublets.size;
   ACTS_DEBUG("nb doublets " << nb_doublets);
 
   auto cuda_nb_src_hits_per_doublet =
@@ -382,8 +347,8 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
 
   detail::
       countSourceHitsPerDoublet<<<gridFor(nb_doublets), block_dim, 0, stream>>>(
-          cuda_nb_src_hits_per_doublet.ptr(),
-          cudaModuleMapDoublet->cuda_module1(), cuda_hit_indice, nb_doublets);
+          cuda_nb_src_hits_per_doublet.ptr(), moduleMap.doublets.module1,
+          cuda_hit_indice, nb_doublets);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   exclusiveSum(cuda_nb_src_hits_per_doublet.ptr(),
@@ -422,17 +387,13 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
       <<<gridFor(sum_nb_src_hits_per_doublet), block_dim, 0, stream>>>(
           cuda_edge_sum_per_src_hit.ptr(), cuda_pair_masks.ptr(),
           cuda_src_work_to_doublet.ptr(), cuda_nb_src_hits_per_doublet.ptr(),
-          cudaModuleMapDoublet->cuda_module1(),
-          cudaModuleMapDoublet->cuda_module2(), cuda_TThits.cuda_R(),
-          cuda_TThits.cuda_z(), cuda_TThits.cuda_eta(), cuda_TThits.cuda_phi(),
-          cudaModuleMapDoublet->cuda_z0_min(),
-          cudaModuleMapDoublet->cuda_deta_min(),
-          cudaModuleMapDoublet->cuda_phi_slope_min(),
-          cudaModuleMapDoublet->cuda_dphi_min(),
-          cudaModuleMapDoublet->cuda_z0_max(),
-          cudaModuleMapDoublet->cuda_deta_max(),
-          cudaModuleMapDoublet->cuda_phi_slope_max(),
-          cudaModuleMapDoublet->cuda_dphi_max(), cuda_hit_indice, cfg.epsilon,
+          moduleMap.doublets.module1, moduleMap.doublets.module2,
+          cuda_TThits.cuda_R(), cuda_TThits.cuda_z(), cuda_TThits.cuda_eta(),
+          cuda_TThits.cuda_phi(), moduleMap.doublets.z0Min,
+          moduleMap.doublets.detaMin, moduleMap.doublets.phiSlopeMin,
+          moduleMap.doublets.dphiMin, moduleMap.doublets.z0Max,
+          moduleMap.doublets.detaMax, moduleMap.doublets.phiSlopeMax,
+          moduleMap.doublets.dphiMax, cuda_hit_indice, cfg.epsilon,
           sum_nb_src_hits_per_doublet);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
@@ -459,13 +420,11 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
       cuda_edge_sum_per_src_hit.ptr(), nb_doublets);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
-  const int nb_triplets = cudaModuleMapTriplet->size();
+  const int nb_triplets = moduleMap.triplets.size;
   auto cuda_src_hits_per_triplet = makeDeviceBuffer<int>(nb_triplets + 1, mr);
   detail::countTripletHits<<<gridFor(nb_triplets), block_dim, 0, stream>>>(
-      cuda_src_hits_per_triplet.ptr(),
-      cudaModuleMapTriplet->cuda_module12_map(),
-      cudaModuleMapTriplet->cuda_module23_map(), cuda_edge_sum.ptr(),
-      nb_triplets);
+      cuda_src_hits_per_triplet.ptr(), moduleMap.triplets.module12Map,
+      moduleMap.triplets.module23Map, cuda_edge_sum.ptr(), nb_triplets);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   exclusiveSum(cuda_src_hits_per_triplet.ptr(), cuda_src_hits_per_triplet.ptr(),
@@ -518,17 +477,13 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
           cuda_pair_masks.ptr(), cuda_active_src_work.ptr(),
           cuda_src_work_to_doublet.ptr(), cuda_nb_src_hits_per_doublet.ptr(),
           cuda_hit_indice, cuda_edge_sum_per_src_hit.ptr(),
-          cudaModuleMapDoublet->cuda_module1(),
-          cudaModuleMapDoublet->cuda_module2(), cuda_TThits.cuda_R(),
-          cuda_TThits.cuda_z(), cuda_TThits.cuda_eta(), cuda_TThits.cuda_phi(),
-          cudaModuleMapDoublet->cuda_z0_min(),
-          cudaModuleMapDoublet->cuda_deta_min(),
-          cudaModuleMapDoublet->cuda_phi_slope_min(),
-          cudaModuleMapDoublet->cuda_dphi_min(),
-          cudaModuleMapDoublet->cuda_z0_max(),
-          cudaModuleMapDoublet->cuda_deta_max(),
-          cudaModuleMapDoublet->cuda_phi_slope_max(),
-          cudaModuleMapDoublet->cuda_dphi_max(), cfg.epsilon);
+          moduleMap.doublets.module1, moduleMap.doublets.module2,
+          cuda_TThits.cuda_R(), cuda_TThits.cuda_z(), cuda_TThits.cuda_eta(),
+          cuda_TThits.cuda_phi(), moduleMap.doublets.z0Min,
+          moduleMap.doublets.detaMin, moduleMap.doublets.phiSlopeMin,
+          moduleMap.doublets.dphiMin, moduleMap.doublets.z0Max,
+          moduleMap.doublets.detaMax, moduleMap.doublets.phiSlopeMax,
+          moduleMap.doublets.dphiMax, cfg.epsilon);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   ACTS_VERBOSE("First 10 doublet edges:\n"
@@ -583,36 +538,33 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
         <<<gridFor(nb_src_hits_per_triplet_sum), block_dim, 0, stream>>>(
             cuda_mask, nb_src_hits_per_triplet_sum,
             cuda_src_hits_per_triplet.ptr(), cuda_work_to_triplet.ptr(),
-            cudaModuleMapTriplet->cuda_module12_map(),
-            cudaModuleMapTriplet->cuda_module23_map(), cuda_geo.ptr(),
-            cuda_edge_slope.ptr(),
-            cudaModuleMapTriplet->module12().cuda_z0_min(),
-            cudaModuleMapTriplet->module12().cuda_phi_slope_min(),
-            cudaModuleMapTriplet->module12().cuda_deta_min(),
-            cudaModuleMapTriplet->module12().cuda_dphi_min(),
-            cudaModuleMapTriplet->module12().cuda_z0_max(),
-            cudaModuleMapTriplet->module12().cuda_phi_slope_max(),
-            cudaModuleMapTriplet->module12().cuda_deta_max(),
-            cudaModuleMapTriplet->module12().cuda_dphi_max(),
-            cudaModuleMapTriplet->module23().cuda_z0_min(),
-            cudaModuleMapTriplet->module23().cuda_phi_slope_min(),
-            cudaModuleMapTriplet->module23().cuda_deta_min(),
-            cudaModuleMapTriplet->module23().cuda_dphi_min(),
-            cudaModuleMapTriplet->module23().cuda_z0_max(),
-            cudaModuleMapTriplet->module23().cuda_phi_slope_max(),
-            cudaModuleMapTriplet->module23().cuda_deta_max(),
-            cudaModuleMapTriplet->module23().cuda_dphi_max(),
-            cudaModuleMapTriplet->cuda_diff_dydx_min(),
-            cudaModuleMapTriplet->cuda_diff_dydx_max(),
-            cudaModuleMapTriplet->cuda_diff_dzdr_min(),
-            cudaModuleMapTriplet->cuda_diff_dzdr_max(),
-            cuda_reduced_M1_hits.ptr(), cuda_reduced_M2_hits.ptr(),
-            cuda_edge_sum.ptr(), cuda_nb_src_hits_per_doublet.ptr(),
-            cudaModuleMapDoublet->cuda_module1(), cuda_hit_indice,
-            cuda_edge_sum_per_src_hit.ptr(), cuda_TThits.cuda_R(),
-            cuda_TThits.cuda_z(), cuda_TThits.cuda_x(), cuda_TThits.cuda_y(),
-            cuda_TThits.cuda_phi(), cfg.epsilon, cuda_fallback_pairs.ptr(),
-            cuda_fallback_count.ptr(), detail::kTripletFallbackCapacity);
+            moduleMap.triplets.module12Map, moduleMap.triplets.module23Map,
+            cuda_geo.ptr(), cuda_edge_slope.ptr(),
+            moduleMap.triplets.module12.z0Min,
+            moduleMap.triplets.module12.phiSlopeMin,
+            moduleMap.triplets.module12.detaMin,
+            moduleMap.triplets.module12.dphiMin,
+            moduleMap.triplets.module12.z0Max,
+            moduleMap.triplets.module12.phiSlopeMax,
+            moduleMap.triplets.module12.detaMax,
+            moduleMap.triplets.module12.dphiMax,
+            moduleMap.triplets.module23.z0Min,
+            moduleMap.triplets.module23.phiSlopeMin,
+            moduleMap.triplets.module23.detaMin,
+            moduleMap.triplets.module23.dphiMin,
+            moduleMap.triplets.module23.z0Max,
+            moduleMap.triplets.module23.phiSlopeMax,
+            moduleMap.triplets.module23.detaMax,
+            moduleMap.triplets.module23.dphiMax, moduleMap.triplets.diffDydxMin,
+            moduleMap.triplets.diffDydxMax, moduleMap.triplets.diffDzdrMin,
+            moduleMap.triplets.diffDzdrMax, cuda_reduced_M1_hits.ptr(),
+            cuda_reduced_M2_hits.ptr(), cuda_edge_sum.ptr(),
+            cuda_nb_src_hits_per_doublet.ptr(), moduleMap.doublets.module1,
+            cuda_hit_indice, cuda_edge_sum_per_src_hit.ptr(),
+            cuda_TThits.cuda_R(), cuda_TThits.cuda_z(), cuda_TThits.cuda_x(),
+            cuda_TThits.cuda_y(), cuda_TThits.cuda_phi(), cfg.epsilon,
+            cuda_fallback_pairs.ptr(), cuda_fallback_count.ptr(),
+            detail::kTripletFallbackCapacity);
     ACTS_CUDA_CHECK(cudaGetLastError());
   };
 
@@ -624,29 +576,27 @@ ModuleMapCudaFast::Impl::makeEdges(CUDA_hit_data<float> cuda_TThits,
       <<<kFallbackBlocks, kFallbackThreads, 0, stream>>>(
           cuda_mask, cuda_fallback_pairs.ptr(), cuda_fallback_count.ptr(),
           detail::kTripletFallbackCapacity, cuda_geo.ptr(),
-          cudaModuleMapTriplet->module12().cuda_z0_min(),
-          cudaModuleMapTriplet->module12().cuda_phi_slope_min(),
-          cudaModuleMapTriplet->module12().cuda_deta_min(),
-          cudaModuleMapTriplet->module12().cuda_dphi_min(),
-          cudaModuleMapTriplet->module12().cuda_z0_max(),
-          cudaModuleMapTriplet->module12().cuda_phi_slope_max(),
-          cudaModuleMapTriplet->module12().cuda_deta_max(),
-          cudaModuleMapTriplet->module12().cuda_dphi_max(),
-          cudaModuleMapTriplet->module23().cuda_z0_min(),
-          cudaModuleMapTriplet->module23().cuda_phi_slope_min(),
-          cudaModuleMapTriplet->module23().cuda_deta_min(),
-          cudaModuleMapTriplet->module23().cuda_dphi_min(),
-          cudaModuleMapTriplet->module23().cuda_z0_max(),
-          cudaModuleMapTriplet->module23().cuda_phi_slope_max(),
-          cudaModuleMapTriplet->module23().cuda_deta_max(),
-          cudaModuleMapTriplet->module23().cuda_dphi_max(),
-          cudaModuleMapTriplet->cuda_diff_dydx_min(),
-          cudaModuleMapTriplet->cuda_diff_dydx_max(),
-          cudaModuleMapTriplet->cuda_diff_dzdr_min(),
-          cudaModuleMapTriplet->cuda_diff_dzdr_max(),
-          cuda_reduced_M1_hits.ptr(), cuda_reduced_M2_hits.ptr(),
-          cuda_TThits.cuda_R(), cuda_TThits.cuda_z(), cuda_TThits.cuda_x(),
-          cuda_TThits.cuda_y(), cuda_TThits.cuda_phi(), cfg.epsilon);
+          moduleMap.triplets.module12.z0Min,
+          moduleMap.triplets.module12.phiSlopeMin,
+          moduleMap.triplets.module12.detaMin,
+          moduleMap.triplets.module12.dphiMin,
+          moduleMap.triplets.module12.z0Max,
+          moduleMap.triplets.module12.phiSlopeMax,
+          moduleMap.triplets.module12.detaMax,
+          moduleMap.triplets.module12.dphiMax,
+          moduleMap.triplets.module23.z0Min,
+          moduleMap.triplets.module23.phiSlopeMin,
+          moduleMap.triplets.module23.detaMin,
+          moduleMap.triplets.module23.dphiMin,
+          moduleMap.triplets.module23.z0Max,
+          moduleMap.triplets.module23.phiSlopeMax,
+          moduleMap.triplets.module23.detaMax,
+          moduleMap.triplets.module23.dphiMax, moduleMap.triplets.diffDydxMin,
+          moduleMap.triplets.diffDydxMax, moduleMap.triplets.diffDzdrMin,
+          moduleMap.triplets.diffDzdrMax, cuda_reduced_M1_hits.ptr(),
+          cuda_reduced_M2_hits.ptr(), cuda_TThits.cuda_R(),
+          cuda_TThits.cuda_z(), cuda_TThits.cuda_x(), cuda_TThits.cuda_y(),
+          cuda_TThits.cuda_phi(), cfg.epsilon);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
   //------------------------

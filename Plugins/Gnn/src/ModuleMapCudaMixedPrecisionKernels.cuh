@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "ActsPlugins/Gnn/ModuleMapCudaFast.hpp"
+#include "ActsPlugins/Gnn/ModuleMapCudaMixedPrecision.hpp"
 #include "ActsPlugins/Gnn/detail/ModuleMapUtils.cuh"
 
 #include <algorithm>
@@ -20,8 +20,9 @@
 
 #include <cuda_runtime_api.h>
 
-/// CUDA kernels for the module map graph construction in ModuleMapCudaFast.
-/// This header is private to ModuleMapCudaFast.cu.
+/// CUDA kernels for the module map graph construction in
+/// ModuleMapCudaMixedPrecision. This header is private to
+/// ModuleMapCudaMixedPrecision.cu.
 namespace ActsPlugins::detail {
 
 // Precision strategy
@@ -39,8 +40,8 @@ namespace ActsPlugins::detail {
 //    of a cut edge; only those rare cases are evaluated in double precision.
 
 // Maximum number of threads per block of the graph construction kernels
-// (their launch bound), see ModuleMapCudaFast::s_maxGpuBlocks
-constexpr int kMaxBlockSize = ModuleMapCudaFast::s_maxGpuBlocks;
+// (their launch bound), see ModuleMapCudaMixedPrecision::s_maxGpuBlocks
+constexpr int kMaxBlockSize = ModuleMapCudaMixedPrecision::s_maxGpuBlocks;
 
 // Minimum number of resident blocks per multiprocessor requested from the
 // compiler for the graph construction kernels (the second launch bound). With

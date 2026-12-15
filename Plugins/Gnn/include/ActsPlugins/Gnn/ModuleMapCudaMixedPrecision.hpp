@@ -19,20 +19,20 @@ namespace ActsPlugins {
 /// @addtogroup gnn_plugin
 /// @{
 
-/// CUDA-based module map graph construction with optimized kernels.
+/// CUDA-based module map graph construction with mixed-precision cuts.
 ///
 /// Builds the same graph as @ref ModuleMapCuda from the same module map, but
 /// with its own graph construction kernels instead of the ones of
 /// ModuleMapGraph: the doublet and triplet cuts are evaluated in single
-/// precision (falling back to double precision only where the decision is
-/// not certain), and the stream synchronizes only a few times per event.
-class ModuleMapCudaFast : public GraphConstructionBase {
+/// precision, falling back to double precision only where the decision is
+/// not certain, and the stream synchronizes only a few times per event.
+class ModuleMapCudaMixedPrecision : public GraphConstructionBase {
  public:
   /// Maximum number of threads per block of the graph construction kernels,
   /// i.e. their launch bound and the maximum of Config::gpuBlocks
   static constexpr int s_maxGpuBlocks = 512;
 
-  /// Configuration for ModuleMapCudaFast
+  /// Configuration for ModuleMapCudaMixedPrecision
   struct Config {
     /// Path to module map file
     std::string moduleMapPath;
@@ -58,20 +58,15 @@ class ModuleMapCudaFast : public GraphConstructionBase {
     /// that the per-step timings in the debug output are meaningful. Costs
     /// performance, so only enable it for profiling.
     bool syncForStepTimings = false;
-
-    /// Keep freed memory in the device's default CUDA memory pool instead of
-    /// releasing it to the system at every synchronization. This affects all
-    /// users of the default pool on `gpuDevice`, for the rest of the process.
-    bool retainMemPool = false;
   };
 
   /// Constructor
   /// @param cfg Configuration parameters
   /// @param logger Logger instance
-  ModuleMapCudaFast(const Config &cfg,
-                    std::unique_ptr<const Acts::Logger> logger);
+  ModuleMapCudaMixedPrecision(const Config &cfg,
+                              std::unique_ptr<const Acts::Logger> logger);
 
-  ~ModuleMapCudaFast() override;
+  ~ModuleMapCudaMixedPrecision() override;
 
   /// Access configuration
   /// @return Configuration reference
