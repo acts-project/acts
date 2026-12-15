@@ -81,13 +81,6 @@ __global__ void fill_hough_plane(
 
 constexpr unsigned int hough_phi_tile_rows = 4096u;
 
-struct shared_hough_or {
-  __device__ void operator()(unsigned long long& bin,
-                             const unsigned long long mask) const {
-    atomicOr(&bin, mask);
-  }
-};
-
 __global__ void fill_hough_plane_tiled(
     const unsigned int n_cols, const unsigned int n_rows,
     const edm::spacepoint_collection::const_view::size_type n_spacepoints,
@@ -110,9 +103,9 @@ __global__ void fill_hough_plane_tiled(
   vecmem::data::vector_view<unsigned long long> tile(tile_rows, tile_masks);
   device::fill_hough_plane_tile(
       blockIdx.y, blockIdx.x, tile_begin, n_cols, n_rows, n_spacepoints,
-      threadIdx.x, blockDim.x, barrier{}, shared_hough_or{}, wedge_hit_counts,
-      wedge_hit_ids, spacepoint_detector_id, spacepoint_r, spacepoint_phi,
-      spacepoint_bfield_z, edges_x, edges_y, tile, bins);
+      threadIdx.x, blockDim.x, barrier{}, wedge_hit_counts, wedge_hit_ids,
+      spacepoint_detector_id, spacepoint_r, spacepoint_phi, spacepoint_bfield_z,
+      edges_x, edges_y, tile, bins);
 }
 
 __global__ void count_bits(

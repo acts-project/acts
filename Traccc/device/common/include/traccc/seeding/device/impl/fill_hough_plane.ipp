@@ -127,29 +127,15 @@ TRACCC_HOST_DEVICE inline void fill_hough_plane(
   }  // loop on x bins
 }
 
-template <typename atomic_or_t>
-TRACCC_HOST_DEVICE inline void accumulate_hough_phi_bins(
-    const unsigned int first, const unsigned int last,
-    const unsigned int tile_begin, const unsigned long long layer_bit,
-    vecmem::device_vector<unsigned long long>& tile,
-    const atomic_or_t& atomic_or) {
-  const unsigned int tile_end = tile_begin + tile.capacity();
-  const unsigned int begin = first > tile_begin ? first : tile_begin;
-  const unsigned int end = last < tile_end ? last : tile_end;
-  for (unsigned int bin = begin; bin < end; ++bin) {
-    atomic_or(tile[bin - tile_begin], layer_bit);
-  }
-}
-
 /// One block owns the output bins in this wedge, column, and phi interval.
-template <concepts::barrier barrier_t, typename atomic_or_t>
+template <concepts::barrier barrier_t>
 TRACCC_HOST_DEVICE inline void fill_hough_plane_tile(
     const unsigned int wedge, const unsigned int x_idx,
     const unsigned int tile_begin, const unsigned int n_cols,
     const unsigned int n_rows,
     const edm::spacepoint_collection::const_view::size_type n_spacepoints,
     const unsigned int local_index, const unsigned int block_size,
-    const barrier_t& barrier, const atomic_or_t& atomic_or,
+    const barrier_t& barrier,
     const vecmem::data::vector_view<const global_index_t>& wedge_counts_view,
     const vecmem::data::vector_view<const global_index_t>& wedge_hits_view,
     const vecmem::data::vector_view<const unsigned long long>&
@@ -188,6 +174,7 @@ TRACCC_HOST_DEVICE inline void fill_hough_plane_tile(
   const scalar min_phi = edges_y[0];
   const scalar max_phi = edges_y[n_rows];
   const auto wedge_offset = static_cast<std::size_t>(wedge) * n_spacepoints;
+  const unsigned int tile_end = tile_begin + tile.capacity();
 
   for (std::size_t i = local_index; i < hit_count; i += block_size) {
     const global_index_t hit = wedge_hits[wedge_offset + i];
@@ -202,14 +189,28 @@ TRACCC_HOST_DEVICE inline void fill_hough_plane_tile(
       continue;
     }
 
-    if (last - first < n_rows / 2u) {
-      accumulate_hough_phi_bins(first, last, tile_begin, layer_bit, tile,
-                                atomic_or);
-    } else {
-      accumulate_hough_phi_bins(0u, first, tile_begin, layer_bit, tile,
-                                atomic_or);
-      accumulate_hough_phi_bins(last, n_rows, tile_begin, layer_bit, tile,
-                                atomic_or);
+    // A wrapped interval covers [0, first) and [last, n_rows).
+    const bool wraps = last - first >= n_rows / 2u;
+    const unsigned int range_begin = wraps ? 0u : first;
+    const unsigned int range_end = wraps ? first : last;
+    const unsigned int begin =
+        range_begin > tile_begin ? range_begin : tile_begin;
+    const unsigned int end = range_end < tile_end ? range_end : tile_end;
+    for (unsigned int bin = begin; bin < end; ++bin) {
+      vecmem::device_atomic_ref<unsigned long long,
+                                vecmem::device_address_space::local>(
+          tile[bin - tile_begin])
+          .fetch_or(layer_bit);
+    }
+
+    if (wraps) {
+      const unsigned int wrap_begin = last > tile_begin ? last : tile_begin;
+      for (unsigned int bin = wrap_begin; bin < tile_end; ++bin) {
+        vecmem::device_atomic_ref<unsigned long long,
+                                  vecmem::device_address_space::local>(
+            tile[bin - tile_begin])
+            .fetch_or(layer_bit);
+      }
     }
   }
   barrier.blockBarrier();
