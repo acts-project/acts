@@ -45,8 +45,11 @@ observables. Covariance rows and columns and measurement projector indices refer
 to that same stored basis. Integer indexing remains available and carries the
 same responsibility for interpreting the basis.
 
-Figure @ref parameters shows how the local position on a surface and the global
-momentum direction are represented by bound coordinates.
+![Canonical bound coordinates. The left panel shows the local position on the reference surface. The right panel shows the global angles that determine the momentum direction.](tracking/parameters.svg) {width=70%}
+
+The surface defines the axes for `loc0` and `loc1`. The canonical angles in
+`dir0` and `dir1` are measured against the global axes, even when the surface
+is tilted. See @ref parameters for the track parametrization overview.
 
 Only the canonical global-spherical parametrization is currently supported:
 `dir0` is global phi and `dir1` is global theta. @ref Acts::BoundTrackParameters
