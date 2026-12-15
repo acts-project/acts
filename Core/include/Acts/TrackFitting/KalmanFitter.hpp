@@ -16,12 +16,10 @@
 #include "Acts/EventData/detail/CorrectedTransformationFreeToBound.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
-#include "Acts/Propagator/ActorList.hpp"
-#include "Acts/Propagator/DefaultActor.hpp"
 #include "Acts/Propagator/DirectNavigator.hpp"
+#include "Acts/Propagator/Propagation.hpp"
 #include "Acts/Propagator/PropagatorOptions.hpp"
 #include "Acts/Propagator/detail/AbortConditions.hpp"
-#include "Acts/Propagator/detail/LoopProtection.hpp"
 #include "Acts/Propagator/detail/PointwiseMaterialInteraction.hpp"
 #include "Acts/TrackFitting/KalmanFitterError.hpp"
 #include "Acts/TrackFitting/detail/VoidFitterComponents.hpp"
@@ -34,6 +32,7 @@
 #include <limits>
 #include <memory>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Acts {
@@ -226,7 +225,7 @@ struct KalmanFitterResult {
   /// Measurement surfaces without hits
   std::vector<const Surface*> missedActiveSurfaces;
 
-  /// Signed path limit of the loop protection
+  /// @deprecated Not used anymore, the propagation holds the path limit
   double pathLimit = std::numeric_limits<double>::max();
 };
 
@@ -239,8 +238,8 @@ struct KalmanFitterResult {
 /// The Sequencer has to be part of the Navigator of the Propagator
 /// in order to initialize and provide the measurement surfaces.
 ///
-/// The Actor is part of the Propagation call and does the Kalman update
-/// and eventually the smoothing.  Updater, Smoother and Calibrator are
+/// The fitter advances the propagation from surface to surface, and the Actor
+/// does the Kalman update on each one.  Updater, Smoother and Calibrator are
 /// given to the Actor for further use:
 /// - The Updater is the implemented kalman updater formalism, it
 ///   runs via a visitor pattern through the measurements.
@@ -281,7 +280,11 @@ class KalmanFitter {
 
   const Logger& logger() const { return *m_logger; }
 
-  /// @brief Propagator Actor plugin for the KalmanFilter
+  /// The propagation that the caller of the actor drives
+  using Propagation = Acts::Propagation<typename propagator_t::Stepper,
+                                        typename propagator_t::Navigator>;
+
+  /// @brief Kalman update on the surfaces of the propagation
   ///
   /// The KalmanActor does not rely on the measurements to be
   /// sorted along the track.
@@ -320,132 +323,63 @@ class KalmanFitter {
     /// Logger helper
     const Logger& logger() const { return *actorLogger; }
 
-    /// @brief Kalman actor operation
+    /// @brief Whether the filter handled all measurements
     ///
-    /// @tparam propagator_state_t is the type of Propagator state
-    /// @tparam stepper_t Type of the stepper
-    /// @tparam navigator_t Type of the navigator
-    ///
-    /// @param state is the mutable propagator state object
-    /// @param stepper The stepper in use
-    /// @param navigator The navigator in use
-    /// @param result is the mutable result state object
-    template <typename propagator_state_t, typename stepper_t,
-              typename navigator_t>
-    Result<void> act(propagator_state_t& state, const stepper_t& stepper,
-                     const navigator_t& navigator, State& result,
-                     const Logger& /*logger*/) const {
-      assert(result.fittedStates && "No MultiTrajectory set");
-
-      if (result.finished) {
-        return Result<void>::success();
-      }
-
-      ACTS_VERBOSE("KalmanFitter step at pos: "
-                   << stepper.position(state.stepping).transpose()
-                   << " dir: " << stepper.direction(state.stepping).transpose()
-                   << " momentum: "
-                   << stepper.absoluteMomentum(state.stepping));
-
-      // Initialize the path limit
-      if (result.pathLimit == std::numeric_limits<double>::max()) {
-        detail::setupLoopProtection(state, stepper, result.pathLimit, true,
-                                    logger());
-      }
-
-      // Update:
-      // - Waiting for a current surface
-      const Surface* surface = navigator.currentSurface(state.navigation);
-      if (surface != nullptr) {
-        // Check if the surface is in the measurement map
-        // -> Get the measurement / calibrate
-        // -> Create the predicted state
-        // -> Check outlier behavior, if non-outlier:
-        // -> Perform the kalman update
-        // -> Fill track state information & update stepper information
-
-        ACTS_VERBOSE("Perform " << state.options.direction << " filter step");
-        auto res = filter(*surface, state, stepper, navigator, result);
-        if (!res.ok()) {
-          ACTS_DEBUG("Error in " << state.options.direction
-                                 << " filter: " << res.error());
-          return res.error();
-        }
-      }
-
-      // Finalization:
-      // when all track states have been handled or an abort condition is met
-      const bool isTrackComplete =
-          result.measurementStates == inputMeasurements.size();
-      const bool isEndOfWorldReached =
-          detail::endOfWorldReached(state, navigator);
-      const bool isVolumeConstraintReached =
-          detail::volumeConstraintReached(state, navigator, logger());
-      const bool isPathLimitReached =
-          detail::pathLimitReached(state, stepper, result.pathLimit, logger());
-      const bool isTargetReached =
-          detail::surfaceReached(state, navigator, targetSurface, logger());
-      if (isTrackComplete || isEndOfWorldReached || isVolumeConstraintReached ||
-          isPathLimitReached || isTargetReached) {
-        ACTS_VERBOSE(
-            "Finalizing Kalman fit: "
-            << (isTrackComplete ? "track complete; " : "")
-            << (isEndOfWorldReached ? "end of world reached; " : "")
-            << (isVolumeConstraintReached ? "volume constraint reached; " : "")
-            << (isPathLimitReached ? "path limit reached; " : "")
-            << (isTargetReached ? "target surface reached; " : ""));
-
-        if (isTargetReached) {
-          ACTS_VERBOSE("Setting fitted parameters at target surface");
-
-          // Bind the parameter to the target surface
-          auto transportRes =
-              stepper.transportToBound(state.stepping, *targetSurface);
-          if (!transportRes.ok()) {
-            ACTS_DEBUG("Error while transporting to the target surface: "
-                       << transportRes.error() << " "
-                       << transportRes.error().message());
-            return transportRes.error();
-          }
-          auto res = stepper.boundParameters(state.stepping, *targetSurface);
-          if (!res.ok()) {
-            ACTS_DEBUG("Error while binding to the target surface: "
-                       << res.error() << " " << res.error().message());
-            return res.error();
-          }
-          result.fittedParameters = std::move(*res);
-        }
-
-        result.finished = true;
-      }
-
-      return Result<void>::success();
+    /// @param result The result state object
+    /// @return True if all measurements are handled
+    bool allMeasurementsHandled(const State& result) const {
+      return result.measurementStates == inputMeasurements.size();
     }
 
-    template <typename propagator_state_t, typename stepper_t,
-              typename navigator_t>
-    bool checkAbort(propagator_state_t& /*state*/, const stepper_t& /*stepper*/,
-                    const navigator_t& /*navigator*/, const State& result,
-                    const Logger& /*logger*/) const {
-      return result.finished;
+    /// @brief Finish the filter where the propagation ended
+    ///
+    /// Binds the parameters to the target surface if the propagation ended
+    /// there.
+    ///
+    /// @param propagation The propagation, on its last surface
+    /// @param result is the mutable result state object
+    /// @return Failure of the transport to the target surface
+    Result<void> finish(Propagation& propagation, State& result) const {
+      auto& state = propagation.state();
+      const auto& stepper = propagation.stepper();
+      const auto& navigator = propagation.navigator();
+
+      if (detail::surfaceReached(state, navigator, targetSurface, logger())) {
+        ACTS_VERBOSE("Setting fitted parameters at target surface");
+
+        auto transportRes =
+            stepper.transportToBound(state.stepping, *targetSurface);
+        if (!transportRes.ok()) {
+          ACTS_DEBUG("Error while transporting to the target surface: "
+                     << transportRes.error() << " "
+                     << transportRes.error().message());
+          return transportRes.error();
+        }
+        auto res = stepper.boundParameters(state.stepping, *targetSurface);
+        if (!res.ok()) {
+          ACTS_DEBUG("Error while binding to the target surface: "
+                     << res.error() << " " << res.error().message());
+          return res.error();
+        }
+        result.fittedParameters = std::move(*res);
+      }
+
+      result.finished = true;
+      return Result<void>::success();
     }
 
     /// @brief Kalman actor operation: update
     ///
-    /// @tparam propagator_state_t is the type of Propagator state
-    /// @tparam stepper_t Type of the stepper
-    /// @tparam navigator_t Type of the navigator
-    ///
     /// @param surface The surface where the update happens
-    /// @param state The mutable propagator state object
-    /// @param stepper The stepper in use
-    /// @param navigator The navigator in use
+    /// @param propagation The propagation, which is on the surface
     /// @param result The mutable result state object
-    template <typename propagator_state_t, typename stepper_t,
-              typename navigator_t>
-    Result<void> filter(const Surface& surface, propagator_state_t& state,
-                        const stepper_t& stepper, const navigator_t& navigator,
+    /// @return Failure of the update
+    Result<void> filter(const Surface& surface, Propagation& propagation,
                         State& result) const {
+      auto& state = propagation.state();
+      const auto& stepper = propagation.stepper();
+      const auto& navigator = propagation.navigator();
+
       const bool precedingMeasurementExists = result.measurementStates > 0;
       const bool surfaceIsSensitive = surface.isSensitive();
       const bool surfaceHasMaterial = surface.hasMaterial();
@@ -745,9 +679,7 @@ class KalmanFitter {
                                const std::vector<const Surface*>* sSequence,
                                const Surface* targetSurface,
                                bool reverseDirection) const {
-    using KalmanActor = Actor;
-    using Actors = ActorList<DefaultActor, KalmanActor>;
-    using PropagatorOptions = typename propagator_t::template Options<Actors>;
+    using PropagatorOptions = typename propagator_t::template Options<>;
 
     const std::size_t nMeasurements = std::distance(it, end);
 
@@ -767,6 +699,8 @@ class KalmanFitter {
 
     // Set the trivial propagator options
     propagatorOptions.setPlainOptions(kfOptions.propagatorPlainOptions);
+    // The filter ends at the end of the world, whatever the options say
+    propagatorOptions.stopAtEndOfWorld = true;
 
     if (reverseDirection) {
       propagatorOptions.direction = propagatorOptions.direction.invert();
@@ -785,8 +719,8 @@ class KalmanFitter {
       propagatorOptions.navigation.surfaceSequence = *sSequence;
     }
 
-    // Catch the actor and set the measurements
-    auto& kalmanActor = propagatorOptions.actor.template get<KalmanActor>();
+    // Set up the filter step with the measurements
+    Actor kalmanActor;
     kalmanActor.inputMeasurements = std::move(inputMeasurements);
     kalmanActor.targetSurface = targetSurface;
     kalmanActor.multipleScattering = kfOptions.multipleScattering;
@@ -796,36 +730,56 @@ class KalmanFitter {
     kalmanActor.extensions = kfOptions.extensions;
     kalmanActor.actorLogger = m_actorLogger.get();
 
-    return propagatorOptions;
+    return std::pair{std::move(propagatorOptions), std::move(kalmanActor)};
   }
 
   template <typename propagator_options_t,
             TrackContainerFrontend track_container_t>
   auto filter_impl(const BoundTrackParameters& sParameters,
-                   const propagator_options_t& propagatorOptions,
+                   const std::pair<propagator_options_t, Actor>& setup,
                    const Surface* targetSurface,
                    track_container_t& trackContainer) const
       -> Result<typename track_container_t::TrackProxy> {
-    auto propagatorState = m_propagator.makeState(propagatorOptions);
+    const auto& [propagatorOptions, kalmanActor] = setup;
 
-    auto propagatorInitResult =
-        m_propagator.initialize(propagatorState, sParameters, targetSurface);
-    if (!propagatorInitResult.ok()) {
-      ACTS_DEBUG("Propagation initialization failed: "
-                 << propagatorInitResult.error());
-      return propagatorInitResult.error();
+    Propagation propagation(m_propagator, propagatorOptions);
+    if (auto init = propagation.initialize(sParameters, targetSurface);
+        !init.ok()) {
+      ACTS_DEBUG("Propagation initialization failed: " << init.error());
+      return init.error();
     }
 
-    auto& kalmanResult =
-        propagatorState.actor.template get<KalmanFitterResult<traj_t>>();
+    KalmanFitterResult<traj_t> kalmanResult;
     kalmanResult.fittedStates = &trackContainer.trackStateContainer();
 
-    // Run the fitter
-    auto result = m_propagator.propagate(propagatorState);
-
-    if (!result.ok()) {
-      ACTS_DEBUG("Propagation failed: " << result.error());
-      return result.error();
+    // Filter on the start surface and on every surface after it, until all
+    // measurements are handled or the propagation stops
+    auto filter = [&](const Surface& surface) -> Result<void> {
+      ACTS_VERBOSE("Perform " << propagatorOptions.direction << " filter step");
+      auto res = kalmanActor.filter(surface, propagation, kalmanResult);
+      if (!res.ok()) {
+        ACTS_DEBUG("Error in " << propagatorOptions.direction
+                               << " filter: " << res.error());
+      }
+      return res;
+    };
+    if (auto res = filter(sParameters.referenceSurface()); !res.ok()) {
+      return res.error();
+    }
+    while (!kalmanActor.allMeasurementsHandled(kalmanResult)) {
+      if (auto res = propagation.advanceToNextSurface(); !res.ok()) {
+        ACTS_DEBUG("Propagation failed: " << res.error());
+        return res.error();
+      }
+      if (propagation.stopReason().has_value()) {
+        break;
+      }
+      if (auto res = filter(*propagation.currentSurface()); !res.ok()) {
+        return res.error();
+      }
+    }
+    if (auto res = kalmanActor.finish(propagation, kalmanResult); !res.ok()) {
+      return res.error();
     }
 
     /// It could happen that the fit ends in zero measurement states.
@@ -876,11 +830,11 @@ class KalmanFitter {
     using TrackProxy = typename track_container_t::TrackProxy;
     using TrackStateProxy = typename track_container_t::TrackStateProxy;
 
-    auto forwardPropagatorOptions =
+    auto forwardSetup =
         make_propagator_options(it, end, kfOptions, sSequence, nullptr, false);
 
-    auto forwardFilterResult = filter_impl(
-        sParameters, forwardPropagatorOptions, nullptr, trackContainer);
+    auto forwardFilterResult =
+        filter_impl(sParameters, forwardSetup, nullptr, trackContainer);
 
     if (!forwardFilterResult.ok()) {
       ACTS_DEBUG("KalmanFilter failed: "
@@ -914,10 +868,10 @@ class KalmanFitter {
           typename traj_t::ConstTrackStateProxy(lastMeasurementState));
       reverseStartParameters.covariance().value() *=
           kfOptions.reverseFilteringCovarianceScaling;
-      auto reversePropagatorOptions = make_propagator_options(
+      auto reverseSetup = make_propagator_options(
           it, end, kfOptions, sSequence, kfOptions.referenceSurface, true);
       auto reverseFilterResult =
-          filter_impl(reverseStartParameters, reversePropagatorOptions,
+          filter_impl(reverseStartParameters, reverseSetup,
                       kfOptions.referenceSurface, trackContainer);
 
       if (!reverseFilterResult.ok()) {
