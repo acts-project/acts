@@ -19,9 +19,9 @@
 #include "Acts/EventData/VectorMultiTrajectory.hpp"
 #include "Acts/EventData/VectorTrackContainer.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
-#include "Acts/Propagator/DefaultActor.hpp"
 #include "Acts/Propagator/MaterialInteractor.hpp"
 #include "Acts/Propagator/Navigator.hpp"
+#include "Acts/Propagator/Propagation.hpp"
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Propagator/SympyStepper.hpp"
 #include "Acts/Surfaces/PerigeeSurface.hpp"
@@ -441,8 +441,7 @@ ProcessCode TrackFindingAlgorithm::execute(const AlgorithmContext& ctx) const {
       makeOptions(Acts::Direction::Forward(), false, true);
 
   using Extrapolator = Acts::Propagator<Acts::SympyStepper, Acts::Navigator>;
-  using ExtrapolatorOptions = Extrapolator::template Options<
-      Acts::ActorList<Acts::DefaultActor, Acts::MaterialInteractor>>;
+  using ExtrapolatorOptions = Extrapolator::template Options<>;
 
   Extrapolator extrapolator(
       Acts::SympyStepper(m_cfg.magneticField),
@@ -454,6 +453,20 @@ ProcessCode TrackFindingAlgorithm::execute(const AlgorithmContext& ctx) const {
                                            ctx.magFieldContext);
   extrapolationOptions.constrainToVolumeIds = m_cfg.constrainToVolumeIds;
   extrapolationOptions.endOfWorldVolumeIds = m_cfg.endOfWorldVolumeIds;
+
+  // Extrapolate to the perigee with the material interaction after every step
+  auto extrapolateToPerigee = [&](auto& track) {
+    auto interactMaterial =
+        [material = Acts::MaterialInteractor::State{}](
+            auto& propagation) mutable -> Acts::Result<void> {
+      return Acts::MaterialInteractor{}.act(
+          propagation.state(), propagation.stepper(), propagation.navigator(),
+          material, propagation.logger());
+    };
+    return Acts::extrapolateTrackToReferenceSurface(
+        track, *pSurface, extrapolator, extrapolationOptions, interactMaterial,
+        m_cfg.extrapolationStrategy, logger());
+  };
 
   // Perform the track finding for all initial parameters
   ACTS_DEBUG("Invoke track finding with " << nSeeds << " seeds.");
@@ -730,10 +743,7 @@ ProcessCode TrackFindingAlgorithm::execute(const AlgorithmContext& ctx) const {
               // failed
               if (!joinedTrack.hasReferenceSurface()) {
                 auto secondExtrapolationResult =
-                    Acts::extrapolateTrackToReferenceSurface(
-                        joinedTrack, *pSurface, extrapolator,
-                        extrapolationOptions, m_cfg.extrapolationStrategy,
-                        logger());
+                    extrapolateToPerigee(joinedTrack);
                 if (!secondExtrapolationResult.ok()) {
                   m_nFailedExtrapolation++;
                   ACTS_ERROR("Second extrapolation for seed "
@@ -781,10 +791,7 @@ ProcessCode TrackFindingAlgorithm::execute(const AlgorithmContext& ctx) const {
         // an inward first pass that reached the perigee holds every
         // measurement there
         if (!trackCandidate.hasReferenceSurface()) {
-          auto firstExtrapolationResult =
-              Acts::extrapolateTrackToReferenceSurface(
-                  trackCandidate, *pSurface, extrapolator, extrapolationOptions,
-                  m_cfg.extrapolationStrategy, logger());
+          auto firstExtrapolationResult = extrapolateToPerigee(trackCandidate);
           if (!firstExtrapolationResult.ok()) {
             m_nFailedExtrapolation++;
             ACTS_ERROR("Extrapolation for seed "

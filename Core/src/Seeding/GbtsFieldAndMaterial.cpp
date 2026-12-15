@@ -12,10 +12,9 @@
 #include "Acts/Geometry/TrackingGeometry.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/MagneticField/MagneticFieldProvider.hpp"
-#include "Acts/Propagator/ActorList.hpp"
-#include "Acts/Propagator/DefaultActor.hpp"
 #include "Acts/Propagator/MaterialInteractor.hpp"
 #include "Acts/Propagator/Navigator.hpp"
+#include "Acts/Propagator/Propagation.hpp"
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Propagator/StraightLineStepper.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
@@ -32,7 +31,6 @@ using detail::GbtsLayer;
 namespace {
 
 using StraightLinePropagator = Propagator<StraightLineStepper, Navigator>;
-using Actors = ActorList<DefaultActor, MaterialInteractor>;
 
 // past the material of a layer: half its thickness and this margin
 constexpr double layerMargin = 20 * UnitConstants::mm;
@@ -68,9 +66,9 @@ std::optional<double> materialBetween(const StraightLinePropagator& propagator,
                                       const Vector3& end) {
   const Vector3 delta = end - start;
   const double length = delta.norm();
-  StraightLinePropagator::Options<Actors> options(gctx, MagneticFieldContext{});
+  StraightLinePropagator::Options<> options(gctx, MagneticFieldContext{});
   options.pathLimit = length;
-  auto& interactor = options.actor.get<MaterialInteractor>();
+  MaterialInteractor interactor;
   interactor.multipleScattering = false;
   interactor.energyLoss = false;
   interactor.recordInteractions = true;
@@ -78,11 +76,19 @@ std::optional<double> materialBetween(const StraightLinePropagator& propagator,
       Vector4(start.x(), start.y(), start.z(), 0), delta / length,
       1 / (1000 * UnitConstants::GeV), std::nullopt,
       ParticleHypothesis::pion());
-  auto state = propagator.makeState(options);
-  if (!propagator.propagate(state, startParameters).ok()) {
+  Propagation propagation(propagator, options);
+  if (!propagation.initialize(startParameters).ok()) {
     return std::nullopt;
   }
-  return state.actor.get<MaterialInteractor::State>().materialInX0;
+  MaterialInteractor::State recorded;
+  auto result = propagation.run([&](auto& p) {
+    return interactor.act(p.state(), p.stepper(), p.navigator(), recorded,
+                          p.logger());
+  });
+  if (!result.ok()) {
+    return std::nullopt;
+  }
+  return recorded.materialInX0;
 }
 
 /// (Bz, Br) averaged along five lines from points of the inner to points of
