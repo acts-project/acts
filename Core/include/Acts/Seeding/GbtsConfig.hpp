@@ -27,7 +27,7 @@ struct GbtsGraphConfig {
 
   /// Tau ratio scale of the `validateTriplets` high-pT check. The linking cut
   /// comes from the bin pairs, see `GbtsBinConnection`.
-  float tauRatioCut = 0.007f;
+  float tripletTauRatioCut = 0.007f;
 
   /// Tau ratio precut threshold.
   float tauRatioPrecut = 0.009f;
@@ -56,7 +56,7 @@ struct GbtsGraphConfig {
 
   /// Maximum difference in allowed tangent between candidate edge
   /// connections.
-  float cutDPhiMax = 0.012f;
+  float maxDeltaPhi = 0.012f;
 
   /// Maximum difference in curvature, 1 / R, between candidate edge
   /// connections.
@@ -153,7 +153,7 @@ struct GbtsFilterConfig {
   float maxDChi2Longitudinal = 6.0;
 
   /// Score a hit adds to a path before its weighted chi2 is subtracted.
-  float addHit = 14.0;
+  float hitScore = 14.0;
 
   /// Softest track kept, as a fraction of
   /// `GraphBasedTrackSeeder::Config::minPt`.

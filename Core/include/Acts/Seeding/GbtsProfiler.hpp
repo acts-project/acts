@@ -87,7 +87,7 @@ struct GbtsCut::Doublet {
 struct GbtsCut::Triplet {
   /// |tau ratio| above the looser of the two layer pairs' tau ratio cuts.
   static constexpr GbtsCut TauRatio{"Triplet::TauRatio"};
-  /// |dPhi| above `cutDPhiMax`.
+  /// |dPhi| above `maxDeltaPhi`.
   static constexpr GbtsCut DeltaPhi{"Triplet::DeltaPhi"};
   /// |dCurvature| above `maxDeltaCurvature`.
   static constexpr GbtsCut DeltaCurvature{"Triplet::DeltaCurvature"};

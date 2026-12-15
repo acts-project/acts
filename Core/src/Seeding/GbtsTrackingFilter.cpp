@@ -115,8 +115,8 @@ bool GbtsTrackingFilter::updateImpl(const GbtsNodeView& nodeView,
   }
 
   // GraphBasedTrackSeeder::extractBestPathPerEdge assumes a hit adds at most
-  // addHit to the score
-  state.score += m_cfg.addHit - chi2Y * m_cfg.weightTransverse -
+  // hitScore to the score
+  state.score += m_cfg.hitScore - chi2Y * m_cfg.weightTransverse -
                  chi2Z * m_cfg.weightLongitudinal;
 
   SpacePointKalmanFilter::State& fs = state.filter;

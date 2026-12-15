@@ -562,14 +562,14 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
           }
           continue;
         }
-        // A hit adds at most `addHit` to the score and at most
+        // A hit adds at most `hitScore` to the score and at most
         // `edgesToRoot[inner]` hits are left, so no path through this edge can
         // beat the best one found if even the longest cannot. A shorter one
-        // scores no better per point, as the best scores under `addHit` each.
+        // scores no better per point, as the best scores under `hitScore` each.
         if (!bestPath.empty()) {
           const float maxScore =
-              state.score +
-              static_cast<float>(edgesToRoot[inner]) * m_filter.config().addHit;
+              state.score + static_cast<float>(edgesToRoot[inner]) *
+                                m_filter.config().hitScore;
           const float bestScore =
               -bestQuality *
               static_cast<float>(path.size() + edgesToRoot[inner] + 1);

@@ -1030,10 +1030,10 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
                 dPhi -= 2 * std::numbers::pi_v<float>;
               }
 
-              if (std::abs(dPhi) > m_cfg.cutDPhiMax) {
+              if (std::abs(dPhi) > m_cfg.maxDeltaPhi) {
                 if constexpr (doProfile) {
                   rejectTriplet(n1Idx, n2Idx, pS->n2, TripletCut::DeltaPhi,
-                                std::abs(dPhi), m_cfg.cutDPhiMax);
+                                std::abs(dPhi), m_cfg.maxDeltaPhi);
                 }
                 continue;
               }
@@ -1053,7 +1053,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
               // marginal in all three at once
               if (m_cfg.sumRatioCutMax.has_value()) {
                 const float sumRatio = absTauRatio / tauRatioCut +
-                                       std::abs(dPhi) / m_cfg.cutDPhiMax +
+                                       std::abs(dPhi) / m_cfg.maxDeltaPhi +
                                        std::abs(deltaDPhiDr) / deltaDPhiDrCut;
                 if (sumRatio > *m_cfg.sumRatioCutMax) {
                   if constexpr (doProfile) {
@@ -1073,7 +1073,8 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
                 GbtsCutFailure failure;
                 if (!validateTriplet<doProfile>(
                         m_cfg, nodeView, candidateTriplet, tripletPtMin,
-                        absTauRatio, m_cfg.tauRatioCut, bFieldInZ, failure)) {
+                        absTauRatio, m_cfg.tripletTauRatioCut, bFieldInZ,
+                        failure)) {
                   if constexpr (doProfile) {
                     rejectTriplet(n1Idx, n2Idx, pS->n2, failure.cut,
                                   failure.value, failure.threshold);

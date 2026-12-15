@@ -291,7 +291,7 @@ A table field of zero makes the steps straight lines. Likewise a step scatters w
 radiation lengths crossed along its bin link, taken from the tracking
 geometry's material, or the table's `radLen`, 0.025 by default.
 
-Every accepted hit adds a fixed reward `addHit` to the branch score, minus its
+Every accepted hit adds a fixed reward `hitScore` to the branch score, minus its
 two @f$\chi^2@f$ increments weighted by `weightTransverse` and `weightLongitudinal`. The score
 therefore counts the hits on the chain, discounted by how badly they fit the
 circle and the @f$z@f$ versus arc length line. Of the complete paths from an
@@ -342,9 +342,9 @@ The cuts that build and link the doublets are its `graph`, a
 | --- | --- | --- |
 | `minDeltaRadius`, `maxAbsTau` | @ref gbts-graph | doublet acceptance |
 | `doubletFilterRZ` | @ref gbts-graph | luminous-region cuts on the doublet, against the geometry's `GbtsZ0Range` |
-| `cutDPhiMax`, `maxDeltaCurvature` | @ref gbts-graph | edge-to-edge linking tolerances |
+| `maxDeltaPhi`, `maxDeltaCurvature` | @ref gbts-graph | edge-to-edge linking tolerances |
 | `sumRatioCutMax` | @ref gbts-graph | optional bound on the summed linking tolerances, against pairs marginal in all three |
-| `tauRatioCut` | @ref gbts-graph | @f$\tau@f$ scale of the `validateTriplets` high-pT check. The linking cut comes from @ref Acts::Experimental::GbtsBinConnection |
+| `tripletTauRatioCut` | @ref gbts-graph | @f$\tau@f$ scale of the `validateTriplets` high-pT check. The linking cut comes from @ref Acts::Experimental::GbtsBinConnection |
 | `validateTriplets`, `d0Max` | @ref gbts-graph | circle fit on pixel-barrel triplets |
 | `maxEdgesPerSP` | @ref gbts-graph | cap on the edge array per space point (30 by default); exceeding it costs efficiency |
 | `matchBeforeCreate`, `tauRatioPrecut`, `matchBeforeCreateMaxBarrelOrder` | @ref gbts-graph | require a compatible incoming edge before creating one, down to that depth in the pixel barrel |
@@ -379,7 +379,7 @@ chain-following filter of @ref gbts-extraction "seed extraction":
 | --- | --- |
 | `sigmaTransverse`, `sigmaLongitudinal` | measurement resolution across the head edge (edgeFrameY) and along @f$z@f$ (@f$r@f$ in an endcap) |
 | `maxDChi2Transverse`, `maxDChi2Longitudinal` | per-step @f$\chi^2@f$ ceilings; a branch exceeding either is dropped |
-| `addHit`, `weightTransverse`, `weightLongitudinal` | the reward and the two @f$\chi^2@f$ weights in the branch score |
+| `hitScore`, `weightTransverse`, `weightLongitudinal` | the reward and the two @f$\chi^2@f$ weights in the branch score |
 | `minPtFraction` | softest track kept, as a fraction of `minPt`: a state with larger @f$\lvert q/p_T\rvert@f$ is dropped after each update, with @f$z_0@f$ against the geometry's `GbtsZ0Range` |
 
 ## Profiling {#gbts-profiling}

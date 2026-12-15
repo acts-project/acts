@@ -231,14 +231,14 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("===== GbtsGraphConfig =====");
   const auto &cfg2 = cfg1.graph;
   ACTS_DEBUG("matchBeforeCreate: " << cfg2.matchBeforeCreate);
-  ACTS_DEBUG("tauRatioCut: " << cfg2.tauRatioCut);
+  ACTS_DEBUG("tripletTauRatioCut: " << cfg2.tripletTauRatioCut);
   ACTS_DEBUG("tauRatioPrecut: " << cfg2.tauRatioPrecut);
   ACTS_DEBUG("doubletFilterRZ: " << cfg2.doubletFilterRZ);
   ACTS_DEBUG("maxEdgesPerSP: " << cfg2.maxEdgesPerSP);
   ACTS_DEBUG("minDeltaRadius: " << cfg2.minDeltaRadius);
   ACTS_DEBUG("validateTriplets: " << cfg2.validateTriplets);
   ACTS_DEBUG("d0Max: " << cfg2.d0Max);
-  ACTS_DEBUG("cutDPhiMax: " << cfg2.cutDPhiMax);
+  ACTS_DEBUG("maxDeltaPhi: " << cfg2.maxDeltaPhi);
   ACTS_DEBUG("maxDeltaCurvature: " << cfg2.maxDeltaCurvature);
   ACTS_DEBUG("useAdaptiveCuts: " << m_cfg.useAdaptiveCuts);
   ACTS_DEBUG("tauRatioCut: " << m_cfg.tauRatioCuts.tauRatioCut);
@@ -252,7 +252,7 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("weightLongitudinal: " << cfg3.weightLongitudinal);
   ACTS_DEBUG("maxDChi2Transverse: " << cfg3.maxDChi2Transverse);
   ACTS_DEBUG("maxDChi2Longitudinal: " << cfg3.maxDChi2Longitudinal);
-  ACTS_DEBUG("addHit: " << cfg3.addHit);
+  ACTS_DEBUG("hitScore: " << cfg3.hitScore);
   ACTS_DEBUG("minPtFraction: " << cfg3.minPtFraction);
   ACTS_DEBUG("fillLinkFieldAndMaterial: " << m_cfg.fillLinkFieldAndMaterial);
   ACTS_DEBUG("link field: " << (m_cfg.magneticField != nullptr));
