@@ -11,24 +11,36 @@
 #include "Acts/Definitions/Units.hpp"
 #include "Acts/EventData/SeedContainer.hpp"
 #include "Acts/EventData/SpacePointContainer.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/MagneticField/ConstantBField.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
+#include "Acts/Seeding/GbtsBinConnection.hpp"
+#include "Acts/Seeding/GbtsEdge.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsGraphBuilder.hpp"
-#include "Acts/Seeding/GbtsLayerConnection.hpp"
 #include "Acts/Seeding/GbtsRoiDescriptor.hpp"
+#include "Acts/Seeding/GbtsSeedFit.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
+#include "Acts/Seeding/detail/GbtsProfiler.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
 #include <ranges>
+#include <set>
+#include <span>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -54,6 +66,9 @@ constexpr float kDiscMaxR = 220.f;
 /// Eta bin width the layers are split into, as in ATLAS'
 /// createLinkingScheme.py.
 constexpr float kEtaBinWidth = 0.2f;
+
+constexpr std::uint8_t kSmallestMinSeedLevel =
+    Experimental::GbtsBinConnection::kSmallestMinSeedLevel;
 
 /// One layer of the toy detector. The seeder does not read the ids: it orders
 /// the pixel barrel layers by radius.
@@ -136,7 +151,15 @@ ToyDetector forwardDetector() {
   return detector;
 }
 
-std::shared_ptr<Experimental::GbtsGeometry> makeGeometry(
+/// The minimum seed level of the connections of a toy detector.
+struct ConnectionLevels {
+  /// Level of a connection whose inner layer is not in `byInnerLayer`
+  std::uint8_t level = 3;
+  /// Level per inner layer id of the connection
+  std::map<Experimental::GbtsExperimentLayerId, std::uint8_t> byInnerLayer;
+};
+
+std::vector<Experimental::GbtsLayerDescription> makeLayerDescriptions(
     const ToyDetector& detector) {
   std::vector<Experimental::GbtsLayerDescription> layers;
   layers.reserve(detector.layers.size());
@@ -150,11 +173,33 @@ std::shared_ptr<Experimental::GbtsGeometry> makeGeometry(
     layer.maxBound = spec.maxBound;
     layers.push_back(layer);
   }
+  return layers;
+}
 
-  std::vector<Experimental::GbtsLayerConnection> connections;
-  connections.reserve(detector.links.size());
+std::shared_ptr<Experimental::GbtsGeometry> makeGeometry(
+    const ToyDetector& detector, const ConnectionLevels& levels = {}) {
+  const std::vector<Experimental::GbtsLayerDescription> layers =
+      makeLayerDescriptions(detector);
+
+  // every eta bin of a linked layer may connect to every bin of the other
+  const Experimental::GbtsGeometry bins(
+      layers, std::span<const Experimental::GbtsBinConnection>{}, kEtaBinWidth);
+  const auto numBins = [&](Experimental::GbtsExperimentLayerId id) {
+    return bins.layerBinning(bins.layerIndex(id).value()).numBins;
+  };
+
+  std::vector<Experimental::GbtsBinConnection> connections;
   for (const auto& [src, dst] : detector.links) {
-    connections.push_back({.src = src, .dst = dst});
+    const auto level = levels.byInnerLayer.find(dst);
+    const std::uint8_t minSeedLevel =
+        level != levels.byInnerLayer.end() ? level->second : levels.level;
+    for (std::uint32_t dstBin = 0; dstBin < numBins(dst); ++dstBin) {
+      for (std::uint32_t srcBin = 0; srcBin < numBins(src); ++srcBin) {
+        connections.push_back({.src = {.layer = src, .bin = srcBin},
+                               .dst = {.layer = dst, .bin = dstBin},
+                               .minSeedLevel = minSeedLevel});
+      }
+    }
   }
   Experimental::assignAdaptiveTauRatioCuts(connections, layers);
 
@@ -399,16 +444,23 @@ struct SeederSetup {
 /// @param quiet mute the loggers, for a case that drives the graph empty on
 ///              purpose: the log failure threshold makes the warning that says
 ///              so an error, and a level above it cannot be asked for either
-/// @param pruneShortChains leave out edges too short for a seed
-/// @param addTriplets accept a chain one edge short at low eta
-/// @param minSeedLevel chain length a seed needs
+/// @param levels chain length a seed needs, per connection
+/// @param linkField field filled into the bin links, nominal field without it
+/// @param sumRatioCutMax turns the sum of ratios linking cut on at this value
+/// @param postFitQOverPtFactor the seeder's post-fit q/pT factor
 SeederSetup makeSeeder(const ToyDetector& detector,
                        const bool calibrateStrips = true,
                        const bool quiet = false,
-                       const bool pruneShortChains = false,
-                       const bool addTriplets = false,
-                       const std::uint8_t minSeedLevel = 3) {
-  auto geometry = makeGeometry(detector);
+                       const ConnectionLevels& levels = {},
+                       const MagneticFieldProvider* linkField = nullptr,
+                       const std::optional<float> sumRatioCutMax = std::nullopt,
+                       const float postFitQOverPtFactor = 0.f) {
+  auto geometry = makeGeometry(detector, levels);
+  if (linkField != nullptr) {
+    geometry->fillLinkFieldAndMaterial(
+        linkField, MagneticFieldContext{}, nullptr,
+        GeometryContext::dangerouslyDefaultConstruct());
+  }
 
   const auto makeLogger = [quiet]() -> std::unique_ptr<const Logger> {
     return quiet ? getDummyLogger().clone()
@@ -418,14 +470,16 @@ SeederSetup makeSeeder(const ToyDetector& detector,
   Experimental::GraphBasedTrackSeeder::Config config;
   // the toy setup has no tau lookup table and no cluster widths
   config.useClusterWidthCuts = false;
-  config.addTriplets = addTriplets;
-  config.minSeedLevel = minSeedLevel;
+  config.postFitQOverPtFactor = postFitQOverPtFactor;
 
   Experimental::GbtsGraphBuilder::Config graphConfig;
   graphConfig.minPt = 1_GeV;
   graphConfig.maxOuterRadius = detector.maxOuterRadius;
   graphConfig.calibrateStrips = calibrateStrips;
-  graphConfig.pruneShortChains = pruneShortChains;
+  if (sumRatioCutMax.has_value()) {
+    graphConfig.useSumRatioCut = true;
+    graphConfig.sumRatioCutMax = *sumRatioCutMax;
+  }
 
   return SeederSetup{
       .seeder = Experimental::GraphBasedTrackSeeder(
@@ -434,7 +488,7 @@ SeederSetup makeSeeder(const ToyDetector& detector,
       .graphBuilder =
           Experimental::GbtsGraphBuilder(graphConfig, geometry, makeLogger()),
       .filter = Experimental::GbtsTrackingFilter(
-          Experimental::GbtsTrackingFilter::Config{}, geometry, makeLogger()),
+          {}, geometry, graphConfig.minPt, makeLogger()),
       .roi = Experimental::GbtsRoiDescriptor(-4.5, 4.5, -kBarrelHalfZ,
                                              kBarrelHalfZ),
       .options = Experimental::GraphBasedTrackSeeder::Options{.bFieldInZ = 2_T},
@@ -584,6 +638,109 @@ BOOST_AUTO_TEST_CASE(LayerBinningTilesTheBins) {
       BOOST_CHECK_LT(link.bin, geometry->numBins());
     }
   }
+}
+
+// The connections name eta bins by their index inside the layer, and the
+// geometry joins only the bin pairs they list.
+BOOST_AUTO_TEST_CASE(BinConnectionsJoinOnlyTheirBins) {
+  const std::vector<Experimental::GbtsLayerDescription> layers =
+      makeLayerDescriptions(barrelDetector());
+  const Experimental::GbtsGeometry bins(
+      layers, std::span<const Experimental::GbtsBinConnection>{}, kEtaBinWidth);
+  BOOST_CHECK(bins.binGroups().empty());
+
+  const Experimental::GbtsLayerIndex inner = bins.layerIndex(80000).value();
+  const Experimental::GbtsLayerIndex outer = bins.layerIndex(81000).value();
+  const std::uint32_t numOuterBins = bins.layerBinning(outer).numBins;
+
+  // a hit just above z = 0, off the edge between the two middle bins, is in
+  // the upper middle bin of a barrel layer, counted from the first bin of that
+  // layer rather than of the whole geometry
+  const std::uint32_t innerBin = bins.etaBin(inner, 1.f, 40.f);
+  const std::uint32_t outerBin = bins.etaBin(outer, 1.f, 80.f);
+  BOOST_CHECK_EQUAL(innerBin, bins.layerBinning(inner).numBins / 2);
+  BOOST_CHECK_EQUAL(outerBin, numOuterBins / 2);
+  BOOST_CHECK_GT(bins.layerBinning(outer).firstBin, 0u);
+
+  const std::vector<Experimental::GbtsBinConnection> connections = {
+      {.src = {.layer = 81000, .bin = outerBin},
+       .dst = {.layer = 80000, .bin = innerBin}},
+      // a bin the layer does not have is skipped
+      {.src = {.layer = 81000, .bin = numOuterBins},
+       .dst = {.layer = 80000, .bin = innerBin}}};
+  const Experimental::GbtsGeometry geometry(layers, connections, kEtaBinWidth);
+
+  // the outer bin gets a group too, without links
+  const std::uint32_t innerBinIdx =
+      geometry.layerBinning(inner).firstBin + innerBin;
+  const std::uint32_t outerBinIdx =
+      geometry.layerBinning(outer).firstBin + outerBin;
+  BOOST_REQUIRE_EQUAL(geometry.binGroups().size(), 2u);
+  for (const Experimental::GbtsBinGroup& group : geometry.binGroups()) {
+    if (group.bin == innerBinIdx) {
+      BOOST_REQUIRE_EQUAL(group.links.size(), 1u);
+      BOOST_CHECK_EQUAL(group.links.front().bin, outerBinIdx);
+    } else {
+      BOOST_CHECK_EQUAL(group.bin, outerBinIdx);
+      BOOST_CHECK(group.links.empty());
+    }
+  }
+}
+
+// A connection side without a bin stands for all bins of its layer, so it has
+// to give the bin groups of the same connection with every bin listed.
+BOOST_AUTO_TEST_CASE(BinConnectionWithoutBinJoinsAllBins) {
+  const std::vector<Experimental::GbtsLayerDescription> layers =
+      makeLayerDescriptions(barrelDetector());
+  const Experimental::GbtsGeometry bins(
+      layers, std::span<const Experimental::GbtsBinConnection>{}, kEtaBinWidth);
+  const std::uint32_t numInnerBins =
+      bins.layerBinning(bins.layerIndex(80000).value()).numBins;
+  const std::uint32_t numOuterBins =
+      bins.layerBinning(bins.layerIndex(81000).value()).numBins;
+  const std::uint32_t innerBin = numInnerBins / 2;
+
+  std::vector<Experimental::GbtsBinConnection> allListed;
+  std::vector<Experimental::GbtsBinConnection> outerListed;
+  for (std::uint32_t dstBin = 0; dstBin < numInnerBins; ++dstBin) {
+    for (std::uint32_t srcBin = 0; srcBin < numOuterBins; ++srcBin) {
+      allListed.push_back({.src = {.layer = 81000, .bin = srcBin},
+                           .dst = {.layer = 80000, .bin = dstBin}});
+      if (dstBin == innerBin) {
+        outerListed.push_back({.src = {.layer = 81000, .bin = srcBin},
+                               .dst = {.layer = 80000, .bin = dstBin}});
+      }
+    }
+  }
+  const std::vector<Experimental::GbtsBinConnection> layersOnly = {
+      {.src = {.layer = 81000}, .dst = {.layer = 80000}}};
+  const std::vector<Experimental::GbtsBinConnection> outerLayerOnly = {
+      {.src = {.layer = 81000}, .dst = {.layer = 80000, .bin = innerBin}}};
+
+  const auto checkSameGroups =
+      [&](std::span<const Experimental::GbtsBinConnection> listed,
+          std::span<const Experimental::GbtsBinConnection> withoutBin) {
+        const Experimental::GbtsGeometry expected(layers, listed, kEtaBinWidth);
+        const Experimental::GbtsGeometry actual(layers, withoutBin,
+                                                kEtaBinWidth);
+        BOOST_REQUIRE(!expected.binGroups().empty());
+        BOOST_REQUIRE_EQUAL(actual.binGroups().size(),
+                            expected.binGroups().size());
+        for (std::size_t i = 0; i < expected.binGroups().size(); ++i) {
+          const Experimental::GbtsBinGroup& expectedGroup =
+              expected.binGroups()[i];
+          const Experimental::GbtsBinGroup& actualGroup = actual.binGroups()[i];
+          BOOST_CHECK_EQUAL(actualGroup.bin, expectedGroup.bin);
+          BOOST_REQUIRE_EQUAL(actualGroup.links.size(),
+                              expectedGroup.links.size());
+          for (std::size_t j = 0; j < expectedGroup.links.size(); ++j) {
+            BOOST_CHECK_EQUAL(actualGroup.links[j].bin,
+                              expectedGroup.links[j].bin);
+          }
+        }
+      };
+  checkSameGroups(allListed, layersOnly);
+  checkSameGroups(outerListed, outerLayerOnly);
 }
 
 // Filling the node storage from a caller's own EDM has to give the same seeds
@@ -766,7 +923,7 @@ BOOST_AUTO_TEST_CASE(EdgesKeepEveryInnerNeighbour) {
   // layer 2 (index 1)
   std::optional<std::uint32_t> outer;
   for (std::uint32_t e = 0; e < nEdges; ++e) {
-    const auto& edge = graph.edgeStorage[e];
+    const Experimental::GbtsEdge& edge = graph.edgeStorage[e];
     if (storage.spacePointIndex(edge.n1) == 0 &&
         storage.spacePointIndex(edge.n2) == 1) {
       outer = e;
@@ -783,111 +940,111 @@ BOOST_AUTO_TEST_CASE(EdgesKeepEveryInnerNeighbour) {
   }
 }
 
-// With a minimum level for a seed, the graph builder drops exactly the edges
-// whose longest chain outwards stays below it, less the steps a chain can
-// still go further in from their inner node's bin.
+// The graph builder drops the edges whose longest chain outwards stays below
+// the level a seed needs, less the steps a chain can still go further in from
+// their inner node's bin. Of the 1248 edges these tracks make, 1004 reach it.
 BOOST_AUTO_TEST_CASE(GraphPrunesEdgesBelowTheirBinLevel) {
   const ToyDetector detector = barrelDetector();
   const SpacePointContainer spacePoints =
       makeSpacePoints(detector, makeMixedLengthTracks());
-  const SeederSetup setup = makeSeeder(detector, true, /*quiet=*/false,
-                                       /*pruneShortChains=*/true);
+  const SeederSetup setup = makeSeeder(detector);
 
   // a seed needs three edges: a chain from the innermost layer needs all
   // three, one from the next layer two, the others are not pruned
-  const std::uint32_t minEdgeLevel = 3;
   const std::array<std::uint32_t, 4> layerMinLevel = {3, 2, 1, 1};
 
-  // per edge its space points, its inner node's layer and the length of the
-  // longest chain outwards from it; the graph builder writes to the storage,
-  // so each graph gets its own
-  struct EdgeInfo {
-    std::pair<std::uint32_t, std::uint32_t> spacePoints;
-    std::uint32_t layer{};
-    std::uint32_t level{};
-  };
-  const auto build = [&](const std::uint32_t minLevel) {
-    Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
-    const auto layerColumn =
-        spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
-    storage.extend(spacePoints, layerColumn,
-                   spacePoints.column<float>("clusterWidth"),
-                   spacePoints.column<float>("localPositionY"));
-    storage.finalize();
-    const Experimental::GbtsGraph graph = setup.graphBuilder.buildTheGraph(
-        setup.roi, storage, setup.options.bFieldInZ, minLevel);
+  Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
+  const auto layerColumn =
+      spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
+  storage.extend(spacePoints, layerColumn,
+                 spacePoints.column<float>("clusterWidth"),
+                 spacePoints.column<float>("localPositionY"));
+  storage.finalize();
+  const Experimental::GbtsGraph graph = setup.graphBuilder.buildTheGraph(
+      setup.roi, storage, setup.options.bFieldInZ);
 
-    // the inner neighbours of an edge are created after it
-    const auto nEdges = static_cast<std::uint32_t>(graph.edgeStorage.size());
-    std::vector<std::uint32_t> level(nEdges, 1);
-    for (std::uint32_t e = 0; e < nEdges; ++e) {
-      for (const std::uint32_t inner : graph.innerNeighbours(e)) {
-        level[inner] = std::max(level[inner], level[e] + 1);
-      }
-    }
-
-    std::vector<EdgeInfo> edges;
-    for (std::uint32_t e = 0; e < nEdges; ++e) {
-      const auto& edge = graph.edgeStorage[e];
-      const std::uint32_t sp1 = storage.spacePointIndex(edge.n1);
-      edges.push_back({.spacePoints = {sp1, storage.spacePointIndex(edge.n2)},
-                       .layer = spacePoints.at(sp1).extra(layerColumn),
-                       .level = level[e]});
-    }
-    return edges;
-  };
-
-  const std::vector<EdgeInfo> full = build(0);
-  const std::vector<EdgeInfo> pruned = build(minEdgeLevel);
-
-  std::vector<std::pair<std::uint32_t, std::uint32_t>> expected;
-  for (const EdgeInfo& edge : full) {
-    if (edge.level >= layerMinLevel.at(edge.layer)) {
-      expected.push_back(edge.spacePoints);
+  // the inner neighbours of an edge are created after it
+  const auto nEdges = static_cast<std::uint32_t>(graph.edgeStorage.size());
+  std::vector<std::uint32_t> level(nEdges, 1);
+  for (std::uint32_t e = 0; e < nEdges; ++e) {
+    for (const std::uint32_t inner : graph.innerNeighbours(e)) {
+      level[inner] = std::max(level[inner], level[e] + 1);
     }
   }
-  BOOST_CHECK_LT(expected.size(), full.size());
 
-  std::vector<std::pair<std::uint32_t, std::uint32_t>> kept;
-  for (const EdgeInfo& edge : pruned) {
-    BOOST_CHECK_GE(edge.level, layerMinLevel.at(edge.layer));
-    kept.push_back(edge.spacePoints);
+  BOOST_CHECK_EQUAL(nEdges, 1004u);
+  for (std::uint32_t e = 0; e < nEdges; ++e) {
+    const std::uint32_t sp1 = storage.spacePointIndex(graph.edgeStorage[e].n1);
+    BOOST_CHECK_GE(level[e],
+                   layerMinLevel.at(spacePoints.at(sp1).extra(layerColumn)));
   }
-  std::ranges::sort(expected);
-  std::ranges::sort(kept);
-  BOOST_CHECK(kept == expected);
 }
 
-// Pruning the short chains while the graph is built leaves the seeds as they
-// are, whatever length a seed needs.
-BOOST_AUTO_TEST_CASE(PruneShortChainsKeepsTheSeeds) {
-  const auto seeds = [](const ToyDetector& detector,
-                        const std::vector<Track>& tracks, const bool prune,
-                        const bool addTriplets,
-                        const std::uint8_t minSeedLevel) {
-    const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
-    const SeederSetup setup = makeSeeder(detector, true, /*quiet=*/true, prune,
-                                         addTriplets, minSeedLevel);
-    SeedContainer result;
-    result.assignSpacePointContainer(spacePoints);
-    setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
-                             setup.filter, setup.options, result);
-    return formatSeeds(result);
-  };
-
+// Whatever chain length the connections ask for, a profiler leaves the seeds as
+// they are, and records the edges the pruning drops and the outer nodes it
+// leaves out.
+BOOST_AUTO_TEST_CASE(ProfilerLeavesThePrunedSeedsAlone) {
+  using DoubletCut = Experimental::detail::GbtsCut::Doublet;
+  std::size_t nPruned = 0;
   for (const ToyDetector& detector : {barrelDetector(), forwardDetector()}) {
     for (const auto& tracks : {makeMixedLengthTracks(),
                                makeDenseForwardTracks(), makeForwardTracks()}) {
-      for (const std::uint8_t minSeedLevel :
-           std::array<std::uint8_t, 3>{2, 3, 4}) {
-        for (const bool addTriplets : {false, true}) {
-          BOOST_CHECK_EQUAL(
-              seeds(detector, tracks, true, addTriplets, minSeedLevel),
-              seeds(detector, tracks, false, addTriplets, minSeedLevel));
+      // the same level everywhere, then a lower one for the innermost layer
+      for (const ConnectionLevels& levels :
+           {ConnectionLevels{.level = 2, .byInnerLayer = {}},
+            ConnectionLevels{.level = 3, .byInnerLayer = {}},
+            ConnectionLevels{.level = 4, .byInnerLayer = {}},
+            ConnectionLevels{
+                .level = 4,
+                .byInnerLayer = {{detector.layers.front().id, 2}}}}) {
+        const SpacePointContainer spacePoints =
+            makeSpacePoints(detector, tracks);
+        const SeederSetup setup =
+            makeSeeder(detector, true, /*quiet=*/true, levels);
+        const auto run =
+            [&](Experimental::detail::GbtsProfiler::Record* profile) {
+              SeedContainer result;
+              result.assignSpacePointContainer(spacePoints);
+              setup.seeder.createSeeds(spacePoints, setup.roi,
+                                       setup.graphBuilder, setup.filter,
+                                       setup.options, result, profile);
+              return formatSeeds(result);
+            };
+
+        Experimental::detail::GbtsProfiler::Record record;
+        BOOST_CHECK_EQUAL(run(&record), run(nullptr));
+
+        std::set<std::pair<SpacePointIndex, SpacePointIndex>> edges;
+        for (const auto& edge : record.edges) {
+          BOOST_CHECK(edges.emplace(edge.inner, edge.outer).second);
         }
+        std::set<std::pair<SpacePointIndex, SpacePointIndex>> dropped;
+        for (const auto& doublet : record.rejectedDoublets) {
+          BOOST_CHECK(!edges.contains({doublet.inner, doublet.outer}));
+          if (doublet.cut == DoubletCut::ShortChain ||
+              doublet.cut == DoubletCut::ShortChainOuterNode) {
+            BOOST_CHECK_LT(doublet.value, doublet.threshold);
+            ++nPruned;
+          }
+          if (doublet.cut == DoubletCut::ShortChain) {
+            dropped.emplace(doublet.inner, doublet.outer);
+          }
+        }
+        for (const auto& link : record.links) {
+          BOOST_CHECK(edges.contains({link.inner, link.middle}));
+          BOOST_CHECK(edges.contains({link.middle, link.outer}));
+        }
+        for (const auto& triplet : record.rejectedTriplets) {
+          BOOST_CHECK(edges.contains({triplet.inner, triplet.middle}) ||
+                      dropped.contains({triplet.inner, triplet.middle}));
+          BOOST_CHECK(edges.contains({triplet.middle, triplet.outer}));
+        }
+        BOOST_CHECK_EQUAL(record.heads.size(), record.edges.size());
       }
     }
   }
+  // the cases above do prune
+  BOOST_CHECK_GT(nPruned, 0u);
 }
 
 // One seed per track, all four hits, in radial order.
@@ -916,6 +1073,146 @@ BOOST_AUTO_TEST_CASE(SeedsFromSeparatedTracks) {
   BOOST_CHECK_EQUAL(formatSeeds(seeds), expected);
 }
 
+// A seed has at least three space points, so no connection may ask for a
+// chain shorter than two edges.
+BOOST_AUTO_TEST_CASE(GeometryRejectsSeedLevelsBelowTheSmallest) {
+  const ToyDetector detector = barrelDetector();
+  BOOST_CHECK_THROW(makeGeometry(detector, {.level = static_cast<std::uint8_t>(
+                                                kSmallestMinSeedLevel - 1),
+                                            .byInnerLayer = {}}),
+                    std::invalid_argument);
+  BOOST_CHECK_NO_THROW(makeGeometry(
+      detector, {.level = kSmallestMinSeedLevel, .byInnerLayer = {}}));
+}
+
+// A chain needs the level of the connection its innermost edge is on: without
+// the innermost layer, the tracks leave chains of two edges from the next one.
+BOOST_AUTO_TEST_CASE(SeedLevelOfTheInnermostConnection) {
+  ToyDetector detector = barrelDetector();
+  detector.layers.erase(detector.layers.begin());
+  detector.links.erase(detector.links.begin());
+  const std::vector<Track> tracks = makeSparseTracks();
+  const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+
+  const auto numSeeds = [&](const ConnectionLevels& levels) {
+    const SeederSetup setup =
+        makeSeeder(detector, true, /*quiet=*/true, levels);
+    // the z0 histogram cut on the now innermost layer asks for a third edge
+    Experimental::GbtsGraphBuilder::Config graphConfig =
+        setup.graphBuilder.config();
+    graphConfig.z0HistogramMaxBarrelOrder = -1;
+    const Experimental::GbtsGraphBuilder graphBuilder(
+        graphConfig, makeGeometry(detector, levels), getDummyLogger().clone());
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    setup.seeder.createSeeds(spacePoints, setup.roi, graphBuilder, setup.filter,
+                             setup.options, seeds);
+    return seeds.size();
+  };
+
+  BOOST_CHECK_EQUAL(numSeeds({}), 0u);
+  BOOST_CHECK_EQUAL(
+      numSeeds({.level = 3, .byInnerLayer = {{82000, kSmallestMinSeedLevel}}}),
+      0u);
+  BOOST_CHECK_EQUAL(
+      numSeeds({.level = 3, .byInnerLayer = {{81000, kSmallestMinSeedLevel}}}),
+      tracks.size());
+}
+
+// Either end of a chain can head the searches: from the outside the seed keeps
+// every hit, from the inside it stops at the hits closest in.
+BOOST_AUTO_TEST_CASE(SeedsFromEitherEndOfTheChain) {
+  const ToyDetector detector = barrelDetector();
+  const std::vector<Track> tracks = makeSparseTracks();
+  const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+  const ConnectionLevels levels{.level = kSmallestMinSeedLevel,
+                                .byInnerLayer = {}};
+  const SeederSetup setup = makeSeeder(detector, true, false, levels);
+
+  const auto run = [&](const std::uint32_t maxHeads, const bool outside) {
+    Experimental::GraphBasedTrackSeeder::Config config;
+    config.maxHeadsPerChain = maxHeads;
+    config.headsFromOutside = outside;
+    const Experimental::GraphBasedTrackSeeder seeder(
+        Experimental::GraphBasedTrackSeeder::DerivedConfig(config),
+        makeGeometry(detector, levels), getDummyLogger().clone());
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder, setup.filter,
+                       setup.options, seeds);
+    return seeds;
+  };
+
+  checkOneSeedPerTrack(run(1, true), spacePoints, tracks);
+  checkOneSeedPerTrack(run(15, true), spacePoints, tracks);
+  checkOneSeedPerTrack(run(15, false), spacePoints, tracks);
+
+  const SeedContainer innerSeeds = run(1, false);
+  BOOST_CHECK_EQUAL(innerSeeds.size(), tracks.size());
+  checkSeedsAreWellFormed(innerSeeds, spacePoints);
+  for (const auto& seed : innerSeeds) {
+    BOOST_CHECK_EQUAL(seed.spacePointIndices().size(), 3u);
+    BOOST_CHECK_LT(spacePoints.at(seed.spacePointIndices()[0]).r(),
+                   detector.layers[1].refCoord - 10.f);
+  }
+}
+
+// The heads `maxHeadsPerChain` leaves out are recorded, the seeds stay as they
+// are, and with the heads counted from the root the outer hits explain the
+// clones.
+BOOST_AUTO_TEST_CASE(ProfilerRecordsTheHeadsBeyondMaxHeads) {
+  using Fate = Experimental::detail::GbtsCandidateFate;
+  const ToyDetector detector = barrelDetector();
+  const ConnectionLevels levels{.level = kSmallestMinSeedLevel,
+                                .byInnerLayer = {}};
+  const SeederSetup setup = makeSeeder(detector, true, true, levels);
+
+  std::size_t nBeyond = 0;
+  std::size_t nOuterHits = 0;
+  for (const auto& tracks : {makeSparseTracks(), makeDenseTracks()}) {
+    const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+    for (const auto& [maxHeads, outside] :
+         {std::pair{1u, true}, std::pair{1u, false}, std::pair{2u, false}}) {
+      Experimental::GraphBasedTrackSeeder::Config config;
+      config.useClusterWidthCuts = false;
+      config.maxHeadsPerChain = maxHeads;
+      config.headsFromOutside = outside;
+      const Experimental::GraphBasedTrackSeeder seeder(
+          Experimental::GraphBasedTrackSeeder::DerivedConfig(config),
+          makeGeometry(detector, levels), getDummyLogger().clone());
+      const auto run =
+          [&](Experimental::detail::GbtsProfiler::Record* profile) {
+            SeedContainer seeds;
+            seeds.assignSpacePointContainer(spacePoints);
+            seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
+                               setup.filter, setup.options, seeds, profile);
+            return formatSeeds(seeds);
+          };
+
+      Experimental::detail::GbtsProfiler::Record record;
+      BOOST_CHECK_EQUAL(run(&record), run(nullptr));
+      BOOST_CHECK_EQUAL(record.heads.size(), record.edges.size());
+      nBeyond += static_cast<std::size_t>(std::ranges::count(
+          record.heads, Experimental::detail::GbtsHeadOutcome::BeyondMaxHeads,
+          &Experimental::detail::GbtsProfiler::Head::outcome));
+
+      for (const auto& candidate : record.candidates) {
+        if (outside) {
+          BOOST_CHECK_EQUAL(candidate.nOuterHits, 0u);
+        }
+        nOuterHits += candidate.nOuterHits;
+        const bool clone = candidate.nShared + 2 * candidate.nOuterHits >
+                           candidate.shareThreshold *
+                               static_cast<float>(candidate.spacePoints.size());
+        BOOST_CHECK_EQUAL(candidate.fate == Fate::Clone, clone);
+        BOOST_CHECK_EQUAL(candidate.nShared == 0, candidate.sharedWith < 0);
+      }
+    }
+  }
+  BOOST_CHECK_GT(nBeyond, 0u);
+  BOOST_CHECK_GT(nOuterHits, 0u);
+}
+
 // Dense tracks put several candidates per node into the sliding window.
 BOOST_AUTO_TEST_CASE(SeedsFromDenseTracks) {
   const ToyDetector detector = barrelDetector();
@@ -930,62 +1227,6 @@ BOOST_AUTO_TEST_CASE(SeedsFromDenseTracks) {
 
   // clone removal resolves the branching back to one complete seed per track
   checkOneSeedPerTrack(seeds, spacePoints, tracks);
-}
-
-// dropDeadEnds leaves out only edges that no chain can use: the graph has fewer
-// edges but the same links, and the seeds are the same.
-BOOST_AUTO_TEST_CASE(DropDeadEndsKeepsTheSeeds) {
-  const ToyDetector detector = barrelDetector();
-  std::vector<Track> tracks = makeDenseTracks();
-  // steep enough to leave the barrel after two layers, so the innermost edges
-  // of these tracks link to nothing
-  for (const float phi : {-0.02f, 0.f, 0.02f}) {
-    tracks.push_back({.phi = phi, .tau = 1.5f});
-  }
-  const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
-  const SeederSetup setup = makeSeeder(detector);
-
-  struct Result {
-    std::size_t nEdges{};
-    std::size_t nLinks{};
-    std::string seeds;
-  };
-  const auto run = [&](const bool dropDeadEnds) {
-    Experimental::GbtsGraphBuilder::Config config = setup.graphBuilder.config();
-    config.dropDeadEnds = dropDeadEnds;
-    // the z0 histogram would already skip the outer nodes without edges
-    config.z0HistogramMaxBarrelOrder = -1;
-    const Experimental::GbtsGraphBuilder graphBuilder(config,
-                                                      makeGeometry(detector));
-
-    // the graph is built on a storage of its own, as building writes into it
-    Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
-    auto layerColumn =
-        spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
-    for (const auto& sp : spacePoints) {
-      storage.insert(sp.index(), sp.x(), sp.y(), sp.z(), sp.r(), sp.phi(),
-                     sp.extra(layerColumn));
-    }
-    storage.finalize();
-    const Experimental::GbtsGraph graph =
-        graphBuilder.buildTheGraph(setup.roi, storage, setup.options.bFieldInZ);
-
-    SeedContainer seeds;
-    seeds.assignSpacePointContainer(spacePoints);
-    setup.seeder.createSeeds(spacePoints, setup.roi, graphBuilder, setup.filter,
-                             setup.options, seeds);
-
-    return Result{.nEdges = graph.edgeStorage.size(),
-                  .nLinks = graph.neighbours.size(),
-                  .seeds = formatSeeds(seeds)};
-  };
-
-  const Result kept = run(false);
-  const Result dropped = run(true);
-
-  BOOST_CHECK_LT(dropped.nEdges, kept.nEdges);
-  BOOST_CHECK_EQUAL(dropped.nLinks, kept.nLinks);
-  BOOST_CHECK_EQUAL(dropped.seeds, kept.seeds);
 }
 
 // Guards the forward fixture: every track must reach the four layers a seed
@@ -1110,7 +1351,7 @@ BOOST_AUTO_TEST_CASE(StripLayersNeedTheirPairResolved) {
 }
 
 BOOST_AUTO_TEST_CASE(AdaptiveTauRatioCuts) {
-  using Experimental::GbtsLayerConnection;
+  using Experimental::GbtsBinConnection;
 
   const auto layer = [](Experimental::GbtsExperimentLayerId id,
                         GbtsLayerType type, GbtsLayerTechnology technology,
@@ -1131,12 +1372,13 @@ BOOST_AUTO_TEST_CASE(AdaptiveTauRatioCuts) {
       layer(5, GbtsLayerType::Barrel, GbtsLayerTechnology::Strip, 400.f),
   };
 
-  std::vector<GbtsLayerConnection> connections = {
-      {.src = 2, .dst = 1},  // adjacent
-      {.src = 3, .dst = 1},  // skips a layer
-      {.src = 4, .dst = 3},  // leaves the barrel
-      {.src = 4, .dst = 4},  // off the barrel
-      {.src = 5, .dst = 3},  // leaves the barrel onto a strip
+  std::vector<GbtsBinConnection> connections = {
+      {.src = {.layer = 2}, .dst = {.layer = 1}},  // adjacent
+      {.src = {.layer = 3}, .dst = {.layer = 1}},  // skips a layer
+      {.src = {.layer = 4}, .dst = {.layer = 3}},  // leaves the barrel
+      {.src = {.layer = 4}, .dst = {.layer = 4}},  // off the barrel
+      {.src = {.layer = 5},
+       .dst = {.layer = 3}},  // leaves the barrel onto a strip
   };
   const Experimental::GbtsAdaptiveTauRatioCuts cuts;
   Experimental::assignAdaptiveTauRatioCuts(connections, layers, cuts);
@@ -1153,6 +1395,669 @@ BOOST_AUTO_TEST_CASE(AdaptiveTauRatioCuts) {
     BOOST_CHECK_CLOSE(connections[i].tauRatioCutOuter, expected[i].second,
                       1e-4);
   }
+}
+
+/// Hits of a helix from the origin on the barrel layers of the toy detector.
+SpacePointContainer makeHelixSpacePoints(const ToyDetector& detector,
+                                         const float qOverPt, const float field,
+                                         const float phi0, const float tau) {
+  SpacePointContainer container(SpacePointColumns::CopiedFromIndex |
+                                SpacePointColumns::X | SpacePointColumns::Y |
+                                SpacePointColumns::Z | SpacePointColumns::R |
+                                SpacePointColumns::Phi);
+  auto layerColumn =
+      container.createColumn<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
+  auto clusterWidthColumn = container.createColumn<float>("clusterWidth");
+  auto localPositionColumn = container.createColumn<float>("localPositionY");
+
+  const float curvature = qOverPt * field;
+  for (std::size_t layer = 0; layer < detector.layers.size(); ++layer) {
+    if (detector.layers[layer].type != GbtsLayerType::Barrel) {
+      continue;
+    }
+    const float r = detector.layers[layer].refCoord;
+    // a circle through the origin: the chord r turns by asin(r curvature / 2),
+    // clockwise for a positive charge in +Bz
+    const float halfTurn = std::asin(0.5f * r * curvature);
+    const float arc = curvature != 0 ? 2 * halfTurn / curvature : r;
+    const float phi = phi0 - halfTurn;
+
+    auto sp = container.createSpacePoint();
+    sp.x() = r * std::cos(phi);
+    sp.y() = r * std::sin(phi);
+    sp.z() = arc * tau;
+    sp.r() = r;
+    sp.phi() = phi;
+    sp.copiedFromIndex() = sp.index();
+    sp.extra(layerColumn) = static_cast<Experimental::GbtsLayerIndex>(layer);
+    sp.extra(clusterWidthColumn) = 0.f;
+    sp.extra(localPositionColumn) = 0.f;
+  }
+  return container;
+}
+
+/// The q/pT the tracking filter fits to the one seed of a helix.
+double fittedQOverPt(const ToyDetector& detector,
+                     const SpacePointContainer& spacePoints,
+                     const MagneticFieldProvider* linkField = nullptr) {
+  const SeederSetup setup = makeSeeder(detector, true, false, {}, linkField);
+
+  Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
+  auto layerColumn =
+      spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
+  for (const auto& sp : spacePoints) {
+    storage.insert(sp.index(), sp.x(), sp.y(), sp.z(), sp.r(), sp.phi(),
+                   sp.extra(layerColumn));
+  }
+  storage.finalize();
+
+  SeedContainer seeds;
+  seeds.assignSpacePointContainer(spacePoints);
+  std::vector<std::optional<Experimental::GbtsSeedFit>> fits;
+  setup.seeder.createSeeds(storage, setup.roi, setup.graphBuilder, setup.filter,
+                           setup.options, seeds, &fits);
+
+  BOOST_REQUIRE_EQUAL(seeds.size(), 1u);
+  BOOST_REQUIRE(fits.at(0).has_value());
+  return fits.at(0)->qOverPt;
+}
+
+// The filter fits the q/pT of a helix in the nominal field, sign included.
+BOOST_AUTO_TEST_CASE(FilterFitsQOverPtOfAHelix) {
+  const ToyDetector detector = barrelDetector();
+  const float qOverPt = 0.5f / 1_GeV;
+
+  const double positive = fittedQOverPt(
+      detector, makeHelixSpacePoints(detector, qOverPt, 2_T, 0.4f, 0.3f));
+  const double negative = fittedQOverPt(
+      detector, makeHelixSpacePoints(detector, -qOverPt, 2_T, 0.4f, 0.3f));
+
+  BOOST_CHECK_CLOSE(positive, qOverPt, 5.);
+  BOOST_CHECK_CLOSE(negative, -qOverPt, 5.);
+  BOOST_CHECK_CLOSE(positive, -negative, 1.);
+}
+
+// A helix in half the nominal field: true q/pT with the field of the bin links,
+// half without.
+BOOST_AUTO_TEST_CASE(FilterBendsWithTheLinkField) {
+  const ToyDetector detector = barrelDetector();
+  const float qOverPt = 0.5f / 1_GeV;
+  const SpacePointContainer spacePoints =
+      makeHelixSpacePoints(detector, qOverPt, 1_T, 0.4f, 0.3f);
+
+  const ConstantBField field(Vector3(0, 0, 1_T));
+  BOOST_CHECK_CLOSE(fittedQOverPt(detector, spacePoints, &field), qOverPt, 5.);
+  BOOST_CHECK_CLOSE(fittedQOverPt(detector, spacePoints), 0.5f * qOverPt, 5.);
+}
+
+// The fill sets the field of every bin link; the bin connections of the links
+// carry it and give a geometry with the same links.
+BOOST_AUTO_TEST_CASE(LinkFieldAndBinConnectionsRoundTrip) {
+  const ToyDetector detector = barrelDetector();
+  const std::vector<Experimental::GbtsLayerDescription> layers =
+      makeLayerDescriptions(detector);
+  const Experimental::GbtsZ0Range z0Range{.min = -kBarrelHalfZ,
+                                          .max = kBarrelHalfZ};
+  const auto& [src, dst] = detector.links.front();
+  const std::vector<Experimental::GbtsBinConnection> wholeLayers = {
+      {.src = {.layer = src}, .dst = {.layer = dst}}};
+  Experimental::GbtsGeometry geometry(layers, wholeLayers, kEtaBinWidth,
+                                      z0Range);
+
+  // the table's value, here the default, until the fill replaces it
+  const Experimental::GbtsBinConnection defaults{};
+  std::size_t nLinks = 0;
+  for (const Experimental::GbtsBinGroup& group : geometry.binGroups()) {
+    for (const Experimental::GbtsBinLink& link : group.links) {
+      BOOST_CHECK(link.magneticField == defaults.magneticField);
+      ++nLinks;
+    }
+  }
+  BOOST_REQUIRE_GT(nLinks, 0u);
+
+  const ConstantBField field(Vector3(0, 0, 1_T));
+  geometry.fillLinkFieldAndMaterial(
+      &field, MagneticFieldContext{}, nullptr,
+      GeometryContext::dangerouslyDefaultConstruct());
+  for (const Experimental::GbtsBinGroup& group : geometry.binGroups()) {
+    for (const Experimental::GbtsBinLink& link : group.links) {
+      BOOST_CHECK_CLOSE(link.magneticField[0], 1_T, 1e-4);
+      BOOST_CHECK_SMALL(link.magneticField[1], 1e-9f);
+      // without a tracking geometry the radiation lengths stay
+      BOOST_CHECK_EQUAL(link.radLen, defaults.radLen);
+    }
+  }
+
+  const std::vector<Experimental::GbtsBinConnection> connections =
+      geometry.binConnections();
+  BOOST_CHECK_EQUAL(connections.size(), nLinks);
+  for (const Experimental::GbtsBinConnection& connection : connections) {
+    BOOST_CHECK(connection.src.bin.has_value());
+    BOOST_CHECK(connection.dst.bin.has_value());
+    BOOST_CHECK_CLOSE(connection.magneticField[0], 1_T, 1e-4);
+  }
+
+  const Experimental::GbtsGeometry roundTrip(layers, connections, kEtaBinWidth,
+                                             z0Range);
+  const auto groups = geometry.binGroups();
+  const auto roundTripGroups = roundTrip.binGroups();
+  BOOST_REQUIRE_EQUAL(groups.size(), roundTripGroups.size());
+  for (std::size_t i = 0; i < groups.size(); ++i) {
+    BOOST_CHECK_EQUAL(groups[i].bin, roundTripGroups[i].bin);
+    BOOST_REQUIRE_EQUAL(groups[i].links.size(),
+                        roundTripGroups[i].links.size());
+    for (std::size_t j = 0; j < groups[i].links.size(); ++j) {
+      BOOST_CHECK_EQUAL(groups[i].links[j].bin,
+                        roundTripGroups[i].links[j].bin);
+      BOOST_CHECK(groups[i].links[j].magneticField ==
+                  roundTripGroups[i].links[j].magneticField);
+    }
+  }
+}
+
+// Profiling records what the cuts do and must not change what they do. Dense
+// tracks so that every stage rejects something.
+BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
+  const ToyDetector detector = barrelDetector();
+  const std::vector<Track> tracks = makeDenseTracks();
+  const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+
+  const SeederSetup setup = makeSeeder(detector);
+  Experimental::detail::GbtsProfiler::Record record;
+
+  SeedContainer seeds;
+  seeds.assignSpacePointContainer(spacePoints);
+  setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
+                           setup.filter, setup.options, seeds, &record);
+
+  BOOST_CHECK_EQUAL(formatSeeds(seeds),
+                    formatSeeds(runSeeding(detector, spacePoints)));
+
+  BOOST_CHECK(!record.rejectedDoublets.empty());
+  BOOST_CHECK(!record.rejectedTriplets.empty());
+  BOOST_CHECK(!record.links.empty());
+
+  // a doublet is either an edge or rejected, never both
+  std::set<std::pair<SpacePointIndex, SpacePointIndex>> edges;
+  for (const auto& edge : record.edges) {
+    BOOST_CHECK(edges.emplace(edge.inner, edge.outer).second);
+  }
+  for (const auto& doublet : record.rejectedDoublets) {
+    BOOST_CHECK(!edges.contains({doublet.inner, doublet.outer}));
+  }
+  // the curvature is cut on by size, and recorded so
+  std::size_t nCurvature = 0;
+  for (const auto& doublet : record.rejectedDoublets) {
+    if (doublet.cut == Experimental::detail::GbtsCut::Doublet::Curvature) {
+      BOOST_CHECK_GT(doublet.value, doublet.threshold);
+      ++nCurvature;
+    }
+  }
+  BOOST_CHECK_GT(nCurvature, 0u);
+  // a link joins two edges
+  for (const auto& link : record.links) {
+    BOOST_CHECK(edges.contains({link.inner, link.middle}));
+    BOOST_CHECK(edges.contains({link.middle, link.outer}));
+  }
+  // a rejected link's outer pair is an edge, and its inner pair one too unless
+  // the graph dropped it afterwards for too short a chain
+  std::set<std::pair<SpacePointIndex, SpacePointIndex>> droppedEdges;
+  for (const auto& doublet : record.rejectedDoublets) {
+    if (doublet.cut == Experimental::detail::GbtsCut::Doublet::ShortChain) {
+      droppedEdges.emplace(doublet.inner, doublet.outer);
+    }
+  }
+  for (const auto& triplet : record.rejectedTriplets) {
+    BOOST_CHECK(edges.contains({triplet.inner, triplet.middle}) ||
+                droppedEdges.contains({triplet.inner, triplet.middle}));
+    BOOST_CHECK(edges.contains({triplet.middle, triplet.outer}));
+  }
+
+  // every edge is the head of a path once
+  BOOST_REQUIRE_EQUAL(record.heads.size(), record.edges.size());
+  std::size_t nCandidateHeads = 0;
+  for (const auto& head : record.heads) {
+    BOOST_CHECK(edges.contains({head.inner, head.outer}));
+    if (head.outcome == Experimental::detail::GbtsHeadOutcome::Candidate) {
+      ++nCandidateHeads;
+    }
+  }
+
+  // a filter rejection's chain runs from the failed edge out to its head, edge
+  // by edge
+  for (const auto& rejection : record.filterRejections) {
+    const auto& chain = rejection.spacePoints;
+    BOOST_REQUIRE_EQUAL(chain.size(), rejection.pathLength + 2u);
+    BOOST_CHECK_EQUAL(chain[0], rejection.inner);
+    BOOST_CHECK_EQUAL(chain[1], rejection.outer);
+    BOOST_CHECK_EQUAL(chain[chain.size() - 2], rejection.headInner);
+    BOOST_CHECK_EQUAL(chain.back(), rejection.headOuter);
+    for (std::size_t k = 0; k + 1 < chain.size(); ++k) {
+      BOOST_CHECK(edges.contains({chain[k], chain[k + 1]}));
+    }
+  }
+
+  // the candidates are what the clone removal was given, and the output what
+  // it kept
+  BOOST_CHECK_EQUAL(record.candidates.size(), nCandidateHeads);
+  std::size_t nOutput = 0;
+  std::size_t nClones = 0;
+  using Fate = Experimental::detail::GbtsCandidateFate;
+  for (const auto& candidate : record.candidates) {
+    nOutput += candidate.fate == Fate::Seed ? 1 : 0;
+    if (candidate.fate == Fate::Clone) {
+      ++nClones;
+    }
+  }
+  BOOST_CHECK_EQUAL(nOutput, seeds.size());
+  BOOST_CHECK_GT(nClones, 0u);
+
+  // a clone shares more than the threshold with better candidates, the one
+  // it is a clone of among them; a kept candidate shares no more than that
+  for (const auto& candidate : record.candidates) {
+    const float limit = candidate.shareThreshold * candidate.spacePoints.size();
+    BOOST_CHECK_EQUAL(candidate.nOuterHits, 0u);
+    if (candidate.fate == Fate::Clone) {
+      BOOST_CHECK_GT(candidate.nShared, limit);
+      BOOST_REQUIRE_GE(candidate.sharedWith, 0);
+      const auto& owner =
+          record.candidates.at(static_cast<std::size_t>(candidate.sharedWith));
+      BOOST_CHECK_LE(owner.quality, candidate.quality);
+    } else {
+      BOOST_CHECK_LE(candidate.nShared, limit);
+    }
+    BOOST_CHECK_EQUAL(candidate.nShared == 0, candidate.sharedWith < 0);
+  }
+}
+
+// The unresolved strip walk of `StripLayersNeedTheirPairResolved` loses every
+// seed to the tau ratio of the links, so that is what the profiler must name.
+BOOST_AUTO_TEST_CASE(ProfilerRecordsTheCutThatRejects) {
+  const std::vector<Track> tracks = makeSparseTracks();
+  constexpr float kWalk = 3.f;
+  constexpr std::size_t kFirstStripLayer = 2;
+
+  ToyDetector detector = barrelDetector();
+  for (std::size_t layer = kFirstStripLayer; layer < detector.layers.size();
+       ++layer) {
+    detector.layers[layer].technology = GbtsLayerTechnology::Strip;
+  }
+
+  const SpacePointContainer spacePoints =
+      makeStripSpacePoints(detector, tracks, kWalk);
+  const SeederSetup setup =
+      makeSeeder(detector, /*calibrateStrips=*/false, /*quiet=*/true,
+                 /*levels=*/{});
+  Experimental::detail::GbtsProfiler::Record record;
+  SeedContainer seeds;
+  seeds.assignSpacePointContainer(spacePoints);
+  setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
+                           setup.filter, setup.options, seeds, &record);
+  BOOST_CHECK_EQUAL(seeds.size(), 0u);
+
+  auto trackColumn = spacePoints.column<std::uint32_t>("trackId");
+  const auto track = [&](const SpacePointIndex index) {
+    return spacePoints.at(index).extra(trackColumn);
+  };
+
+  // the outer triplet of a track is formed and rejected on its tau ratio,
+  // which leaves the second layer's edge on too short a chain, so it is dropped
+  // and the innermost doublet is never made: the first layer cuts on the z0
+  // histogram of the second
+  BOOST_CHECK(record.links.empty());
+  std::size_t nTrueTriplets = 0;
+  for (const auto& triplet : record.rejectedTriplets) {
+    if (track(triplet.inner) != track(triplet.middle) ||
+        track(triplet.middle) != track(triplet.outer)) {
+      continue;
+    }
+    ++nTrueTriplets;
+    BOOST_CHECK(triplet.cut ==
+                Experimental::detail::GbtsCut::Triplet::TauRatio);
+    BOOST_CHECK_GT(triplet.value, triplet.threshold);
+  }
+  BOOST_CHECK_EQUAL(nTrueTriplets, tracks.size());
+
+  std::size_t nIsolated = 0;
+  std::size_t nShortChain = 0;
+  for (const auto& doublet : record.rejectedDoublets) {
+    if (track(doublet.inner) != track(doublet.outer)) {
+      continue;
+    }
+    using DoubletCut = Experimental::detail::GbtsCut::Doublet;
+    BOOST_CHECK(doublet.cut == DoubletCut::IsolatedOuterNode ||
+                doublet.cut == DoubletCut::ShortChain);
+    if (doublet.cut == DoubletCut::IsolatedOuterNode) {
+      ++nIsolated;
+    } else {
+      ++nShortChain;
+    }
+  }
+  BOOST_CHECK_EQUAL(nIsolated, tracks.size());
+  BOOST_CHECK_EQUAL(nShortChain, tracks.size());
+  BOOST_CHECK_EQUAL(record.edges.size(), tracks.size());
+
+  // so no edge has a path long enough to seed
+  BOOST_CHECK(!record.heads.empty());
+  for (const auto& head : record.heads) {
+    BOOST_CHECK(head.outcome ==
+                Experimental::detail::GbtsHeadOutcome::ChainTooShort);
+  }
+  BOOST_CHECK(record.candidates.empty());
+}
+
+// A call replaces what the record held, so that it can be reused, whichever
+// way the space points come in.
+BOOST_AUTO_TEST_CASE(ProfilerReplacesTheRecord) {
+  const ToyDetector detector = barrelDetector();
+  const std::vector<Track> tracks = makeDenseTracks();
+  const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+  const SeederSetup setup = makeSeeder(detector);
+
+  const auto sizes =
+      [](const Experimental::detail::GbtsProfiler::Record& record) {
+        return std::vector<std::size_t>{
+            record.edges.size(),      record.rejectedDoublets.size(),
+            record.links.size(),      record.rejectedTriplets.size(),
+            record.heads.size(),      record.filterRejections.size(),
+            record.candidates.size(),
+        };
+      };
+  Experimental::detail::GbtsProfiler::Record record;
+  const auto run = [&]() {
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
+                             setup.filter, setup.options, seeds, &record);
+    return sizes(record);
+  };
+  const std::vector<std::size_t> first = run();
+  BOOST_CHECK_GT(first.front(), 0u);
+  const std::vector<std::size_t> second = run();
+  BOOST_CHECK_EQUAL_COLLECTIONS(second.begin(), second.end(), first.begin(),
+                                first.end());
+
+  Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
+  storage.extend(
+      spacePoints,
+      spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex"),
+      spacePoints.column<float>("clusterWidth"),
+      spacePoints.column<float>("localPositionY"));
+  storage.finalize();
+  SeedContainer seeds;
+  seeds.assignSpacePointContainer(spacePoints);
+  setup.seeder.createSeeds(storage, setup.roi, setup.graphBuilder, setup.filter,
+                           setup.options, seeds, nullptr, &record);
+  const std::vector<std::size_t> fromStorage = sizes(record);
+  BOOST_CHECK_EQUAL_COLLECTIONS(fromStorage.begin(), fromStorage.end(),
+                                first.begin(), first.end());
+}
+
+// Each list holds every name of its kind once, from the first to the last, and
+// the names of the cuts tell their kinds apart.
+BOOST_AUTO_TEST_CASE(ProfilerListsTheLabelNames) {
+  using Experimental::detail::GbtsCut;
+  const auto check = [](const auto& names, const std::string_view first,
+                        const std::string_view last) {
+    BOOST_REQUIRE(!names.empty());
+    BOOST_CHECK_EQUAL(names.front(), first);
+    BOOST_CHECK_EQUAL(names.back(), last);
+    const std::set<std::string_view> unique(names.begin(), names.end());
+    BOOST_CHECK_EQUAL(unique.size(), names.size());
+  };
+  using Experimental::detail::GbtsCandidateFate;
+  using Experimental::detail::GbtsHeadOutcome;
+  const auto labelNames = [](const auto& labels) {
+    std::vector<std::string_view> names;
+    for (const auto& label : labels) {
+      names.push_back(label.name());
+    }
+    return names;
+  };
+
+  check(labelNames(GbtsCut::Doublet::all), "Doublet::IsolatedOuterNode",
+        "Doublet::ShortChain");
+  check(labelNames(GbtsCut::Triplet::all), "Triplet::TauRatio",
+        "Triplet::ValidationHighPtTauRatio");
+  check(labelNames(GbtsCut::Filter::all), "Filter::TurnedPastHeadFrame",
+        "Filter::WorseScore");
+  check(labelNames(GbtsHeadOutcome::all), "Candidate", "NoPathSurvived");
+  check(labelNames(GbtsCandidateFate::all), "Seed", "Clone");
+
+  // only the listed labels can be made, so none can be misspelt
+  static_assert(!std::is_constructible_v<GbtsCut, std::string_view>);
+  static_assert(!std::is_constructible_v<GbtsHeadOutcome, std::string_view>);
+  static_assert(!std::is_constructible_v<GbtsCandidateFate, std::string_view>);
+  static_assert(!std::is_constructible_v<GbtsCut, const char*>);
+  static_assert(GbtsCut::Doublet::ShortChain != GbtsCut::Filter::ShortChain);
+  static_assert(GbtsCut{}.name().empty());
+}
+
+// At a threshold of zero the sum of ratios rejects what the separate cuts let
+// through, so that is what the profiler must name.
+BOOST_AUTO_TEST_CASE(ProfilerRecordsTheSumRatioCut) {
+  const ToyDetector detector = barrelDetector();
+  const std::vector<Track> tracks = makeDenseTracks();
+  const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+
+  const SeederSetup setup =
+      makeSeeder(detector, /*calibrateStrips=*/true, /*quiet=*/true,
+                 /*levels=*/{}, /*linkField=*/nullptr,
+                 /*sumRatioCutMax=*/0.f);
+  Experimental::detail::GbtsProfiler::Record record;
+  SeedContainer seeds;
+  seeds.assignSpacePointContainer(spacePoints);
+  setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
+                           setup.filter, setup.options, seeds, &record);
+
+  std::size_t nRejected = 0;
+  for (const auto& triplet : record.rejectedTriplets) {
+    if (triplet.cut != Experimental::detail::GbtsCut::Triplet::SumRatio) {
+      continue;
+    }
+    ++nRejected;
+    BOOST_CHECK_GT(triplet.value, 0.f);
+    BOOST_CHECK_EQUAL(triplet.threshold, 0.f);
+  }
+  BOOST_CHECK_GT(nRejected, 0u);
+}
+
+// The curvature difference is cut on by size, and recorded so, whatever its
+// sign. The default cut lets every toy triplet through, so a tight one.
+BOOST_AUTO_TEST_CASE(ProfilerRecordsTheDeltaCurvatureCut) {
+  const ToyDetector detector = barrelDetector();
+  const SpacePointContainer spacePoints =
+      makeSpacePoints(detector, makeDenseTracks());
+  const SeederSetup setup = makeSeeder(detector);
+
+  Experimental::GbtsGraphBuilder::Config graphConfig;
+  graphConfig.minPt = 1_GeV;
+  graphConfig.maxOuterRadius = detector.maxOuterRadius;
+  graphConfig.cutDCurvMax = 1e-9f;
+  const Experimental::GbtsGraphBuilder graphBuilder(
+      graphConfig, makeGeometry(detector, {}), getDummyLogger().clone());
+
+  Experimental::detail::GbtsProfiler::Record record;
+  SeedContainer seeds;
+  seeds.assignSpacePointContainer(spacePoints);
+  setup.seeder.createSeeds(spacePoints, setup.roi, graphBuilder, setup.filter,
+                           setup.options, seeds, &record);
+
+  std::size_t nRejected = 0;
+  for (const auto& triplet : record.rejectedTriplets) {
+    if (triplet.cut == Experimental::detail::GbtsCut::Triplet::DeltaCurvature) {
+      BOOST_CHECK_GT(triplet.value, triplet.threshold);
+      ++nRejected;
+    }
+  }
+  BOOST_CHECK_GT(nRejected, 0u);
+}
+
+// A factor this large rejects a complete chain, recorded with the space points
+// of the whole chain, for any q/pT its fit finds. The toy tracks are
+// straight, so a few fits find exactly zero, which no factor rejects: seeds are
+// lost, but not all of them.
+BOOST_AUTO_TEST_CASE(ProfilerRecordsThePostFitQOverPtCut) {
+  const ToyDetector detector = barrelDetector();
+  const std::vector<Track> tracks = makeDenseTracks();
+  const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+
+  const SeederSetup setup =
+      makeSeeder(detector, /*calibrateStrips=*/true, /*quiet=*/true,
+                 /*levels=*/{}, /*linkField=*/nullptr,
+                 /*sumRatioCutMax=*/std::nullopt,
+                 /*postFitQOverPtFactor=*/1e12f);
+  Experimental::detail::GbtsProfiler::Record record;
+  SeedContainer seeds;
+  seeds.assignSpacePointContainer(spacePoints);
+  setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
+                           setup.filter, setup.options, seeds, &record);
+  BOOST_CHECK_LT(seeds.size(), runSeeding(detector, spacePoints).size());
+
+  // the filter's largest |q/pT|, from the toy setup's 1 GeV minimum pT
+  const float maxQOverPt =
+      1 / (1_GeV * Experimental::GbtsTrackingFilter::Config{}.minPtFraction);
+  std::size_t nRejected = 0;
+  for (const auto& rejection : record.filterRejections) {
+    if (rejection.cut !=
+        Experimental::detail::GbtsCut::Filter::PostFitQOverPt) {
+      continue;
+    }
+    ++nRejected;
+    BOOST_CHECK_GT(rejection.value, rejection.threshold);
+    BOOST_CHECK_EQUAL(rejection.threshold, maxQOverPt);
+
+    const auto& chain = rejection.spacePoints;
+    BOOST_REQUIRE_EQUAL(chain.size(), rejection.pathLength + 2u);
+    BOOST_CHECK_EQUAL(chain[0], rejection.inner);
+    BOOST_CHECK_EQUAL(chain[1], rejection.outer);
+    BOOST_CHECK_EQUAL(chain[chain.size() - 2], rejection.headInner);
+    BOOST_CHECK_EQUAL(chain.back(), rejection.headOuter);
+  }
+  BOOST_CHECK_GT(nRejected, 0u);
+
+  std::size_t nNoPathSurvived = 0;
+  for (const auto& head : record.heads) {
+    if (head.outcome == Experimental::detail::GbtsHeadOutcome::NoPathSurvived) {
+      ++nNoPathSurvived;
+    }
+  }
+  BOOST_CHECK_GT(nNoPathSurvived, 0u);
+}
+
+// Follow every path from every head the search starts from over the recorded
+// links, without the skipped ones: each has to end at exactly one filter
+// rejection or be the candidate of its head, so that no path is lost silently.
+BOOST_AUTO_TEST_CASE(ProfilerAccountsForEveryPath) {
+  using Chain = std::vector<SpacePointIndex>;
+  using Pair = std::pair<SpacePointIndex, SpacePointIndex>;
+  using Triple = std::tuple<SpacePointIndex, SpacePointIndex, SpacePointIndex>;
+  using FilterCut = Experimental::detail::GbtsCut::Filter;
+  using HeadOutcome = Experimental::detail::GbtsHeadOutcome;
+
+  std::map<std::string_view, std::size_t> nPerCut;
+  std::size_t nSkipped = 0;
+  for (const ToyDetector& detector : {barrelDetector(), forwardDetector()}) {
+    for (const auto& tracks : {makeDenseTracks(), makeMixedLengthTracks(),
+                               makeDenseForwardTracks()}) {
+      for (const ConnectionLevels& levels :
+           {ConnectionLevels{.level = 2, .byInnerLayer = {}},
+            ConnectionLevels{.level = 4, .byInnerLayer = {}},
+            ConnectionLevels{
+                .level = 4,
+                .byInnerLayer = {{detector.layers.front().id, 2}}}}) {
+        for (const bool tightFilter : {false, true}) {
+          const SpacePointContainer spacePoints =
+              makeSpacePoints(detector, tracks);
+          const SeederSetup setup =
+              makeSeeder(detector, /*calibrateStrips=*/true,
+                         /*quiet=*/true, levels);
+          // the default filter lets every toy path through, so a tight one too
+          Experimental::GbtsTrackingFilter::Config filterConfig;
+          if (tightFilter) {
+            filterConfig.maxDChi2Transverse = 1e-3f;
+            filterConfig.maxDChi2Longitudinal = 1e-3f;
+          }
+          const Experimental::GbtsTrackingFilter filter(
+              filterConfig, makeGeometry(detector, levels), 1_GeV,
+              getDummyLogger().clone());
+          Experimental::detail::GbtsProfiler::Record record;
+          SeedContainer seeds;
+          seeds.assignSpacePointContainer(spacePoints);
+          setup.seeder.createSeeds(spacePoints, setup.roi, setup.graphBuilder,
+                                   filter, setup.options, seeds, &record);
+
+          std::set<Triple> links;
+          for (const auto& link : record.links) {
+            BOOST_CHECK(
+                links.emplace(link.inner, link.middle, link.outer).second);
+          }
+          // a skipped link is an accepted one, listed once
+          for (const auto& link : record.skippedLinks) {
+            BOOST_CHECK_EQUAL(
+                links.erase({link.inner, link.middle, link.outer}), 1u);
+            ++nSkipped;
+          }
+          std::map<Pair, std::vector<SpacePointIndex>> inwards;
+          for (const auto& [inner, middle, outer] : links) {
+            inwards[{middle, outer}].push_back(inner);
+          }
+
+          // what ends a path, by its space points, innermost first
+          std::set<Chain> ends;
+          for (const auto& rejection : record.filterRejections) {
+            BOOST_CHECK(ends.insert(rejection.spacePoints).second);
+            ++nPerCut[rejection.cut.name()];
+            if (rejection.cut == FilterCut::ShortChain) {
+              BOOST_CHECK_LT(rejection.value, rejection.threshold);
+            }
+            if (rejection.cut == FilterCut::WorseScore) {
+              BOOST_CHECK_GE(rejection.value, rejection.threshold - 1e-4f);
+            }
+          }
+          for (const auto& candidate : record.candidates) {
+            BOOST_CHECK(ends.insert(candidate.spacePoints).second);
+          }
+
+          std::size_t nEnds = 0;
+          std::size_t nLost = 0;
+          const auto follow = [&](const auto& self,
+                                  const Chain& chain) -> void {
+            if (ends.contains(chain)) {
+              ++nEnds;
+              return;
+            }
+            const auto it = inwards.find({chain[0], chain[1]});
+            if (it == inwards.end()) {
+              ++nLost;
+              return;
+            }
+            for (const SpacePointIndex inner : it->second) {
+              Chain next = chain;
+              next.insert(next.begin(), inner);
+              self(self, next);
+            }
+          };
+          for (const auto& head : record.heads) {
+            if (head.outcome != HeadOutcome::ChainTooLong &&
+                head.outcome != HeadOutcome::ChainTooShort &&
+                head.outcome != HeadOutcome::BeyondMaxHeads) {
+              follow(follow, {head.inner, head.outer});
+            }
+          }
+          BOOST_CHECK_EQUAL(nLost, 0u);
+          BOOST_CHECK_EQUAL(nEnds, ends.size());
+        }
+      }
+    }
+  }
+  // the cases above do skip links and reach these cuts
+  BOOST_CHECK_GT(nSkipped, 0u);
+  BOOST_CHECK_GT(nPerCut[FilterCut::ShortChain.name()], 0u);
+  BOOST_CHECK_GT(nPerCut[FilterCut::WorseScore.name()], 0u);
+  BOOST_CHECK_GT(nPerCut[FilterCut::Chi2Transverse.name()] +
+                     nPerCut[FilterCut::Chi2Longitudinal.name()],
+                 0u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

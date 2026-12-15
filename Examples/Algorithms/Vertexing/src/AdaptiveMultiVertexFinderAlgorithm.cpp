@@ -102,7 +102,7 @@ AdaptiveMultiVertexFinderAlgorithm::AdaptiveMultiVertexFinderAlgorithm(
   m_outputVertices.initialize(m_cfg.outputVertices);
 }
 
-std::unique_ptr<Acts::IVertexFinder>
+std::unique_ptr<Acts::IVertexSeeder>
 AdaptiveMultiVertexFinderAlgorithm::makeVertexSeeder() const {
   if (m_cfg.seedFinder == SeedFinder::TruthSeeder) {
     using Seeder = TruthVertexSeeder;
@@ -148,7 +148,7 @@ AdaptiveMultiVertexFinderAlgorithm::makeVertexSeeder() const {
 
 Acts::AdaptiveMultiVertexFinder
 AdaptiveMultiVertexFinderAlgorithm::makeVertexFinder(
-    std::shared_ptr<const Acts::IVertexFinder> seedFinder) const {
+    std::shared_ptr<const Acts::IVertexSeeder> seedFinder) const {
   // Set up deterministic annealing with user-defined temperatures
   Acts::AnnealingUtility annealingUtility(m_cfg.annealingConfig);
 

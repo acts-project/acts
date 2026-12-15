@@ -10,9 +10,13 @@
 
 #include "ActsPlugins/Gnn/detail/CudaUtils.hpp"
 #include "ActsPlugins/Gnn/detail/JunctionRemoval.hpp"
+#include "ActsPlugins/Gnn/detail/async_device_memory_resource.hpp"
 
 #include <algorithm>
 #include <numeric>
+
+#include <vecmem/utils/cuda/async_copy.hpp>
+#include <vecmem/utils/cuda/stream_wrapper.hpp>
 
 using Vi = std::vector<std::int64_t>;
 using Vf = std::vector<float>;
@@ -31,6 +35,9 @@ void testJunctionRemoval(const Vi &srcNodes, const Vi &dstNodes,
 
   cudaStream_t stream{};
   ACTS_CUDA_CHECK(cudaStreamCreate(&stream));
+  const vecmem::cuda::stream_wrapper streamWrapper(stream);
+  async_device_memory_resource mr(streamWrapper);
+  const vecmem::cuda::async_copy copy(streamWrapper);
 
   std::int64_t *cudaSrcNodes{}, *cudaDstNodes{};
   float *cudaScores{};
@@ -50,24 +57,30 @@ void testJunctionRemoval(const Vi &srcNodes, const Vi &dstNodes,
                                   nEdges * sizeof(float),
                                   cudaMemcpyHostToDevice, stream));
 
-  auto [cudaSrcNodesOut, nEdgesOut] = junctionRemovalCuda(
-      nEdges, nNodes, cudaScores, cudaSrcNodes, cudaDstNodes, stream);
-  auto cudaDstNodesOut = cudaSrcNodesOut + nEdgesOut;
+  Vi srcNodesOut;
+  Vi dstNodesOut;
+  {
+    auto [edgesOut, nEdgesOut] =
+        junctionRemovalCuda(nEdges, nNodes, cudaScores, cudaSrcNodes,
+                            cudaDstNodes, mr, copy, stream);
+    const std::int64_t *cudaSrcNodesOut = edgesOut.ptr();
+    const std::int64_t *cudaDstNodesOut = edgesOut.ptr() + nEdgesOut;
 
-  Vi srcNodesOut(nEdgesOut);
-  Vi dstNodesOut(nEdgesOut);
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(srcNodesOut.data(), cudaSrcNodesOut,
-                                  nEdgesOut * sizeof(std::int64_t),
-                                  cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(dstNodesOut.data(), cudaDstNodesOut,
-                                  nEdgesOut * sizeof(std::int64_t),
-                                  cudaMemcpyDeviceToHost, stream));
-  ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+    srcNodesOut.resize(nEdgesOut);
+    dstNodesOut.resize(nEdgesOut);
+    ACTS_CUDA_CHECK(cudaMemcpyAsync(srcNodesOut.data(), cudaSrcNodesOut,
+                                    nEdgesOut * sizeof(std::int64_t),
+                                    cudaMemcpyDeviceToHost, stream));
+    ACTS_CUDA_CHECK(cudaMemcpyAsync(dstNodesOut.data(), cudaDstNodesOut,
+                                    nEdgesOut * sizeof(std::int64_t),
+                                    cudaMemcpyDeviceToHost, stream));
+    ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
+  }
+  const std::size_t nEdgesOut = srcNodesOut.size();
 
   ACTS_CUDA_CHECK(cudaFreeAsync(cudaSrcNodes, stream));
   ACTS_CUDA_CHECK(cudaFreeAsync(cudaDstNodes, stream));
   ACTS_CUDA_CHECK(cudaFreeAsync(cudaScores, stream));
-  ACTS_CUDA_CHECK(cudaFreeAsync(cudaSrcNodesOut, stream));
 
   ACTS_CUDA_CHECK(cudaStreamDestroy(stream));
 

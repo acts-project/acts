@@ -605,6 +605,85 @@ def test_refitting_beamspot_constraint(tmp_path, generic_detector_config):
     )
 
 
+def test_refitting_standard_navigation(tmp_path, generic_detector_config):
+    """The standard navigation has to refit the tracks as well as the direct one."""
+    import uproot
+    import numpy as np
+
+    import acts.examples.root
+
+    from truth_tracking_kalman import runTruthTrackingKalman
+
+    field = acts.ConstantBField(acts.Vector3(0, 0, 2 * u.T))
+
+    def refit(directNavigation, label):
+        outputDir = tmp_path / label
+        outputDir.mkdir(parents=True, exist_ok=True)
+        seq = runTruthTrackingKalman(
+            trackingGeometry=generic_detector_config.trackingGeometry,
+            field=field,
+            digiConfigFile=generic_detector_config.digiConfigFile,
+            outputDir=outputDir,
+            s=Sequencer(events=25, numThreads=1),
+        )
+
+        seq.addAlgorithm(
+            acts.examples.RefittingAlgorithm(
+                level=acts.logging.INFO,
+                inputTracks="kf_tracks",
+                outputTracks="kf_refit_tracks",
+                fit=acts.examples.makeKalmanFitterFunction(
+                    generic_detector_config.trackingGeometry,
+                    field,
+                    multipleScattering=True,
+                    energyLoss=True,
+                    reverseFilteringMomThreshold=0 * u.GeV,
+                    reverseFilteringCovarianceScaling=100.0,
+                    freeToBoundCorrection=acts.examples.FreeToBoundCorrection(False),
+                    chi2Cut=float("inf"),
+                    useJosephFormulation=False,
+                    level=acts.logging.INFO,
+                ),
+                directNavigation=directNavigation,
+            )
+        )
+        seq.addAlgorithm(
+            acts.examples.TrackTruthMatcher(
+                level=acts.logging.INFO,
+                inputTracks="kf_refit_tracks",
+                inputParticles="particles_selected",
+                inputMeasurementParticlesMap="measurement_particles_map",
+                outputTrackParticleMatching=f"{label}_track_particle_matching",
+                outputParticleTrackMatching=f"{label}_particle_track_matching",
+            )
+        )
+        summary = outputDir / "tracksummary_refit.root"
+        seq.addWriter(
+            acts.examples.root.RootTrackSummaryWriter(
+                level=acts.logging.INFO,
+                inputTracks="kf_refit_tracks",
+                inputParticles="particles_selected",
+                inputTrackParticleMatching=f"{label}_track_particle_matching",
+                filePath=str(summary),
+            )
+        )
+
+        with generic_detector_config.detector:
+            seq.run()
+
+        with uproot.open(f"{summary}:tracksummary") as tree:
+            nMeasurements = np.concatenate(tree["nMeasurements"].array(library="np"))
+            pull = np.concatenate(tree["pull_eLOC0_fit"].array(library="np"))
+        return nMeasurements, float(np.std(pull[np.isfinite(pull)]))
+
+    directMeasurements, directPull = refit(True, "direct")
+    standardMeasurements, standardPull = refit(False, "standard")
+
+    assert len(directMeasurements) > 0
+    assert np.array_equal(standardMeasurements, directMeasurements)
+    assert standardPull == pytest.approx(directPull, rel=0.1)
+
+
 def test_measurement_access(tmp_path, generic_detector_config):
     from truth_tracking_kalman import runTruthTrackingKalman
 
@@ -717,3 +796,107 @@ def test_measurement_access(tmp_path, generic_detector_config):
 
         with failure_threshold(acts.logging.ERROR):
             seq.run()
+
+
+def test_truth_matching_access(tmp_path, generic_detector_config):
+    from truth_tracking_kalman import runTruthTrackingKalman
+
+    field = acts.ConstantBField(acts.Vector3(0, 0, 2 * u.T))
+
+    seq = Sequencer(events=3, numThreads=1)
+
+    with generic_detector_config.detector:
+        runTruthTrackingKalman(
+            trackingGeometry=generic_detector_config.trackingGeometry,
+            field=field,
+            digiConfigFile=generic_detector_config.digiConfigFile,
+            outputDir=tmp_path,
+            numParticles=10,
+            s=seq,
+        )
+
+        Classification = acts.examples.TrackMatchClassification
+
+        class TruthMatchingAccess(acts.examples.IAlgorithm):
+            def __init__(self):
+                super().__init__("TruthMatchingAccess", acts.logging.INFO)
+
+                self.trackMatching = acts.examples.ReadDataHandle(
+                    self,
+                    acts.examples.TrackParticleMatching,
+                    "InputTrackParticleMatching",
+                )
+                self.trackMatching.initialize("track_particle_matching")
+
+                self.particleMatching = acts.examples.ReadDataHandle(
+                    self,
+                    acts.examples.ParticleTrackMatching,
+                    "InputParticleTrackMatching",
+                )
+                self.particleMatching.initialize("particle_track_matching")
+
+                self.seen_events = 0
+
+            def execute(self, context):
+                tpm = self.trackMatching(context.eventStore)
+                ptm = self.particleMatching(context.eventStore)
+                assert isinstance(tpm, acts.examples.TrackParticleMatching)
+                assert isinstance(ptm, acts.examples.ParticleTrackMatching)
+
+                assert len(tpm) > 0
+                assert len(ptm) > 0
+                assert list(tpm) == list(tpm.keys())
+                assert len(list(tpm.items())) == len(tpm)
+                assert len(list(ptm.values())) == len(ptm)
+
+                with pytest.raises(KeyError):
+                    tpm[max(tpm) + 1]
+
+                for trackIdx, entry in tpm.items():
+                    assert trackIdx in tpm
+                    assert isinstance(entry, acts.examples.TrackMatchEntry)
+                    assert tpm[trackIdx].classification == entry.classification
+
+                    hitCounts = [c.hitCount for c in entry.contributingParticles]
+                    assert len(hitCounts) > 0
+                    assert hitCounts == sorted(hitCounts, reverse=True)
+
+                    if entry.classification == Classification.Fake:
+                        assert entry.particle is None
+                        continue
+
+                    assert entry.particle is not None
+                    assert entry.particle in ptm
+                    particleEntry = ptm[entry.particle]
+                    assert isinstance(particleEntry, acts.examples.ParticleMatchEntry)
+                    if entry.classification == Classification.Matched:
+                        assert particleEntry.track == trackIdx
+                    else:
+                        assert entry.classification == Classification.Duplicate
+                        assert particleEntry.track != trackIdx
+                        assert particleEntry.duplicates > 0
+
+                for particleEntry in ptm.values():
+                    assert particleEntry.track is None or particleEntry.track in tpm
+                    assert particleEntry.duplicates >= 0
+                    assert particleEntry.fakes >= 0
+
+                # The bindings are read-only
+                entry = next(iter(tpm.values()))
+                with pytest.raises(AttributeError):
+                    entry.classification = Classification.Fake
+                with pytest.raises(AttributeError):
+                    entry.particle = None
+                with pytest.raises(TypeError):
+                    tpm[0] = entry
+
+                self.seen_events += 1
+                return acts.examples.ProcessCode.SUCCESS
+
+        inspector = TruthMatchingAccess()
+        seq.addAlgorithm(inspector)
+
+        with failure_threshold(acts.logging.ERROR):
+            seq.run()
+
+        assert inspector.seen_events == 3

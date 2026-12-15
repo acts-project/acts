@@ -151,6 +151,10 @@ struct KalmanFitterFunctionImpl final : public TrackFitterFunction {
       const std::vector<const Acts::Surface*>& surfaceSequence,
       TrackContainer& tracks) const override {
     const auto kfOptions = makeKfOptions(options, calibrator);
+    if (!options.directNavigation) {
+      return fitter.fit(sourceLinks.begin(), sourceLinks.end(),
+                        initialParameters, kfOptions, tracks);
+    }
     return directFitter.fit(sourceLinks.begin(), sourceLinks.end(),
                             initialParameters, kfOptions, surfaceSequence,
                             tracks);

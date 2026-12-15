@@ -15,14 +15,16 @@
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/FullBilloirVertexFitter.hpp"
-#include "Acts/Vertexing/HelicalTrackLinearizer.hpp"
-#include "Acts/Vertexing/IVertexFinder.hpp"
+#include "Acts/Vertexing/IVertexFitter.hpp"
+#include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/ImpactPointEstimator.hpp"
 #include "Acts/Vertexing/TrackLinearizer.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
 
+#include <concepts>
 #include <functional>
+#include <memory>
 
 namespace Acts {
 
@@ -55,8 +57,6 @@ namespace Acts {
 /// 5. Add vertex to vertexCollection
 /// 6. Repeat until no seedTracks are left or max. number of vertices found
 class IterativeVertexFinder final : public IVertexFinder {
-  using VertexFitter = FullBilloirVertexFitter;
-
  public:
   /// Configuration struct
   struct Config {
@@ -65,14 +65,37 @@ class IterativeVertexFinder final : public IVertexFinder {
     /// @param fitter Vertex fitter
     /// @param sfinder The seed finder
     /// @param est ImpactPointEstimator
-    Config(VertexFitter fitter, std::shared_ptr<IVertexFinder> sfinder,
+    Config(std::shared_ptr<const IVertexFitter> fitter,
+           std::convertible_to<std::shared_ptr<IVertexSeeder>> auto sfinder,
            ImpactPointEstimator est)
+        : vertexFitter(std::move(fitter)),
+          seedFinder(std::shared_ptr<IVertexSeeder>(std::move(sfinder))),
+          ipEst(std::move(est)) {}
+
+    /// @brief Config constructor
+    ///
+    /// @param fitter Vertex fitter
+    /// @param sfinder The seed finder
+    /// @param est ImpactPointEstimator
+    /// @deprecated Pass an IVertexSeeder to the config constructor.
+    [[deprecated("Pass an IVertexSeeder to the config constructor")]]
+    Config(std::shared_ptr<const IVertexFitter> fitter,
+           std::shared_ptr<IVertexFinder> sfinder, ImpactPointEstimator est)
         : vertexFitter(std::move(fitter)),
           seedFinder(std::move(sfinder)),
           ipEst(std::move(est)) {}
 
-    /// Vertex fitter
-    VertexFitter vertexFitter;
+    /// Construct with a Billoir fitter by value.
+    /// @param fitter Vertex fitter, moved into shared ownership
+    /// @param sfinder The seed finder
+    /// @param est ImpactPointEstimator
+    /// @deprecated Pass a shared_ptr<const IVertexFitter> instead.
+    [[deprecated("Pass a shared_ptr<const IVertexFitter> instead")]]
+    Config(FullBilloirVertexFitter fitter,
+           std::shared_ptr<IVertexFinder> sfinder, ImpactPointEstimator est);
+
+    /// Shared ownership of the single-vertex fitter; must not be null.
+    std::shared_ptr<const IVertexFitter> vertexFitter;
 
     /// Track linearizer using a reusable magnetic field query
     TrackLinearizer trackLinearizer;
@@ -178,6 +201,9 @@ class IterativeVertexFinder final : public IVertexFinder {
   /// Configuration object
   const Config m_cfg;
 
+  /// Native seeder, or null for a legacy finder-only implementation.
+  std::shared_ptr<const IVertexSeeder> m_seeder;
+
   /// Logging instance
   std::unique_ptr<const Logger> m_logger;
 
@@ -190,8 +216,8 @@ class IterativeVertexFinder final : public IVertexFinder {
   /// @param seedTracks Seeding tracks
   /// @param vertexingOptions Vertexing options
   ///
-  /// @return Vertex seed
-  Result<std::optional<Vertex>> getVertexSeed(
+  /// @return Spatial position of the last seed, or no position if seeding is exhausted
+  Result<std::optional<Vector3>> getSeedPosition(
       State& state, const std::vector<InputTrack>& seedTracks,
       const VertexingOptions& vertexingOptions) const;
 
@@ -233,13 +259,13 @@ class IterativeVertexFinder final : public IVertexFinder {
   /// @brief Function that fills vector with tracks compatible with seed vertex
   ///
   /// @param seedTracks List of all available tracks used for seeding
-  /// @param seedVertex Seed vertex
+  /// @param seedPosition Spatial position of the seed
   /// @param tracksToFitOut Tracks to fit
   /// @param tracksToFitSplitVertexOut Tracks to fit to split vertex
   /// @param vertexingOptions Vertexing options
   /// @param state The state object
   Result<void> fillTracksToFit(
-      const std::vector<InputTrack>& seedTracks, const Vertex& seedVertex,
+      const std::vector<InputTrack>& seedTracks, const Vector3& seedPosition,
       std::vector<InputTrack>& tracksToFitOut,
       std::vector<InputTrack>& tracksToFitSplitVertexOut,
       const VertexingOptions& vertexingOptions, State& state) const;

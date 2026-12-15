@@ -170,7 +170,6 @@ ProcessCode OrthogonalTripletSeedingAlgorithm::execute(
                             : m_cfg.deltaRMaxBottom;
 
   Acts::DoubletSeedFinder::Config bottomDoubletFinderConfig;
-  bottomDoubletFinderConfig.spacePointsSortedByRadius = false;
   bottomDoubletFinderConfig.candidateDirection = Acts::Direction::Backward();
   bottomDoubletFinderConfig.deltaRMin = std::isnan(m_cfg.deltaRMaxBottom)
                                             ? m_cfg.deltaRMin

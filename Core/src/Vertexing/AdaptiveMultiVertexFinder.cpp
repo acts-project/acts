@@ -11,6 +11,7 @@
 #include "Acts/Utilities/AlgebraHelpers.hpp"
 #include "Acts/Vertexing/IVertexFinder.hpp"
 #include "Acts/Vertexing/VertexingError.hpp"
+#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
 
 #include <algorithm>
 
@@ -163,14 +164,17 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::doSeeding(
     const VertexingOptions& vertexingOptions,
     IVertexFinder::State& seedFinderState,
     const std::vector<InputTrack>& removedSeedTracks) const {
-  VertexingOptions seedOptions = vertexingOptions;
-  seedOptions.constraint = currentConstraint;
-
   m_cfg.seedFinder->setTracksToRemove(seedFinderState, removedSeedTracks);
 
   // Run seed finder
   auto seedResult =
-      m_cfg.seedFinder->find(trackVector, seedOptions, seedFinderState);
+      m_seeder != nullptr
+          ? m_seeder
+                ->seed(trackVector, detail::seedingOptions(vertexingOptions),
+                       seedFinderState)
+                .transform(detail::seedVertices)
+          : m_cfg.seedFinder->find(trackVector, vertexingOptions,
+                                   seedFinderState);
 
   if (!seedResult.ok()) {
     return seedResult.error();
@@ -181,8 +185,8 @@ Result<std::vector<Vertex>> AdaptiveMultiVertexFinder::doSeeding(
 
   for (auto& seedVertex : seedVector) {
     // Update constraints according to seed vertex
-    setConstraintAfterSeeding(currentConstraint, seedOptions.useConstraintInFit,
-                              seedVertex);
+    setConstraintAfterSeeding(currentConstraint,
+                              vertexingOptions.useConstraintInFit, seedVertex);
   }
 
   return std::move(seedVector);
@@ -338,22 +342,13 @@ Result<bool> AdaptiveMultiVertexFinder::canPrepareVertexForFit(
   fitProblem.candidates[&vtx] =
       VertexFitCandidate(currentConstraint, vtx.fullPosition());
 
-  // Add all compatible tracks to vertex
-  auto resComp =
-      addCompatibleTracksToVertex(allTracks, vtx, fitProblem, vertexingOptions);
-  if (!resComp.ok()) {
-    return Result<bool>::failure(resComp.error());
-  }
-
-  // Try to recover from cases where adding compatible track was not possible
-  auto resRec = canRecoverFromNoCompatibleTracks(allTracks, seedTracks, vtx,
-                                                 currentConstraint, fitProblem,
-                                                 vertexingOptions);
-  if (!resRec.ok()) {
-    return Result<bool>::failure(resRec.error());
-  }
-
-  return Result<bool>::success(*resRec);
+  return addCompatibleTracksToVertex(allTracks, vtx, fitProblem,
+                                     vertexingOptions)
+      .andThen([&] {
+        return canRecoverFromNoCompatibleTracks(allTracks, seedTracks, vtx,
+                                                currentConstraint, fitProblem,
+                                                vertexingOptions);
+      });
 }
 
 std::pair<int, bool> AdaptiveMultiVertexFinder::checkVertexAndCompatibleTracks(

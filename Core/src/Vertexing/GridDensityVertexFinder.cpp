@@ -10,10 +10,10 @@
 
 namespace Acts {
 
-auto GridDensityVertexFinder::find(const std::vector<InputTrack>& trackVector,
-                                   const VertexingOptions& vertexingOptions,
+auto GridDensityVertexFinder::seed(const std::vector<InputTrack>& trackVector,
+                                   const VertexSeedingOptions& options,
                                    IVertexFinder::State& anyState) const
-    -> Result<std::vector<Vertex>> {
+    -> Result<std::vector<VertexSeed>> {
   auto& state = anyState.as<State>();
   // Remove density contributions from tracks removed from track collection
   if (m_cfg.cacheGridStateForTrackRemoval && state.isInitialized &&
@@ -34,7 +34,7 @@ auto GridDensityVertexFinder::find(const std::vector<InputTrack>& trackVector,
       // No tracks were removed anymore
       // Return empty seed
       // (Note: Upstream finder should check for this break condition)
-      return std::vector<Vertex>{};
+      return std::vector<VertexSeed>{};
     }
   } else {
     state.mainGrid =
@@ -84,20 +84,21 @@ auto GridDensityVertexFinder::find(const std::vector<InputTrack>& trackVector,
   }
 
   // Construct output vertex
-  Vector3 seedPos = vertexingOptions.constraint.position() + Vector3(0., 0., z);
+  const Vertex& reference = options.referenceOrOrigin();
+  Vector4 seedPos(reference.position().x(), reference.position().y(),
+                  reference.position().z() + z, 0.);
 
-  Vertex returnVertex = Vertex(seedPos);
-
-  SquareMatrix4 seedCov = vertexingOptions.constraint.fullCovariance();
-
-  if (width != 0.) {
-    // Use z-constraint from seed width
-    seedCov(2, 2) = width * width;
+  VertexSeed seed{seedPos};
+  if (options.reference != nullptr) {
+    seed.covariance = reference.fullCovariance();
   }
-
-  returnVertex.setFullCovariance(seedCov);
-
-  return std::vector<Vertex>{returnVertex};
+  if (width != 0.) {
+    if (!seed.covariance) {
+      seed.covariance = SquareMatrix4::Zero();
+    }
+    (*seed.covariance)(eZ, eZ) = width * width;
+  }
+  return std::vector<VertexSeed>{seed};
 }
 
 auto GridDensityVertexFinder::doesPassTrackSelection(

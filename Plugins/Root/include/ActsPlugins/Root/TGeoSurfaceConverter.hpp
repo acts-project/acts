@@ -24,6 +24,7 @@
 
 class TGeoShape;
 class TGeoMatrix;
+class TGeoVolume;
 
 namespace Acts {
 
@@ -139,7 +140,7 @@ struct TGeoSurfaceConverter {
   /// Tube-like shapes (z half-length larger than the radial thickness, e.g. a
   /// support tube) become a cylinder shell, disc-like shapes (e.g. an
   /// endplate) an annular disc, both keeping the shape's own inner and outer
-  /// radius.
+  /// radius and, for a tube segment, its phi sector.
   ///
   /// @param tgShape The TGeoShape
   /// @param tgMatrix The matrix representing the global transform
@@ -148,6 +149,29 @@ struct TGeoSurfaceConverter {
   ///         disc-like
   static std::optional<Acts::Volume> cylinderVolume(
       const TGeoShape& tgShape, const TGeoMatrix& tgMatrix,
+      double scalor = 10.) noexcept(false);
+
+  /// Build the cylindrical volume enclosing all daughters of a TGeo assembly
+  ///
+  /// An assembly (e.g. a set of support rings) has no shape of its own, so it
+  /// cannot be converted like a single shape. Instead, each daughter is
+  /// converted with @ref cylinderVolume (nested assemblies recursively with
+  /// this function), and the result is the cylinder around their common axis
+  /// that encloses all of them, including any gaps between the daughters and
+  /// the phi range missing from daughters that are tube segments. The
+  /// daughters have to share one axis, which has to be parallel to,
+  /// but can be offset from, the z axis.
+  ///
+  /// @param tgAssembly The TGeoVolume, which has to be an assembly
+  /// @param tgMatrix The global transform of the assembly
+  /// @param scalor The unit scalor between TGeo and Acts
+  /// @return The enclosing volume, or std::nullopt if the assembly has no
+  ///         daughters, if the shape of any daughter is neither tube- nor
+  ///         disc-like, or if the daughters do not share one axis parallel
+  ///         to the z axis
+  /// @throws std::invalid_argument if @p tgAssembly is not an assembly
+  static std::optional<Acts::Volume> enclosingCylinderVolume(
+      const TGeoVolume& tgAssembly, const TGeoMatrix& tgMatrix,
       double scalor = 10.) noexcept(false);
 
   /// Translate TGeo degree [0, 360) to radian

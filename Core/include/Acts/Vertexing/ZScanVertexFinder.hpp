@@ -13,7 +13,7 @@
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/FsmwMode1dFinder.hpp"
-#include "Acts/Vertexing/IVertexFinder.hpp"
+#include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/ImpactPointEstimator.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
@@ -29,7 +29,7 @@ namespace Acts {
 /// 2. If no constraint is given, returns (0,0, z0_mode) as vertex position
 /// 3. If vertex constraint is given with x=x_constr and y=y_constr,
 ///    the returned vertex position will be (x_constr, y_constr, z0_mode).
-class ZScanVertexFinder final : public IVertexFinder {
+class ZScanVertexFinder final : public IVertexSeeder {
  public:
   /// Configuration struct
   struct Config {
@@ -44,6 +44,11 @@ class ZScanVertexFinder final : public IVertexFinder {
     /// Mode finder for 1D z-position determination
     FsmwMode1dFinder mode1dFinder;
 
+    /// Use reference-relative track impact parameters when the reference has
+    /// nonzero x variance. Applies to seed(), including calls from AMVF and
+    /// IVF. Direct calls to the deprecated ZScan find() use the legacy per-call
+    /// flag.
+    bool useReferenceForImpactParameters = true;
     /// Flag to disable all weights, set all weights to 1
     bool disableAllWeights = false;
     /// Constraint cutoff parameter for vertex fitting
@@ -82,13 +87,25 @@ class ZScanVertexFinder final : public IVertexFinder {
   /// using a Half Sample Mode algorithm
   ///
   /// @param trackVector Input track collection
-  /// @param vertexingOptions Vertexing options
+  /// @param options Seeding options
   /// @param state State for fulfilling correct interface
   ///
   /// @return Vector of vertices, filled with a single
   ///         vertex (for consistent interfaces)
-  Result<std::vector<Vertex>> find(const std::vector<InputTrack>& trackVector,
-                                   const VertexingOptions& vertexingOptions,
+  Result<std::vector<VertexSeed>> seed(
+      const std::vector<InputTrack>& trackVector,
+      const VertexSeedingOptions& options,
+      IVertexFinder::State& state) const override;
+
+  /// @brief Find a seed using the legacy per-call impact-parameter flag.
+  /// @param tracks Input track collection.
+  /// @param options Legacy vertexing options.
+  /// @param state State created by makeState().
+  /// @return Seed candidates represented as vertices, or a seeding error.
+  /// @deprecated Call seed() with VertexSeedingOptions.
+  [[deprecated("Call seed() with VertexSeedingOptions")]]
+  Result<std::vector<Vertex>> find(const std::vector<InputTrack>& tracks,
+                                   const VertexingOptions& options,
                                    IVertexFinder::State& state) const override;
 
   IVertexFinder::State makeState(
@@ -103,6 +120,11 @@ class ZScanVertexFinder final : public IVertexFinder {
   }
 
  private:
+  Result<std::vector<VertexSeed>> seedImpl(
+      const std::vector<InputTrack>& trackVector,
+      const VertexSeedingOptions& options,
+      bool useReferenceForImpactParameters) const;
+
   Config m_cfg;
 
   /// Logging instance

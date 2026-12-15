@@ -18,6 +18,8 @@
 #include "ActsExamples/EventData/IndexSourceLink.hpp"
 #include "ActsExamples/EventData/Measurement.hpp"
 
+#include <cstddef>
+
 using namespace Acts;
 using namespace ActsPlugins;
 
@@ -126,8 +128,8 @@ void NeuralCalibrator::calibrate(
   Vector2 localCovariance{measurement.covariance()(boundLoc0, boundLoc0),
                           measurement.covariance()(boundLoc1, boundLoc1)};
 
-  Vector3 dir = makeDirectionFromPhiTheta(trackParameters[eBoundPhi],
-                                          trackParameters[eBoundTheta]);
+  Vector3 dir = makeDirectionFromPhiTheta(trackParameters[eBoundDir0],
+                                          trackParameters[eBoundDir1]);
   Vector3 globalPosition =
       referenceSurface.localToGlobal(gctx, localPosition, dir);
 
@@ -175,25 +177,28 @@ void NeuralCalibrator::calibrate(
   std::size_t iLoc0 = m_nComponents + iMax * 2;
   std::size_t iVar0 = 3 * m_nComponents + iMax * 2;
 
-  visit_measurement(measurement.size(), [&](auto N) -> void {
-    constexpr std::size_t kMeasurementSize = decltype(N)::value;
-    const ConstFixedBoundMeasurementProxy<kMeasurementSize> fixedMeasurement =
-        static_cast<ConstFixedBoundMeasurementProxy<kMeasurementSize>>(
-            measurement);
+  visit_measurement(
+      measurement.size(), [&]<std::size_t kMeasurementSize>() -> void {
+        const ConstFixedBoundMeasurementProxy<kMeasurementSize>
+            fixedMeasurement =
+                static_cast<ConstFixedBoundMeasurementProxy<kMeasurementSize>>(
+                    measurement);
 
-    Vector<kMeasurementSize> calibratedParameters =
-        fixedMeasurement.parameters();
-    SquareMatrix<kMeasurementSize> calibratedCovariance =
-        fixedMeasurement.covariance();
+        Vector<kMeasurementSize> calibratedParameters =
+            fixedMeasurement.parameters();
+        SquareMatrix<kMeasurementSize> calibratedCovariance =
+            fixedMeasurement.covariance();
 
-    calibratedParameters[boundLoc0] = output[iLoc0];
-    calibratedParameters[boundLoc1] = output[iLoc0 + 1];
-    calibratedCovariance(boundLoc0, boundLoc0) = output[iVar0];
-    calibratedCovariance(boundLoc1, boundLoc1) = output[iVar0 + 1];
+        calibratedParameters[boundLoc0] = output[iLoc0];
+        calibratedParameters[boundLoc1] = output[iLoc0 + 1];
+        calibratedCovariance(boundLoc0, boundLoc0) = output[iVar0];
+        calibratedCovariance(boundLoc1, boundLoc1) = output[iVar0 + 1];
 
-    trackState.allocateCalibrated(calibratedParameters, calibratedCovariance);
-    trackState.setProjectorSubspaceIndices(fixedMeasurement.subspaceIndices());
-  });
+        trackState.allocateCalibrated(calibratedParameters,
+                                      calibratedCovariance);
+        trackState.setProjectorSubspaceIndices(
+            fixedMeasurement.subspaceIndices());
+      });
 }
 
 }  // namespace ActsExamples
