@@ -531,14 +531,14 @@ void addEventData(py::module_& m) {
       .def_static("createCurvilinear",
                   py::overload_cast<const Vector4&, const Vector3&, double,
                                     const std::optional<BoundMatrix>&,
-                                    ParticleHypothesis>(
+                                    const ParticleHypothesis&>(
                       &BoundTrackParameters::createCurvilinear),
                   py::arg("pos4"), py::arg("dir"), py::arg("qOverP"),
                   py::arg("cov"), py::arg("particleHypothesis"))
       .def_static("createCurvilinear",
                   py::overload_cast<const Vector4&, double, double, double,
                                     const std::optional<BoundMatrix>&,
-                                    ParticleHypothesis>(
+                                    const ParticleHypothesis&>(
                       &BoundTrackParameters::createCurvilinear),
                   py::arg("pos4"), py::arg("phi"), py::arg("theta"),
                   py::arg("qOverP"), py::arg("cov"),

@@ -47,7 +47,7 @@ class FreeTrackParameters {
   /// debug builds to check for consistency with the q/p parameter.
   FreeTrackParameters(const FreeVector& params,
                       const std::optional<FreeMatrix>& cov,
-                      ParticleHypothesis particleHypothesis)
+                      const ParticleHypothesis& particleHypothesis)
       : m_params(params), m_cov(cov), m_particleHypothesis(particleHypothesis) {
     assert(isFreeVectorValid(m_params) && "Invalid free parameters vector");
   }
@@ -61,7 +61,7 @@ class FreeTrackParameters {
   /// @param particleHypothesis Particle hypothesis
   FreeTrackParameters(const Vector4& pos4, const Vector3& dir, double qOverP,
                       const std::optional<FreeMatrix>& cov,
-                      ParticleHypothesis particleHypothesis)
+                      const ParticleHypothesis& particleHypothesis)
       : m_params(FreeVector::Zero()),
         m_cov(cov),
         m_particleHypothesis(particleHypothesis) {
@@ -87,7 +87,7 @@ class FreeTrackParameters {
   /// @param particleHypothesis Particle hypothesis
   FreeTrackParameters(const Vector4& pos4, double phi, double theta,
                       double qOverP, const std::optional<FreeMatrix>& cov,
-                      ParticleHypothesis particleHypothesis)
+                      const ParticleHypothesis& particleHypothesis)
       : m_params(FreeVector::Zero()),
         m_cov(cov),
         m_particleHypothesis(particleHypothesis) {

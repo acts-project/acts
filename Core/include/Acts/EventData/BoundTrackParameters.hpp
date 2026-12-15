@@ -59,7 +59,7 @@ class BoundTrackParameters {
       const GeometryContext& geoCtx, std::shared_ptr<const Surface> surface,
       const Vector4& pos4, const Vector3& dir, double qOverP,
       const std::optional<BoundMatrix>& cov,
-      ParticleHypothesis particleHypothesis,
+      const ParticleHypothesis& particleHypothesis,
       double tolerance = s_onSurfaceTolerance) {
     Result<BoundVector> bound =
         transformFreeToBoundParameters(pos4.segment<3>(ePos0), pos4[eTime], dir,
@@ -84,7 +84,7 @@ class BoundTrackParameters {
   static BoundTrackParameters createCurvilinear(
       const Vector4& pos4, const Vector3& dir, double qOverP,
       const std::optional<BoundMatrix>& cov,
-      ParticleHypothesis particleHypothesis) {
+      const ParticleHypothesis& particleHypothesis) {
     return BoundTrackParameters(
         CurvilinearSurface(pos4.segment<3>(ePos0), dir).surface(),
         transformFreeToCurvilinearParameters(pos4[eTime], dir, qOverP), cov,
@@ -103,7 +103,7 @@ class BoundTrackParameters {
   static BoundTrackParameters createCurvilinear(
       const Vector4& pos4, double phi, double theta, double qOverP,
       const std::optional<BoundMatrix>& cov,
-      ParticleHypothesis particleHypothesis) {
+      const ParticleHypothesis& particleHypothesis) {
     return BoundTrackParameters(
         CurvilinearSurface(pos4.segment<3>(ePos0),
                            makeDirectionFromPhiTheta(phi, theta))
@@ -127,7 +127,7 @@ class BoundTrackParameters {
   BoundTrackParameters(std::shared_ptr<const Surface> surface,
                        const BoundVector& params,
                        const std::optional<BoundMatrix>& cov,
-                       ParticleHypothesis particleHypothesis)
+                       const ParticleHypothesis& particleHypothesis)
       : m_params(params),
         m_cov(cov),
         m_surface(std::move(surface)),
