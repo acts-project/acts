@@ -644,8 +644,7 @@ class CombinatorialKalmanFilter {
                  .calibrationContext = *calibrationContextPtr,
                  .boundState = boundState,
                  .prevTip = prevTip,
-                 .trajectory = *result.trackStates,
-                 .propagationDirection = state.options.direction};
+                 .trajectory = *result.trackStates};
         tsRes = extensions.createTrackStates(args, logger());
       }
 
@@ -705,7 +704,7 @@ class CombinatorialKalmanFilter {
       auto currentState = currentBranch.outermostTrackState();
 
       if (&currentState.referenceSurface() != &surface) {
-        // The creator put the track state on a surface ahead. End this path
+        // The creator put the track state on another surface. End this path
         // and continue the branch from there, which also calls the branch
         // stopper.
         ACTS_VERBOSE("Track state with tip = "

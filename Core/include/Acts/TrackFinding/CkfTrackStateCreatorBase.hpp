@@ -9,7 +9,6 @@
 #pragma once
 
 #include "Acts/Definitions/Algebra.hpp"
-#include "Acts/Definitions/Direction.hpp"
 #include "Acts/EventData/BoundTrackParameters.hpp"
 #include "Acts/EventData/SubspaceHelpers.hpp"
 #include "Acts/EventData/TrackStatePropMask.hpp"
@@ -31,6 +30,7 @@
 #include <optional>
 #include <ranges>
 #include <type_traits>
+#include <utility>
 
 namespace Acts {
 
@@ -41,16 +41,15 @@ namespace detail {
 ///
 /// @param gctx the geometry context
 /// @param boundState the bound state to transport, with a covariance
-/// @param surface the target surface, ahead in @p propagationDirection
-/// @param propagationDirection the direction of the propagation with respect
-///        to the momentum
+/// @param surface the target surface, ahead or behind. If the line crosses it
+///        twice, the closer crossing is used.
 ///
 /// @return the bound state on @p surface, whose jacobian and path length
-///         continue the ones of @p boundState, or an error if the surface is
-///         not ahead
+///         continue the ones of @p boundState, or an error if the line does not
+///         reach the surface
 Result<CkfTypes::BoundState> transportBoundStateStraightLine(
     const GeometryContext& gctx, const CkfTypes::BoundState& boundState,
-    const Surface& surface, Direction propagationDirection);
+    const Surface& surface);
 
 }  // namespace detail
 
@@ -248,8 +247,8 @@ class CkfTrackStateCreatorBase {
   Result<CkfTypes::BranchVector<TrackIndexType>> createTrackStatesFromRange(
       this const auto& self, const State& state, range_t&& range) {
     CkfTypes::BranchVector<TrackIndexType> trackStates;
-    if (const Result<void> res =
-            self.appendTrackStates(state, range, trackStates);
+    if (const Result<void> res = self.appendTrackStates(
+            state, std::forward<range_t>(range), trackStates);
         !res.ok()) {
       return res.error();
     }
@@ -263,9 +262,12 @@ class CkfTrackStateCreatorBase {
   /// The selection runs on each of them as on the current surface. A hole is
   /// only created if no surface has a track state.
   ///
-  /// @note A neighbour must be ahead in the propagation direction, because
-  ///       the CKF continues from there. Then it skips the surfaces in
-  ///       between, and the material of the current surface after the update.
+  /// @note The CKF continues from the neighbour. If that is ahead, it skips the
+  ///       surfaces in between, and the material of the current surface after
+  ///       the update. If it is behind, the CKF usually reaches the current
+  ///       surface again. Do not return a surface which already has a track
+  ///       state on the branch, see `prevTip` in the arguments, otherwise the
+  ///       CKF can go back and forth until it runs out of steps.
   ///
   /// @return a range of `const Surface*`, empty by default
   auto neighbourSurfaces(const State& /*state*/) const {
@@ -285,8 +287,7 @@ class CkfTrackStateCreatorBase {
   Result<CkfTypes::BoundState> transportToSurface(
       const State& state, const Surface& surface) const {
     return detail::transportBoundStateStraightLine(
-        state.arguments.geoContext, state.arguments.boundState, surface,
-        state.arguments.propagationDirection);
+        state.arguments.geoContext, state.arguments.boundState, surface);
   }
 
   /// Whether a measurement is expected on this surface if none is selected,
@@ -460,7 +461,8 @@ class CkfTrackStateCreatorBase {
   Result<void> appendTrackStates(
       this const auto& self, const State& state, range_t&& range,
       CkfTypes::BranchVector<TrackIndexType>& trackStates) {
-    const auto candidates = self.selectMeasurements(state, range);
+    const auto candidates =
+        self.selectMeasurements(state, std::forward<range_t>(range));
     if (!candidates.ok()) {
       return candidates.error();
     }

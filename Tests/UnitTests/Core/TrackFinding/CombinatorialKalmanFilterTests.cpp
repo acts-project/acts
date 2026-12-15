@@ -50,6 +50,7 @@
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Utilities/TrackHelpers.hpp"
+#include "Acts/Utilities/VectorHelpers.hpp"
 #include "ActsTests/CommonHelpers/CubicTrackingGeometry.hpp"
 #include "ActsTests/CommonHelpers/DetectorElementStub.hpp"
 #include "ActsTests/CommonHelpers/FloatComparisons.hpp"
@@ -282,7 +283,7 @@ struct TestTrackStateCreator final
   bool measurementExpected = true;
   /// Leave the holes to the CKF, as the legacy creators do
   bool ckfHoles = false;
-  /// The neighbour surfaces of a surface
+  /// The neighbour surfaces of a surface, used unless they are on the branch
   std::unordered_map<GeometryIdentifier, std::vector<const Surface*>>
       neighbours;
 
@@ -323,12 +324,19 @@ struct TestTrackStateCreator final
     return measurementExpected;
   }
 
-  std::span<const Surface* const> neighbourSurfaces(const State& state) const {
+  std::vector<const Surface*> neighbourSurfaces(const State& state) const {
     const auto it = neighbours.find(state.surface().geometryId());
     if (it == neighbours.end()) {
       return {};
     }
-    return it->second;
+    std::vector<const Surface*> surfaces = it->second;
+    if (state.arguments.prevTip != kTrackIndexInvalid) {
+      state.arguments.trajectory.get().visitBackwards(
+          state.arguments.prevTip, [&](const auto& trackState) {
+            std::erase(surfaces, &trackState.referenceSurface());
+          });
+    }
+    return surfaces;
   }
 
   SourceLink sourceLink(const State& /*state*/,
@@ -691,23 +699,69 @@ BOOST_AUTO_TEST_CASE(NeighbourSurfaceJump) {
   }
 }
 
-/// A neighbour behind the current surface is skipped, so the current surface
-/// gets a hole.
-BOOST_AUTO_TEST_CASE(NeighbourSurfaceBehindIsSkipped) {
+/// The track starts behind surface A, so the navigator does not reach A. The
+/// creator finds the measurement on A from the next surface B, and the CKF
+/// continues from A and reaches B again.
+BOOST_AUTO_TEST_CASE(NeighbourSurfaceBehindJump) {
   Fixture f(0_T);
 
   const std::vector<GeometryIdentifier> surfaces = measurementSurfaces(f);
   BOOST_REQUIRE_GE(surfaces.size(), 3u);
+  const GeometryIdentifier a = surfaces[0];
+  const GeometryIdentifier b = surfaces[1];
+  const Surface& surfaceA = *f.detector.geometry->findSurface(a);
+  const Surface& surfaceB = *f.detector.geometry->findSurface(b);
 
   TestTrackStateCreator trackStateCreator;
   trackStateCreator.container = &f.sourceLinks;
-  trackStateCreator.hiddenSurfaces = {surfaces[2]};
+  trackStateCreator.hiddenSurfaces = {b};
   const TrackContainer reference = findTracks(f, trackStateCreator);
-  trackStateCreator.neighbours[surfaces[2]] = {
-      f.detector.geometry->findSurface(surfaces[1])};
+
+  // start between A and B
+  for (BoundTrackParameters& start : f.startParameters) {
+    const Vector3 position = start.position(f.geoCtx);
+    const Vector3 direction = start.direction();
+    const auto pathTo = [&](const Surface& surface) {
+      return surface
+          .intersect(f.geoCtx, position, direction,
+                     BoundaryTolerance::Infinite())
+          .closest()
+          .pathLength();
+    };
+    const double path = (pathTo(surfaceA) + pathTo(surfaceB)) / 2;
+    start = BoundTrackParameters::createCurvilinear(
+        VectorHelpers::makeVector4(position + path * direction, start.time()),
+        direction, start.qOverP(), start.covariance(),
+        start.particleHypothesis());
+  }
+  const TrackContainer missed = findTracks(f, trackStateCreator);
+  trackStateCreator.neighbours[b] = {&surfaceA};
   const TrackContainer jumped = findTracks(f, trackStateCreator);
 
-  checkSameTracks(jumped, reference);
+  BOOST_REQUIRE_GT(reference.size(), 0u);
+  BOOST_REQUIRE_EQUAL(missed.size(), reference.size());
+  BOOST_REQUIRE_EQUAL(jumped.size(), reference.size());
+  for (std::size_t i = 0; i < jumped.size(); ++i) {
+    const auto track = jumped.getTrack(i);
+    const auto referenceTrack = reference.getTrack(i);
+
+    BOOST_CHECK(!stateOnSurface(missed.getTrack(i), a).has_value());
+    BOOST_CHECK_EQUAL(track.nMeasurements(), referenceTrack.nMeasurements());
+    BOOST_CHECK_EQUAL(track.nHoles(), referenceTrack.nHoles());
+    BOOST_REQUIRE_EQUAL(track.nTrackStates(), referenceTrack.nTrackStates());
+
+    auto itReference = referenceTrack.trackStatesReversed().begin();
+    double next = std::numeric_limits<double>::infinity();
+    for (const auto trackState : track.trackStatesReversed()) {
+      const auto referenceState = *itReference++;
+      BOOST_CHECK_EQUAL(&trackState.referenceSurface(),
+                        &referenceState.referenceSurface());
+      BOOST_CHECK_LT(trackState.pathLength(), next);
+      next = trackState.pathLength();
+    }
+    // A is behind the start
+    BOOST_CHECK_LT(next, 0.);
+  }
 }
 
 BOOST_AUTO_TEST_CASE(ZeroFieldBackward) {

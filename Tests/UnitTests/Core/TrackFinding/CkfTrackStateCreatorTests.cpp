@@ -16,7 +16,11 @@
 #include "Acts/EventData/VectorMultiTrajectory.hpp"
 #include "Acts/EventData/VectorTrackContainer.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
+#include "Acts/Propagator/Propagator.hpp"
+#include "Acts/Propagator/StraightLineStepper.hpp"
 #include "Acts/Surfaces/CurvilinearSurface.hpp"
+#include "Acts/Surfaces/CylinderSurface.hpp"
 #include "Acts/Surfaces/PlaneSurface.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 #include "Acts/TrackFinding/CkfTrackStateCreatorBase.hpp"
@@ -689,8 +693,8 @@ BOOST_AUTO_TEST_CASE(NeighbourSurfaceTrackStates) {
   f.checkHole(f.run());
 }
 
-/// A neighbour behind the current surface is skipped.
-BOOST_AUTO_TEST_CASE(NeighbourSurfaceBehindIsSkipped) {
+/// A neighbour behind the current surface is searched as well.
+BOOST_AUTO_TEST_CASE(NeighbourSurfaceBehind) {
   Fixture f(1u, 10., 100.);
   f.predictAlongX();
   const auto neighbour =
@@ -699,7 +703,74 @@ BOOST_AUTO_TEST_CASE(NeighbourSurfaceBehindIsSkipped) {
   f.creator.neighbour = neighbour.get();
   f.creator.neighbourMeasurements = {{1., 1., 0u}};
 
-  f.checkHole(f.run());
+  const auto result = f.run();
+
+  BOOST_REQUIRE(result.ok());
+  BOOST_REQUIRE_EQUAL(result->size(), 1u);
+  const auto trackState = f.trajectory.getTrackState(result->front());
+  BOOST_CHECK(trackState.typeFlags().isMeasurement());
+  BOOST_CHECK_EQUAL(&trackState.referenceSurface(), neighbour.get());
+  BOOST_CHECK_CLOSE(trackState.pathLength(), -8.5, 1e-9);
+}
+
+/// The straight line transport agrees with the propagation through zero field,
+/// ahead and behind. It uses the closer of two crossings.
+BOOST_AUTO_TEST_CASE(StraightLineTransport) {
+  const GeometryContext gctx = GeometryContext::dangerouslyDefaultConstruct();
+  const MagneticFieldContext mctx;
+  const Propagator<StraightLineStepper> propagator{StraightLineStepper{}};
+
+  const auto tiltedPlane = [](double x) -> std::shared_ptr<const Surface> {
+    return CurvilinearSurface(Vector3{x, 5., 10.},
+                              Vector3{1., -0.4, 0.2}.normalized())
+        .planeSurface();
+  };
+  const std::shared_ptr<const Surface> cylinder =
+      Surface::makeShared<CylinderSurface>(Transform3::Identity(), 120., 1e4);
+
+  const auto check = [&](double startX, const Surface& surface,
+                         Direction direction) {
+    const auto start = CurvilinearSurface(Vector3{startX, 3., 7.},
+                                          Vector3{1., 0.3, 0.4}.normalized())
+                           .planeSurface();
+    BoundVector parameters;
+    parameters << 1., 2., 0.35, 1.1, -1. / 0.7, 5.;
+    BoundMatrix covariance = BoundMatrix::Constant(0.1);
+    covariance += BoundMatrix::Identity();
+    const CkfTypes::BoundState boundState{
+        BoundTrackParameters(start, parameters, covariance,
+                             ParticleHypothesis::pion()),
+        BoundMatrix::Identity(), 100.};
+
+    const auto transported =
+        detail::transportBoundStateStraightLine(gctx, boundState, surface);
+    BOOST_REQUIRE(transported.ok());
+
+    Propagator<StraightLineStepper>::Options<> options(gctx, mctx);
+    options.direction = direction;
+    const auto propagated =
+        propagator.propagate(boundState.parameters, surface, options);
+    BOOST_REQUIRE(propagated.ok());
+    BOOST_REQUIRE(propagated->endParameters.has_value());
+
+    BOOST_CHECK_EQUAL(&transported->parameters.referenceSurface(), &surface);
+    BOOST_CHECK_CLOSE(transported->pathLength, 100. + propagated->pathLength,
+                      1e-9);
+    BOOST_CHECK(transported->parameters.parameters().isApprox(
+        propagated->endParameters->parameters(), 1e-9));
+    BOOST_CHECK(transported->parameters.covariance()->isApprox(
+        *propagated->endParameters->covariance(), 1e-9));
+    BOOST_CHECK(
+        transported->jacobian.isApprox(*propagated->transportJacobian, 1e-9));
+  };
+
+  check(50., *tiltedPlane(80.), Direction::Forward());
+  check(50., *tiltedPlane(20.), Direction::Backward());
+  // inside of the cylinder, with the closer crossing on either side
+  check(50., *cylinder, Direction::Forward());
+  check(-50., *cylinder, Direction::Backward());
+  // both crossings are behind
+  check(200., *cylinder, Direction::Backward());
 }
 
 /// An override can run the default selection on a part of the measurements.

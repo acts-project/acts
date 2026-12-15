@@ -19,7 +19,7 @@ namespace Acts::detail {
 
 Result<CkfTypes::BoundState> transportBoundStateStraightLine(
     const GeometryContext& gctx, const CkfTypes::BoundState& boundState,
-    const Surface& surface, Direction propagationDirection) {
+    const Surface& surface) {
   const auto& [params, jacobian, pathLength] = boundState;
   if (!params.covariance().has_value()) {
     return PropagatorError::Failure;
@@ -33,14 +33,13 @@ Result<CkfTypes::BoundState> transportBoundStateStraightLine(
 
   const auto intersection =
       surface
-          .intersect(gctx, position, propagationDirection * direction,
-                     BoundaryTolerance::Infinite())
-          .closestForward();
+          .intersect(gctx, position, direction, BoundaryTolerance::Infinite())
+          .closest();
   if (!intersection.isValid()) {
     return PropagatorError::Failure;
   }
   // signed along the momentum, as the stepper counts the path length
-  const double s = propagationDirection * intersection.pathLength();
+  const double s = intersection.pathLength();
 
   // dt/ds = E/p and its derivative with respect to q/p
   const double qOverP = params.qOverP();
