@@ -20,12 +20,16 @@
 #include "Acts/Propagator/SurfaceCollector.hpp"
 #include "Acts/Propagator/TryAllNavigator.hpp"
 #include "Acts/Surfaces/BoundaryTolerance.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/VectorHelpers.hpp"
 #include "ActsTests/CommonHelpers/CylindricalTrackingGeometry.hpp"
 
 #include <algorithm>
 #include <numbers>
+
+// The actor loop is under test or the reference here
+ACTS_PUSH_IGNORE_DEPRECATED()
 
 namespace bdata = boost::unit_test::data;
 
@@ -454,3 +458,5 @@ BOOST_DATA_TEST_CASE(NavigatorRefEigenConsistency,
 }
 
 }  // namespace ActsTests
+
+ACTS_POP_IGNORE_DEPRECATED()

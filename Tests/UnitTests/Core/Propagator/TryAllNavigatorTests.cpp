@@ -22,11 +22,15 @@
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Propagator/SurfaceCollector.hpp"
 #include "Acts/Propagator/TryAllNavigator.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "ActsTests/CommonHelpers/CylindricalTrackingGeometry.hpp"
 
 #include <cmath>
 #include <vector>
+
+// The actor loop is under test or the reference here
+ACTS_PUSH_IGNORE_DEPRECATED()
 
 using namespace Acts;
 using namespace Acts::UnitLiterals;
@@ -107,3 +111,5 @@ BOOST_AUTO_TEST_CASE(TryAllNavigatorKeepsTargetBehind) {
 BOOST_AUTO_TEST_SUITE_END()
 
 }  // namespace ActsTests
+
+ACTS_POP_IGNORE_DEPRECATED()

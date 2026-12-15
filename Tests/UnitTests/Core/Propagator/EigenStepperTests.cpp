@@ -42,6 +42,7 @@
 #include "Acts/Surfaces/PlaneSurface.hpp"
 #include "Acts/Surfaces/RectangleBounds.hpp"
 #include "Acts/Surfaces/Surface.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Utilities/UnitVectors.hpp"
@@ -58,6 +59,9 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+// The actor loop is under test or the reference here
+ACTS_PUSH_IGNORE_DEPRECATED()
 
 using namespace Acts;
 using namespace Acts::UnitLiterals;
@@ -1056,3 +1060,5 @@ BOOST_AUTO_TEST_CASE(step_extension_trackercalomdt_test) {
 BOOST_AUTO_TEST_SUITE_END()
 
 }  // namespace ActsTests
+
+ACTS_POP_IGNORE_DEPRECATED()

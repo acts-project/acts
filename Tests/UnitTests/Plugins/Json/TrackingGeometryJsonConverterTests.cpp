@@ -41,6 +41,7 @@
 #include "Acts/Utilities/AnyGridView.hpp"
 #include "Acts/Utilities/Axis.hpp"
 #include "Acts/Utilities/AxisDefinitions.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "ActsPlugins/Json/TrackingGeometryJsonConverter.hpp"
 #include "ActsPlugins/Json/detail/JsonIo.hpp"
@@ -61,6 +62,9 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+// The actor loop is under test or the reference here
+ACTS_PUSH_IGNORE_DEPRECATED()
 
 namespace ActsTests {
 
@@ -1086,3 +1090,5 @@ BOOST_AUTO_TEST_CASE(ExplicitDefaultLinearBoundaryRoundTrip) {
 BOOST_AUTO_TEST_SUITE_END()
 
 }  // namespace ActsTests
+
+ACTS_POP_IGNORE_DEPRECATED()

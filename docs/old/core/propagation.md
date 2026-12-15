@@ -3,7 +3,7 @@
 
 The track propagation is an essential part of track reconstruction. This section describes the high-level classes and concepts used for this task in ACTS.
 
-## Overview: Steppers, Navigators and Actors
+## Overview: Steppers and Navigators
 
 The propagation through a geometry is based on the interaction of two different components:
 
@@ -18,67 +18,24 @@ The interaction of these two components is handled by the {class}`Acts::Propagat
 Propagator<Navigator, Stepper>
 ```
 
-Additional to these mandatory components, the propagator runs exactly one **actor** to allow for custom behaviour. The actor is a function object that is hooked in the propagation loop. It performs actions on the propagator state (e.g. the {class}`Acts::KalmanFitter` uses an actor), and it decides when the propagation stops.
+The propagator stops at the target surface, at the path limit (lowered by the loop protection), outside the volumes that the options allow, and at the end of the world. A propagation to a target surface outside the world needs `stopAtEndOfWorld = false`; with the stop on, it fails with `PropagatorError::TargetNotReached`. Any propagation with a target that stops elsewhere, for example at a volume constraint or at the path limit, fails the same way instead of returning parameters on a target it did not reach.
 
-The propagator exposes its state to the actor as arguments to `act()` and `checkAbort()`. An actor can define a default-constructable `State`, as a nested struct or as an alias. The propagator holds one instance of it in `state.actor` and hands it to each call. Inside an {struct}`Acts::ActorList`, each actor gets its own entry of the composite state instead of `state.actor`:
+The result of a propagation holds the track parameters at the endpoint of the propagation, the transport Jacobian, the number of steps, the path length and the statistics.
 
-```cpp
-template <typename propagator_state_t, typename stepper_t, typename navigator_t>
-Result<void> act(propagator_state_t &state, const stepper_t &stepper,
-                 const navigator_t &navigator, State &actorState,
-                 const Logger &logger) const {
-  const auto &navigatorState = state.navigation;
-  const auto &stepperState = state.stepping;
-  const auto &options = state.options;
-  return Result<void>::success();
-}
-```
+## Running a propagation
 
-The actor is fully responsible for the end of the propagation. The free functions in `Acts/Propagator/detail/AbortConditions.hpp` check the usual conditions, for example the path limit and the target surface.
-
-The result of a propagation holds the track parameters at the endpoint of the propagation, the transport Jacobian, the number of steps, the path length and the statistics. The actor state stays in the propagator state.
-
-## Initialization and running
-
-The {class}`Acts::Propagator` is initialized with the helper class
-{struct}`Acts::PropagatorOptions`, which is templated on the actor. If no actor is given, the propagator uses {struct}`Acts::DefaultActor`. It stops at the target surface, at the path limit (lowered by the loop protection), outside the volumes that the options allow, and at the end of the world. A propagation to a target surface outside the world needs `stopAtEndOfWorld = false`; with the stop on, it fails with `PropagatorError::TargetNotReached`. Any propagation with a target that stops elsewhere, for example at a volume constraint or at the path limit, fails the same way instead of returning parameters on a target it did not reach.
-
-To run several actors, combine them with the composite actor {struct}`Acts::ActorList`. Add {struct}`Acts::DefaultActor` to keep its abort conditions. Put it first, so the loop protection sees the start momentum before other actors change it:
+The {class}`Acts::Propagator` is configured with {struct}`Acts::PropagatorOptions`. All available options can be found in {struct}`Acts::PropagatorPlainOptions`, from which {struct}`Acts::PropagatorOptions` inherits:
 
 ```cpp
-using MyOptions = Propagator::Options<
-                    Acts::ActorList<Acts::DefaultActor, MyActor1, MyActor2>
-                  >;
-```
-
-The actors of the list can be accessed with the `get`-method that expects the corresponding actor type as template parameter. Besides this, the {struct}`Acts::PropagatorOptions` also contains a lot of general options like the `maxStepSize`:
-
-```cpp
-auto options = MyOptions(gctx, mctx);
-options.actor.get<MyActor1>().foo = bar;
+Propagator::Options<> options(gctx, mctx);
 options.stepping.maxStepSize = 100;
 ```
-
-All available options can be found in the {struct}`Acts::PropagatorPlainOptions`, from which {struct}`Acts::PropagatorOptions` inherits.
 
 :::{tip}
 The propagator also contains a loop-protection mechanism. It estimates a circle perimeter from the momentum and the magnetic field, and aborts the propagation when a certain fraction (default: 0.5) of the circle has been propagated. This behaviour can be changed in the {struct}`Acts::PropagatorOptions` via the boolean `loopProtection` and the float `loopFraction`.
 :::
 
-To run the propagation, we must call the member function `propagate(...)` with the initial track parameters and the propagator options. With a target surface, the navigator steers to the surface, and {struct}`Acts::DefaultActor` stops there.
-
-The result is an instance of {class}`Acts::Result`. It contains the actual result, or an error code in case something went wrong. To read the actor state after the propagation, make the propagator state yourself and propagate with it:
-
-```cpp
-auto state = propagator.makeState(options);
-auto res = propagator.propagate(state, myParams);
-
-if (res.ok()) {
-  state.actor.get<MyActor1::State>();
-}
-```
-
-## Driving the propagation yourself
+To propagate to the end, call `propagate(...)` with the initial track parameters, optionally a target surface, and the options. The result is an instance of {class}`Acts::Result`. It contains the actual result, or an error code in case something went wrong.
 
 To act during the propagation, drive an {class}`Acts::Propagation` yourself. You own the loop, and the propagation holds the state. `advance()` performs one step, `advanceToNextSurface()` steps until a surface is reached. Both only return errors. Afterwards `stopReason()` says whether and why the propagation stopped, and `currentSurface()` is the surface it is on. A stop is found one call after the step that caused it, so you act on every surface first, including the target:
 
@@ -101,6 +58,8 @@ auto result = propagation.finalize();
 ```
 
 A caller can end the loop at any time, for example once it found all measurements. `stopReason()` is then empty. The first surface to act on is the reference surface of the start parameters, which you already have. Code that never stops the propagation, such as {struct}`Acts::MaterialInteractor`, can run as an observer with `run(observer)`. It calls the observer before the first step, after every step and after the stop.
+
+The actor interface of earlier versions, with `act()` and `checkAbort()` hooked into `propagate(...)` through `Options<actor_t>`, still works. The composite {struct}`Acts::ActorList` is deprecated.
 
 ## Navigators
 

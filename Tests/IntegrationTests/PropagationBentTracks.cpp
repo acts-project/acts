@@ -15,8 +15,12 @@
 #include "Acts/Propagator/Navigator.hpp"
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Propagator/detail/SteppingLogger.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "ActsTests/CommonHelpers/CubicTrackingGeometry.hpp"
+
+// The actor loop is under test or the reference here
+ACTS_PUSH_IGNORE_DEPRECATED()
 
 using namespace Acts;
 using namespace UnitLiterals;
@@ -109,3 +113,5 @@ BOOST_AUTO_TEST_CASE(with_boundary_check_with_bfield) {
   BOOST_CHECK_EQUAL(std::count(xPositions.begin(), xPositions.end(), 3000.0),
                     1);
 }
+
+ACTS_POP_IGNORE_DEPRECATED()

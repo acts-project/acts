@@ -23,6 +23,7 @@
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Surfaces/CylinderSurface.hpp"
 #include "Acts/Surfaces/Surface.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 #include "ActsTests/CommonHelpers/CylindricalTrackingGeometry.hpp"
 
 #include <cstddef>
@@ -32,6 +33,9 @@
 #include <numbers>
 #include <utility>
 #include <vector>
+
+// The actor loop is under test or the reference here
+ACTS_PUSH_IGNORE_DEPRECATED()
 
 namespace bdata = boost::unit_test::data;
 
@@ -446,3 +450,5 @@ BOOST_AUTO_TEST_CASE(PropagationRunObserves) {
 BOOST_AUTO_TEST_SUITE_END()
 
 }  // namespace ActsTests
+
+ACTS_POP_IGNORE_DEPRECATED()
