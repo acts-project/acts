@@ -17,8 +17,10 @@
 #include "Acts/Surfaces/detail/PlanarHelper.hpp"
 #include "Acts/Utilities/AxisDefinitions.hpp"
 #include "Acts/Utilities/Helpers.hpp"
+#include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 #include "Acts/Utilities/VectorHelpers.hpp"
+#include "Acts/Utilities/UnitVectors.hpp"
 #include "Acts/Utilities/detail/periodic.hpp"
 
 #include <algorithm>
@@ -99,7 +101,14 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
   std::vector<Pattern> candidates{};
   /// 2. Seeding: the seed buckets in the input order
   for (const BucketInfo& seedBkt : bucketInfos) {
+    ACTS_VERBOSE(__func__ <<"() Bucket in group " << static_cast<int>(seedBkt.group)
+      << " extent " << toString(seedBkt.centre) << " +- " << toString(seedBkt.halfSize)
+      << " layers " << seedBkt.nLayers()
+      << (seedBkt.hits.empty() ? std::string{" no bending measurement"}
+          : " first meas: " + Acts::toString(*seedBkt.hits.front().sp)));
+
     if (!m_cfg.isSeedBucket(*seedBkt.bucket)) {
+      ACTS_VERBOSE(__func__ << "() bucket not a seed bucket");
       continue;
     }
     /// 3. Seed lines in the local frame of the bucket
@@ -250,6 +259,8 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
     std::max<unsigned>(m_cfg.minSeedLineLayers,
     std::min<unsigned>(m_cfg.maxRequiredSeedLineLayers, nNotMissed))};
   if (nLayers < minLayers) {
+    ACTS_VERBOSE(__func__ << "() bucket has " << nLayers 
+      << " layers, less than minSeedLineLayers " << minLayers);
     return {};
   }
   const bool seedFromStraws{std::ranges::any_of(bucketInfo.hits, 
@@ -275,6 +286,8 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
               BeamspotStraw{*bs, toLocal, bendingDeviation,
                             Vector2{toCentre.head<2>() / toCentre.z()}, 
                             m_cfg.beamSpotNSigma});
+    ACTS_VERBOSE(__func__ << "() local beam spot, bending deviation: "
+      << bendingDeviation << " mm, straw: " << Acts::toString(bsLocal->straw));
   }
   /// Candidate seed line: its bending line and hits, in the local frame
   struct Candidate {
@@ -297,6 +310,8 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
     if (++nLower > nPairLayers) {
       break;
     }
+    ACTS_VERBOSE(__func__ << "() ----- lower layer: " 
+        << static_cast<int>(la) << " -----");
     const double lowerZ{lowerHits.front().sp->localPosition().z()};
     unsigned nUpper{0u};
     for (unsigned lb = nLayers - 1u; lb > la; --lb) {
@@ -309,6 +324,8 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
             upperZ - lowerZ < m_cfg.seedMinPairSeparation) {
         break;
       }
+      ACTS_VERBOSE(__func__ << "() ++++++ upper layer: " 
+          << static_cast<int>(lb) << " ++++++");
       for (const BucketHit& a : lowerHits) {
         if (onLine[positionOf(a)]) {
           continue;
@@ -342,8 +359,12 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
           /// the pair with the most hits, then the smallest chi2, is kept
           std::optional<Candidate> best{};
           for (LinearFit2D& pairLine : std::span{pairLines.data(), nLines}) {
+            ACTS_VERBOSE(__func__ << "() pair line: " << pairLine << std::endl
+                << "  lower hit: " << Acts::toString(*a.sp) << std::endl
+                << "  upper hit: " << Acts::toString(*b.sp));
             if (bsLocal && 
                   !bsLocal->straw.isCrossedBy(pairLine,  m_cfg.nSigma)) {
+              ACTS_VERBOSE(__func__ << "() pair line does not cross the beam spot");
               continue;
             }
             Candidate line{};
@@ -353,6 +374,7 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
             for (unsigned l = 0; l < nLayers; ++l) {
               /// Not enough layers left to reach them
               if (line.hits.size() + (nLayers - l) < needed) {
+                ACTS_VERBOSE(__func__ << "() not enough layers left to reach " << needed);
                 break;
               }
               const auto inLayer{bucketInfo.layerHits(l)};
@@ -378,12 +400,15 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
               if (closest == nullptr || bestPull >= square(m_cfg.nSigma)) {
                 continue;
               }
+              ACTS_VERBOSE(__func__ << "() Hit attached: " << Acts::toString(*closest->sp) 
+                  << ", pull2: " << bestPull);
               line.hits.push_back(closest);
               line.chi2 += bestPull;
             }
             if (line.hits.size() < minLayers || (needsStrip &&
                 std::ranges::all_of(line.hits, 
                   [](const BucketHit* hit) { return hit->sp->isStraw(); }))) {
+              ACTS_VERBOSE(__func__ << "() Line does not meet the minimum layer requirement");
               continue;
             }
             if (!best || (line.hits.size() > best->hits.size() || 
@@ -392,6 +417,8 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
             }
           }
           if (best) {
+            ACTS_VERBOSE(__func__ << "() Best line " << best->bendLine
+                << ", chi2: " << best->chi2 << ", hits: " << best->hits.size());
             for (const BucketHit* hit : best->hits) {
               onLine[positionOf(*hit)] = 1u;
             }
@@ -421,11 +448,13 @@ auto GlobalPatternFinder<Bucket_t>::findSeedLines(
   std::vector<Pattern> seeds{};
   seeds.reserve(kept.size());
   for (const Candidate& line : kept) {
+    ACTS_VERBOSE(__func__ << "() Building seed line: " << line.bendLine
+          << ", chi2: " << line.chi2
+          << ", hits: " << line.hits.size());
     const double tanBeta{line.bendLine.slope};
     makeSeedLines(line.hits, tanBeta, bsLocal, seeds);
   }
-  ACTS_VERBOSE(__func__ << "() " << nLayers << " layers, " << lines.size()
-                        << " lines, " << seeds.size() << " pattern seeds.");
+  ACTS_VERBOSE(__func__ << "() Built " << seeds.size() << " pattern seeds.");
   return seeds;
 }
 
@@ -493,19 +522,23 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
   /// with their alternatives
   Hypothesis common{};
   if (bsLocal) {
-    addHitToFit(common.moments, 
-                BeamspotStraw{bsLocal->beamSpot, bsLocal->toLocal, 
-                              bsLocal->bendingDeviation,
-                              preFitSlopes, m_cfg.beamSpotNSigma},
-                preFitSlopes);
+    BeamspotStraw bsStraw{bsLocal->beamSpot, bsLocal->toLocal, 
+                          bsLocal->bendingDeviation,
+                          preFitSlopes, m_cfg.beamSpotNSigma};
+    addHitToFit(common.moments, bsStraw, preFitSlopes);
+    ACTS_VERBOSE(__func__ << "() Pre-fit slopes: " << toString(preFitSlopes) 
+      << ", local beam spot: " << Acts::toString(bsStraw));
   }
   std::vector<std::vector<const BucketHit*>> alternatives{};
   for (const BucketHit* hit : hits) {
     if (!measuresX(*hit)) {
       addHitToFit(common.moments, *hit->sp, preFitSlopes);
+      ACTS_VERBOSE(__func__ << "() Common hit (y-only): " << Acts::toString(*hit->sp));
       continue;
     }
     findPhiAlternatives(*hit, alternatives.emplace_back());
+    ACTS_VERBOSE(__func__ << "() Found " << alternatives.back().size() -1 
+      << " x-alternatives for hit: " << Acts::toString(*hit->sp));
   }
   common.phiHits.assign(alternatives.size(), nullptr);
   std::vector<Hypothesis> hypotheses{common};
@@ -532,6 +565,9 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
          nCommonY + hypo.nPhiHits >= 2u) {
         current = hypo.moments.fit();
         assert(current.has_value());
+        ACTS_VERBOSE(__func__ << "() Hypo " << &hypo - hypotheses.data()
+          << " chi2 " << hypo.chi2 << " nDof " << hypo.nDof
+          << " line " << *current);
       }
       bool extended{false};
       for (const BucketHit* alt : alternatives[k]) {
@@ -549,8 +585,15 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
         child.nPhiHits += alt->sp->measuresLoc0() ? 1u : 0u;
         child.chi2 += res.chi2();
         child.nDof += res.nDof;
+        ACTS_VERBOSE(__func__ << "() Hypo " << &hypo - hypotheses.data()
+          << " chi2 " << hypo.chi2 << " nDof " << hypo.nDof
+          << ": add " << Acts::toString(*alt->sp) << " to child " << &child - next.data()
+          << " with chi2 " << res.chi2());
       }
       if (!extended) {
+        ACTS_VERBOSE(__func__ << "() Hypo " << &hypo - hypotheses.data()
+          << " chi2 " << hypo.chi2 << " nDof " << hypo.nDof
+          << ": no alternative compatible with fit, keep it");
         next.push_back(std::move(hypo));
       }
     }
@@ -565,11 +608,25 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
       addHitToFit(fresh.moments, *alt->sp, preFitSlopes);
       fresh.phiHits[k] = alt;
       fresh.nPhiHits += alt->sp->measuresLoc0() ? 1u : 0u;
+      ACTS_VERBOSE(__func__ << "() New hypo " << &fresh - next.data()
+        << " chi2 " << fresh.chi2 << " nDof " << fresh.nDof
+        << ": add " << Acts::toString(*alt->sp));
     }
     /// Limit the combinatorics: the most phi hits, then the smallest chi2 / nDof
     if (next.size() > m_cfg.maxBucketBranches) {
       std::ranges::stable_sort(next, better);
       next.resize(m_cfg.maxBucketBranches);
+      if (logger().level() <= Logging::Level::VERBOSE) {
+        std::ostringstream msg{};
+        msg << "Pruned to " << next.size() << " hypotheses:";
+        for (const Hypothesis& hypo : next) {
+          const auto addedHits{std::ranges::count_if(hypo.phiHits, 
+              [](const BucketHit* h) { return h != nullptr; })};
+          msg << "\n  chi2 " << hypo.chi2 << " nDof " << hypo.nDof
+              << " #AddedHits " << addedHits << " #PhiHits " << hypo.nPhiHits;
+        }
+        ACTS_VERBOSE(__func__ << "() " << msg.str());
+      }
     }
     std::swap(hypotheses, next);
   }
@@ -590,6 +647,9 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
     if (nCommonY + std::ranges::count_if(hypo.phiHits, 
           [](const BucketHit* h) { return h != nullptr; }) <
             m_cfg.minSeedLineLayers) {
+      ACTS_VERBOSE(__func__ << "() Hypo " << &hypo - hypotheses.data()
+        << " chi2 " << hypo.chi2 << " nDof " << hypo.nDof
+        << ": not enough bending hits for a seed line");
       continue;
     }
     /// Measurements of x: the 2D hits and the beam spot.
@@ -617,6 +677,9 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
           std::array{ParIndex::x0, ParIndex::phi}) < m_chi2Cut[2];
     })};
     if (known) {
+      ACTS_VERBOSE(__func__ << "() Hypo " << &hypo - hypotheses.data()
+        << " chi2 " << hypo.chi2 << " nDof " << hypo.nDof
+        << " line " << fit << " already known from an earlier seed line");
       continue;
     }
     /// Its hits, in the order of the layers: the chosen 2D hit (or none) in each phi layer
@@ -634,14 +697,21 @@ void GlobalPatternFinder<Bucket_t>::makeSeedLines(
     /// The quality of the seed line: the reduced chi2 of its fit, its measurements' (the
     /// bucket prior's rows only fix what they cannot)
     if (fit.chi2() > m_cfg.maxSeedLineChi2 * freeDof(fit)) {
+      ACTS_VERBOSE(__func__ << "() Hypo " << &hypo - hypotheses.data()
+        << " chi2 " << hypo.chi2 << " nDof " << hypo.nDof
+        << " line " << fit << " rejected due to high reduced chi2 "
+        << fit.chi2() / std::max(1u, freeDof(fit)) << " > " << m_cfg.maxSeedLineChi2);
       continue;
     }
     Pattern& seed{seeds.emplace_back()};
     seed.line = std::move(fit);
     seed.frame = std::addressof(bucketInfo);
     seed.hits = std::move(seedHits);
-    ACTS_VERBOSE(__func__ << "() seed line with " << seed.hits.size() 
-                          << " hits: "<< seed.line);
+    ACTS_VERBOSE(__func__ << "() Hypo " << &hypo - hypotheses.data()
+      << " chi2 " << hypo.chi2 << " nDof " << hypo.nDof
+      << " -> seedLine " << seed.line 
+      << " red chi2 " << seed.line.chi2() / std::max(1u, freeDof(seed.line))
+      << " #hits: " << seed.hits.size());
   }
 }
 
@@ -769,7 +839,15 @@ auto GlobalPatternFinder<Bucket_t>::buildPatterns(
   for (const BucketInfo* target : targets) {
     const double path{(target->localToGlobal * target->centre - seedPoint)
                       .dot(seedDir)};
-    sides[path < 0. ? 1u : 0u].emplace_back(std::abs(path), target);
+    std::size_t side{path < 0. ? 1u : 0u};
+    for (std::size_t s = 0; s < 2u; ++s) {
+      if (std::ranges::any_of(sides[s], [&](const BucketPath& entry) {
+            return entry.second->group == target->group &&
+                   m_cfg.sameChamber(*entry.second->bucket, *target->bucket); })) {
+        side = s;
+      }
+    }
+    sides[side].emplace_back(std::abs(path), target);
   }
   /// Walk through the buckets of one side in order of their path: every pattern is extended
   /// in the bucket and also kept as the candidate skipping it, so that a pattern with fewer
@@ -781,6 +859,13 @@ auto GlobalPatternFinder<Bucket_t>::buildPatterns(
     for (const auto& [_, target] : side) {
       extended.clear();
       for (const Pattern& p : patterns) {
+        /// Buckets of one chamber are alternatives: they overlap and share the hits at their
+        /// boundary, so a pattern with hits in one of them does not take another.
+        if (std::ranges::any_of(p.hits, [&](const BucketHit* hit) {
+              return hit->bucketInfo->group == target->group && 
+                     m_cfg.sameChamber(*hit->bucketInfo->bucket, *target->bucket); })) {
+          continue;
+        }
         extendInBucket(p, *target, extended);
       }
       std::ranges::move(extended, std::back_inserter(patterns));
@@ -1207,6 +1292,14 @@ auto GlobalPatternFinder<Bucket_t>::toOutputPattern(
   }
   output.chi2 = pattern.line.chi2();
   output.nDof = freeDof(pattern.line);
+
+  /// The line of the last fit, from the frame of its bucket to the global frame
+  const Transform3& toGlobal{pattern.frame->localToGlobal};
+  const Vector2 intercepts{pattern.line.intercepts()};
+  const Vector2 slopes{pattern.line.slopes()};
+  output.position = toGlobal * Vector3{intercepts.x(), intercepts.y(), 0.};
+  output.direction = toGlobal.linear() * 
+      makeDirectionFromAxisTangents(slopes.x(), slopes.y());
   return output;
 }
 

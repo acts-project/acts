@@ -202,6 +202,17 @@ auto PatternStateAux<Hit_t, Sector_t, nGroups>::computeLineResidual(
   ///  project so the residual includes the error in the phi direction.
   const bool projectTestHit{!testHit->measuresLoc0() ||
                             nPhiLayers == 0u};
+  /// Check the sensors are not parallel to the bending plane
+  auto parallel = [&](const Hit_t& hit) {
+    return std::abs(hit.sensorDirection().dot(bendPlaneNorm)) <
+          std::numeric_limits<double>::epsilon();
+  };
+  if ((projectTestHit && parallel(*testHit)) ||
+      (!useBeamspot && parallel(*lineAnchorHit)) ||
+      parallel(*lineEndHit)) {
+    res.residual = std::numeric_limits<double>::max();
+    return res;
+  }
   const Vector3 testPos{projectTestHit ? projToPhiPlane(*testHit)
                                        : testHit->localPosition()};
   const Vector3 K{testPos - linePos};

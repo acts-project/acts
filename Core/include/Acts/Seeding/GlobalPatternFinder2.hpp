@@ -174,6 +174,10 @@ class GlobalPatternFinder {
     double chi2{0.};
     /// Degrees of freedom of the pattern: its measurements less the line parameters they fix.
     std::uint32_t nDof{0u};
+    /// The pattern's fitted line in the global frame: a point on it and its unit direction,
+    /// oriented along increasing depth in the pattern's last bucket
+    Vector3 position{Vector3::Zero()};
+    Vector3 direction{Vector3::UnitZ()};
     /// The space points, owned by the user
     using SpacePointVec = std::vector<const SpacePoint_t*>;
     std::unordered_map<const Bucket_t*, SpacePointVec> hits{};

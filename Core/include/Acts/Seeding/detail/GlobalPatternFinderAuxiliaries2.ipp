@@ -12,6 +12,7 @@
 
 #include "Acts/Definitions/Tolerance.hpp"
 #include "Acts/Seeding/detail/CompSpacePointAuxiliaries.hpp"
+#include "Acts/Utilities/AxisDefinitions.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 #include "Acts/Utilities/UnitVectors.hpp"
 
@@ -66,6 +67,13 @@ LineMoments2D::fit() const {
   fit.varIntercept = 1. / m_w;
   fit.varSlope = 1. / muu;
   return fit;
+}
+
+inline void 
+LinearFit2D::print(std::ostream& ostr) const {
+  ostr << "Centroid: " << toString(point)
+       << " +- " << toString(Vector2{0, std::sqrt(varIntercept)})
+       << " slope " << slope << " +- " << std::sqrt(varSlope);
 }
 
 inline LinearFit2D 
@@ -374,7 +382,13 @@ LinearFit3D::transformed(const Transform3& toFrame) const {
       rotation * Vector3{inter.x(), inter.y(), 0.}};
   const Vector3 newDir{
       rotation * Vector3{slope.x(), slope.y(), 1.}};
-  if (std::abs(newDir.z()) < s_epsilon) {
+  /// We check that the new direction has a non-zero depth
+  const double g0{rotation(2, 0)};
+  const double g1{rotation(2, 1)};
+  const double varZ{square(g0) * m_covariance(iAlpha, iAlpha) +
+                    2. * g0 * g1 * m_covariance(iAlpha, iBeta) +
+                    square(g1) * m_covariance(iBeta, iBeta)};
+  if (square(newDir.z()) <= varZ) {
     return std::nullopt;
   }
   /// Its slopes in the other frame, and its point at z = 0 there

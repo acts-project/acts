@@ -46,6 +46,14 @@ struct LinearFit2D {
   double operator()(const double u) const;
   /// Variance of the value of the line at u
   double variance(const double u) const;
+  /// Prints the parameters with their uncertainties
+  ///  @param ostr: The output stream
+  void print(std::ostream& ostr) const;
+  /// Output stream operator
+  friend std::ostream& operator<<(std::ostream& ostr, const LinearFit2D& fit) {
+    fit.print(ostr);
+    return ostr;
+  }
 };
 
 /// Weighted moments of points (u, v), accumulated relative to the first point
