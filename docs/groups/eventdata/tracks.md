@@ -62,9 +62,7 @@ Only the canonical global-spherical parametrization is currently supported:
 for physical observables. Track proxies also provide
 @ref Acts::TrackProxyCommon::fourMomentum "fourMomentum(gctx)". The context is
 unused for canonical direction interpretation; these overloads agree with the
-existing no-context accessors. The no-context `phi()`, `theta()`, `direction()`,
-`momentum()`, `transverseMomentum()` and proxy `fourMomentum()` overloads are
-deprecated; pass the caller's geometry context instead. Raw `get<Index>()` access
+existing no-context accessors. Raw `get<Index>()` access
 remains available. Absolute momentum and charge depend only on q/p and the
 particle hypothesis and need no context.
 
