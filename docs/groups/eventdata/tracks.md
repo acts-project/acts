@@ -33,63 +33,6 @@ detailed information produced during track reconstruction.
 
 ---
 
-## Bound coordinates and physical observables
-
-@ref Acts::BoundVector "BoundVector" is a six-component Eigen vector in
-the order `(loc0, loc1, dir0, dir1, q/p, time)`. Use the @ref Acts::BoundIndices
-values `eBoundDir0` and `eBoundDir1` for the raw direction slots.
-`eBoundPhi` and `eBoundTheta` are deprecated aliases for those slots.
-`parameters()[index]` and @ref Acts::BoundTrackParameters::get
-"get<Index>()" read the stored coordinates. Covariance rows and columns and measurement projector indices refer
-to that same stored basis.
-
-![Canonical bound coordinates. The left panel shows the local position on the reference surface. The right panel shows the global angles that determine the momentum direction.](tracking/parameters.svg) {width=70%}
-
-The surface defines the axes for `loc0` and `loc1`. The canonical angles in
-`dir0` and `dir1` are measured against the global axes, even when the surface
-is tilted. See @ref parameters for the track parametrization overview.
-
-ACTS supports the canonical global-spherical parametrization, in which
-`dir0` is global phi and `dir1` is global theta. @ref Acts::BoundTrackParameters
-"Bound parameters" and @ref Acts::TrackProxyCommon "track proxies" provide
-@ref Acts::BoundTrackParameters::direction "direction(gctx)",
-@ref Acts::BoundTrackParameters::phi "phi(gctx)",
-@ref Acts::BoundTrackParameters::theta "theta(gctx)",
-@ref Acts::BoundTrackParameters::momentum "momentum(gctx)" and
-@ref Acts::BoundTrackParameters::transverseMomentum "transverseMomentum(gctx)"
-for physical observables. Track proxies also provide
-@ref Acts::TrackProxyCommon::fourMomentum "fourMomentum(gctx)". For canonical coordinates,
-the overloads with and without a geometry context return the same values.
-Absolute momentum and charge depend only on q/p and the
-particle hypothesis and need no context.
-
-@ref Acts::BoundParametrization::globalSpherical "BoundParametrization::globalSpherical()"
-provides the canonical interpretation as an allocation-free value with private
-variant storage. It exposes direction encoding/decoding, forward and inverse
-derivatives, coordinate validation, canonicalization, differences and updates.
-It owns no surface or context and can be kept independently of either.
-Raw-vector callers can use @ref Acts::BoundParametrization::direction
-"direction(parameters)", which accepts Eigen maps and expressions without a
-parameter object or additional stored metadata. Client-defined types can satisfy the parameter and proxy
-concepts with context-free accessors.
-@ref Acts::Surface::boundParametrization "surface.boundParametrization(gctx)"
-resolves the interpretation for a surface. Context-aware observables and
-bound/free value conversions use this lookup. It returns the canonical
-global-spherical interpretation for every surface, including curvilinear planes;
-surface placement and alignment do not rotate the direction axes. Track proxies
-without a reference surface use the canonical interpretation.
-
-The canonical-only wrappers in @ref TrackParameterHelpers.hpp are deprecated:
-@ref Acts::isBoundVectorValid,
-@ref Acts::normalizeBoundParameters, @ref Acts::addBoundParameters and
-@ref Acts::subtractBoundParameters. Use the corresponding
-@ref Acts::BoundParametrization "parametrization" operations instead. For
-explicitly canonical callers, construct it with `globalSpherical()`.
-@ref Acts::isFreeVectorValid is independent of the bound parametrization.
-
-See @ref bound_track_parametrization for the canonical coordinate ranges,
-direction Jacobians, and covariance transformation when folding across a pole.
-
 ## Conceptual {#edm_track_conceptual}
 
 ### Architecture
@@ -147,6 +90,13 @@ to the first one yielding `TrackStateProxy` objects from the track state
 container. In the common case of a track from the center of a cylindrical
 detector going outward, the default iteration order is from the outside
 inwards.
+
+On a track proxy, `parameters()[index]` reads a stored coordinate from the
+@ref Acts::BoundVector. To obtain the global direction, pass the event geometry
+context to @ref track-proxy-global-direction "direction(gctx)".
+See @ref track-parametrization "Track parametrization" for the coordinates and
+their illustration, and @ref bound_track_parametrization for the direction
+Jacobians.
 
 In case of `TrackStateProxy`, functionality is exposed in the frontend
 layer to allocate optional components, with the goal of reduced memory

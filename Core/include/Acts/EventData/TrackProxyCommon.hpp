@@ -261,6 +261,9 @@ class TrackProxyCommon {
     return boundParametrization(geoCtx).theta(derived().parameters());
   }
   /// Global unit direction vector.
+  /// @anchor track-proxy-global-direction
+  /// Uses @ref Acts::Surface::boundParametrization on the reference surface,
+  /// or @ref Acts::BoundParametrization::globalSpherical for a surface-less track.
   /// @param geoCtx Geometry context for direction interpretation
   /// @return Normalized global direction
   Vector3 direction(const GeometryContext& geoCtx) const {
