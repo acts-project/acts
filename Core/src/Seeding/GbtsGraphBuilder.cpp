@@ -422,9 +422,6 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
     const bool useZ0Histogram =
         barrelOrder1 >= 0 && barrelOrder1 <= m_cfg.z0HistogramMaxBarrelOrder;
-    const bool useMatchBeforeCreate =
-        m_cfg.matchBeforeCreate && barrelOrder1 >= 0 &&
-        barrelOrder1 <= m_cfg.matchBeforeCreateMaxBarrelOrder;
 
     // An edge of this bin below this level is on no chain long enough for a
     // seed. Its level is final once it is linked, as the outer bins are built
@@ -894,44 +891,6 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
           // 1 / expEta, since (hypotTau - tau) * (hypotTau + tau) == 1. The
           // sum is also the better conditioned form for large tau.
           const float invExpEta = hypotTau + tau;
-
-          // match edge candidate against edges incoming to n2
-          if (useMatchBeforeCreate) {
-            // we must have enough incoming edges to decide
-            bool isGood = n2NumEdges <= m_cfg.matchBeforeCreateMaxEdges;
-
-            if (!isGood) {
-              const float uat1 = invExpEta;
-
-              for (std::uint32_t n2InIdx = n2FirstEdge; n2InIdx < n2LastEdge;
-                   ++n2InIdx) {
-                const float tau2 = edgeStorage[n2InIdx].p[0];
-                const float tauRatio = tau2 * uat1 - 1.0f;
-
-                if (std::abs(tauRatio) > m_cfg.tauRatioPrecut) {  // bad match
-                  continue;
-                }
-                isGood = true;  // good match found
-                break;
-              }
-            }
-
-            if (!isGood) {  // no match found, skip creating [n1 <- n2] edge
-              if constexpr (doProfile) {
-                // the closest match there was
-                float bestTauRatio = std::numeric_limits<float>::max();
-                for (std::uint32_t n2InIdx = n2FirstEdge; n2InIdx < n2LastEdge;
-                     ++n2InIdx) {
-                  bestTauRatio = std::min(
-                      bestTauRatio,
-                      std::abs(edgeStorage[n2InIdx].p[0] * invExpEta - 1.0f));
-                }
-                rejectDoublet(n1Idx, n2Idx, DoubletCut::MatchBeforeCreate,
-                              bestTauRatio, m_cfg.tauRatioPrecut);
-              }
-              continue;
-            }
-          }
 
           const float dPhi2 = dPhiDr * r2c;
           const float dPhi1 = dPhiDr * r1c;
