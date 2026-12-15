@@ -54,8 +54,7 @@ Acts::Result<Acts::BoundVector> Acts::transformFreeToBoundParameters(
     double qOverP, const Acts::Surface& surface,
     const Acts::GeometryContext& geoCtx, double tolerance) {
   if (!BoundParametrization::isValidDirection(direction)) {
-    return Result<BoundVector>::failure(
-        BoundParametrizationError::InvalidDirection);
+    return BoundParametrizationError::InvalidDirection;
   }
 
   // initialize the bound vector
@@ -63,7 +62,7 @@ Acts::Result<Acts::BoundVector> Acts::transformFreeToBoundParameters(
   // convert global to local position on the surface
   auto result = surface.globalToLocal(geoCtx, position, direction, tolerance);
   if (!result.ok()) {
-    return Result<Acts::BoundVector>::failure(result.error());
+    return result.error();
   }
 
   auto localPosition = result.value();
@@ -76,7 +75,7 @@ Acts::Result<Acts::BoundVector> Acts::transformFreeToBoundParameters(
   bp[eBoundDir0] = coordinates[0];
   bp[eBoundDir1] = coordinates[1];
   bp[eBoundQOverP] = qOverP;
-  return Result<Acts::BoundVector>::success(bp);
+  return bp;
 }
 
 Acts::BoundVector Acts::transformFreeToCurvilinearParameters(double time,

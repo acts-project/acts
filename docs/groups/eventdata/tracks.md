@@ -45,6 +45,9 @@ observables. Covariance rows and columns and measurement projector indices refer
 to that same stored basis. Integer indexing remains available and carries the
 same responsibility for interpreting the basis.
 
+Figure @ref parameters shows how the local position on a surface and the global
+momentum direction are represented by bound coordinates.
+
 Only the canonical global-spherical parametrization is currently supported:
 `dir0` is global phi and `dir1` is global theta. @ref Acts::BoundTrackParameters
 "Bound parameters" and @ref Acts::TrackProxyCommon "track proxies" provide
