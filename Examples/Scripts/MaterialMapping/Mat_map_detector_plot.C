@@ -6,7 +6,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+#include <TCanvas.h>
+#include <TFile.h>
+#include <TH2F.h>
 #include <TROOT.h>
+#include <TStyle.h>
+#include <TSystem.h>
+#include <TText.h>
+#include <TTree.h>
 
 #include "Acts/Utilities/Helpers.hpp"
 
@@ -153,7 +160,7 @@ void Fill(std::vector<TH2F*>& detector_hist, const std::string& input_file, std:
       }
 
       // Check if the volume/surface is part of the selected ones
-      if(rangeContainsValue(detectors, ID.volume())) {
+      if(Acts::rangeContainsValue(detectors, ID.volume())) {
         matX0 += mat_step_length->at(j) / mat_X0->at(j);
         matL0 += mat_step_length->at(j) / mat_L0->at(j);
       }

@@ -8,7 +8,9 @@
 
 #include "materialPlotHelper.hpp"
 
+#include <fstream>
 #include <iomanip>
+#include <iostream>
 #include <ostream>
 #include <string>
 #include <unordered_map>
