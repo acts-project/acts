@@ -43,8 +43,6 @@ class GraphBasedTrackSeeder {
     GbtsTauLookupTable tauLookupTable;
     /// Enable the cluster width cuts: wide endcap rejection and tau narrowing.
     bool useClusterWidthCuts = false;
-    /// Maximum number of phi slices.
-    float nMaxPhiSlice = 53;  // used to calculate phi slices
 
     // Seed extraction options
 
@@ -74,20 +72,6 @@ class GraphBasedTrackSeeder {
     float moduleEdgeTolerance = 0.3f * Acts::UnitConstants::mm;
     /// Cluster width covered by one bin of the tau lookup table.
     float tauLutBinWidth = 0.05f * Acts::UnitConstants::mm;
-    /// Multiples of the phi slice width duplicated either side of the
-    /// wrap-around, so a sliding window never has to wrap.
-    float phiIndexMargin = 1.5f;
-  };
-
-  /// Derived configuration struct that contains calculated parameters based on
-  /// the configuration.
-  struct DerivedConfig : public Config {
-    /// Construct derived configuration from base configuration.
-    /// @param config Base configuration to derive from
-    explicit DerivedConfig(const Config& config);
-
-    /// Phi slice width
-    float phiSliceWidth = std::numeric_limits<float>::quiet_NaN();
   };
 
   /// Optional inputs for variables passed in
@@ -101,7 +85,7 @@ class GraphBasedTrackSeeder {
   /// @param config Configuration for the seed finder
   /// @param geometry GBTS geometry
   /// @param logger Logging instance
-  GraphBasedTrackSeeder(const DerivedConfig& config,
+  GraphBasedTrackSeeder(const Config& config,
                         std::shared_ptr<GbtsGeometry> geometry,
                         std::unique_ptr<const Acts::Logger> logger =
                             Acts::getDefaultLogger("Finder",
@@ -183,7 +167,7 @@ class GraphBasedTrackSeeder {
     std::optional<GbtsSeedFit> fit;
   };
 
-  DerivedConfig m_cfg;
+  Config m_cfg;
 
   std::shared_ptr<const GbtsGeometry> m_geometry;
 

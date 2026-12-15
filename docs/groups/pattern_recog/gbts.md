@@ -165,10 +165,7 @@ entirely; only the optional cluster-width lookup table narrows them (see
 
 @snippet{trimleft} include/Acts/Seeding/detail/GbtsGraphTypes.hpp gbts node edge info
 
-Each eta bin carries its node range, its radial and @f$z@f$ extent, and the
-@f$\phi@f$ index used by the sliding window. The @f$\phi@f$ index duplicates
-entries shifted by @f$\pm 2\pi@f$ near the wrap-around, so the window never has
-to handle wrapping:
+Each eta bin carries its node range and its radial and @f$z@f$ extent:
 
 @snippet{trimleft} include/Acts/Seeding/detail/GbtsGraphTypes.hpp gbts eta bin info
 
@@ -179,7 +176,9 @@ prepares one **sliding window** in @f$\phi@f$ per connected outer bin, whose
 half-width grows with the radial separation of the two bins — the further apart
 they are, the more a low-@f$p_T@f$ track can bend between them. It then loops
 over the inner nodes, and for each one scans only the outer nodes inside the
-window.
+window. The @f$\phi@f$ index a window slides over repeats the nodes near the
+wrap-around shifted by @f$\pm 2\pi@f$, as far as the widest window of the bin
+reaches, so the window never has to handle wrapping.
 
 A candidate pair @f$(n_1, n_2)@f$ becomes an edge if it survives, in order:
 
@@ -354,7 +353,6 @@ The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackS
 
 | Option | Stage | Effect |
 | --- | --- | --- |
-| `nMaxPhiSlice` | @ref gbts-nodes | sets the @f$\phi@f$ slice width, and with it how far the @f$\phi@f$ index repeats itself past the wrap-around |
 | `maxChainLength` | @ref gbts-levels | longest chain of edges taken into account |
 | `maxHeadsPerChain`, `headsFromOutside` | @ref gbts-extraction | how many edges of a chain a seed is searched from, and from which end; no limit by default |
 | `postFitQOverPtFactor` | @ref gbts-extraction | tighter @f$\lvert q/p_T\rvert@f$ bound on the fitted chain: rejects it if the fitted @f$\lvert q/p_T\rvert@f$ times this factor exceeds the filter's largest @f$\lvert q/p_T\rvert@f$; values below 1 do nothing |
