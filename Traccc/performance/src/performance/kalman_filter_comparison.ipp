@@ -6,6 +6,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+#pragma once
+
 // Project include(s).
 #include "traccc/bfield/construct_const_bfield.hpp"
 #include "traccc/fitting/kalman_filter/kalman_actor.hpp"
@@ -30,18 +32,18 @@
 
 namespace traccc {
 
+template <detray::concepts::detector detector_t>
 bool kalman_filter_comparison(
-    const traccc::default_detector_traits::host& det,
-    const traccc::default_detector_traits::host::name_map& names,
+    const detector_t& det, const detray::name_map& names,
     const traccc::magnetic_field& bfield,
     const detray::propagation_validation_config<traccc::scalar>& cfg,
-    const traccc::seed_generator<traccc::default_detector_traits::host>::config&
-        smearing_cfg,
+    const typename traccc::seed_generator<detector_t>::config& smearing_cfg,
     std::unique_ptr<const traccc::Logger> ilogger,
     const std::vector<traccc::free_track_parameters<traccc::default_algebra>>&
         tracks,
-    std::vector<vecmem::vector<traccc::propagation_validator::candidate_type<
-        traccc::default_detector_traits::host>>>& truth_traces_fw,
+    std::vector<vecmem::vector<
+        traccc::propagation_validator::candidate_type<detector_t>>>&
+        truth_traces_fw,
     edm::measurement_collection::const_device device_measurements,
     traccc::edm::track_container<traccc::default_algebra>::host&
         track_container) {
@@ -52,7 +54,6 @@ bool kalman_filter_comparison(
   // 'false' if any failures were detected
   bool test_successful{true};
 
-  using detector_t = traccc::default_detector_traits::host;
   using algebra_t = typename detector_t::algebra_type;
   using scalar_t = detray::dscalar<algebra_t>;
   using b_field_t =
@@ -69,7 +70,7 @@ bool kalman_filter_comparison(
   vecmem::host_memory_resource host_mr;
 
   // Geometry context
-  const detector_t::geometry_context ctx{};
+  const typename detector_t::geometry_context ctx{};
 
   // Create B field
   b_field_t field =
@@ -130,11 +131,11 @@ bool kalman_filter_comparison(
   using perigee_stopper = detray::perigee_stopper<algebra_t>;
 
   // Reusable actor states
-  interactor::state interactor_state{};
+  typename interactor::state interactor_state{};
   interactor_state.do_multiple_scattering = cfg.do_multiple_scattering;
   interactor_state.do_energy_loss = cfg.do_energy_loss;
 
-  perigee_stopper::state stopper_state{};
+  typename perigee_stopper::state stopper_state{};
 
   std::cout << "-----------------------------------"
             << "\nFORWARD - With KF" << std::endl
@@ -150,7 +151,7 @@ bool kalman_filter_comparison(
   using actor_chain_t = detray::actor_chain<parameter_updater>;
 
   // Reusable actor states
-  parameter_updater::state updater_state{};
+  typename parameter_updater::state updater_state{};
   updater_state.noise_estimation_cfg().n_stddev =
       cfg.propagation.navigation.n_scattering_stddev;
   updater_state.noise_estimation_cfg().accumulated_error =
@@ -182,7 +183,7 @@ bool kalman_filter_comparison(
                                               cfg.particle);
 
     // Create the fitter state per track
-    fit_actor_fw::state fit_actor_state(
+    typename fit_actor_fw::state fit_actor_state(
         device_track_container.tracks.at(static_cast<unsigned int>(i)),
         device_track_container.states, device_measurements, device_sf_sequence,
         calib_cfg);
@@ -212,7 +213,7 @@ bool kalman_filter_comparison(
   std::size_t n_trk_holes_fw{0u};
   for (unsigned int i = 0u; i < tracks.size(); ++i) {
     const auto& actor_states = state_tuple[i];
-    auto fitter_state = detray::get<fit_actor_fw::state>(actor_states);
+    auto fitter_state = detray::get<typename fit_actor_fw::state>(actor_states);
 
     // What the actor counted
     n_missed_fw += fitter_state.count_missed_fit();
@@ -281,7 +282,7 @@ bool kalman_filter_comparison(
       detray::actor_chain<parameter_updater_bw, perigee_stopper>;
 
   // Reusable actor states
-  parameter_updater_bw::state updater_state_bw{};
+  typename parameter_updater_bw::state updater_state_bw{};
   updater_state_bw.noise_estimation_cfg().n_stddev =
       cfg.propagation.navigation.n_scattering_stddev;
   updater_state_bw.noise_estimation_cfg().accumulated_error =
@@ -303,7 +304,7 @@ bool kalman_filter_comparison(
                                               cfg.particle);
 
     // Create the fitter state per track
-    fit_actor_bw::state fit_actor_state(
+    typename fit_actor_bw::state fit_actor_state(
         device_track_container.tracks.at(static_cast<unsigned int>(i)),
         device_track_container.states, device_measurements, device_sf_sequence,
         calib_cfg);
@@ -334,7 +335,7 @@ bool kalman_filter_comparison(
   std::size_t n_not_smoothed_correctly{0u};
   for (std::size_t i = 0u; i < tracks.size(); ++i) {
     const auto& actor_states = state_tuple_bw[i];
-    auto fitter_state = detray::get<fit_actor_fw::state>(actor_states);
+    auto fitter_state = detray::get<typename fit_actor_fw::state>(actor_states);
 
     // What the actor counted
     n_missed_bw += fitter_state.count_missed_smoother();

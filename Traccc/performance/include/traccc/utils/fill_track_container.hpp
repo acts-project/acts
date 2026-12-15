@@ -29,19 +29,34 @@
 namespace traccc {
 
 /// Fill track containers Kalman comparison from simulation data
+///
+/// @tparam host_detector_t the type of the detector in @p host_det
+///
+/// @param ilogger logging service
+/// @param host_det the type-erased host detector
+/// @param input_dir the directory that contains the simulation data
+/// @param n_events the number of events to read
+/// @param use_acts_geoid whether the input data uses ACTS geometry identifiers
+/// @param track_min_pT the minimal transverse momentum of the truth particles
+/// @param track_max_rad the maximal radial distance of the particle vertices
+/// @param[out] tracks the initial track parameters of the truth particles
+/// @param[out] truth_traces the truth traces of the encountered surfaces
+/// @param[out] measurements the truth measurements
+/// @param[out] track_container the truth tracks with their track states
+template <detray::concepts::detector host_detector_t>
 void fill_track_containers(
     std::unique_ptr<const traccc::Logger> ilogger,
     const traccc::host_detector* host_det, const std::string& input_dir,
     const unsigned int n_events, const bool use_acts_geoid,
     const traccc::scalar track_min_pT, const traccc::scalar track_max_rad,
     std::vector<traccc::free_track_parameters<traccc::default_algebra>>& tracks,
-    std::vector<vecmem::vector<traccc::propagation_validator::candidate_type<
-        traccc::default_detector_traits::host>>>& truth_traces,
+    std::vector<vecmem::vector<
+        traccc::propagation_validator::candidate_type<host_detector_t>>>&
+        truth_traces,
     typename edm::measurement_collection::host& measurements,
     traccc::edm::track_container<traccc::default_algebra>::host&
         track_container) {
-  using host_detector_t = traccc::default_detector_traits::host;
-  using algebra_t = host_detector_t::algebra_type;
+  using algebra_t = typename host_detector_t::algebra_type;
 
   TRACCC_LOCAL_LOGGER(std::move(ilogger));
 
@@ -49,7 +64,7 @@ void fill_track_containers(
   vecmem::host_memory_resource host_mr;
 
   // Geometry context
-  const host_detector_t::geometry_context ctx{};
+  const typename host_detector_t::geometry_context ctx{};
 
   // Retrieve detector
   const host_detector_t& det = host_det->template as<host_detector_t>();
@@ -145,7 +160,7 @@ void fill_track_containers(
           vecmem::get_data(measurements)};
 
       // Create the track and link one track state per measurement to it
-      edm::track_collection<algebra_t>::host::object_type track;
+      typename edm::track_collection<algebra_t>::host::object_type track;
       for (const auto& [i, meas] :
            detray::views::enumerate(measurements_per_ptc)) {
         const auto meas_idx{static_cast<unsigned int>(i + meas_offset)};

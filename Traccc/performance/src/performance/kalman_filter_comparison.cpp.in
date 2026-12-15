@@ -1,0 +1,29 @@
+// This file is part of the ACTS project.
+//
+// Copyright (C) 2016 CERN for the benefit of the ACTS project
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Local include(s).
+#include "kalman_filter_comparison.ipp"
+
+// Project include(s).
+#include "traccc/geometry/detector.hpp"
+
+namespace traccc {
+
+template bool kalman_filter_comparison<traccc::@DETECTOR_NAME@>(
+    const traccc::@DETECTOR_NAME@&, const detray::name_map&,
+    const traccc::magnetic_field&,
+    const detray::propagation_validation_config<traccc::scalar>&,
+    const typename traccc::seed_generator<traccc::@DETECTOR_NAME@>::config&,
+    std::unique_ptr<const traccc::Logger>,
+    const std::vector<traccc::free_track_parameters<traccc::default_algebra>>&,
+    std::vector<vecmem::vector<
+        traccc::propagation_validator::candidate_type<traccc::@DETECTOR_NAME@>>>&,
+    edm::measurement_collection::const_device,
+    traccc::edm::track_container<traccc::default_algebra>::host&);
+
+}  // namespace traccc

@@ -44,6 +44,9 @@ class KalmanFittingToyDetectorTests
           std::array<scalar, 2u>, detray::pdg_particle<scalar>, unsigned int,
           unsigned int, bool>> {
  public:
+  /// Detector type of the test
+  using host_detector_type = traccc::toy_detector;
+
   static constexpr std::array<scalar, 2u> smearing{
       50.f * traccc::unit<scalar>::um, 50.f * traccc::unit<scalar>::um};
 

@@ -12,63 +12,46 @@
 #include "traccc/geometry/detector.hpp"
 #include "traccc/geometry/detector_type_list.hpp"
 
+// System include(s).
+#include <concepts>
+#include <cstddef>
+#include <tuple>
+
 namespace traccc::sycl {
 
 /*
  * SYCL requires a little bit of extra massaging to make the kernel tags
  * work...
  */
-struct default_detector_kernel_tag {};
-struct toy_detector_kernel_tag {};
-struct telescope_detector_kernel_tag {};
-struct odd_detector_kernel_tag {};
-struct itk_detector_kernel_tag {};
 
-template <typename T>
+/// Kernel name tag for the detector type at position @tparam I in
+/// @c traccc::detector_type_list
+template <std::size_t I>
+struct detector_kernel_tag {};
+
+/// Select the kernel name tag for a detector type
+///
+/// @tparam T the detector type, must be in @c traccc::detector_type_list
+/// @tparam list_t the list of supported detector types
+template <typename T, typename list_t = traccc::detector_type_list>
 struct detector_tag_selector {};
 
-template <>
-struct detector_tag_selector<traccc::default_detector> {
-  using type = default_detector_kernel_tag;
-};
+template <typename T, typename... Ts>
+  requires(std::same_as<T, Ts> || ...)
+struct detector_tag_selector<T, std::tuple<Ts...>> {
+ private:
+  /// @returns the position of @c T in the detector type list
+  static consteval std::size_t index() {
+    std::size_t i = 0u;
+    static_cast<void>(((std::same_as<T, Ts> ? false : (++i, true)) && ...));
+    return i;
+  }
 
-template <>
-struct detector_tag_selector<traccc::toy_detector> {
-  using type = toy_detector_kernel_tag;
-};
-
-template <>
-struct detector_tag_selector<traccc::telescope_detector> {
-  using type = telescope_detector_kernel_tag;
-};
-
-template <>
-struct detector_tag_selector<traccc::odd_detector> {
-  using type = odd_detector_kernel_tag;
-};
-
-template <>
-struct detector_tag_selector<traccc::itk_detector> {
-  using type = itk_detector_kernel_tag;
+ public:
+  using type = detector_kernel_tag<index()>;
 };
 
 template <typename T>
 using detector_tag_selector_t = typename detector_tag_selector<T>::type;
-
-template <typename T>
-concept detector_tag_exists_for_backend =
-    requires { typename detector_tag_selector_t<T>; };
-
-template <typename>
-struct detector_tag_existance_validator {};
-
-template <typename... Ts>
-struct detector_tag_existance_validator<std::tuple<Ts...>> {
-  static constexpr bool value = (detector_tag_exists_for_backend<Ts> && ...);
-};
-
-static_assert(
-    detector_tag_existance_validator<traccc::detector_type_list>::value,
-    "Not all detector types registered for SYCL have an accompanying tag");
 
 }  // namespace traccc::sycl

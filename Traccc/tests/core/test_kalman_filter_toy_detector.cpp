@@ -61,7 +61,7 @@ TEST_P(KF_integration_test_toy_detector, toy_detector) {
   GTEST_SKIP() << "The Kalman filter comparison needs the detray validation "
                   "tools (DETRAY_BUILD_VALIDATION_TOOLS=ON), which need actsvg";
 #else
-  using detector_t = traccc::default_detector_traits::host;
+  using detector_t = traccc::toy_detector;
   using algebra_t = typename detector_t::algebra_type;
   using b_field_t = covfie::field<traccc::const_bfield_backend_t<scalar>>;
   using track_t = traccc::free_track_parameters<algebra_t>;
@@ -99,10 +99,9 @@ TEST_P(KF_integration_test_toy_detector, toy_detector) {
     reader_cfg.add_file((path / "toy_detector_material_maps.json").native());
   }
 
-  auto [io_det, names] =
-      detray::io::read_detector_json<detector_t>(host_mr, reader_cfg);
   traccc::host_detector host_det{};
-  host_det.template set<detector_t>(std::move(io_det));
+  const detray::name_map names =
+      detray::io::read_detector_json<detector_t>(host_det, host_mr, reader_cfg);
   const auto& det = host_det.template as<detector_t>();
 
   // Create B field
@@ -182,9 +181,9 @@ TEST_P(KF_integration_test_toy_detector, toy_detector) {
   // Input/results of the KF
   traccc::edm::track_container<algebra_t>::host track_container{host_mr};
 
-  fill_track_containers(logger->clone(), &host_det, outdir, n_events, false,
-                        min_p, max_r, tracks, truth_traces_fw, measurements,
-                        track_container);
+  fill_track_containers<detector_t>(
+      logger->clone(), &host_det, outdir, n_events, false, min_p, max_r, tracks,
+      truth_traces_fw, measurements, track_container);
 
   // Save the original truth traces before dummy records are inserted for
   // missing sensitive surfaces

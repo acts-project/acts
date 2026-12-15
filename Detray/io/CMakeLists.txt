@@ -74,6 +74,56 @@ if(DETRAY_VC_AOS_PLUGIN)
     )
 endif()
 
+# Set up the compiled detector readers for the detray detector types, as
+# detray::io_detectors_<plugin> for every enabled algebra plugin with an io
+# library: One translation unit per detector type, so that the expensive
+# reader code is compiled in parallel and only once.
+include(detray-compiler-options-cpp)
+get_property(_detray_detectors GLOBAL PROPERTY DETRAY_DETECTORS)
+foreach(DETRAY_PLUGIN IN LISTS DETRAY_ALGEBRA_PLUGINS)
+    if(NOT TARGET detray_io_${DETRAY_PLUGIN})
+        continue()
+    endif()
+
+    set(_detray_reader_sources "")
+    foreach(_name IN LISTS _detray_detectors)
+        set(DETRAY_DETECTOR_TYPE "${_name}_detector")
+        set(_source
+            "${CMAKE_CURRENT_BINARY_DIR}/src/${DETRAY_PLUGIN}/read_${_name}_detector.cpp"
+        )
+        configure_file(
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/read_any_detector.cpp.in"
+            "${_source}"
+            @ONLY
+        )
+        list(APPEND _detray_reader_sources "${_source}")
+    endforeach()
+
+    set(_target detray_io_detectors_${DETRAY_PLUGIN})
+    add_library(${_target} ${_detray_reader_sources})
+    target_link_libraries(
+        ${_target}
+        PUBLIC detray::io_${DETRAY_PLUGIN} detray::detectors
+    )
+    set_target_properties(
+        ${_target}
+        PROPERTIES
+            EXPORT_NAME io_detectors_${DETRAY_PLUGIN}
+            POSITION_INDEPENDENT_CODE ON
+    )
+    add_library(detray::io_detectors_${DETRAY_PLUGIN} ALIAS ${_target})
+    install(
+        TARGETS ${_target}
+        EXPORT detray-exports
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+    )
+endforeach()
+unset(_target)
+unset(_detray_detectors)
+unset(_detray_reader_sources)
+
 # Set up the csv data I/O library.
 file(
     GLOB _detray_csv_io_public_headers

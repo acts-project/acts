@@ -56,6 +56,7 @@ traccc_add_library( traccc_core core TYPE SHARED
   "src/bfield/construct_const_bfield.cpp"
   # Geometry description.
   "include/traccc/geometry/detector.hpp"
+  "include/traccc/geometry/detector_type_list.hpp"
   "include/traccc/geometry/pixel_data.hpp"
   "include/traccc/geometry/detector_design_description.hpp"
   "include/traccc/geometry/detector_conditions_description.hpp"
@@ -123,25 +124,6 @@ target_link_libraries(
         detray::core_array
         detray::detectors
         Acts::Core
-)
-
-string(REPLACE ";" ", " TRACCC_DETECTOR_TYPES "${TRACCC_SUPPORTED_DETECTORS}")
-message(STATUS "Building with detector types: ${TRACCC_DETECTOR_TYPES}")
-configure_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/include/traccc/geometry/detector_type_list.hpp.in"
-    "${CMAKE_CURRENT_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/include/traccc/geometry/detector_type_list.hpp"
-    @ONLY
-)
-
-target_include_directories(
-    traccc_core
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/include>
-)
-
-install(
-    DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/include/"
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
 )
 
 # Any client that wants to use traccc::core with nvcc, needs to use the

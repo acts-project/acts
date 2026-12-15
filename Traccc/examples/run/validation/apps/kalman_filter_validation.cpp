@@ -31,7 +31,7 @@
 #include "traccc/performance/kalman_filter_comparison.hpp"
 
 // Detray include(s)
-#include <detray/io/frontend/detector_reader.hpp>
+#include <detray/io/json/detector_reader.hpp>
 
 // VecMem include(s).
 #include <vecmem/memory/host_memory_resource.hpp>
@@ -40,14 +40,8 @@
 #include <filesystem>
 
 int main(int argc, char* argv[]) {
-  using host_detector_t = traccc::default_detector_traits::host;
-  using algebra_t = typename host_detector_t::algebra_type;
-  using vector3_t = typename host_detector_t::vector3_type;
-
   using b_field_t =
       covfie::field<traccc::const_bfield_backend_t<traccc::scalar>>;
-  using sf_candidate_t =
-      traccc::propagation_validator::candidate_type<host_detector_t>;
 
   std::unique_ptr<const traccc::Logger> ilogger = traccc::getDefaultLogger(
       "KalmanFilterValidationCPU", traccc::Logging::Level::INFO);
@@ -82,16 +76,14 @@ int main(int argc, char* argv[]) {
       traccc::io::get_absolute_path(detector_opts.material_file),
       traccc::io::get_absolute_path(detector_opts.grid_file));
 
-  // Read the detector.
-  auto [io_det, names] =
-      detray::io::read_detector<host_detector_t>(host_mr, reader_cfg);
-
+  // Read the detector (the type is selected by the metadata in the files).
   traccc::host_detector host_det{};
-  host_det.template set<host_detector_t>(std::move(io_det));
-  const auto& det = host_det.template as<host_detector_t>();
+  const detray::name_map names =
+      detray::io::read_detector_json<traccc::detector_type_list>(
+          host_det, host_mr, reader_cfg);
 
   // Create B-field
-  const vector3_t B{0.f, 0.f, 2.f * traccc::unit<traccc::scalar>::T};
+  const traccc::vector3 B{0.f, 0.f, 2.f * traccc::unit<traccc::scalar>::T};
   traccc::magnetic_field field = traccc::construct_const_bfield(B);
   // const auto field = traccc::details::make_magnetic_field(bfield_opts);
 
@@ -110,52 +102,66 @@ int main(int argc, char* argv[]) {
     TRACCC_INFO("Reading truth data in " << input_opts.directory << "\n");
   }
 
-  detray::propagation_validation_config<traccc::scalar> test_cfg{};
-  traccc::seed_generator<host_detector_t>::config smearing_cfg{};
+  // Run the validation with the detector type that was read
+  const bool success = traccc::host_detector_visitor<
+      traccc::detector_type_list>(
+      host_det, [&]<detray::concepts::detector host_detector_t>(
+                    const host_detector_t& det) {
+        using algebra_t = typename host_detector_t::algebra_type;
+        using sf_candidate_t =
+            traccc::propagation_validator::candidate_type<host_detector_t>;
 
-  // Specific config for the navigation test
-  test_cfg.propagation = propagation_opts;
+        detray::propagation_validation_config<traccc::scalar> test_cfg{};
+        typename traccc::seed_generator<host_detector_t>::config smearing_cfg{};
 
-  // Configure the material interaction
-  test_cfg.particle = generation_opts.ptc_type;
-  test_cfg.do_multiple_scattering = generation_opts.do_multiple_scattering;
-  test_cfg.do_energy_loss = generation_opts.do_energy_loss;
+        // Specific config for the navigation test
+        test_cfg.propagation = propagation_opts;
 
-  // Prepare the data for the test
+        // Configure the material interaction
+        test_cfg.particle = generation_opts.ptc_type;
+        test_cfg.do_multiple_scattering =
+            generation_opts.do_multiple_scattering;
+        test_cfg.do_energy_loss = generation_opts.do_energy_loss;
 
-  // Initial track parameters from truth particle
-  std::vector<traccc::free_track_parameters<algebra_t>> tracks{};
-  // The traces of truth hits forward and in reverse order
-  std::vector<vecmem::vector<sf_candidate_t>> truth_traces_fw{};
-  // Measurements
-  typename traccc::edm::measurement_collection::host measurements{host_mr};
-  // Collection for bound track parameters and track state/measurement links
-  // Input/results of the KF
-  traccc::edm::track_container<algebra_t>::host track_container{host_mr};
+        // Prepare the data for the test
 
-  traccc::fill_track_containers(ilogger->clone(), &host_det, input_dir,
-                                static_cast<unsigned int>(input_opts.events),
-                                input_opts.use_acts_geom_source, min_p, max_r,
-                                tracks, truth_traces_fw, measurements,
-                                track_container);
+        // Initial track parameters from truth particle
+        std::vector<traccc::free_track_parameters<algebra_t>> tracks{};
+        // The traces of truth hits forward and in reverse order
+        std::vector<vecmem::vector<sf_candidate_t>> truth_traces_fw{};
+        // Measurements
+        typename traccc::edm::measurement_collection::host measurements{
+            host_mr};
+        // Collection for bound track parameters and track state/measurement
+        // links Input/results of the KF
+        typename traccc::edm::track_container<algebra_t>::host track_container{
+            host_mr};
 
-  // Save the original truth traces before dummy records are inserted for
-  // missing sensitive surfaces
-  auto truth_traces_fw_KF = truth_traces_fw;
+        traccc::fill_track_containers<host_detector_t>(
+            ilogger->clone(), &host_det, input_dir,
+            static_cast<unsigned int>(input_opts.events),
+            input_opts.use_acts_geom_source, min_p, max_r, tracks,
+            truth_traces_fw, measurements, track_container);
 
-  std::optional<b_field_t::view_t> field_view{
-      field
-          .template as_field<traccc::const_bfield_backend_t<traccc::scalar>>()};
+        // Save the original truth traces before dummy records are inserted for
+        // missing sensitive surfaces
+        auto truth_traces_fw_KF = truth_traces_fw;
 
-  // Run the test without KF
-  detray::propagation_validation(det, names, field_view, test_cfg, tracks,
-                                 truth_traces_fw);
+        std::optional<b_field_t::view_t> field_view{field.template as_field<
+            traccc::const_bfield_backend_t<traccc::scalar>>()};
 
-  // Set up the containers for the Kalman actor
-  traccc::edm::measurement_collection::const_device device_measurements{
-      vecmem::get_data(measurements)};
+        // Run the test without KF
+        detray::propagation_validation(det, names, field_view, test_cfg, tracks,
+                                       truth_traces_fw);
 
-  traccc::kalman_filter_comparison(det, names, field, test_cfg, smearing_cfg,
-                                   ilogger->clone(), tracks, truth_traces_fw_KF,
-                                   device_measurements, track_container);
+        // Set up the containers for the Kalman actor
+        traccc::edm::measurement_collection::const_device device_measurements{
+            vecmem::get_data(measurements)};
+
+        return traccc::kalman_filter_comparison(
+            det, names, field, test_cfg, smearing_cfg, ilogger->clone(), tracks,
+            truth_traces_fw_KF, device_measurements, track_container);
+      });
+
+  return success ? EXIT_SUCCESS : EXIT_FAILURE;
 }

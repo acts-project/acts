@@ -107,15 +107,15 @@ TEST_P(CudaCkfCombinatoricsTelescopeTests, Run) {
       traccc::measurement_smearer<traccc::default_algebra>>;
 
   typename writer_type::config smearer_writer_cfg{meas_smearer};
-  traccc::seed_generator<host_detector_type>::config seed_cfg{};
+  traccc::seed_generator<traccc::telescope_detector>::config seed_cfg{};
   seed_cfg.initial_sigmas = stddevs;
 
   // Run simulator
   const std::string full_path = io::data_directory() + path;
   std::filesystem::create_directories(full_path);
-  auto sim = traccc::simulator<host_detector_type, b_field_t, generator_type,
-                               writer_type>(
-      ptc, n_events, detector.as<host_detector_type>(),
+  auto sim = traccc::simulator<traccc::telescope_detector, b_field_t,
+                               generator_type, writer_type>(
+      ptc, n_events, detector.as<traccc::telescope_detector>(),
       field.as_field<traccc::const_bfield_backend_t<traccc::scalar>>(),
       std::move(generator), std::move(smearer_writer_cfg), full_path);
   sim.run();
@@ -132,8 +132,8 @@ TEST_P(CudaCkfCombinatoricsTelescopeTests, Run) {
   vecmem::cuda::async_copy copy{stream.cudaStream()};
 
   // Seed generator
-  seed_generator<host_detector_type> sg(detector.as<host_detector_type>(),
-                                        seed_cfg);
+  seed_generator<traccc::telescope_detector> sg(
+      detector.as<traccc::telescope_detector>(), seed_cfg);
 
   // Finding algorithm configuration
   typename traccc::cuda::combinatorial_kalman_filter_algorithm::config_type

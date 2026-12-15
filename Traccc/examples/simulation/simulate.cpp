@@ -12,6 +12,7 @@
 #include "traccc/definitions/primitives.hpp"
 #include "traccc/edm/track_parameters.hpp"
 #include "traccc/geometry/detector.hpp"
+#include "traccc/geometry/host_detector.hpp"
 #include "traccc/io/detector.hpp"
 #include "traccc/io/utils.hpp"
 #include "traccc/options/detector.hpp"
@@ -52,7 +53,6 @@ int main(int argc, char* argv[]) {
       logger->cloneWithSuffix("Options")};
 
   /// Type declarations
-  using host_detector_type = traccc::default_detector_traits::host;
   using uniform_gen_t =
       detray::detail::random_numbers<scalar,
                                      std::uniform_real_distribution<scalar>>;
@@ -82,8 +82,10 @@ int main(int argc, char* argv[]) {
   // Memory resource used by the EDM.
   vecmem::host_memory_resource host_mr;
 
-  auto [host_det, names] =
-      detray::io::read_detector_json<host_detector_type>(host_mr, reader_cfg);
+  // The detector type is selected by the metadata in the files
+  traccc::host_detector any_det;
+  detray::io::read_detector_json<traccc::detector_type_list>(any_det, host_mr,
+                                                             reader_cfg);
 
   /***************************
    * Generate simulation data
@@ -118,14 +120,18 @@ int main(int argc, char* argv[]) {
 
   boost::filesystem::create_directories(full_path);
 
-  auto sim = traccc::simulator<host_detector_type, b_field_t, generator_type,
-                               writer_type>(
-      generation_opts.ptc_type, generation_opts.events, host_det, field,
-      std::move(generator), std::move(smearer_writer_cfg), full_path);
+  traccc::host_detector_visitor<traccc::detector_type_list>(
+      any_det,
+      [&]<detray::concepts::detector detector_t>(const detector_t& host_det) {
+        auto sim = traccc::simulator<detector_t, b_field_t, generator_type,
+                                     writer_type>(
+            generation_opts.ptc_type, generation_opts.events, host_det, field,
+            std::move(generator), std::move(smearer_writer_cfg), full_path);
 
-  sim.get_config().propagation = propagation_opts;
+        sim.get_config().propagation = propagation_opts;
 
-  sim.run();
+        sim.run();
+      });
 
   return 1;
 }

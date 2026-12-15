@@ -45,6 +45,18 @@ message(
     "Setting DETRAY and TRACCC device log level to ${DETRAY_SET_LOGGING}"
 )
 
+# Detray builds the detector types that traccc supports (and the detectors that
+# the traccc tests need)
+set(DETRAY_SUPPORTED_DETECTORS ${TRACCC_SUPPORTED_DETECTORS})
+if(TRACCC_BUILD_TESTING)
+    list(
+        APPEND DETRAY_SUPPORTED_DETECTORS
+        "odd_detector"
+        "telescope_detector"
+        "toy_detector"
+    )
+endif()
+
 # Test utils and validation tools are needed for traccc unittests/ACTS detray plugin
 set(DETRAY_BUILD_VALIDATION_TOOLS TRUE CACHE BOOL "")
 set(DETRAY_BUILD_TEST_UTILS TRUE CACHE BOOL "")
