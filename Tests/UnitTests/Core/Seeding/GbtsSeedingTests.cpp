@@ -17,10 +17,10 @@
 #include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
+#include "Acts/Seeding/GbtsProfiler.hpp"
 #include "Acts/Seeding/GbtsSeedFit.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
 #include "Acts/Seeding/detail/GbtsGraphBuilder.hpp"
-#include "Acts/Seeding/detail/GbtsProfiler.hpp"
 
 #include <algorithm>
 #include <array>
@@ -963,7 +963,7 @@ BOOST_AUTO_TEST_CASE(GraphPrunesEdgesBelowTheirBinLevel) {
 // they are, and records the edges the pruning drops and the outer nodes it
 // leaves out.
 BOOST_AUTO_TEST_CASE(ProfilerLeavesThePrunedSeedsAlone) {
-  using DoubletCut = Experimental::detail::GbtsCut::Doublet;
+  using DoubletCut = Experimental::GbtsCut::Doublet;
   std::size_t nPruned = 0;
   for (const ToyDetector& detector : {barrelDetector(), forwardDetector()}) {
     for (const auto& tracks : {makeMixedLengthTracks(),
@@ -980,16 +980,14 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesThePrunedSeedsAlone) {
             makeSpacePoints(detector, tracks);
         const SeederSetup setup =
             makeSeeder(detector, {}, /*quiet=*/true, levels);
-        const auto run =
-            [&](Experimental::detail::GbtsProfiler::Record* profile) {
-              SeedContainer result;
-              result.assignSpacePointContainer(spacePoints);
-              setup.seeder.createSeeds(spacePoints, setup.options, result,
-                                       profile);
-              return formatSeeds(result);
-            };
+        const auto run = [&](Experimental::GbtsProfiler::Record* profile) {
+          SeedContainer result;
+          result.assignSpacePointContainer(spacePoints);
+          setup.seeder.createSeeds(spacePoints, setup.options, result, profile);
+          return formatSeeds(result);
+        };
 
-        Experimental::detail::GbtsProfiler::Record record;
+        Experimental::GbtsProfiler::Record record;
         BOOST_CHECK_EQUAL(run(&record), run(nullptr));
 
         std::set<std::pair<SpacePointIndex, SpacePointIndex>> edges;
@@ -1131,7 +1129,7 @@ BOOST_AUTO_TEST_CASE(SeedsFromEitherEndOfTheChain) {
 // are, and with the heads counted from the root the outer hits explain the
 // clones.
 BOOST_AUTO_TEST_CASE(ProfilerRecordsTheHeadsBeyondMaxHeads) {
-  using Fate = Experimental::detail::GbtsCandidateFate;
+  using Fate = Experimental::GbtsCandidateFate;
   const ToyDetector detector = barrelDetector();
   const ConnectionLevels levels{.level = kSmallestMinSeedLevel,
                                 .byInnerLayer = {}};
@@ -1147,21 +1145,19 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheHeadsBeyondMaxHeads) {
       config.extraction.headsFromOutside = outside;
       const SeederSetup setup =
           makeSeeder(detector, config, /*quiet=*/true, levels);
-      const auto run =
-          [&](Experimental::detail::GbtsProfiler::Record* profile) {
-            SeedContainer seeds;
-            seeds.assignSpacePointContainer(spacePoints);
-            setup.seeder.createSeeds(spacePoints, setup.options, seeds,
-                                     profile);
-            return formatSeeds(seeds);
-          };
+      const auto run = [&](Experimental::GbtsProfiler::Record* profile) {
+        SeedContainer seeds;
+        seeds.assignSpacePointContainer(spacePoints);
+        setup.seeder.createSeeds(spacePoints, setup.options, seeds, profile);
+        return formatSeeds(seeds);
+      };
 
-      Experimental::detail::GbtsProfiler::Record record;
+      Experimental::GbtsProfiler::Record record;
       BOOST_CHECK_EQUAL(run(&record), run(nullptr));
       BOOST_CHECK_EQUAL(record.heads.size(), record.edges.size());
       nBeyond += static_cast<std::size_t>(std::ranges::count(
-          record.heads, Experimental::detail::GbtsHeadOutcome::BeyondMaxHeads,
-          &Experimental::detail::GbtsProfiler::Head::outcome));
+          record.heads, Experimental::GbtsHeadOutcome::BeyondMaxHeads,
+          &Experimental::GbtsProfiler::Head::outcome));
 
       for (const auto& candidate : record.candidates) {
         if (outside) {
@@ -1561,7 +1557,7 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
   const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
 
   const SeederSetup setup = makeSeeder(detector);
-  Experimental::detail::GbtsProfiler::Record record;
+  Experimental::GbtsProfiler::Record record;
 
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
@@ -1585,7 +1581,7 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
   // the curvature is cut on by size, and recorded so
   std::size_t nCurvature = 0;
   for (const auto& doublet : record.rejectedDoublets) {
-    if (doublet.cut == Experimental::detail::GbtsCut::Doublet::Curvature) {
+    if (doublet.cut == Experimental::GbtsCut::Doublet::Curvature) {
       BOOST_CHECK_GT(doublet.value, doublet.threshold);
       ++nCurvature;
     }
@@ -1600,7 +1596,7 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
   // the graph dropped it afterwards for too short a chain
   std::set<std::pair<SpacePointIndex, SpacePointIndex>> droppedEdges;
   for (const auto& doublet : record.rejectedDoublets) {
-    if (doublet.cut == Experimental::detail::GbtsCut::Doublet::ShortChain) {
+    if (doublet.cut == Experimental::GbtsCut::Doublet::ShortChain) {
       droppedEdges.emplace(doublet.inner, doublet.outer);
     }
   }
@@ -1615,7 +1611,7 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
   std::size_t nCandidateHeads = 0;
   for (const auto& head : record.heads) {
     BOOST_CHECK(edges.contains({head.inner, head.outer}));
-    if (head.outcome == Experimental::detail::GbtsHeadOutcome::Candidate) {
+    if (head.outcome == Experimental::GbtsHeadOutcome::Candidate) {
       ++nCandidateHeads;
     }
   }
@@ -1639,7 +1635,7 @@ BOOST_AUTO_TEST_CASE(ProfilerLeavesTheSeedsAlone) {
   BOOST_CHECK_EQUAL(record.candidates.size(), nCandidateHeads);
   std::size_t nOutput = 0;
   std::size_t nClones = 0;
-  using Fate = Experimental::detail::GbtsCandidateFate;
+  using Fate = Experimental::GbtsCandidateFate;
   for (const auto& candidate : record.candidates) {
     nOutput += candidate.fate == Fate::Seed ? 1 : 0;
     if (candidate.fate == Fate::Clone) {
@@ -1685,7 +1681,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheCutThatRejects) {
   SeederConfig config;
   config.graph.calibrateStrips = false;
   const SeederSetup setup = makeSeeder(detector, config, /*quiet=*/true);
-  Experimental::detail::GbtsProfiler::Record record;
+  Experimental::GbtsProfiler::Record record;
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
   setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);
@@ -1708,8 +1704,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheCutThatRejects) {
       continue;
     }
     ++nTrueTriplets;
-    BOOST_CHECK(triplet.cut ==
-                Experimental::detail::GbtsCut::Triplet::TauRatio);
+    BOOST_CHECK(triplet.cut == Experimental::GbtsCut::Triplet::TauRatio);
     BOOST_CHECK_GT(triplet.value, triplet.threshold);
   }
   BOOST_CHECK_EQUAL(nTrueTriplets, tracks.size());
@@ -1720,7 +1715,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheCutThatRejects) {
     if (track(doublet.inner) != track(doublet.outer)) {
       continue;
     }
-    using DoubletCut = Experimental::detail::GbtsCut::Doublet;
+    using DoubletCut = Experimental::GbtsCut::Doublet;
     BOOST_CHECK(doublet.cut == DoubletCut::IsolatedOuterNode ||
                 doublet.cut == DoubletCut::ShortChain);
     if (doublet.cut == DoubletCut::IsolatedOuterNode) {
@@ -1736,8 +1731,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheCutThatRejects) {
   // so no edge has a path long enough to seed
   BOOST_CHECK(!record.heads.empty());
   for (const auto& head : record.heads) {
-    BOOST_CHECK(head.outcome ==
-                Experimental::detail::GbtsHeadOutcome::ChainTooShort);
+    BOOST_CHECK(head.outcome == Experimental::GbtsHeadOutcome::ChainTooShort);
   }
   BOOST_CHECK(record.candidates.empty());
 }
@@ -1750,16 +1744,15 @@ BOOST_AUTO_TEST_CASE(ProfilerReplacesTheRecord) {
   const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
   const SeederSetup setup = makeSeeder(detector);
 
-  const auto sizes =
-      [](const Experimental::detail::GbtsProfiler::Record& record) {
-        return std::vector<std::size_t>{
-            record.edges.size(),      record.rejectedDoublets.size(),
-            record.links.size(),      record.rejectedTriplets.size(),
-            record.heads.size(),      record.filterRejections.size(),
-            record.candidates.size(),
-        };
-      };
-  Experimental::detail::GbtsProfiler::Record record;
+  const auto sizes = [](const Experimental::GbtsProfiler::Record& record) {
+    return std::vector<std::size_t>{
+        record.edges.size(),      record.rejectedDoublets.size(),
+        record.links.size(),      record.rejectedTriplets.size(),
+        record.heads.size(),      record.filterRejections.size(),
+        record.candidates.size(),
+    };
+  };
+  Experimental::GbtsProfiler::Record record;
   const auto run = [&]() {
     SeedContainer seeds;
     seeds.assignSpacePointContainer(spacePoints);
@@ -1790,7 +1783,7 @@ BOOST_AUTO_TEST_CASE(ProfilerReplacesTheRecord) {
 // Each list holds every name of its kind once, from the first to the last, and
 // the names of the cuts tell their kinds apart.
 BOOST_AUTO_TEST_CASE(ProfilerListsTheLabelNames) {
-  using Experimental::detail::GbtsCut;
+  using Experimental::GbtsCut;
   const auto check = [](const auto& names, const std::string_view first,
                         const std::string_view last) {
     BOOST_REQUIRE(!names.empty());
@@ -1799,8 +1792,8 @@ BOOST_AUTO_TEST_CASE(ProfilerListsTheLabelNames) {
     const std::set<std::string_view> unique(names.begin(), names.end());
     BOOST_CHECK_EQUAL(unique.size(), names.size());
   };
-  using Experimental::detail::GbtsCandidateFate;
-  using Experimental::detail::GbtsHeadOutcome;
+  using Experimental::GbtsCandidateFate;
+  using Experimental::GbtsHeadOutcome;
   const auto labelNames = [](const auto& labels) {
     std::vector<std::string_view> names;
     for (const auto& label : labels) {
@@ -1837,14 +1830,14 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheSumRatioCut) {
   SeederConfig config;
   config.graph.sumRatioCutMax = 0.f;
   const SeederSetup setup = makeSeeder(detector, config, /*quiet=*/true);
-  Experimental::detail::GbtsProfiler::Record record;
+  Experimental::GbtsProfiler::Record record;
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
   setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);
 
   std::size_t nRejected = 0;
   for (const auto& triplet : record.rejectedTriplets) {
-    if (triplet.cut != Experimental::detail::GbtsCut::Triplet::SumRatio) {
+    if (triplet.cut != Experimental::GbtsCut::Triplet::SumRatio) {
       continue;
     }
     ++nRejected;
@@ -1872,7 +1865,7 @@ BOOST_AUTO_TEST_CASE(CurvatureCutIsOnTheInverseRadius) {
     config.graph.maxCurvatureLowEta = maxCurvature;
     const SeederSetup setup = makeSeeder(detector, config, /*quiet=*/true);
 
-    Experimental::detail::GbtsProfiler::Record record;
+    Experimental::GbtsProfiler::Record record;
     SeedContainer seeds;
     seeds.assignSpacePointContainer(spacePoints);
     setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);
@@ -1885,7 +1878,7 @@ BOOST_AUTO_TEST_CASE(CurvatureCutIsOnTheInverseRadius) {
   BOOST_CHECK_EQUAL(nSeeds, 0u);
   std::size_t nRejected = 0;
   for (const auto& doublet : record.rejectedDoublets) {
-    if (doublet.cut == Experimental::detail::GbtsCut::Doublet::Curvature) {
+    if (doublet.cut == Experimental::GbtsCut::Doublet::Curvature) {
       BOOST_CHECK_CLOSE(doublet.value, curvature, 1.f);
       BOOST_CHECK_CLOSE(doublet.threshold, 0.9f * curvature, 1e-3f);
       ++nRejected;
@@ -1904,14 +1897,14 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheDeltaCurvatureCut) {
   config.graph.maxDeltaCurvature = 1e-9f;
   const SeederSetup setup = makeSeeder(detector, config, /*quiet=*/true);
 
-  Experimental::detail::GbtsProfiler::Record record;
+  Experimental::GbtsProfiler::Record record;
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
   setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);
 
   std::size_t nRejected = 0;
   for (const auto& triplet : record.rejectedTriplets) {
-    if (triplet.cut == Experimental::detail::GbtsCut::Triplet::DeltaCurvature) {
+    if (triplet.cut == Experimental::GbtsCut::Triplet::DeltaCurvature) {
       BOOST_CHECK_GT(triplet.value, triplet.threshold);
       ++nRejected;
     }
@@ -1931,7 +1924,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsThePostFitQOverPtCut) {
   SeederConfig config;
   config.extraction.postFitQOverPtFactor = 1e12f;
   const SeederSetup setup = makeSeeder(detector, config, /*quiet=*/true);
-  Experimental::detail::GbtsProfiler::Record record;
+  Experimental::GbtsProfiler::Record record;
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
   setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);
@@ -1941,8 +1934,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsThePostFitQOverPtCut) {
   const float maxQOverPt = 1 / (1_GeV * setup.config.filter.minPtFraction);
   std::size_t nRejected = 0;
   for (const auto& rejection : record.filterRejections) {
-    if (rejection.cut !=
-        Experimental::detail::GbtsCut::Filter::PostFitQOverPt) {
+    if (rejection.cut != Experimental::GbtsCut::Filter::PostFitQOverPt) {
       continue;
     }
     ++nRejected;
@@ -1960,7 +1952,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsThePostFitQOverPtCut) {
 
   std::size_t nNoPathSurvived = 0;
   for (const auto& head : record.heads) {
-    if (head.outcome == Experimental::detail::GbtsHeadOutcome::NoPathSurvived) {
+    if (head.outcome == Experimental::GbtsHeadOutcome::NoPathSurvived) {
       ++nNoPathSurvived;
     }
   }
@@ -1974,8 +1966,8 @@ BOOST_AUTO_TEST_CASE(ProfilerAccountsForEveryPath) {
   using Chain = std::vector<SpacePointIndex>;
   using Pair = std::pair<SpacePointIndex, SpacePointIndex>;
   using Triple = std::tuple<SpacePointIndex, SpacePointIndex, SpacePointIndex>;
-  using FilterCut = Experimental::detail::GbtsCut::Filter;
-  using HeadOutcome = Experimental::detail::GbtsHeadOutcome;
+  using FilterCut = Experimental::GbtsCut::Filter;
+  using HeadOutcome = Experimental::GbtsHeadOutcome;
 
   std::map<std::string_view, std::size_t> nPerCut;
   std::size_t nSkipped = 0;
@@ -1999,7 +1991,7 @@ BOOST_AUTO_TEST_CASE(ProfilerAccountsForEveryPath) {
           }
           const SeederSetup setup =
               makeSeeder(detector, config, /*quiet=*/true, levels);
-          Experimental::detail::GbtsProfiler::Record record;
+          Experimental::GbtsProfiler::Record record;
           SeedContainer seeds;
           seeds.assignSpacePointContainer(spacePoints);
           setup.seeder.createSeeds(spacePoints, setup.options, seeds, &record);

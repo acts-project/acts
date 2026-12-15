@@ -11,10 +11,10 @@
 #include "Acts/Seeding/GbtsConfig.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/SpacePointKalmanFilter.hpp"
+#include "Acts/Seeding/detail/GbtsCutFailure.hpp"
 #include "Acts/Seeding/detail/GbtsEdge.hpp"
 #include "Acts/Seeding/detail/GbtsFilterTypes.hpp"
 #include "Acts/Seeding/detail/GbtsGraphTypes.hpp"
-#include "Acts/Seeding/detail/GbtsProfiler.hpp"
 #include "Acts/Utilities/CompilerAttributes.hpp"
 #include "Acts/Utilities/Logger.hpp"
 

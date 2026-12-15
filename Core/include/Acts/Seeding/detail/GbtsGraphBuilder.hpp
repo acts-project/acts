@@ -12,8 +12,8 @@
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
+#include "Acts/Seeding/GbtsProfiler.hpp"
 #include "Acts/Seeding/detail/GbtsEdge.hpp"
-#include "Acts/Seeding/detail/GbtsProfiler.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
 #include <cstdint>

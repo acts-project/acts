@@ -9,7 +9,6 @@
 #include "Acts/Seeding/detail/GbtsTrackingFilter.hpp"
 
 #include "Acts/Seeding/GbtsGeometry.hpp"
-#include "Acts/Seeding/detail/GbtsProfiler.hpp"
 
 #include <cmath>
 #include <memory>

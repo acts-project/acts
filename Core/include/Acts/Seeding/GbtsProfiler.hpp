@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Acts::Experimental::detail {
+namespace Acts::Experimental {
 
 /// A cut a doublet, triplet or path can fail, known by its name. Only the cuts
 /// listed in the nested types exist, so that a record cannot hold a misspelt
@@ -241,17 +241,6 @@ inline constexpr GbtsCandidateFate GbtsCandidateFate::Clone{"Clone"};
 inline constexpr std::array<GbtsCandidateFate, 2> GbtsCandidateFate::all = {
     Seed, Clone};
 
-/// Why a check rejected a candidate, filled in by the check for the caller
-/// to record.
-struct GbtsCutFailure {
-  /// The cut it failed.
-  GbtsCut cut;
-  /// The value cut on.
-  float value{};
-  /// The threshold it failed, zero for a cut without one.
-  float threshold{};
-};
-
 /// Records what the GBTS cuts let through and what they reject, for studies of
 /// where seeds are lost.
 ///
@@ -414,4 +403,4 @@ struct GbtsProfiler {
   };
 };
 
-}  // namespace Acts::Experimental::detail
+}  // namespace Acts::Experimental

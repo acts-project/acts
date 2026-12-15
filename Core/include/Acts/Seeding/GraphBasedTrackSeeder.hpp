@@ -15,11 +15,11 @@
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
+#include "Acts/Seeding/GbtsProfiler.hpp"
 #include "Acts/Seeding/GbtsSeedFit.hpp"
 #include "Acts/Seeding/GbtsTauLookupTable.hpp"
 #include "Acts/Seeding/detail/GbtsFilterTypes.hpp"
 #include "Acts/Seeding/detail/GbtsGraphBuilder.hpp"
-#include "Acts/Seeding/detail/GbtsProfiler.hpp"
 #include "Acts/Seeding/detail/GbtsTrackingFilter.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
@@ -98,7 +98,7 @@ class GraphBasedTrackSeeder {
   ///                what it held, if not null. Costs time and memory.
   void createSeeds(const SpacePointContainer& spacePoints,
                    const Options& options, SeedContainer& outputSeeds,
-                   detail::GbtsProfiler::Record* profile = nullptr) const;
+                   GbtsProfiler::Record* profile = nullptr) const;
 
   /// Create seeds from a finalized node storage.
   /// @param nodeStorage Finalized graph node storage
@@ -111,7 +111,7 @@ class GraphBasedTrackSeeder {
       const GbtsNodeStorage& nodeStorage, const Options& options,
       SeedContainer& outputSeeds,
       std::vector<std::optional<GbtsSeedFit>>* outputFits = nullptr,
-      detail::GbtsProfiler::Record* profile = nullptr) const;
+      GbtsProfiler::Record* profile = nullptr) const;
 
  private:
   /// candidate seed metadata produced by the GBTS algorithm.
@@ -175,7 +175,7 @@ class GraphBasedTrackSeeder {
                                 const detail::GbtsGraph& graph,
                                 std::vector<OutputSeedProperties>& vOutputSeeds,
                                 bool withFits,
-                                detail::GbtsProfiler::Record* profile) const;
+                                GbtsProfiler::Record* profile) const;
 
   /// A fitted path: the filter's state at its end, and its edges, the head
   /// edge first.
@@ -195,14 +195,14 @@ class GraphBasedTrackSeeder {
   std::vector<FittedPath> extractBestPathPerEdge(
       const GbtsNodeStorage& nodeStorage, const detail::GbtsGraph& graph,
       std::vector<std::uint8_t>& outerHits,
-      detail::GbtsProfiler::Record* profile) const;
+      GbtsProfiler::Record* profile) const;
 
   /// `extractBestPathPerEdge`, compiled with and without the profiling.
   template <bool doProfile>
   std::vector<FittedPath> extractBestPathPerEdgeImpl(
       const GbtsNodeStorage& nodeStorage, const detail::GbtsGraph& graph,
       std::vector<std::uint8_t>& outerHits,
-      detail::GbtsProfiler::Record* profile) const;
+      GbtsProfiler::Record* profile) const;
 };
 
 }  // namespace Acts::Experimental

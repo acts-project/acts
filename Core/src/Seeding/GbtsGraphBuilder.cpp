@@ -9,7 +9,8 @@
 #include "Acts/Seeding/detail/GbtsGraphBuilder.hpp"
 
 #include "Acts/Definitions/Units.hpp"
-#include "Acts/Seeding/detail/GbtsProfiler.hpp"
+#include "Acts/Seeding/GbtsProfiler.hpp"
+#include "Acts/Seeding/detail/GbtsCutFailure.hpp"
 #include "Acts/SpacePointFormation/detail/StripSpacePointCalibrationImpl.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 
