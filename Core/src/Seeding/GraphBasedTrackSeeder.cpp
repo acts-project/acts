@@ -79,7 +79,7 @@ GbtsNodeStorage GraphBasedTrackSeeder::makeNodeStorage() const {
 }
 
 void GraphBasedTrackSeeder::createSeeds(
-    const SpacePointContainer& spacePoints, const GbtsRoiDescriptor& roi,
+    const SpacePointContainer& spacePoints,
     const GbtsGraphBuilder& graphBuilder, const GbtsTrackingFilter& filter,
     const Options& options, SeedContainer& outputSeeds,
     detail::GbtsProfiler::Record* const profile) const {
@@ -94,14 +94,14 @@ void GraphBasedTrackSeeder::createSeeds(
 
   nodeStorage.finalize();
 
-  createSeeds(nodeStorage, roi, graphBuilder, filter, options, outputSeeds,
-              nullptr, profile);
+  createSeeds(nodeStorage, graphBuilder, filter, options, outputSeeds, nullptr,
+              profile);
 }
 
 void GraphBasedTrackSeeder::createSeeds(
-    GbtsNodeStorage& nodeStorage, const GbtsRoiDescriptor& roi,
-    const GbtsGraphBuilder& graphBuilder, const GbtsTrackingFilter& filter,
-    const Options& options, SeedContainer& outputSeeds,
+    GbtsNodeStorage& nodeStorage, const GbtsGraphBuilder& graphBuilder,
+    const GbtsTrackingFilter& filter, const Options& options,
+    SeedContainer& outputSeeds,
     std::vector<std::optional<GbtsSeedFit>>* outputFits,
     detail::GbtsProfiler::Record* const profile) const {
   ACTS_DEBUG("Loaded " << nodeStorage.numberOfNodes() << " graph nodes");
@@ -112,7 +112,7 @@ void GraphBasedTrackSeeder::createSeeds(
   }
 
   GbtsGraph graph =
-      graphBuilder.buildTheGraph(roi, nodeStorage, options.bFieldInZ, profile);
+      graphBuilder.buildTheGraph(nodeStorage, options.bFieldInZ, profile);
 
   ACTS_DEBUG("Created graph with " << graph.edgeStorage.size() << " edges and "
                                    << graph.neighbours.size() << " edge links");
