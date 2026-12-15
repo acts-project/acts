@@ -463,9 +463,10 @@ LinearFit3D::print(std::ostream& ostr) const {
   const auto [tanAlpha, sigmaTanAlpha] = par(ParIndex::phi);
   const auto [tanBeta, sigmaTanBeta] = par(ParIndex::theta);
   ostr << std::format("x0: {:.2f} +- {:.2f}, y0: {:.2f} +- {:.2f}, "
-                      "tanAlpha: {:.4f} +- {:.4f}, tanBeta: {:.4f} +- {:.4f}",
+                      "tanAlpha: {:.4f} +- {:.4f}, tanBeta: {:.4f} +- {:.4f}, "
+                      "chi2: {:.2f}, nDof: {}",
                       x0, sigmaX0, y0, sigmaY0, tanAlpha, sigmaTanAlpha,
-                      tanBeta, sigmaTanBeta);
+                      tanBeta, sigmaTanBeta, chi2(), nDof());
 }
 
 inline void 

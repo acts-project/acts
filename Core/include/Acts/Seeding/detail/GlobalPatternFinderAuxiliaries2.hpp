@@ -271,6 +271,11 @@ class LinearFit3D {
   double chi2() const { return m_chi2; }
   /// The number of its measurements (the degrees of freedom are nMeasurements - 4)
   std::uint32_t nMeasurements() const { return m_nMeasurements; }
+  /// The degrees of freedom: its measurements less the line parameters (the prior rows
+  /// added with addPrior fix what the measurements cannot, they are no measurements)
+  std::uint32_t nDof() const {
+    return m_nMeasurements > Line_t::s_nPars ? m_nMeasurements - Line_t::s_nPars : 0u;
+  }
   /// The residual of a measured point from the line along a transverse direction,
   /// at the point's depth (measured minus line)
   ///  @param point: A point of the measurement

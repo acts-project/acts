@@ -143,7 +143,7 @@ class GlobalPatternFinder {
     /// Minimum number of layers of a group for it to count in minGroups
     std::uint8_t minGroupLayers{4u};
     /// Minimum number of phi layers required to accept a pattern
-    std::uint8_t minPhiLayers{0u};
+    std::uint8_t minPhiLayers{1u};
     /// Minimum number of layers of a pattern (one hit per layer)
     std::uint8_t minPatternLayers{10u};
     /// Minimum number of trigger layers of a pattern (the hits that are not precision hits)
@@ -242,6 +242,15 @@ class GlobalPatternFinder {
     std::span<const BucketHit> layerHits(const std::size_t layer) const {
       return std::span{hits}.subspan(layerBegin[layer], 
                                      layerBegin[layer + 1] - layerBegin[layer]);
+    }
+    /// Prints the bucket: group, centre (local and global), half-sizes, phi range,
+    /// layers and hits per layer
+    ///  @param ostr: The output stream
+    void print(std::ostream& ostr) const;
+    /// Output stream operator
+    friend std::ostream& operator<<(std::ostream& ostr, const BucketInfo& info) {
+      info.print(ostr);
+      return ostr;
     }
   };
   /// Per-bucket information of an event: group, phi and theta ranges
@@ -350,10 +359,6 @@ class GlobalPatternFinder {
   /// The variance of the bucket prior: the bucket's x extent, uniform
   static double priorVariance(const BucketInfo& bucket) {
     return square(bucket.halfSize.x()) / 3.;
-  }
-  /// The degrees of freedom of a fit: its measurements less the 4 line parameters
-  static std::uint32_t freeDof(const LinearFit3D& line) {
-    return line.nMeasurements() > 4u ? line.nMeasurements() - 4u : 0u;
   }
   /// Build a pattern from a seed line and its compatible buckets
   ///  @param seed: The seed in the local frame
