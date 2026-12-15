@@ -45,11 +45,10 @@ class FreeTrackParameters {
   /// an input here to be consistent with the other constructors below that
   /// that also take the charge as an input. The charge sign is only used in
   /// debug builds to check for consistency with the q/p parameter.
-  FreeTrackParameters(const FreeVector& params, std::optional<FreeMatrix> cov,
+  FreeTrackParameters(const FreeVector& params,
+                      const std::optional<FreeMatrix>& cov,
                       ParticleHypothesis particleHypothesis)
-      : m_params(params),
-        m_cov(std::move(cov)),
-        m_particleHypothesis(particleHypothesis) {
+      : m_params(params), m_cov(cov), m_particleHypothesis(particleHypothesis) {
     assert(isFreeVectorValid(m_params) && "Invalid free parameters vector");
   }
 
@@ -61,10 +60,10 @@ class FreeTrackParameters {
   /// @param cov Free parameters covariance matrix
   /// @param particleHypothesis Particle hypothesis
   FreeTrackParameters(const Vector4& pos4, const Vector3& dir, double qOverP,
-                      std::optional<FreeMatrix> cov,
+                      const std::optional<FreeMatrix>& cov,
                       ParticleHypothesis particleHypothesis)
       : m_params(FreeVector::Zero()),
-        m_cov(std::move(cov)),
+        m_cov(cov),
         m_particleHypothesis(particleHypothesis) {
     m_params[eFreePos0] = pos4[ePos0];
     m_params[eFreePos1] = pos4[ePos1];
@@ -87,10 +86,10 @@ class FreeTrackParameters {
   /// @param cov Free parameters covariance matrix
   /// @param particleHypothesis Particle hypothesis
   FreeTrackParameters(const Vector4& pos4, double phi, double theta,
-                      double qOverP, std::optional<FreeMatrix> cov,
+                      double qOverP, const std::optional<FreeMatrix>& cov,
                       ParticleHypothesis particleHypothesis)
       : m_params(FreeVector::Zero()),
-        m_cov(std::move(cov)),
+        m_cov(cov),
         m_particleHypothesis(particleHypothesis) {
     auto dir = makeDirectionFromPhiTheta(phi, theta);
     m_params[eFreePos0] = pos4[ePos0];

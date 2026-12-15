@@ -126,7 +126,7 @@ class MultiComponentBoundTrackParameters {
   /// @param particleHypothesis Particle hypothesis for these parameters
   MultiComponentBoundTrackParameters(std::shared_ptr<const Surface> surface,
                                      const BoundVector& params,
-                                     std::optional<BoundMatrix> cov,
+                                     const std::optional<BoundMatrix>& cov,
                                      ParticleHypothesis particleHypothesis)
       : m_surface(std::move(surface)),
         m_particleHypothesis(particleHypothesis) {

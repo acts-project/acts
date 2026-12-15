@@ -40,7 +40,8 @@ namespace Acts::detail {
 ///         be expressed on @p surface
 Result<BoundTrackParameters> boundParameters(
     const GeometryContext& geoContext, const Surface& surface,
-    const FreeVector& freeParameters, std::optional<BoundMatrix> covariance,
+    const FreeVector& freeParameters,
+    const std::optional<BoundMatrix>& covariance,
     const ParticleHypothesis& particleHypothesis);
 
 /// Create curvilinear parameters from free parameters
@@ -51,7 +52,8 @@ Result<BoundTrackParameters> boundParameters(
 ///
 /// @return The curvilinear parameters at the free position
 BoundTrackParameters curvilinearParameters(
-    const FreeVector& freeParameters, std::optional<BoundMatrix> covariance,
+    const FreeVector& freeParameters,
+    const std::optional<BoundMatrix>& covariance,
     const ParticleHypothesis& particleHypothesis);
 
 /// @brief Method for on-demand covariance transport of a bound/curvilinear to

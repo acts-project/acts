@@ -52,8 +52,9 @@ struct MeasurementGain {
 
 namespace Acts::detail {
 
-void setSmoothedWithoutSharing(AnyMutableTrackStateProxy ts, BoundVector mean,
-                               BoundMatrix cov) {
+void setSmoothedWithoutSharing(AnyMutableTrackStateProxy ts,
+                               const BoundVector& mean,
+                               const BoundMatrix& cov) {
   if (ts.hasSmoothed() &&
       ((ts.hasFiltered() && ts.smoothed().data() == ts.filtered().data()) ||
        (ts.hasPredicted() && ts.smoothed().data() == ts.predicted().data()))) {
