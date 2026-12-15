@@ -153,6 +153,10 @@ class Propagator final
   /// @return Const reference to the navigator
   const Navigator& navigator() const { return m_navigator; }
 
+  /// Access the logger of the propagator
+  /// @return The logger
+  const Logger& logger() const { return *m_logger; }
+
   /// @brief Propagate track parameters
   ///
   /// This function propagates the track parameters until the actor of the
@@ -373,8 +377,6 @@ class Propagator final
   Navigator m_navigator;
 
   std::shared_ptr<const Logger> m_logger;
-
-  const Logger& logger() const { return *m_logger; }
 };
 
 }  // namespace Acts

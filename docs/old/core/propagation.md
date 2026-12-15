@@ -100,7 +100,7 @@ while (!done) {
 auto result = propagation.finalize();
 ```
 
-A caller can end the loop at any time, for example once it found all measurements. `stopReason()` is then empty. The first surface to act on is the reference surface of the start parameters, which you already have.
+A caller can end the loop at any time, for example once it found all measurements. `stopReason()` is then empty. The first surface to act on is the reference surface of the start parameters, which you already have. Code that never stops the propagation, such as {struct}`Acts::MaterialInteractor`, can run as an observer with `run(observer)`. It calls the observer before the first step, after every step and after the stop.
 
 ## Navigators
 

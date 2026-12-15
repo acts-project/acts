@@ -411,6 +411,38 @@ BOOST_AUTO_TEST_CASE(PropagationKeepsStartSurface) {
   BOOST_CHECK(startSurface.expired());
 }
 
+BOOST_AUTO_TEST_CASE(PropagationRunObserves) {
+  const auto propagator = makePropagator();
+  const auto start = makeStart(0.3, 1.2, 1_GeV, 1);
+  const TestPropagator::Options<> options(gctx, mctx);
+
+  const auto expected = runStepLoop(propagator, start, nullptr, {});
+  BOOST_REQUIRE(expected.result.ok());
+
+  Propagation propagation(propagator, options);
+  BOOST_REQUIRE(propagation.initialize(start).ok());
+  std::size_t calls = 0;
+  std::size_t stoppedCalls = 0;
+  const auto result = propagation.run([&](auto& p) {
+    ++calls;
+    stoppedCalls += p.stopReason().has_value() ? 1 : 0;
+    return Result<void>::success();
+  });
+  BOOST_REQUIRE(result.ok());
+  // Before the first step, after every step and after the stop
+  BOOST_CHECK_EQUAL(calls, expected.records.size() + 2);
+  BOOST_CHECK_EQUAL(stoppedCalls, 1u);
+  BOOST_CHECK_EQUAL(result->pathLength, expected.result->pathLength);
+
+  // A failing observer ends the run
+  BOOST_REQUIRE(propagation.initialize(start).ok());
+  const auto failed = propagation.run([](auto& /*p*/) {
+    return Result<void>::failure(PropagatorError::Failure);
+  });
+  BOOST_REQUIRE(!failed.ok());
+  BOOST_CHECK(failed.error() == PropagatorError::Failure);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 }  // namespace ActsTests

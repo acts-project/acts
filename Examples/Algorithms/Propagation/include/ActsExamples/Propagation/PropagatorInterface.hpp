@@ -8,8 +8,7 @@
 
 #pragma once
 
-#include "Acts/Propagator/ActorList.hpp"
-#include "Acts/Propagator/DefaultActor.hpp"
+#include "Acts/Propagator/Propagation.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "ActsExamples/Propagation/PropagationAlgorithm.hpp"
 
@@ -68,11 +67,7 @@ class ConcretePropagator : public PropagatorInterface {
     using MaterialInteractor = Acts::MaterialInteractor;
     using SteppingLogger = Acts::detail::SteppingLogger;
 
-    // Actor list
-    using ActorList =
-        Acts::ActorList<Acts::DefaultActor, SteppingLogger, MaterialInteractor>;
-    using PropagatorOptions =
-        typename propagator_t::template Options<ActorList>;
+    using PropagatorOptions = typename propagator_t::template Options<>;
 
     PropagatorOptions options(context.recoGeoContext, context.magFieldContext);
     // Activate loop protection at some pt value
@@ -80,21 +75,34 @@ class ConcretePropagator : public PropagatorInterface {
         startParameters.transverseMomentum() < cfg.ptLoopers;
 
     // Switch the material interaction on/off & eventually into logging mode
-    auto& mInteractor = options.actor.template get<MaterialInteractor>();
+    MaterialInteractor mInteractor;
     mInteractor.multipleScattering = cfg.multipleScattering;
     mInteractor.energyLoss = cfg.energyLoss;
     mInteractor.recordInteractions = cfg.recordMaterialInteractions;
 
     // Switch the logger to sterile, e.g. for timing checks
-    auto& sLogger = options.actor.template get<SteppingLogger>();
+    SteppingLogger sLogger;
     sLogger.sterile = cfg.sterileLogger;
     // Set a maximum step size
     options.stepping.maxStepSize = cfg.maxStepSize;
 
-    auto state = m_propagator.makeState(options);
+    Acts::Propagation propagation(m_propagator, options);
+    if (auto init = propagation.initialize(startParameters); !init.ok()) {
+      return init.error();
+    }
 
-    // Propagate using the propagator
-    auto result = m_propagator.propagate(state, startParameters);
+    // Log the steps and the material after every step
+    SteppingLogger::State steppingResults;
+    MaterialInteractor::State materialResults;
+    auto result = propagation.run([&](auto& p) -> Acts::Result<void> {
+      if (auto res = sLogger.act(p.state(), p.stepper(), p.navigator(),
+                                 steppingResults, p.logger());
+          !res.ok()) {
+        return res.error();
+      }
+      return mInteractor.act(p.state(), p.stepper(), p.navigator(),
+                             materialResults, p.logger());
+    });
     if (!result.ok()) {
       return result.error();
     }
@@ -105,7 +113,6 @@ class ConcretePropagator : public PropagatorInterface {
     summary.pathLength = resultValue.pathLength;
 
     // Collect the steps
-    auto& steppingResults = state.actor.template get<SteppingLogger::State>();
     summary.steps = std::move(steppingResults.steps);
 
     summary.statistics = resultValue.statistics;
@@ -113,8 +120,7 @@ class ConcretePropagator : public PropagatorInterface {
 
     // Also set the material recording result - if configured
     if (cfg.recordMaterialInteractions) {
-      recordedMaterial =
-          std::move(state.actor.template get<MaterialInteractor::State>());
+      recordedMaterial = std::move(materialResults);
     }
 
     return std::pair{std::move(summary), std::move(recordedMaterial)};

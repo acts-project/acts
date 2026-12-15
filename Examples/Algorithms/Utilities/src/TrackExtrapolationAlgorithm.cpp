@@ -15,10 +15,9 @@
 #include "Acts/EventData/VectorTrackContainer.hpp"
 #include "Acts/Geometry/TrackingGeometry.hpp"
 #include "Acts/MagneticField/MagneticFieldProvider.hpp"
-#include "Acts/Propagator/ActorList.hpp"
-#include "Acts/Propagator/DefaultActor.hpp"
 #include "Acts/Propagator/MaterialInteractor.hpp"
 #include "Acts/Propagator/Navigator.hpp"
+#include "Acts/Propagator/Propagation.hpp"
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Propagator/SympyStepper.hpp"
 #include "Acts/Surfaces/Surface.hpp"
@@ -59,14 +58,14 @@ ProcessCode TrackExtrapolationAlgorithm::execute(
   const ConstTrackContainer& inputTracks = m_inputTracks(ctx);
 
   using Propagator = Acts::Propagator<Acts::SympyStepper, Acts::Navigator>;
-  using Options = Propagator::Options<
-      Acts::ActorList<Acts::DefaultActor, Acts::MaterialInteractor>>;
+  using Options = Propagator::Options<>;
 
   const Propagator propagator(
       Acts::SympyStepper(m_cfg.magneticField),
       Acts::Navigator({m_cfg.trackingGeometry},
                       logger().cloneWithSuffix("Navigator")),
       logger().cloneWithSuffix("Propagator"));
+  const Acts::MaterialInteractor materialInteractor;
 
   Options options(ctx.recoGeoContext, ctx.magFieldContext);
   options.constrainToVolumeIds = m_cfg.constrainToVolumeIds;
@@ -88,9 +87,21 @@ ProcessCode TrackExtrapolationAlgorithm::execute(
     trackOptions.direction =
         Acts::Direction::fromScalarZeroAsPositive(distance);
 
-    auto propagateResult =
-        propagator.propagate(track.createParametersFromState(trackState),
-                             *m_cfg.targetSurface, trackOptions);
+    const Acts::BoundTrackParameters start =
+        track.createParametersFromState(trackState);
+    Acts::Propagation propagation(propagator, trackOptions);
+    if (auto init = propagation.initialize(start, m_cfg.targetSurface.get());
+        !init.ok()) {
+      return init.error();
+    }
+
+    // Apply the material before the first step, after every step and once
+    // more after the stop
+    Acts::MaterialInteractor::State material;
+    auto propagateResult = propagation.run([&](auto& p) {
+      return materialInteractor.act(p.state(), p.stepper(), p.navigator(),
+                                    material, p.logger());
+    });
     if (!propagateResult.ok()) {
       return propagateResult.error();
     }

@@ -12,8 +12,10 @@
 #include "Acts/Propagator/PropagationStop.hpp"
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Surfaces/Surface.hpp"
+#include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 
+#include <concepts>
 #include <memory>
 #include <optional>
 
@@ -146,8 +148,47 @@ class Propagation {
                                     createFinalParameters, m_target);
   }
 
+  /// @brief Step to a stop and observe every step
+  ///
+  /// For callers that only observe or adjust the state, such as a material
+  /// interaction or a step logger. @p afterStep is called before the first
+  /// step, after every step and once more after the stop.
+  ///
+  /// @tparam after_step_t Callable as @c Result<void>(Propagation&)
+  /// @param afterStep The observer
+  /// @param createFinalParameters Passed to @ref finalize
+  /// @return The propagation result
+  template <std::invocable<Propagation&> after_step_t>
+  Result<ResultType> run(after_step_t&& afterStep,
+                         bool createFinalParameters = true) {
+    auto observe = [&]() {
+      Result<void> res = afterStep(*this);
+      if (!res.ok()) {
+        ACTS_DEBUG("Observer failed: " << res.error());
+      }
+      return res;
+    };
+    if (auto res = observe(); !res.ok()) {
+      return res.error();
+    }
+    while (true) {
+      if (auto res = advance(); !res.ok()) {
+        return res.error();
+      }
+      if (auto res = observe(); !res.ok()) {
+        return res.error();
+      }
+      if (stopReason().has_value()) {
+        break;
+      }
+    }
+    return finalize(createFinalParameters);
+  }
+
   /// @return The propagator
   const Propagator& propagator() const { return *m_propagator; }
+  /// @return The logger of the propagator
+  const Logger& logger() const { return m_propagator->logger(); }
   /// @return The stepper
   const Stepper& stepper() const { return m_propagator->stepper(); }
   /// @return The navigator

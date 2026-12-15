@@ -13,8 +13,7 @@
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/GeometryHierarchyMap.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
-#include "Acts/Propagator/ActorList.hpp"
-#include "Acts/Propagator/DefaultActor.hpp"
+#include "Acts/Propagator/Propagation.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
 #include <random>
@@ -57,8 +56,7 @@ struct MeasurementsCreator {
   // how far away from the measurements the outliers should be
   double distanceOutlier = 10 * Acts::UnitConstants::mm;
 
-  /// @brief Operator that is callable by an ActorList. The function
-  /// collects the surfaces
+  /// @brief Create measurements on the current surface
   ///
   /// @tparam propagator_state_t Type of the propagator state
   /// @tparam stepper_t Type of the stepper
@@ -155,20 +153,24 @@ Measurements createMeasurements(const propagator_t& propagator,
                                 const MeasurementResolutionMap& resolutions,
                                 std::default_random_engine& rng,
                                 std::size_t sourceId = 0u) {
-  using ActorList = Acts::ActorList<Acts::DefaultActor, MeasurementsCreator>;
-  using PropagatorOptions = typename propagator_t::template Options<ActorList>;
-
-  // Set options for propagator
-  PropagatorOptions options(geoCtx, magCtx);
-  auto& creator = options.actor.template get<MeasurementsCreator>();
+  typename propagator_t::template Options<> options(geoCtx, magCtx);
+  MeasurementsCreator creator;
   creator.resolutions = resolutions;
   creator.rng = &rng;
   creator.sourceId = sourceId;
 
-  // Launch and collect the measurements
-  auto state = propagator.makeState(options);
-  propagator.propagate(state, trackParameters).value();
-  return std::move(state.actor.template get<Measurements>());
+  // Create measurements before the first step, after every step and after
+  // the stop
+  Acts::Propagation propagation(propagator, options);
+  propagation.initialize(trackParameters).value();
+  Measurements measurements;
+  propagation
+      .run([&](auto& p) {
+        return creator.act(p.state(), p.stepper(), p.navigator(), measurements,
+                           p.logger());
+      })
+      .value();
+  return measurements;
 }
 
 }  // namespace ActsTests
