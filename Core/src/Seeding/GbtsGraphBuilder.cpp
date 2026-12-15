@@ -314,8 +314,10 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
   const float ptScale = m_cfg.tuningPt / m_cfg.minPt;
 
-  const float dPhiDrCutHighEta = m_cfg.maxCurvatureHighEta * ptScale;
-  const float dPhiDrCutLowEta = m_cfg.maxCurvatureLowEta * ptScale;
+  // the curvature cuts are made on dphi/dr, which is half the curvature
+  const float dPhiDrCutHighEta = 0.5f * m_cfg.maxCurvatureHighEta * ptScale;
+  const float dPhiDrCutLowEta = 0.5f * m_cfg.maxCurvatureLowEta * ptScale;
+  const float deltaDPhiDrCut = 0.5f * m_cfg.cutDCurvMax;
 
   // the default sliding window along phi. Taken from the node storage so that
   // the windows and the phi indexing they slide over cannot disagree.
@@ -642,8 +644,8 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
             // the last cut left: a cut added to passesDoubletCuts alone would
             // end up here under the wrong name
             assert(!(std::abs(dPhiDr) <= dPhiDrCut));
-            rejectDoublet(n1Idx, n2Idx, DoubletCut::Curvature, std::abs(dPhiDr),
-                          dPhiDrCut);
+            rejectDoublet(n1Idx, n2Idx, DoubletCut::Curvature,
+                          2 * std::abs(dPhiDr), 2 * dPhiDrCut);
           };
 
       // The tau range a doublet from n1 can pass the cuts below with: n1's own
@@ -993,22 +995,21 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
               const float deltaDPhiDr = dPhiDr2 - pS->p[1];
 
-              if (deltaDPhiDr < -m_cfg.cutDCurvMax ||
-                  deltaDPhiDr > m_cfg.cutDCurvMax) {
+              if (deltaDPhiDr < -deltaDPhiDrCut ||
+                  deltaDPhiDr > deltaDPhiDrCut) {
                 if constexpr (doProfile) {
                   rejectTriplet(n1Idx, n2Idx, pS->n2,
                                 TripletCut::DeltaCurvature,
-                                std::abs(deltaDPhiDr), m_cfg.cutDCurvMax);
+                                2 * std::abs(deltaDPhiDr), m_cfg.cutDCurvMax);
                 }
                 continue;
               }
 
               // marginal in all three at once
               if (m_cfg.useSumRatioCut) {
-                const float sumRatio =
-                    absTauRatio / tauRatioCut +
-                    std::abs(dPhi) / m_cfg.cutDPhiMax +
-                    std::abs(deltaDPhiDr) / m_cfg.cutDCurvMax;
+                const float sumRatio = absTauRatio / tauRatioCut +
+                                       std::abs(dPhi) / m_cfg.cutDPhiMax +
+                                       std::abs(deltaDPhiDr) / deltaDPhiDrCut;
                 if (sumRatio > m_cfg.sumRatioCutMax) {
                   if constexpr (doProfile) {
                     rejectTriplet(n1Idx, n2Idx, pS->n2, TripletCut::SumRatio,
