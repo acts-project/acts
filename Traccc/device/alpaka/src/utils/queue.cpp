@@ -40,12 +40,7 @@ queue::~queue() = default;
 
 queue& queue::operator=(queue&& rhs) noexcept = default;
 
-void* queue::alpakaQueue() {
-  assert(m_impl->m_queue != nullptr);
-  return m_impl->m_queue;
-}
-
-const void* queue::alpakaQueue() const {
+void* queue::alpakaQueue() const {
   assert(m_impl->m_queue != nullptr);
   return m_impl->m_queue;
 }
@@ -53,10 +48,5 @@ const void* queue::alpakaQueue() const {
 void queue::synchronize() {
   assert(m_impl->m_queue != nullptr);
   ::alpaka::wait(*m_impl->m_queue);
-}
-
-void queue::enqueue_callback(std::function<void()> func) const {
-  assert(m_impl->m_queue != nullptr);
-  ::alpaka::enqueue(*m_impl->m_queue, std::move(func));
 }
 }  // namespace traccc::alpaka
