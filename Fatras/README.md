@@ -1,9 +1,9 @@
 # FAst TRAck Simulation package
 
 This packages provides tools to run a fast track simulation on top of the core
-library. The fast track simulation (Fatras) uses the actor plug-in mechanism of
-the `Acts::Propagator` and its predictive navigation to simulate particle
-trajectories through the tracking detector.
+library. The fast track simulation (Fatras) drives an `Acts::Propagation` with
+its predictive navigation to simulate particle trajectories through the tracking
+detector.
 
 As a fast track simulation, it uses the surface-based reconstruction geometry
 description, i.e. `Acts::TrackingGeometry`, as a simulation geometry instead of
