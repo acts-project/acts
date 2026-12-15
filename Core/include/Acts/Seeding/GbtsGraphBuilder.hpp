@@ -52,9 +52,6 @@ struct GbtsGraph {
 /// and whose links are the doublet pairs that a triplet cut accepted.
 /// `GraphBasedTrackSeeder` follows the best fitted path along those links
 /// from every edge to produce seeds.
-///
-/// The phi binning is the node storage's, so the sliding windows and the
-/// indexing they slide over cannot disagree.
 class GbtsGraphBuilder {
  public:
   /// Config for the prompt graph
@@ -74,9 +71,6 @@ class GbtsGraphBuilder {
     float tripletPtFraction = 0.8f;
 
     // Graph-building options
-
-    /// Use eta binning from geometry structure.
-    bool useEtaBinning = true;
 
     /// Apply RZ cuts on doublets.
     bool doubletFilterRZ = true;
