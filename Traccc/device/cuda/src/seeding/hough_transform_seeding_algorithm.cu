@@ -360,7 +360,7 @@ void hough_transform_seeding_algorithm::find_maxima_kernel(
 
 void hough_transform_seeding_algorithm::take_picture_kernel(
     const take_picture_payload& payload) const {
-  const dim3 n_threads(device::hough_picture_side,
+  const dim3 n_threads(device::hough_picture_size,
                        kernels::picture_column_threads);
   const unsigned int n_blocks = payload.n_maxima;
   kernels::

@@ -15,9 +15,9 @@
 
 namespace traccc::device {
 
-inline constexpr unsigned int hough_picture_side = 32u;
+inline constexpr unsigned int hough_picture_size = 32u;
 
-template <unsigned int column_stride = hough_picture_side>
+template <unsigned int column_stride = hough_picture_size>
 TRACCC_HOST_DEVICE inline void take_pictures(
     const global_index_t globalIndex, const global_index_t colIndex,
     const global_index_t rowIndex, const global_index_t n_cols,
@@ -28,7 +28,7 @@ TRACCC_HOST_DEVICE inline void take_pictures(
         maxima_index_view,
     vecmem::data::jagged_vector_view<scalar>& images_view,
     vecmem::data::vector_view<scalar>& maxima_x_view) {
-  static_assert(column_stride > 0u && hough_picture_side % column_stride == 0u);
+  static_assert(column_stride > 0u && hough_picture_size % column_stride == 0u);
 
   if (globalIndex >= n_maxima) {
     return;
@@ -48,7 +48,7 @@ TRACCC_HOST_DEVICE inline void take_pictures(
   const global_index_t maxima_idx = maxima_index[wedge_idx][element_idx];
   const auto [col, row] = get_col_row(maxima_idx, n_cols, n_rows);
   const int wedge_height = static_cast<int>(n_rows);
-  constexpr int half_picture = static_cast<int>(hough_picture_side / 2u);
+  constexpr int half_picture = static_cast<int>(hough_picture_size / 2u);
   int y = (static_cast<int>(row) + static_cast<int>(rowIndex) - half_picture) %
           wedge_height;
   if (y < 0) {
@@ -60,11 +60,11 @@ TRACCC_HOST_DEVICE inline void take_pictures(
   auto image = images[globalIndex];
   constexpr scalar normalization = 1.f / 256.f;
   // Columns handled by the same thread share the wrapped row.
-  for (unsigned int offset = 0u; offset < hough_picture_side;
+  for (unsigned int offset = 0u; offset < hough_picture_size;
        offset += column_stride) {
     const unsigned int image_col = colIndex + offset;
     const global_index_t output_index =
-        image_col * hough_picture_side + rowIndex;
+        image_col * hough_picture_size + rowIndex;
     const int x =
         static_cast<int>(col) + static_cast<int>(image_col) - half_picture;
     if (x < 0 || x >= wedge_width) {
