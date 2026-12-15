@@ -237,8 +237,10 @@ struct SimulationActor {
   /// Prepare limits and process selection for the next point-like interaction.
   void armPointLikeInteractions(const Particle &particle, State &result) const {
     auto selection = interactions.armPointLike(*generator, particle);
-    result.x0Limit = selection.x0Limit;
-    result.l0Limit = selection.l0Limit;
+    // the processes generate limits relative to the current particle state, but
+    // they are compared to the accumulated material
+    result.x0Limit = particle.pathInX0() + selection.x0Limit;
+    result.l0Limit = particle.pathInL0() + selection.l0Limit;
     result.x0Process = selection.x0Process;
     result.l0Process = selection.l0Process;
   }
@@ -255,7 +257,7 @@ struct SimulationActor {
       partialSlab.scaleThickness(fraction);
       // material after passing this slab
       const auto x0 = result.particle.pathInX0() + partialSlab.thicknessInX0();
-      const auto l0 = result.particle.pathInX0() + partialSlab.thicknessInL0();
+      const auto l0 = result.particle.pathInL0() + partialSlab.thicknessInL0();
       bool retval = false;
       if (interactions.runContinuous(*(this->generator), partialSlab,
                                      result.particle,

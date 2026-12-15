@@ -14,6 +14,7 @@
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/TrackingVolume.hpp"
 #include "Acts/Material/HomogeneousSurfaceMaterial.hpp"
+#include "Acts/Material/Material.hpp"
 #include "Acts/Material/MaterialSlab.hpp"
 #include "Acts/Propagator/ConstrainedStep.hpp"
 #include "Acts/Surfaces/CurvilinearSurface.hpp"
@@ -71,6 +72,7 @@ struct MockInteractionList {
   };
 
   double energyLoss = 0;
+  Selection selection;
 
   template <typename generator_t>
   bool runContinuous(generator_t & /*generator*/, const MaterialSlab & /*slab*/,
@@ -85,7 +87,7 @@ struct MockInteractionList {
   template <typename generator_t>
   Selection armPointLike(generator_t & /*generator*/,
                          const Particle & /*particle*/) const {
-    return {};
+    return selection;
   }
 
   template <typename generator_t>
@@ -211,6 +213,16 @@ std::shared_ptr<Surface> makeEmptySurface() {
 std::shared_ptr<Surface> makeMaterialSurface() {
   auto surface = makeEmptySurface();
   auto slab = makeUnitSlab();
+  surface->assignSurfaceMaterial(
+      std::make_shared<HomogeneousSurfaceMaterial>(slab));
+  return surface;
+}
+
+// make a surface with 0.5 X0 and 0.25 L0 material.
+std::shared_ptr<Surface> makeAsymmetricMaterialSurface() {
+  auto surface = makeEmptySurface();
+  const MaterialSlab slab(
+      Material::fromMolarDensity(2_mm, 4_mm, 1., 1., 1_mol / 1_cm3), 1_mm);
   surface->assignSurfaceMaterial(
       std::make_shared<HomogeneousSurfaceMaterial>(slab));
   return surface;
@@ -539,6 +551,55 @@ BOOST_AUTO_TEST_CASE(NoHitsMaterialSurface) {
   BOOST_CHECK_EQUAL(f.result.particle.pdg(), f.pdg);
   BOOST_CHECK_EQUAL(f.result.particle.charge(), f.q);
   BOOST_CHECK_EQUAL(f.result.particle.mass(), f.m);
+}
+
+BOOST_AUTO_TEST_CASE(AccumulatedMaterial) {
+  Fixture<NoSurface> f(0, makeAsymmetricMaterialSurface());
+
+  f.state.stage = PropagatorStage::prePropagation;
+  BOOST_REQUIRE(
+      f.actor.act(f.state, f.stepper, f.navigator, f.result, getDummyLogger())
+          .ok());
+
+  f.state.stage = PropagatorStage::postStep;
+  for (int i = 1; i <= 3; ++i) {
+    BOOST_REQUIRE(
+        f.actor.act(f.state, f.stepper, f.navigator, f.result, getDummyLogger())
+            .ok());
+    // X0 and L0 must accumulate independently
+    CHECK_CLOSE_REL(f.result.particle.pathInX0(), i * 0.5, 1e-6);
+    CHECK_CLOSE_REL(f.result.particle.pathInL0(), i * 0.25, 1e-6);
+  }
+}
+
+BOOST_AUTO_TEST_CASE(RearmPointLikeInteraction) {
+  Fixture<NoSurface> f(0, makeAsymmetricMaterialSurface());
+  f.actor.interactions.selection.x0Limit = 10;
+  f.actor.interactions.selection.l0Limit = 0.375;
+
+  f.state.stage = PropagatorStage::prePropagation;
+  BOOST_REQUIRE(
+      f.actor.act(f.state, f.stepper, f.navigator, f.result, getDummyLogger())
+          .ok());
+
+  // first surface: the limit is not reached
+  f.state.stage = PropagatorStage::postStep;
+  BOOST_REQUIRE(
+      f.actor.act(f.state, f.stepper, f.navigator, f.result, getDummyLogger())
+          .ok());
+  CHECK_CLOSE_REL(f.result.x0Limit, 10, 1e-6);
+  CHECK_CLOSE_REL(f.result.l0Limit, 0.375, 1e-6);
+
+  // second surface: interaction occurs within the slab. the new limits start
+  // from the material that was passed so far.
+  BOOST_REQUIRE(
+      f.actor.act(f.state, f.stepper, f.navigator, f.result, getDummyLogger())
+          .ok());
+  BOOST_CHECK(f.result.isAlive);
+  CHECK_CLOSE_REL(f.result.particle.pathInX0(), 1, 1e-6);
+  CHECK_CLOSE_REL(f.result.particle.pathInL0(), 0.5, 1e-6);
+  CHECK_CLOSE_REL(f.result.x0Limit, 1 + 10, 1e-6);
+  CHECK_CLOSE_REL(f.result.l0Limit, 0.5 + 0.375, 1e-6);
 }
 
 BOOST_AUTO_TEST_CASE(Decay) {
