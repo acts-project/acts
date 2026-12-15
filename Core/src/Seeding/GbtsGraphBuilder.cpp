@@ -145,10 +145,10 @@ bool validateTriplet(const GbtsGraphBuilder::Config& cfg,
   if (conformalIntercept != 0.0) {  // straight-line track is OK
 
     const float inverseCurvature =
-        std::sqrt(1 + conformalSlope * conformalSlope) / conformalIntercept;
+        std::sqrt(1 + conformalSlope * conformalSlope) /
+        (2 * conformalIntercept);
 
-    // 1T magnetic field used
-    const float pT = std::abs(bFieldInZ * inverseCurvature / 2);
+    const float pT = std::abs(bFieldInZ * inverseCurvature);
 
     if (pT < tripletMinPt) {
       if constexpr (doProfile) {
