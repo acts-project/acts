@@ -1871,7 +1871,8 @@ BOOST_AUTO_TEST_CASE(CurvatureCutIsOnTheInverseRadius) {
   const float curvature = field / pT;
   const SpacePointContainer spacePoints =
       makeHelixSpacePoints(detector, 1 / pT, field, 0.3f, 0.2f);
-  const SeederSetup setup = makeSeeder(detector);
+  const SeederSetup setup =
+      makeSeeder(detector, /*calibrateStrips=*/true, /*quiet=*/true);
 
   const auto run = [&](const float maxCurvature) {
     Experimental::GbtsGraphBuilder::Config graphConfig;
