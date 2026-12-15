@@ -91,7 +91,7 @@ struct GbtsCut::Triplet {
   static constexpr GbtsCut TauRatio{"Triplet::TauRatio"};
   /// |dPhi| above `cutDPhiMax`.
   static constexpr GbtsCut DeltaPhi{"Triplet::DeltaPhi"};
-  /// |dCurvature| above `cutDCurvMax`.
+  /// |dCurvature| above `maxDeltaCurvature`.
   static constexpr GbtsCut DeltaCurvature{"Triplet::DeltaCurvature"};
   /// The tau ratio, dPhi and dCurvature, each divided by its cut, add up to
   /// more than `sumRatioCutMax`.

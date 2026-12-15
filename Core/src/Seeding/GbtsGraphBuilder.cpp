@@ -317,7 +317,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
   // the curvature cuts are made on dphi/dr, which is half the curvature
   const float dPhiDrCutHighEta = 0.5f * m_cfg.maxCurvatureHighEta * ptScale;
   const float dPhiDrCutLowEta = 0.5f * m_cfg.maxCurvatureLowEta * ptScale;
-  const float deltaDPhiDrCut = 0.5f * m_cfg.cutDCurvMax;
+  const float deltaDPhiDrCut = 0.5f * m_cfg.maxDeltaCurvature;
 
   // the default sliding window along phi. Taken from the node storage so that
   // the windows and the phi indexing they slide over cannot disagree.
@@ -998,9 +998,9 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
               if (deltaDPhiDr < -deltaDPhiDrCut ||
                   deltaDPhiDr > deltaDPhiDrCut) {
                 if constexpr (doProfile) {
-                  rejectTriplet(n1Idx, n2Idx, pS->n2,
-                                TripletCut::DeltaCurvature,
-                                2 * std::abs(deltaDPhiDr), m_cfg.cutDCurvMax);
+                  rejectTriplet(
+                      n1Idx, n2Idx, pS->n2, TripletCut::DeltaCurvature,
+                      2 * std::abs(deltaDPhiDr), m_cfg.maxDeltaCurvature);
                 }
                 continue;
               }

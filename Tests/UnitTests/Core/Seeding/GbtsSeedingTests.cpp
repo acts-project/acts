@@ -1917,7 +1917,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheDeltaCurvatureCut) {
   Experimental::GbtsGraphBuilder::Config graphConfig;
   graphConfig.minPt = 1_GeV;
   graphConfig.maxOuterRadius = detector.maxOuterRadius;
-  graphConfig.cutDCurvMax = 1e-9f;
+  graphConfig.maxDeltaCurvature = 1e-9f;
   const Experimental::GbtsGraphBuilder graphBuilder(
       graphConfig, makeGeometry(detector, {}), getDummyLogger().clone());
 

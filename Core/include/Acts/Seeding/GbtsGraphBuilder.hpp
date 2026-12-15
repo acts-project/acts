@@ -107,7 +107,7 @@ class GbtsGraphBuilder {
 
     /// Maximum difference in curvature, 1 / R, between candidate edge
     /// connections.
-    float cutDCurvMax = 2e-3f / Acts::UnitConstants::mm;
+    float maxDeltaCurvature = 2e-3f / Acts::UnitConstants::mm;
 
     /// Reject a candidate edge connection whose tau ratio, phi and curvature
     /// differences, each divided by its own cut, add up to more than
