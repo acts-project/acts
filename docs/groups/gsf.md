@@ -102,9 +102,9 @@ the backward pass an effective energy *gain* is applied instead.
 
 ## The algorithm on a surface {#gsf-algorithm}
 
-The GSF actor (`Acts::detail::Gsf::GsfActor`) drives the fit as a propagator
-actor. When the multi-stepper reports the state on a surface, the actor executes
-the following, in this order (see also @ref fig_gsf_overview "the figure below"):
+The fitter starts on the surface of the start parameters and then advances the
+propagation from surface to surface. On each one the GSF actor
+(`Acts::detail::Gsf::GsfActor`) executes the following, in this order (see also @ref fig_gsf_overview "the figure below"):
 
 1. Transport each component's covariance onto the surface.
 2. If the surface has material, apply **multiple scattering** as `PreUpdate`

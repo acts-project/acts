@@ -10,10 +10,9 @@
 
 #include "Acts/EventData/Types.hpp"
 #include "Acts/EventData/VectorMultiTrajectory.hpp"
-#include "Acts/Propagator/ActorList.hpp"
-#include "Acts/Propagator/DefaultActor.hpp"
 #include "Acts/Propagator/DirectNavigator.hpp"
 #include "Acts/Propagator/Navigator.hpp"
+#include "Acts/Propagator/Propagation.hpp"
 #include "Acts/Surfaces/BoundaryTolerance.hpp"
 #include "Acts/TrackFitting/BetheHeitlerApprox.hpp"
 #include "Acts/TrackFitting/GsfError.hpp"
@@ -108,34 +107,26 @@ struct GaussianSumFitter {
         std::is_same_v<DirectNavigator, typename propagator_t::Navigator>);
 
     // Initialize the forward propagation with the DirectNavigator
-    auto fwdPropInitializer = [&sSequence, this](const auto& opts) {
-      using Actors = ActorList<DefaultActor, GsfActor>;
-      using PropagatorOptions = typename propagator_t::template Options<Actors>;
+    auto fwdPropInitializer = [&sSequence](const auto& opts) {
+      using PropagatorOptions = typename propagator_t::template Options<>;
 
       PropagatorOptions propOptions(opts.geoContext, opts.magFieldContext);
 
       propOptions.setPlainOptions(opts.propagatorPlainOptions);
 
       propOptions.navigation.surfaceSequence = sSequence;
-      propOptions.actor.template get<GsfActor>().m_cfg.bethe_heitler_approx =
-          m_betheHeitlerApproximation.get();
-
       return propOptions;
     };
 
     // Initialize the backward propagation with the DirectNavigator
-    auto bwdPropInitializer = [&sSequence, this](const auto& opts) {
-      using Actors = ActorList<DefaultActor, GsfActor>;
-      using PropagatorOptions = typename propagator_t::template Options<Actors>;
+    auto bwdPropInitializer = [&sSequence](const auto& opts) {
+      using PropagatorOptions = typename propagator_t::template Options<>;
 
       PropagatorOptions propOptions(opts.geoContext, opts.magFieldContext);
 
       propOptions.setPlainOptions(opts.propagatorPlainOptions);
 
       propOptions.navigation.surfaceSequence = sSequence;
-      propOptions.actor.template get<GsfActor>().m_cfg.bethe_heitler_approx =
-          m_betheHeitlerApproximation.get();
-
       return propOptions;
     };
 
@@ -161,8 +152,7 @@ struct GaussianSumFitter {
 
     // Initialize the forward propagation with the DirectNavigator
     auto fwdPropInitializer = [&](const auto& opts) {
-      using Actors = ActorList<DefaultActor, GsfActor>;
-      using PropagatorOptions = typename propagator_t::template Options<Actors>;
+      using PropagatorOptions = typename propagator_t::template Options<>;
 
       PropagatorOptions propOptions(opts.geoContext, opts.magFieldContext);
 
@@ -174,17 +164,13 @@ struct GaussianSumFitter {
               *options.extensions.surfaceAccessor(*it));
         }
       }
-
-      propOptions.actor.template get<GsfActor>().m_cfg.bethe_heitler_approx =
-          m_betheHeitlerApproximation.get();
 
       return propOptions;
     };
 
     // Initialize the backward propagation with the DirectNavigator
     auto bwdPropInitializer = [&](const auto& opts) {
-      using Actors = ActorList<DefaultActor, GsfActor>;
-      using PropagatorOptions = typename propagator_t::template Options<Actors>;
+      using PropagatorOptions = typename propagator_t::template Options<>;
 
       PropagatorOptions propOptions(opts.geoContext, opts.magFieldContext);
 
@@ -197,14 +183,42 @@ struct GaussianSumFitter {
         }
       }
 
-      propOptions.actor.template get<GsfActor>().m_cfg.bethe_heitler_approx =
-          m_betheHeitlerApproximation.get();
-
       return propOptions;
     };
 
     return fit_impl(begin, end, sParameters, options, fwdPropInitializer,
                     bwdPropInitializer, trackContainer);
+  }
+
+  /// Run the GSF on the start surface and on every surface after it, until
+  /// all measurements are found or the propagation stops
+  ///
+  /// @param startSurface The reference surface of the start parameters
+  /// @param propagation The initialized propagation
+  /// @param actor The GSF actor
+  /// @param result The mutable result of the pass
+  /// @return Failure of the propagation or the filter
+  template <typename propagation_t>
+  Result<void> runPass(const Surface& startSurface, propagation_t& propagation,
+                       const GsfActor& actor,
+                       typename GsfActor::State& result) const {
+    if (auto res = actor.filter(startSurface, propagation, result); !res.ok()) {
+      return res.error();
+    }
+    while (!actor.allMeasurementsFound(result)) {
+      if (auto res = propagation.advanceToNextSurface(); !res.ok()) {
+        return res.error();
+      }
+      if (propagation.stopReason().has_value()) {
+        break;
+      }
+      if (auto res =
+              actor.filter(*propagation.currentSurface(), propagation, result);
+          !res.ok()) {
+        return res.error();
+      }
+    }
+    return Result<void>::success();
   }
 
   /// The generic implementation of the fit function.
@@ -285,8 +299,9 @@ struct GaussianSumFitter {
     auto fwdResult = [&]() -> Result<GsfResult> {
       auto fwdPropOptions = fwdPropInitializer(options);
 
-      // Catch the actor and set the measurements
-      auto& actor = fwdPropOptions.actor.template get<GsfActor>();
+      // Set up the GSF step with the measurements
+      GsfActor actor;
+      actor.m_cfg.bethe_heitler_approx = m_betheHeitlerApproximation.get();
       actor.setOptions(options);
       actor.m_cfg.inputMeasurements = &inputMeasurements;
       actor.m_cfg.numberMeasurements = inputMeasurements.size();
@@ -311,18 +326,18 @@ struct GaussianSumFitter {
         params = sParameters;
       }
 
-      auto state = m_propagator.makeState(fwdPropOptions);
-
-      auto initRes = m_propagator.initialize(state, *params, nullptr);
-      if (!initRes.ok()) {
+      Propagation propagation(m_propagator, fwdPropOptions);
+      if (auto initRes = propagation.initialize(*params, nullptr);
+          !initRes.ok()) {
         return initRes.error();
       }
 
-      auto& r = state.actor.template get<GsfResult>();
+      GsfResult r;
       r.fittedStates = &trackContainer.trackStateContainer();
 
-      auto propagationResult = m_propagator.propagate(state);
-      if (!propagationResult.ok()) {
+      if (auto propagationResult =
+              runPass(params->referenceSurface(), propagation, actor, r);
+          !propagationResult.ok()) {
         return propagationResult.error();
       }
 
@@ -359,7 +374,8 @@ struct GaussianSumFitter {
     auto bwdResult = [&]() -> Result<BwdResult> {
       auto bwdPropOptions = bwdPropInitializer(options);
 
-      auto& actor = bwdPropOptions.actor.template get<GsfActor>();
+      GsfActor actor;
+      actor.m_cfg.bethe_heitler_approx = m_betheHeitlerApproximation.get();
       actor.setOptions(options);
       actor.m_cfg.inputMeasurements = &inputMeasurements;
       actor.m_cfg.inReversePass = true;
@@ -391,10 +407,9 @@ struct GaussianSumFitter {
           },
           sParameters.particleHypothesis());
 
-      auto state = m_propagator.makeState(bwdPropOptions);
-
-      auto initRes = m_propagator.initialize(state, inflatedParams, &target);
-      if (!initRes.ok()) {
+      Propagation propagation(m_propagator, bwdPropOptions);
+      if (auto initRes = propagation.initialize(inflatedParams, &target);
+          !initRes.ok()) {
         return initRes.error();
       }
 
@@ -406,7 +421,7 @@ struct GaussianSumFitter {
       proxy.shareFrom(TrackStatePropMask::Filtered,
                       TrackStatePropMask::Smoothed);
 
-      auto& r = state.actor.template get<GsfResult>();
+      GsfResult r;
       r.fittedStates = &trackContainer.trackStateContainer();
       r.currentTip = fwdGsfResult.lastMeasurementTip;
       r.visitedSurfaces.push_back(&proxy.referenceSurface());
@@ -414,10 +429,13 @@ struct GaussianSumFitter {
       r.measurementStates++;
       r.processedStates++;
 
-      auto propagationResult = m_propagator.propagate(state);
+      if (auto propagationResult =
+              runPass(inflatedParams.referenceSurface(), propagation, actor, r);
+          !propagationResult.ok()) {
+        return propagationResult.error();
+      }
 
-      auto propResult =
-          m_propagator.makeResult(state, propagationResult, true, &target);
+      auto propResult = propagation.finalize(true);
       if (!propResult.ok()) {
         return propResult.error();
       }
