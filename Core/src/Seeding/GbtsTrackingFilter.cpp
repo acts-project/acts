@@ -12,6 +12,7 @@
 #include "Acts/Seeding/detail/GbtsProfiler.hpp"
 
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -77,6 +78,40 @@ bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
                                 detail::GbtsEdgeState& state,
                                 detail::GbtsCutFailure& failure) const {
   return updateImpl<true>(nodeView, edge, state, &failure);
+}
+
+std::optional<SpacePointKalmanFilter::State> GbtsTrackingFilter::refitChain(
+    const detail::GbtsNodeView& nodeView,
+    const std::vector<GbtsEdge>& edgeStorage,
+    const std::vector<std::uint32_t>& chain,
+    const SpacePointKalmanFilter::State& fit) const {
+  // the fit carried back along its circle to the outer node of the head edge,
+  // without scattering
+  SpacePointKalmanFilter::State carried = fit;
+  SpacePointKalmanFilterInput outerNode{};
+  for (std::size_t k = chain.size(); k-- > 0;) {
+    const GbtsEdge& edge = edgeStorage[chain[k]];
+    outerNode = input(*m_geometry, nodeView, edge.n2);
+    const GbtsBinLink& link = m_geometry->binLink(edge.linkIndex);
+    const auto back = m_filter.predict(carried, outerNode,
+                                       {.bz = link.magneticField[0],
+                                        .br = link.magneticField[1],
+                                        .radLen = 0});
+    if (!back.ok()) {
+      return std::nullopt;
+    }
+    carried = back->state;
+  }
+
+  // a new fit from there, with the direction and q/pT of the first fit
+  detail::GbtsEdgeState refitState{
+      .score = 0, .filter = m_filter.initializeState(carried, outerNode)};
+  for (const std::uint32_t e : chain) {
+    if (!update(nodeView, edgeStorage[e], refitState)) {
+      return std::nullopt;
+    }
+  }
+  return refitState.filter;
 }
 
 template <bool doProfile>
