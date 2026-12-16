@@ -27,6 +27,7 @@
 #include <array>
 #include <bitset>
 #include <functional>
+#include <memory>
 #include <ranges>
 
 namespace Acts::Experimental::detail::v2 {
@@ -99,16 +100,21 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
   std::vector<std::uint8_t> hitUsage(nEventHits, 0u);
 
   std::vector<Pattern> candidates{};
-  /// 2. Seeding: the seed buckets in the input order
-  for (const BucketInfo& seedBkt : bucketInfos) {
-    ACTS_VERBOSE(__func__ <<"() Seeding from bucket " <<seedBkt);
-
-    if (!m_cfg.isSeedBucket(*seedBkt.bucket)) {
-      ACTS_VERBOSE(__func__ << "() bucket not a seed bucket");
-      continue;
+  /// 2. Seeding: the seed buckets with more layers first, so that the hits 
+  /// are claimed by the most complete seeds
+  std::vector<const BucketInfo*> seedBkts{};
+  seedBkts.reserve(bucketInfos.size());
+  for (const BucketInfo& info : bucketInfos) {
+    if (m_cfg.isSeedBucket(*info.bucket)) {
+      seedBkts.push_back(std::addressof(info));
     }
+  }
+  std::ranges::stable_sort(seedBkts, std::greater{}, 
+      [](const BucketInfo* b) { return b->nLayers(); });
+  for (const BucketInfo* seedBkt : seedBkts) {
+    ACTS_VERBOSE(__func__ <<"() Seeding from bucket " <<*seedBkt);
     /// 3. Seed lines in the local frame of the bucket
-    for (Pattern& seed : findSeedLines(seedBkt, beamSpot)) {
+    for (Pattern& seed : findSeedLines(*seedBkt, beamSpot)) {
       /// 4. A seed line sharing too many hits with the candidates is a 
       /// duplicate of a muon already found: it is not tried again
       const auto nUsed{std::ranges::count_if(seed.hits, [&](const BucketHit* hit) {
@@ -124,15 +130,15 @@ auto GlobalPatternFinder<Bucket_t>::findPatterns(
       if (targetBkts.empty()) {
         continue;
       }
-      /// 6. Early exit if there are not enough groups/layers in the compatible buckets
-      std::array<std::size_t, s_maxGroups> groupLayers{};
-      groupLayers[seedBkt.group] += seedBkt.nLayers();
+      /// 6. Early exit if the compatible buckets do not span enough groups
+      std::bitset<s_maxGroups> hasGroup{};
+      hasGroup.set(seedBkt->group);
       for (const BucketInfo* target : targetBkts) {
-        groupLayers[target->group] += target->nLayers();
+        if (target->nLayers() >= m_cfg.minPatternBucketLayers) {
+          hasGroup.set(target->group);
+        }
       }
-      if (std::ranges::count_if(groupLayers, 
-            [&](const std::size_t n) { return n >= m_cfg.minGroupLayers; }) <
-              m_cfg.minGroups) {
+      if (hasGroup.count() < m_cfg.minGroups) {
         continue;
       }
       /// 7. Pattern building through the seed and compatible buckets. Only candidates
@@ -1205,11 +1211,11 @@ bool GlobalPatternFinder<Bucket_t>::passesQuality(
     ACTS_DEBUG(__func__ << "() pattern fails layer quality cut");
     return false;
   }
-  std::array<std::size_t, s_maxGroups> groupLayers{};
+  std::bitset<s_maxGroups> hasGroup{};
   std::size_t nPhiLayers{0};
   std::size_t nTriggerLayers{0};
   for (const BucketHit* hit : pattern.hits) {
-    ++groupLayers[hit->bucketInfo->group];
+    hasGroup.set(hit->bucketInfo->group);
     if (hit->sp->measuresLoc0()) {
       ++nPhiLayers;
     }
@@ -1218,10 +1224,8 @@ bool GlobalPatternFinder<Bucket_t>::passesQuality(
     }
   }
   nPhiLayers += pattern.phiHits.size();
-  if (std::ranges::count_if(groupLayers, 
-        [&](const std::size_t n) { return n >= m_cfg.minGroupLayers; }) <
-          m_cfg.minGroups) {
-    ACTS_DEBUG(__func__ << "() pattern fails group/layer quality cut");
+  if (hasGroup.count() < m_cfg.minGroups) {
+    ACTS_DEBUG(__func__ << "() pattern fails group quality cut");
     return false;
   }
   if (nPhiLayers < m_cfg.minPhiLayers) {

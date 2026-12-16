@@ -138,10 +138,8 @@ class GlobalPatternFinder {
     /// two with a better candidate (more hits, then the smaller chi2 / nDof) is dropped
     double patternMaxSharedFraction{0.65};
     /// *************** PU & Fake rate suppression ***************
-    /// Minimum number of groups with at least minGroupLayers layers in the pattern
+    /// Minimum number of groups (stations) of the pattern
     std::uint8_t minGroups{2u};
-    /// Minimum number of layers of a group for it to count in minGroups
-    std::uint8_t minGroupLayers{4u};
     /// Minimum number of phi layers required to accept a pattern
     std::uint8_t minPhiLayers{1u};
     /// Minimum number of layers of a pattern (one hit per layer)
