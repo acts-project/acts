@@ -8,8 +8,6 @@
 
 #pragma once
 
-#include <functional>
-
 namespace traccc::sycl {
 
 /// Wrapper class for @c sycl::queue
@@ -36,14 +34,10 @@ class queue_wrapper {
   queue_wrapper& operator=(queue_wrapper&& rhs) = default;
 
   /// Access a typeless pointer to the managed @c sycl::queue object
-  void* queue();
-  /// Access a typeless pointer to the managed @c sycl::queue object
-  const void* queue() const;
+  void* queue() const;
 
   /// Wait for all queued tasks and report asynchronous errors
   void synchronize() const;
-
-  void enqueue_callback(std::function<void()> func) const;
 
  private:
   /// Bare pointer to the wrapped @c sycl::queue object

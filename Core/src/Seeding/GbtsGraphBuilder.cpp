@@ -128,11 +128,11 @@ bool validateTriplet(const GbtsGraphBuilder::Config& cfg,
     return false;
   }
 
-  const float A = (v[0] - v[1]) / du;
+  const float conformalSlope = (v[0] - v[1]) / du;
 
-  const float B = v[1] - A * u[1];
+  const float conformalIntercept = v[1] - conformalSlope * u[1];
 
-  const float d0 = r0 * (B * r0 - A);
+  const float d0 = r0 * (conformalIntercept * r0 - conformalSlope);
 
   if (std::abs(d0) > cfg.d0Max) {
     if constexpr (doProfile) {
@@ -142,12 +142,13 @@ bool validateTriplet(const GbtsGraphBuilder::Config& cfg,
     return false;
   }
 
-  if (B != 0.0) {  // straight-line track is OK
+  if (conformalIntercept != 0.0) {  // straight-line track is OK
 
-    const float R = std::sqrt(1 + A * A) / B;
+    const float inverseCurvature =
+        std::sqrt(1 + conformalSlope * conformalSlope) /
+        (2 * conformalIntercept);
 
-    // 1T magnetic field used
-    const float pT = std::abs(bFieldInZ * R / 2);
+    const float pT = std::abs(bFieldInZ * inverseCurvature);
 
     if (pT < tripletMinPt) {
       if constexpr (doProfile) {
@@ -212,7 +213,7 @@ bool checkZ0BitMask(const GbtsGraphBuilder::Config& cfg, const float minZ0,
 }
 
 /// A window's pairs that pass the doublet cuts: their positions in the
-/// window, the ends the cuts were made on, and the tau and curvature they gave.
+/// window, the ends the cuts were made on, and the tau and dphi/dr they gave.
 /// The scan writes every pair and keeps it by advancing its count, so the
 /// buffers hold a slot for each pair of the window.
 struct KeptContainer {
@@ -226,7 +227,7 @@ struct KeptContainer {
     z1.resize(size);
     r2.resize(size);
     tau.resize(size);
-    curv.resize(size);
+    dPhiDr.resize(size);
   }
 
   std::vector<std::uint32_t> phiIdx;
@@ -234,7 +235,7 @@ struct KeptContainer {
   std::vector<float> z1;
   std::vector<float> r2;
   std::vector<float> tau;
-  std::vector<float> curv;
+  std::vector<float> dPhiDr;
 };
 
 }  // namespace
@@ -313,8 +314,8 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
   const float ptScale = m_cfg.tuningPt / m_cfg.minPt;
 
-  const float curvatureCutHighEta = m_cfg.maxCurvatureHighEta * ptScale;
-  const float curvatureCutLowEta = m_cfg.maxCurvatureLowEta * ptScale;
+  const float dPhiDrCutHighEta = m_cfg.maxCurvatureHighEta * ptScale;
+  const float dPhiDrCutLowEta = m_cfg.maxCurvatureLowEta * ptScale;
 
   // the default sliding window along phi. Taken from the node storage so that
   // the windows and the phi indexing they slide over cannot disagree.
@@ -406,17 +407,17 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
   // loop over bin groups
   for (const auto& bg : m_geometry->binGroups()) {
-    const detail::GbtsEtaBinInfo& B1 = nodeStorage.etaBin(bg.bin);
+    const detail::GbtsEtaBinInfo& innerBin = nodeStorage.etaBin(bg.bin);
 
-    if (B1.empty()) {
+    if (innerBin.empty()) {
       continue;
     }
 
-    const float rb1 = B1.minRadius;
+    const float rb1 = innerBin.minRadius;
 
-    const std::int32_t barrelOrder1 = B1.barrelOrder;
+    const std::int32_t barrelOrder1 = innerBin.barrelOrder;
 
-    const bool isPixel1 = B1.technology == GbtsLayerTechnology::Pixel;
+    const bool isPixel1 = innerBin.technology == GbtsLayerTechnology::Pixel;
     const bool isPixelBarrel1 = barrelOrder1 >= 0;
 
     const bool useZ0Histogram =
@@ -440,13 +441,13 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
     // loop over n2 eta-bins in L2 layers
     for (const GbtsBinLink& link : bg.links) {
-      const detail::GbtsEtaBinInfo& B2 = nodeStorage.etaBin(link.bin);
+      const detail::GbtsEtaBinInfo& outerBin = nodeStorage.etaBin(link.bin);
 
-      if (B2.empty()) {
+      if (outerBin.empty()) {
         continue;
       }
 
-      const float rb2 = B2.maxRadius;
+      const float rb2 = outerBin.maxRadius;
 
       float deltaPhi = deltaPhi0;  // the default
 
@@ -462,24 +463,24 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
         }
       }
 
-      kept.ensureSize(B2.phiNodes.size());
+      kept.ensureSize(outerBin.phiNodes.size());
 
       SlidingWindow& window = phiSlidingWindow.emplace_back();
-      window.phiNodes = B2.phiNodes.data();
-      window.numPhiNodes = static_cast<std::uint32_t>(B2.phiNodes.size());
+      window.phiNodes = outerBin.phiNodes.data();
+      window.numPhiNodes = static_cast<std::uint32_t>(outerBin.phiNodes.size());
       window.deltaPhi = deltaPhi;
-      window.barrelOrder = B2.barrelOrder;
+      window.barrelOrder = outerBin.barrelOrder;
       window.tauRatioCutInner = link.tauRatioCutInner;
       window.tauRatioCutOuter = link.tauRatioCutOuter;
       window.minSeedLevel = link.minSeedLevel;
       window.linkIndex =
           bg.firstLink + static_cast<std::uint32_t>(&link - bg.links.data());
-      window.type = B2.type;
-      window.technology = B2.technology;
-      window.minRadius = B2.minRadius;
-      window.maxRadius = B2.maxRadius;
-      window.minZ = B2.minZ;
-      window.maxZ = B2.maxZ;
+      window.type = outerBin.type;
+      window.technology = outerBin.technology;
+      window.minRadius = outerBin.minRadius;
+      window.maxRadius = outerBin.maxRadius;
+      window.minZ = outerBin.minZ;
+      window.maxZ = outerBin.maxZ;
 
       // Isolated n2 nodes are skipped below for every n1 of this group, and
       // the branch is unpredictable. Filter them out of the window once
@@ -501,7 +502,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
         std::vector<std::pair<float, SpacePointIndex>>& connected =
             connectedPhiNodes[windowIdx];
         connected.clear();
-        for (const auto& phiNode : B2.phiNodes) {
+        for (const auto& phiNode : outerBin.phiNodes) {
           const detail::GbtsNodeEdgeInfo& n2Info = edgeInfo[phiNode.second];
           const bool keep =
               (!useZ0Histogram || n2Info.isConnected != 0) &&
@@ -516,8 +517,8 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
     }
 
     // in GBTSv3 the outer loop goes over n1 nodes in the Layer 1 bin
-    for (SpacePointIndex n1Idx = B1.nodes.first; n1Idx < B1.nodes.second;
-         ++n1Idx) {
+    for (SpacePointIndex n1Idx = innerBin.nodes.first;
+         n1Idx < innerBin.nodes.second; ++n1Idx) {
       // initialization using the top watermark of the edge storage
       edgeInfo[n1Idx].firstEdge =
           static_cast<std::uint32_t>(edgeStorage.size());
@@ -547,7 +548,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
           [&](const detail::GbtsNodeParams& n2pars,
               const std::uint16_t nodeInfo, const float r1c, const float z1c,
               const float tau,
-              const float curv) __attribute__((always_inline)) {
+              const float dPhiDr) __attribute__((always_inline)) {
             const float ftau = std::abs(tau);
             // The doublet cuts as one test rather than a branch each: which cut
             // a pair fails depends on the data, so separate branches
@@ -576,11 +577,11 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
                  static_cast<int>(zOuter >= cutZMinU) &
                  static_cast<int>(zOuter <= cutZMaxU)) != 0;
 
-            const float curvCut = ftau < m_cfg.curvatureSplitAbsTau
-                                      ? curvatureCutLowEta
-                                      : curvatureCutHighEta;
+            const float dPhiDrCut = ftau < m_cfg.curvatureSplitAbsTau
+                                        ? dPhiDrCutLowEta
+                                        : dPhiDrCutHighEta;
 
-            const bool inCurvature = std::abs(curv) <= curvCut;
+            const bool inCurvature = std::abs(dPhiDr) <= dPhiDrCut;
 
             return (static_cast<int>(inTauWindow) &
                     static_cast<int>(inZ0Histogram) & static_cast<int>(inRZ) &
@@ -593,7 +594,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
       [[maybe_unused]] const auto rejectFoldedCut =
           [&](const SpacePointIndex n2Idx, const detail::GbtsNodeParams& n2pars,
               const std::uint16_t nodeInfo, const float r1c, const float z1c,
-              const float tau, const float curv) {
+              const float tau, const float dPhiDr) {
             const float ftau = std::abs(tau);
             if (ftau > m_cfg.maxAbsTau) {
               rejectDoublet(n1Idx, n2Idx, DoubletCut::MaxAbsTau, ftau,
@@ -635,14 +636,14 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
                             zOuter < cutZMinU ? cutZMinU : cutZMaxU);
               return;
             }
-            const float curvCut = ftau < m_cfg.curvatureSplitAbsTau
-                                      ? curvatureCutLowEta
-                                      : curvatureCutHighEta;
+            const float dPhiDrCut = ftau < m_cfg.curvatureSplitAbsTau
+                                        ? dPhiDrCutLowEta
+                                        : dPhiDrCutHighEta;
             // the last cut left: a cut added to passesDoubletCuts alone would
             // end up here under the wrong name
-            assert(!(std::abs(curv) <= curvCut));
-            rejectDoublet(n1Idx, n2Idx, DoubletCut::Curvature, std::abs(curv),
-                          curvCut);
+            assert(!(std::abs(dPhiDr) <= dPhiDrCut));
+            rejectDoublet(n1Idx, n2Idx, DoubletCut::Curvature, std::abs(dPhiDr),
+                          dPhiDrCut);
           };
 
       // The tau range a doublet from n1 can pass the cuts below with: n1's own
@@ -846,7 +847,8 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
           }
 
           const float tau = (z2c - z1c) / dr;
-          const float curv = (phi2 - phi1) / dr;
+          // about 1 / (2 R) for a track from the beam line, half the curvature
+          const float dPhiDr = (phi2 - phi1) / dr;
 
           // written for every pair, kept by advancing numKept
           kept.phiIdx[numKept] = n2PhiIdx;
@@ -854,13 +856,13 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
           kept.z1[numKept] = z1c;
           kept.r2[numKept] = r2c;
           kept.tau[numKept] = tau;
-          kept.curv[numKept] = curv;
+          kept.dPhiDr[numKept] = dPhiDr;
           const bool passes =
-              passesDoubletCuts(n2pars, nodeInfo, r1c, z1c, tau, curv);
+              passesDoubletCuts(n2pars, nodeInfo, r1c, z1c, tau, dPhiDr);
           numKept += static_cast<std::uint32_t>(passes);
           if constexpr (doProfile) {
             if (!passes) {
-              rejectFoldedCut(n2Idx, n2pars, nodeInfo, r1c, z1c, tau, curv);
+              rejectFoldedCut(n2Idx, n2pars, nodeInfo, r1c, z1c, tau, dPhiDr);
             }
           }
         }
@@ -878,12 +880,12 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
           const std::uint16_t n2NumEdges = n2Info.numEdges;
           const std::uint32_t n2LastEdge = n2FirstEdge + n2NumEdges;
 
-          // the ends, tau and curvature as the scan made them
+          // the ends, tau and dphi/dr as the scan made them
           const float r1c = kept.r1[i];
           const float z1c = kept.z1[i];
           const float r2c = kept.r2[i];
           const float tau = kept.tau[i];
-          const float curv = kept.curv[i];
+          const float dPhiDr = kept.dPhiDr[i];
 
           const float z0 = z1c - r1c * tau;
 
@@ -931,8 +933,8 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
             }
           }
 
-          const float dPhi2 = curv * r2c;
-          const float dPhi1 = curv * r1c;
+          const float dPhi2 = dPhiDr * r2c;
+          const float dPhi1 = dPhiDr * r1c;
 
           if (edgeStorage.size() < maxEdges) {
             const auto newEdgeIdx =
@@ -940,14 +942,14 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
             edgeStorage.emplace_back(n1Idx, n2Idx, slw.tauRatioCutOuter,
                                      isPixelBarrel2, slw.minSeedLevel, expEta,
-                                     curv, phi1 + dPhi1);
+                                     dPhiDr, phi1 + dPhi1);
             edgeStorage.back().linkIndex = slw.linkIndex;
 
             ++numCreatedEdges;
 
             const float uat2 = invExpEta;
             const float phi2u = phi2 + dPhi2;
-            const float curv2 = curv;
+            const float dPhiDr2 = dPhiDr;
 
             const std::size_t numLinks = links.size();
             std::uint8_t level = 1;
@@ -989,22 +991,24 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
                 continue;
               }
 
-              const float dcurv = curv2 - pS->p[1];
+              const float deltaDPhiDr = dPhiDr2 - pS->p[1];
 
-              if (dcurv < -m_cfg.cutDCurvMax || dcurv > m_cfg.cutDCurvMax) {
+              if (deltaDPhiDr < -m_cfg.cutDCurvMax ||
+                  deltaDPhiDr > m_cfg.cutDCurvMax) {
                 if constexpr (doProfile) {
                   rejectTriplet(n1Idx, n2Idx, pS->n2,
-                                TripletCut::DeltaCurvature, std::abs(dcurv),
-                                m_cfg.cutDCurvMax);
+                                TripletCut::DeltaCurvature,
+                                std::abs(deltaDPhiDr), m_cfg.cutDCurvMax);
                 }
                 continue;
               }
 
               // marginal in all three at once
               if (m_cfg.useSumRatioCut) {
-                const float sumRatio = absTauRatio / tauRatioCut +
-                                       std::abs(dPhi) / m_cfg.cutDPhiMax +
-                                       std::abs(dcurv) / m_cfg.cutDCurvMax;
+                const float sumRatio =
+                    absTauRatio / tauRatioCut +
+                    std::abs(dPhi) / m_cfg.cutDPhiMax +
+                    std::abs(deltaDPhiDr) / m_cfg.cutDCurvMax;
                 if (sumRatio > m_cfg.sumRatioCutMax) {
                   if constexpr (doProfile) {
                     rejectTriplet(n1Idx, n2Idx, pS->n2, TripletCut::SumRatio,

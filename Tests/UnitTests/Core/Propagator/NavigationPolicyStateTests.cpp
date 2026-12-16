@@ -746,7 +746,7 @@ BOOST_AUTO_TEST_CASE(CurvatureZeroCasesAndFieldErrors) {
   };
   // Exercise the propagator initialization separately: neutral EigenStepper
   // integration is not part of this test, only the supplied navigation data.
-  const auto checkZero = [&](auto stepper, ParticleHypothesis particle) {
+  const auto checkZero = [&](auto stepper, const ParticleHypothesis& particle) {
     Propagator propagator(std::move(stepper));
     typename decltype(propagator)::template Options<> options(gctx, mfContext);
     options.loopProtection = false;

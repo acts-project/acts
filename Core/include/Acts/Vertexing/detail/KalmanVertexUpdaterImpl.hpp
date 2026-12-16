@@ -428,7 +428,7 @@ void updateTrackWithVertexImpl(TrackAtVertex& track, const Vertex& vtx) {
       Surface::makeShared<PerigeeSurface>(vtxPos.template head<3>());
 
   BoundTrackParameters refittedPerigee =
-      BoundTrackParameters(perigeeSurface, newTrkParams, std::move(newTrackCov),
+      BoundTrackParameters(perigeeSurface, newTrkParams, newTrackCov,
                            track.fittedParams.particleHypothesis());
 
   // Set new properties

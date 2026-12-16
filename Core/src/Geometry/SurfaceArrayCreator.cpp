@@ -55,7 +55,7 @@ double axisFrameOffset(AxisDirection aDir, const Transform3& transform) {
 SurfaceArray SurfaceArrayCreator::surfaceArrayOnCylinder(
     const GeometryContext& gctx,
     std::vector<std::shared_ptr<const Surface>> surfaces, std::size_t binsPhi,
-    std::size_t binsZ, std::optional<ProtoLayer> protoLayerOpt,
+    std::size_t binsZ, const std::optional<ProtoLayer>& protoLayerOpt,
     const Transform3& transform, SurfaceArray::NeighborWindow neighborWindow,
     std::uint8_t overfill) const {
   using enum AxisDirection;
@@ -93,7 +93,7 @@ SurfaceArray SurfaceArrayCreator::surfaceArrayOnCylinder(
 SurfaceArray SurfaceArrayCreator::surfaceArrayOnCylinder(
     const GeometryContext& gctx,
     std::vector<std::shared_ptr<const Surface>> surfaces, BinningType bTypePhi,
-    BinningType bTypeZ, std::optional<ProtoLayer> protoLayerOpt,
+    BinningType bTypeZ, const std::optional<ProtoLayer>& protoLayerOpt,
     const Transform3& transform, SurfaceArray::NeighborWindow neighborWindow,
     std::uint8_t overfill) const {
   using enum AxisDirection;
@@ -146,7 +146,7 @@ SurfaceArray SurfaceArrayCreator::surfaceArrayOnCylinder(
 SurfaceArray SurfaceArrayCreator::surfaceArrayOnDisc(
     const GeometryContext& gctx,
     std::vector<std::shared_ptr<const Surface>> surfaces, std::size_t binsR,
-    std::size_t binsPhi, std::optional<ProtoLayer> protoLayerOpt,
+    std::size_t binsPhi, const std::optional<ProtoLayer>& protoLayerOpt,
     const Transform3& transform, SurfaceArray::NeighborWindow neighborWindow,
     std::uint8_t overfill) const {
   using enum AxisDirection;
@@ -197,7 +197,7 @@ SurfaceArray SurfaceArrayCreator::surfaceArrayOnDisc(
 SurfaceArray SurfaceArrayCreator::surfaceArrayOnDisc(
     const GeometryContext& gctx,
     std::vector<std::shared_ptr<const Surface>> surfaces, BinningType bTypeR,
-    BinningType bTypePhi, std::optional<ProtoLayer> protoLayerOpt,
+    BinningType bTypePhi, const std::optional<ProtoLayer>& protoLayerOpt,
     const Transform3& transform, SurfaceArray::NeighborWindow neighborWindow,
     std::uint8_t overfill) const {
   using enum AxisDirection;
@@ -306,7 +306,7 @@ SurfaceArray SurfaceArrayCreator::surfaceArrayOnPlane(
     const GeometryContext& gctx,
     std::vector<std::shared_ptr<const Surface>> surfaces, std::size_t bins1,
     std::size_t bins2, AxisDirection aDir,
-    std::optional<ProtoLayer> protoLayerOpt, const Transform3& transform,
+    const std::optional<ProtoLayer>& protoLayerOpt, const Transform3& transform,
     SurfaceArray::NeighborWindow neighborWindow, std::uint8_t overfill) const {
   using enum AxisDirection;
 
