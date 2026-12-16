@@ -27,6 +27,7 @@
 #include "traccc/finding/device/fill_finding_duplicate_removal_sort_keys.hpp"
 #include "traccc/finding/device/fill_finding_propagation_sort_keys.hpp"
 #include "traccc/finding/device/find_tracks.hpp"
+#include "traccc/finding/device/find_tracks_noncombinatorial.hpp"
 #include "traccc/finding/device/geo_id_surface_comparator.hpp"
 #include "traccc/finding/device/progressive_kalman_filter.hpp"
 #include "traccc/finding/device/propagate_to_next_surface.hpp"
@@ -80,6 +81,26 @@ struct find_tracks {
             .shared_candidates = shared_candidates,
             .shared_candidates_size = shared_candidates_size,
             .shared_best_candidates = shared_best_candidates});
+  }
+};
+
+/// Alpaka kernel functor for @c traccc::device::find_tracks_noncombinatorial
+template <detray::concepts::detector detector_t>
+struct find_tracks_noncombinatorial {
+  /// Process the input track assigned to this Alpaka thread.
+  ///
+  /// @tparam TAcc Alpaka accelerator type
+  /// @param[in] acc Accelerator providing the global thread index
+  /// @param[in] cfg Track finding configuration with one branch per surface
+  /// @param[in] det_data Pointer to the detector view
+  /// @param[in,out] payload Event data and outputs for this step
+  template <typename TAcc>
+  ALPAKA_FN_ACC void operator()(
+      TAcc const& acc, const finding_config& cfg,
+      const typename detector_t::const_view_type* det_data,
+      const device::find_tracks_payload& payload) const {
+    device::find_tracks_noncombinatorial<detector_t>(details::thread_id1{acc},
+                                                     cfg, *det_data, payload);
   }
 };
 
@@ -358,11 +379,19 @@ void combinatorial_kalman_filter_algorithm::find_tracks_kernel(
         copy()(vecmem::ignore_event, {1u, &det}, device_det);
 
         // Submit the kernel to the queue.
-        ::alpaka::exec<Acc>(
-            details::get_queue(queue()),
-            makeWorkDiv<Acc>(deviceBlocks, deviceThreads),
-            kernels::find_tracks<detray::detector_device_t<detector_t>>{},
-            config, device_det.ptr(), payload);
+        if (config.max_num_branches_per_surface == 1u) {
+          ::alpaka::exec<Acc>(details::get_queue(queue()),
+                              makeWorkDiv<Acc>(deviceBlocks, deviceThreads),
+                              kernels::find_tracks_noncombinatorial<
+                                  detray::detector_device_t<detector_t>>{},
+                              config, device_det.ptr(), payload);
+        } else {
+          ::alpaka::exec<Acc>(
+              details::get_queue(queue()),
+              makeWorkDiv<Acc>(deviceBlocks, deviceThreads),
+              kernels::find_tracks<detray::detector_device_t<detector_t>>{},
+              config, device_det.ptr(), payload);
+        }
       });
 }
 

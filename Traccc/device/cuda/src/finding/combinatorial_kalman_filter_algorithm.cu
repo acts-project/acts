@@ -16,6 +16,7 @@
 #include "./kernels/fill_finding_duplicate_removal_sort_keys.cuh"
 #include "./kernels/fill_finding_propagation_sort_keys.cuh"
 #include "./kernels/find_tracks.cuh"
+#include "./kernels/find_tracks_noncombinatorial.cuh"
 #include "./kernels/gather_best_tips_per_measurement.cuh"
 #include "./kernels/gather_measurement_votes.cuh"
 #include "./kernels/progressive_kalman_filter.hpp"
@@ -155,9 +156,16 @@ void combinatorial_kalman_filter_algorithm::find_tracks_kernel(
   detector_buffer_visitor<detector_type_list>(
       detector, [&]<detray::concepts::detector detector_t>(
                     const detray::detector_view_t<detector_t>& det) {
-        find_tracks<detray::detector_device_t<detector_t>>(
-            deviceBlocks, deviceThreads, deviceSharedMem,
-            details::get_stream(stream()), config, det, payload);
+        using detector_device_t = detray::detector_device_t<detector_t>;
+        if (config.max_num_branches_per_surface == 1u) {
+          find_tracks_noncombinatorial<detector_device_t>(
+              deviceBlocks, deviceThreads, details::get_stream(stream()),
+              config, det, payload);
+        } else {
+          find_tracks<detector_device_t>(
+              deviceBlocks, deviceThreads, deviceSharedMem,
+              details::get_stream(stream()), config, det, payload);
+        }
       });
   TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
 }
