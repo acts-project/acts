@@ -1177,6 +1177,29 @@ BOOST_AUTO_TEST_CASE(GeometryRejectsSeedLevelsBelowTheSmallest) {
       makeGeometry(detector, {.level = kSmallestMinEdges, .byInnerLayer = {}}));
 }
 
+// No order builds the graph outside-in if the connections close a cycle, as
+// two discs joined both ways do: their wide bins overlap in r.
+BOOST_AUTO_TEST_CASE(GeometryRejectsCyclicConnections) {
+  ToyDetector detector;
+  detector.layers = {discLayer(90000, 100.f), discLayer(91000, 120.f)};
+  const std::vector<Experimental::GbtsLayerDescription> layers =
+      makeLayerDescriptions(detector);
+  const auto makeWideBins =
+      [&](const std::vector<Experimental::GbtsBinConnection>& connections) {
+        return Experimental::GbtsGeometry(layers, connections, 1.f)
+            .binGroups()
+            .size();
+      };
+
+  const Experimental::GbtsBinConnection inwards{.outer = {.layer = 91000},
+                                                .inner = {.layer = 90000}};
+  const Experimental::GbtsBinConnection outwards{.outer = {.layer = 90000},
+                                                 .inner = {.layer = 91000}};
+  BOOST_CHECK_GT(makeWideBins({inwards}), 0u);
+  BOOST_CHECK_GT(makeWideBins({outwards}), 0u);
+  BOOST_CHECK_THROW(makeWideBins({inwards, outwards}), std::invalid_argument);
+}
+
 // A chain needs the level of the connection its innermost edge is on: without
 // the innermost layer, the tracks leave chains of two edges from the next one.
 BOOST_AUTO_TEST_CASE(SeedLevelOfTheInnermostConnection) {

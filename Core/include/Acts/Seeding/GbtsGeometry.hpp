@@ -46,6 +46,8 @@ class GbtsGeometry final {
   /// @param etaBinWidth Width of the eta bins each layer is split into
   /// @param z0Range z0 range the bin table is built against
   /// @param logger Logging instance, only used during construction
+  /// @throws std::invalid_argument if the connections lead from a layer back to
+  ///         it through another one
   GbtsGeometry(std::span<const GbtsLayerDescription> layerDescriptions,
                std::span<const GbtsBinConnection> binConnections,
                float etaBinWidth, const GbtsZ0Range& z0Range = {},

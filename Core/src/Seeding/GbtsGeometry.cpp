@@ -17,6 +17,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -429,6 +430,20 @@ GbtsGeometry::GbtsGeometry(
       }
 
       exitBins.push_back(bl.first);
+    }
+
+    // every bin left waits for another one: the connections have a cycle
+    if (exitBins.empty()) {
+      std::set<GbtsExperimentLayerId> cycleLayers;
+      for (const auto& [bin, links] : binMap) {
+        cycleLayers.insert(binLayerMap[bin]->layerDescription().id);
+      }
+      std::string message =
+          "GbtsGeometry: the bin connections have a cycle, among layers";
+      for (const GbtsExperimentLayerId id : cycleLayers) {
+        message += " " + std::to_string(id);
+      }
+      throw std::invalid_argument(message);
     }
 
     // order exit bins (important for graph building)
