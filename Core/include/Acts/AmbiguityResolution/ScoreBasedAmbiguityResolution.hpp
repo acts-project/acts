@@ -206,7 +206,11 @@ class ScoreBasedAmbiguityResolution {
     return simpleScoreImpl(tracks, trackFeaturesVectors, optionals, gctx);
   }
 
-  /// Use the original context-free track observables.
+  /// Compute simple scores using context-free observables.
+  /// @param tracks Input track container
+  /// @param trackFeaturesVectors Per-detector features for each track
+  /// @param optionals Additional cuts and score modifiers
+  /// @return One score per track
   template <TrackContainerFrontend track_container_t>
   std::vector<double> simpleScore(
       const track_container_t& tracks,
@@ -232,7 +236,11 @@ class ScoreBasedAmbiguityResolution {
     return ambiguityScoreImpl(tracks, trackFeaturesVectors, optionals, gctx);
   }
 
-  /// Use the original context-free track observables.
+  /// Compute ambiguity scores using context-free observables.
+  /// @param tracks Input track container
+  /// @param trackFeaturesVectors Per-detector features for each track
+  /// @param optionals Additional cuts and score modifiers
+  /// @return One score per track
   template <TrackContainerFrontend track_container_t>
   std::vector<double> ambiguityScore(
       const track_container_t& tracks,
@@ -292,7 +300,12 @@ class ScoreBasedAmbiguityResolution {
                               optionals, gctx);
   }
 
-  /// Use the original context-free track observables.
+  /// Resolve ambiguities using context-free observables.
+  /// @param tracks Input track container
+  /// @param sourceLinkHash Hash function for source links
+  /// @param sourceLinkEquality Equality predicate for source links
+  /// @param optionals Additional cuts and score modifiers
+  /// @return IDs of the selected tracks
   template <TrackContainerFrontend track_container_t,
             typename source_link_hash_t, typename source_link_equality_t>
   std::vector<int> solveAmbiguity(

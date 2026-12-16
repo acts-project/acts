@@ -254,8 +254,8 @@ void TrackParameterPerformanceCollector::fillTrackStates(
 
       // without truth the binning comes off the reconstructed side
       const auto parametrization =
-          geoContext ? surface.boundParametrization(*geoContext)
-                     : Acts::BoundParametrization::globalSpherical();
+          geoContext != nullptr ? surface.boundParametrization(*geoContext)
+                                : Acts::BoundParametrization::globalSpherical();
       const auto direction = parametrization.direction(reco->parameters());
       const double pt = reco->absoluteMomentum() *
                         std::sin(parametrization.theta(reco->parameters()));

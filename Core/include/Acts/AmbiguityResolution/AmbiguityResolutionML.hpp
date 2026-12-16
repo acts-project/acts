@@ -97,6 +97,26 @@ class AmbiguityResolutionML {
     return trackMap;
   }
 
+  /// Select a track per cluster, passing the context to classifiers that accept
+  /// it.
+  /// @param clusters Track IDs grouped by cluster ID
+  /// @param tracks Input track container
+  /// @param gctx Geometry context for track observables
+  /// @return Selected track IDs
+  template <TrackContainerFrontend track_container_t>
+  std::vector<std::size_t> solveAmbiguity(
+      std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
+      const track_container_t& tracks, const GeometryContext& gctx) const {
+    if constexpr (requires {
+                    m_duplicateClassifier.inferScores(clusters, tracks, gctx);
+                  }) {
+      auto scores = m_duplicateClassifier.inferScores(clusters, tracks, gctx);
+      return m_duplicateClassifier.trackSelection(clusters, scores);
+    } else {
+      return solveAmbiguity(clusters, tracks);
+    }
+  }
+
   /// Select the track associated with each cluster
   ///
   /// In this algorithm the call the neural network to score the tracks and then
@@ -104,44 +124,20 @@ class AmbiguityResolutionML {
   ///
   /// @param clusters is a map of clusters, each cluster correspond to a vector of track ID
   /// @param tracks is the input track container
-  /// @param gctx geometry context for evaluating track observables
   /// @return a vector of trackID corresponding tho the good tracks
   template <TrackContainerFrontend track_container_t>
   std::vector<std::size_t> solveAmbiguity(
       std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
-      const track_container_t& tracks, const GeometryContext& gctx) const {
-    return solveAmbiguityImpl(clusters, tracks, gctx);
-  }
-
-  /// Use the original context-free track observables.
-  template <TrackContainerFrontend track_container_t>
-  std::vector<std::size_t> solveAmbiguity(
-      std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
       const track_container_t& tracks) const {
-    return solveAmbiguityImpl(clusters, tracks);
-  }
-
- private:
-  template <TrackContainerFrontend track_container_t, typename... Context>
-  std::vector<std::size_t> solveAmbiguityImpl(
-      std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
-      const track_container_t& tracks, const Context&... context) const {
-    auto outputTensor = [&] {
-      if constexpr (requires {
-                      m_duplicateClassifier.inferScores(clusters, tracks,
-                                                        context...);
-                    }) {
-        return m_duplicateClassifier.inferScores(clusters, tracks, context...);
-      } else {
-        return m_duplicateClassifier.inferScores(clusters, tracks);
-      }
-    }();
+    std::vector<std::vector<float>> outputTensor =
+        m_duplicateClassifier.inferScores(clusters, tracks);
     std::vector<std::size_t> goodTracks =
         m_duplicateClassifier.trackSelection(clusters, outputTensor);
 
     return goodTracks;
   }
 
+ private:
   // Configuration
   Config m_cfg;
 

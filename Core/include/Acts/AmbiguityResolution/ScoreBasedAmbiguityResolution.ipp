@@ -10,9 +10,9 @@
 
 #include "Acts/AmbiguityResolution/ScoreBasedAmbiguityResolution.hpp"
 
-#include "Acts/AmbiguityResolution/detail/TrackMomentum.hpp"
 #include "Acts/Definitions/Units.hpp"
 #include "Acts/EventData/TrackContainerFrontendConcept.hpp"
+#include "Acts/EventData/detail/TrackObservables.hpp"
 #include "Acts/Utilities/VectorHelpers.hpp"
 
 #include <unordered_map>
@@ -91,7 +91,7 @@ std::vector<double> Acts::ScoreBasedAmbiguityResolution::simpleScoreImpl(
     // get the trackFeatures map for the track
     const auto& trackFeaturesVector = trackFeaturesVectors[iTrack];
     double score = 1;
-    const auto momentum = detail::trackMomentum(track, context...);
+    const auto momentum = detail::TrackObservables::momentum(track, context...);
     auto eta = Acts::VectorHelpers::eta(momentum);
 
     // cuts on optional cuts
@@ -211,7 +211,7 @@ std::vector<double> Acts::ScoreBasedAmbiguityResolution::ambiguityScoreImpl(
     // get the trackFeatures map for the track
     const auto& trackFeaturesVector = trackFeaturesVectors[iTrack];
     double score = 1;
-    const auto momentum = detail::trackMomentum(track, context...);
+    const auto momentum = detail::TrackObservables::momentum(track, context...);
     auto pT = Acts::VectorHelpers::perp(momentum);
     auto eta = Acts::VectorHelpers::eta(momentum);
 

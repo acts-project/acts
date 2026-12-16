@@ -9,11 +9,11 @@
 #pragma once
 
 #include "Acts/EventData/TrackProxyConcept.hpp"
+#include "Acts/EventData/detail/TrackObservables.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/GeometryHierarchyMap.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
 #include "Acts/Utilities/AngleHelpers.hpp"
-#include "Acts/Utilities/Diagnostics.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -267,7 +267,9 @@ class TrackSelector {
                     output_tracks_t& outputTracks,
                     const GeometryContext& gctx) const;
 
-  /// Select tracks using their original context-free observables.
+  /// Select tracks using context-free observables.
+  /// @param inputTracks Tracks to filter
+  /// @param outputTracks Destination for selected tracks
   template <typename input_tracks_t, typename output_tracks_t>
   void selectTracks(const input_tracks_t& inputTracks,
                     output_tracks_t& outputTracks) const {
@@ -283,7 +285,9 @@ class TrackSelector {
   bool isValidTrack(const track_proxy_t& track,
                     const GeometryContext& gctx) const;
 
-  /// Check a track using its original context-free observables.
+  /// Check a track using context-free observables.
+  /// @param track Track to check
+  /// @return Whether the track passes the selection
   template <TrackProxyConcept track_proxy_t>
   bool isValidTrack(const track_proxy_t& track) const {
     return isValidTrackImpl(track);
@@ -483,21 +487,9 @@ void TrackSelector::selectTracksImpl(const input_tracks_t& inputTracks,
 template <TrackProxyConcept track_proxy_t>
 bool TrackSelector::isValidTrack(const track_proxy_t& track,
                                  const GeometryContext& gctx) const {
-  if constexpr (requires {
-                  track.theta(gctx);
-                  track.phi(gctx);
-                  track.transverseMomentum(gctx);
-                }) {
-    return isValidTrackImpl(track, gctx);
-  } else {
-    // TrackProxyConcept also accepts external proxies with context-free
-    // accessors.
-    return isValidTrackImpl(track);
-  }
+  return isValidTrackImpl(track, gctx);
 }
 
-// The context-free overload intentionally uses the legacy accessors.
-ACTS_PUSH_IGNORE_DEPRECATED()
 template <TrackProxyConcept track_proxy_t, typename... context_t>
 bool TrackSelector::isValidTrackImpl(const track_proxy_t& track,
                                      const context_t&... context) const {
@@ -507,7 +499,7 @@ bool TrackSelector::isValidTrackImpl(const track_proxy_t& track,
     return (min <= x) && (x < max);
   };
 
-  const auto theta = track.theta(context...);
+  const auto theta = detail::TrackObservables::theta(track, context...);
 
   constexpr double kUnset = -std::numeric_limits<double>::infinity();
 
@@ -537,12 +529,14 @@ bool TrackSelector::isValidTrackImpl(const track_proxy_t& track,
   const Config& cuts = *cutsPtr;
 
   auto parameterCuts = [&]() {
-    return within(track.transverseMomentum(context...), cuts.ptMin,
-                  cuts.ptMax) &&
+    return within(
+               detail::TrackObservables::transverseMomentum(track, context...),
+               cuts.ptMin, cuts.ptMax) &&
            (!m_isUnbinned ||
             (within(absEta(), cuts.absEtaMin, cuts.absEtaMax) &&
              within(_eta, cuts.etaMin, cuts.etaMax))) &&
-           within(track.phi(context...), cuts.phiMin, cuts.phiMax) &&
+           within(detail::TrackObservables::phi(track, context...), cuts.phiMin,
+                  cuts.phiMax) &&
            within(track.loc0(), cuts.loc0Min, cuts.loc0Max) &&
            within(track.loc1(), cuts.loc1Min, cuts.loc1Max) &&
            within(track.time(), cuts.timeMin, cuts.timeMax);
@@ -565,7 +559,6 @@ bool TrackSelector::isValidTrackImpl(const track_proxy_t& track,
     return trackCuts();
   }
 }
-ACTS_POP_IGNORE_DEPRECATED()
 
 inline TrackSelector::TrackSelector(
     const TrackSelector::EtaBinnedConfig& config)

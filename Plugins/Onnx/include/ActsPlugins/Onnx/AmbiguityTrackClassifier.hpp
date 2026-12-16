@@ -8,11 +8,11 @@
 
 #pragma once
 
-#include "Acts/AmbiguityResolution/detail/TrackMomentum.hpp"
 #include "Acts/EventData/MultiTrajectoryHelpers.hpp"
 #include "Acts/EventData/TrackContainer.hpp"
 #include "Acts/EventData/TrackContainerFrontendConcept.hpp"
 #include "Acts/EventData/TrackProxyConcept.hpp"
+#include "Acts/EventData/detail/TrackObservables.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/TrackFinding/detail/AmbiguityTrackClustering.hpp"
 #include "Acts/Utilities/VectorHelpers.hpp"
@@ -52,39 +52,15 @@ class AmbiguityTrackClassifier {
     return inferScoresImpl(clusters, tracks, gctx);
   }
 
-  /// Use the original context-free track observables.
+  /// Score tracks using context-free observables.
+  /// @param clusters Track IDs grouped by cluster ID
+  /// @param tracks Input track container
+  /// @return One network output per track in cluster order
   template <Acts::TrackContainerFrontend track_container_t>
   std::vector<std::vector<float>> inferScores(
       std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
       const track_container_t& tracks) const {
     return inferScoresImpl(clusters, tracks);
-  }
-
-  /// Select the track associated with each cluster based on the score vector
-  ///
-  /// @param clusters is a map of clusters, each cluster correspond to a vector of track ID
-  /// @param outputTensor is the score vector obtained from inferScores.
-  /// @return a vector of trackID corresponding tho the good tracks
-  std::vector<std::size_t> trackSelection(
-      std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
-      std::vector<std::vector<float>>& outputTensor) const {
-    std::vector<std::size_t> goodTracks;
-    std::size_t iOut = 0;
-    // Loop over all the cluster and only keep the track with the highest score
-    // in each cluster
-    for (const auto& [key, val] : clusters) {
-      std::size_t bestTrackID = 0;
-      float bestTrackScore = 0;
-      for (const auto& track : val) {
-        if (outputTensor[iOut][0] > bestTrackScore) {
-          bestTrackScore = outputTensor[iOut][0];
-          bestTrackID = track;
-        }
-        iOut++;
-      }
-      goodTracks.push_back(bestTrackID);
-    }
-    return goodTracks;
   }
 
  private:
@@ -114,7 +90,8 @@ class AmbiguityTrackClassifier {
         networkInput(inputID, 4) = trajState.NDF;
         networkInput(inputID, 5) = (trajState.chi2Sum * 1.0) /
                                    (trajState.NDF != 0 ? trajState.NDF : 1);
-        const auto momentum = Acts::detail::trackMomentum(track, context...);
+        const auto momentum =
+            Acts::detail::TrackObservables::momentum(track, context...);
         networkInput(inputID, 6) = Acts::VectorHelpers::eta(momentum);
         networkInput(inputID, 7) = Acts::VectorHelpers::phi(momentum);
         inputID++;
@@ -126,6 +103,35 @@ class AmbiguityTrackClassifier {
     return outputTensor;
   }
 
+ public:
+  /// Select the track associated with each cluster based on the score vector
+  ///
+  /// @param clusters is a map of clusters, each cluster correspond to a vector of track ID
+  /// @param outputTensor is the score vector obtained from inferScores.
+  /// @return a vector of trackID corresponding tho the good tracks
+  std::vector<std::size_t> trackSelection(
+      std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
+      std::vector<std::vector<float>>& outputTensor) const {
+    std::vector<std::size_t> goodTracks;
+    std::size_t iOut = 0;
+    // Loop over all the cluster and only keep the track with the highest score
+    // in each cluster
+    for (const auto& [key, val] : clusters) {
+      std::size_t bestTrackID = 0;
+      float bestTrackScore = 0;
+      for (const auto& track : val) {
+        if (outputTensor[iOut][0] > bestTrackScore) {
+          bestTrackScore = outputTensor[iOut][0];
+          bestTrackID = track;
+        }
+        iOut++;
+      }
+      goodTracks.push_back(bestTrackID);
+    }
+    return goodTracks;
+  }
+
+ private:
   // ONNX environment
   Ort::Env m_env;
   // ONNX model for the duplicate neural network
