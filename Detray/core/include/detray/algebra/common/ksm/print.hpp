@@ -49,7 +49,8 @@ namespace detray::algebra::ksm {
 /// @param m the matrix to print
 ///
 /// @returns @p out, so that the calls can be chained
-template <typename substructure_t, typename scalar_t>
+template <concepts::any_substructure substructure_t,
+          ::detray::concepts::scalar scalar_t>
 DETRAY_HOST std::ostream &operator<<(
     std::ostream &out, const matrix<substructure_t, scalar_t> &m) {
   using matrix_t = matrix<substructure_t, scalar_t>;

@@ -95,6 +95,12 @@ inline constexpr bool is_canonical_row_v<row<Vs...>> =
     (concepts::canonical_value<Vs> && ...);
 
 template <typename T>
+inline constexpr bool is_substructure_v = false;
+template <typename... Rs>
+inline constexpr bool is_substructure_v<substructure<Rs...>> =
+    (is_row_v<Rs> && ...);
+
+template <typename T>
 inline constexpr bool is_canonical_substructure_v = false;
 template <typename... Rs>
 inline constexpr bool is_canonical_substructure_v<substructure<Rs...>> =
@@ -261,6 +267,10 @@ concept substructure_row = detail::is_row_v<T>;
 /// @brief True iff the type is a KSM row with only canonical values.
 template <typename T>
 concept canonical_row = detail::is_canonical_row_v<T>;
+
+/// @brief True iff the type is a KSM substructure, canonical or not.
+template <typename T>
+concept any_substructure = detail::is_substructure_v<T>;
 
 /// @brief True iff the type is a KSM substructure with only canonical values.
 template <typename T>

@@ -38,7 +38,8 @@ namespace detray::algebra::ksm {
 ///
 /// This type is defined as a substructure and a scalar type, and manifests as
 /// a real, usable C++ type that can be used to perform matrix arithmetic.
-template <typename substructure_t, typename scalar_t>
+template <concepts::any_substructure substructure_t,
+          ::detray::concepts::scalar scalar_t>
 struct matrix {
   /// @brief The substructure types, both as-is and the canonical variant
   ///
@@ -677,7 +678,7 @@ struct matrix {
   std::array<scalar_t, canonical_substructure_type::num_variables> m_elems{};
 
   // All KSM matrices are friends. <3
-  template <class, class>
+  template <concepts::any_substructure, ::detray::concepts::scalar>
   friend struct matrix;
 };
 }  // namespace detray::algebra::ksm
