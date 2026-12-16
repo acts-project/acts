@@ -59,7 +59,7 @@ ksm::matrix<Sub, scalar_t> filled(scalar_t base) {
   for_each_cell<Sub>([&m, base]<std::size_t I, std::size_t J>() {
     using value_t = typename Sub::template value_at<I, J>;
 
-    if constexpr (algebra::ksm::concepts::named_variable<value_t>) {
+    if constexpr (ksm::concepts::named_variable<value_t>) {
       m.template at<I, J>() = base + static_cast<scalar_t>(value_t::index);
     }
   });
