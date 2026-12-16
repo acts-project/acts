@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Acts::Experimental::detail {
+namespace Acts::Experimental {
 
 /// A cut a doublet, triplet or path can fail, known by its name. Only the cuts
 /// listed in the nested types exist, so that a record cannot hold a misspelt
@@ -64,9 +64,7 @@ struct GbtsCut::Doublet {
   static constexpr GbtsCut Z0Histogram{"Doublet::Z0Histogram"};
   /// z0 outside the geometry's z0 window.
   static constexpr GbtsCut Z0Range{"Doublet::Z0Range"};
-  /// z at `maxOuterRadius` outside the RoI.
-  static constexpr GbtsCut ZAtOuterRadius{"Doublet::ZAtOuterRadius"};
-  /// |dphi/dr|, about half the curvature, above the curvature cut.
+  /// |curvature| above the curvature cut.
   static constexpr GbtsCut Curvature{"Doublet::Curvature"};
   /// No incoming edge of the outer node matched in tau.
   static constexpr GbtsCut MatchBeforeCreate{"Doublet::MatchBeforeCreate"};
@@ -78,10 +76,10 @@ struct GbtsCut::Doublet {
 
   /// Every doublet cut.
   static constexpr std::array all = {
-      IsolatedOuterNode, ShortChainOuterNode, MinDeltaRadius, StripCrossing,
-      MaxAbsTau,         InnerTauWindow,      OuterTauWindow, Z0Histogram,
-      Z0Range,           ZAtOuterRadius,      Curvature,      MatchBeforeCreate,
-      EdgeLimit,         ShortChain};
+      IsolatedOuterNode, ShortChainOuterNode, MinDeltaRadius,    StripCrossing,
+      MaxAbsTau,         InnerTauWindow,      OuterTauWindow,    Z0Histogram,
+      Z0Range,           Curvature,           MatchBeforeCreate, EdgeLimit,
+      ShortChain};
 };
 
 /// Link cuts, applied by `GbtsGraphBuilder` to a new edge and an incoming
@@ -91,7 +89,7 @@ struct GbtsCut::Triplet {
   static constexpr GbtsCut TauRatio{"Triplet::TauRatio"};
   /// |dPhi| above `cutDPhiMax`.
   static constexpr GbtsCut DeltaPhi{"Triplet::DeltaPhi"};
-  /// The difference in dphi/dr above `cutDCurvMax`.
+  /// |dCurvature| above `maxDeltaCurvature`.
   static constexpr GbtsCut DeltaCurvature{"Triplet::DeltaCurvature"};
   /// The tau ratio, dPhi and dCurvature, each divided by its cut, add up to
   /// more than `sumRatioCutMax`.
@@ -243,17 +241,6 @@ inline constexpr GbtsCandidateFate GbtsCandidateFate::Clone{"Clone"};
 inline constexpr std::array<GbtsCandidateFate, 2> GbtsCandidateFate::all = {
     Seed, Clone};
 
-/// Why a check rejected a candidate, filled in by the check for the caller
-/// to record.
-struct GbtsCutFailure {
-  /// The cut it failed.
-  GbtsCut cut;
-  /// The value cut on.
-  float value{};
-  /// The threshold it failed, zero for a cut without one.
-  float threshold{};
-};
-
 /// Records what the GBTS cuts let through and what they reject, for studies of
 /// where seeds are lost.
 ///
@@ -294,7 +281,7 @@ struct GbtsProfiler {
     SpacePointIndex outer{};
     /// The cut it failed, one of `GbtsCut::Doublet`.
     GbtsCut cut;
-    /// The value cut on, e.g. |dphi/dr| for the `Curvature` cut.
+    /// The value cut on, e.g. |curvature| for the `Curvature` cut.
     float value{};
     /// The threshold it failed, zero for a cut without one.
     float threshold{};
@@ -416,4 +403,4 @@ struct GbtsProfiler {
   };
 };
 
-}  // namespace Acts::Experimental::detail
+}  // namespace Acts::Experimental

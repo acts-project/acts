@@ -15,7 +15,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <numbers>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -23,42 +22,6 @@
 #include "detail/SortByKey.hpp"
 
 namespace Acts::Experimental {
-
-namespace {
-
-/// Fill a bin's phi index: its nodes in phi order, those within `dphi` of the
-/// wrap-around repeated shifted by 2pi, so the sliding window never wraps.
-void fillPhiNodes(detail::GbtsEtaBinInfo& binInfo,
-                  std::span<const std::pair<float, std::uint32_t>> phiOrder,
-                  const float dphi) {
-  constexpr float pi = std::numbers::pi_v<float>;
-  constexpr float twoPi = 2 * pi;
-
-  // nodes [0, head) lie within dphi above -pi, nodes [tail, n) within dphi
-  // below pi (the bin is in phi order)
-  const auto n = static_cast<std::uint32_t>(phiOrder.size());
-  std::uint32_t head = 0;
-  while (head < n && phiOrder[head].first < -pi + dphi) {
-    ++head;
-  }
-  std::uint32_t tail = n;
-  while (tail > 0 && phiOrder[tail - 1].first > pi - dphi) {
-    --tail;
-  }
-  const SpacePointIndex first = binInfo.nodes.first;
-  binInfo.phiNodes.reserve(n + head + (n - tail));
-  for (std::uint32_t k = tail; k < n; ++k) {
-    binInfo.phiNodes.emplace_back(phiOrder[k].first - twoPi, first + k);
-  }
-  for (std::uint32_t k = 0; k < n; ++k) {
-    binInfo.phiNodes.emplace_back(phiOrder[k].first, first + k);
-  }
-  for (std::uint32_t k = 0; k < head; ++k) {
-    binInfo.phiNodes.emplace_back(phiOrder[k].first + twoPi, first + k);
-  }
-}
-
-}  // namespace
 
 GbtsNodeStorage::GbtsNodeStorage(const Config& config,
                                  std::shared_ptr<const GbtsGeometry> geometry,
@@ -84,8 +47,8 @@ std::optional<std::uint32_t> GbtsNodeStorage::insert(
     const float r, const float phi, const GbtsLayerIndex layerIndex,
     const float clusterWidth, const float localPositionY,
     const OuterStripSpacePointCalibrationDetails* strip) {
-  const detail::GbtsLayer& layer = m_geometry->layerByIndex(layerIndex);
-  const GbtsLayerDescription& description = layer.layerDescription();
+  const GbtsLayerDescription& description =
+      m_geometry->layerDescription(layerIndex);
 
   // wide pixel endcap clusters are dropped when the width cuts are on
   if (m_cfg.useClusterWidthCuts && description.type == GbtsLayerType::Endcap &&
@@ -94,7 +57,8 @@ std::optional<std::uint32_t> GbtsNodeStorage::insert(
     return std::nullopt;
   }
 
-  const std::uint32_t bin = layer.getEtaBin(z, r);
+  const std::uint32_t bin = m_geometry->layerBinning(layerIndex).firstBin +
+                            m_geometry->etaBin(layerIndex, z, r);
 
   std::uint32_t stripIndex = detail::kNoStrip;
   // A strip pair on a pixel layer is never read: the seeder takes the strip
@@ -136,10 +100,6 @@ void GbtsNodeStorage::finalize() {
   m_spacePointIndex.reserve(nNodes);
   m_layers.reserve(nNodes);
   m_params.reserve(nNodes);
-  // filled while the graph is built
-  m_edgeInfo.resize(nNodes);
-
-  const float dphi = m_cfg.phiIndexMargin * m_cfg.phiSliceWidth;
 
   // Reordered into node order, so that the pairs a bin reads sit together;
   // left empty when nothing carries one, which is what `hasStrips` reports.
@@ -213,8 +173,6 @@ void GbtsNodeStorage::finalize() {
     binInfo.barrelOrder = description.barrelOrder;
     binInfo.type = description.type;
     binInfo.technology = description.technology;
-
-    fillPhiNodes(binInfo, phiOrder, dphi);
   }
 
   m_strips = std::move(strips);

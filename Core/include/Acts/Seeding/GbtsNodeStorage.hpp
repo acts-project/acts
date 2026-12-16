@@ -27,7 +27,10 @@ namespace Acts::Experimental {
 
 class GraphBasedTrackSeeder;
 class GbtsGeometry;
+
+namespace detail {
 class GbtsGraphBuilder;
+}  // namespace detail
 
 /// Storage for the GBTS graph nodes.
 ///
@@ -138,7 +141,7 @@ class GbtsNodeStorage final {
  private:
   // Only the seeder builds one, and only it and the graph walk the nodes.
   friend class GraphBasedTrackSeeder;
-  friend class GbtsGraphBuilder;
+  friend class detail::GbtsGraphBuilder;
 
   /// Configuration for node loading.
   struct Config {
@@ -153,18 +156,9 @@ class GbtsNodeStorage final {
     /// Distance to the module edge below which a cluster may be shortened,
     /// which switches to the tau lookup table's near-edge bounds.
     float moduleEdgeTolerance = 0.3f;
-    /// Width of the phi slice used to build the phi indexing.
-    float phiSliceWidth = 0.f;
-    /// Multiples of `phiSliceWidth` duplicated either side of the wrap-around,
-    /// so a sliding window never has to wrap.
-    float phiIndexMargin = 1.5f;
     /// Cluster width covered by one bin of the tau lookup table.
     float tauLutBinWidth = 0.05f;
   };
-
-  /// Access the node loading configuration.
-  /// @return The configuration
-  const Config& config() const { return m_cfg; }
 
   /// @param config Node loading configuration
   /// @param geometry Shared pointer to GBTS geometry
@@ -190,16 +184,6 @@ class GbtsNodeStorage final {
   /// @return Span over the node parameters
   std::span<const detail::GbtsNodeParams> nodeParams() const {
     return m_params;
-  }
-
-  /// Per-node graph bookkeeping, indexed by node index
-  /// @return Mutable span over the node edge info
-  std::span<detail::GbtsNodeEdgeInfo> nodeEdgeInfo() { return m_edgeInfo; }
-
-  /// Per-node graph bookkeeping, indexed by node index
-  /// @return Span over the node edge info
-  std::span<const detail::GbtsNodeEdgeInfo> nodeEdgeInfo() const {
-    return m_edgeInfo;
   }
 
   /// The stereo pair of a strip node, in the form the calibration reads.
@@ -251,7 +235,6 @@ class GbtsNodeStorage final {
   std::vector<detail::GbtsNodePosition> m_positions;
   std::vector<SpacePointIndex> m_spacePointIndex;
   std::vector<detail::GbtsNodeParams> m_params;
-  std::vector<detail::GbtsNodeEdgeInfo> m_edgeInfo;
 
   /// Dense layer index per node, in node order.
   std::vector<GbtsLayerIndex> m_layers;

@@ -13,7 +13,7 @@
 #include <array>
 #include <cstdint>
 
-namespace Acts::Experimental {
+namespace Acts::Experimental::detail {
 
 //! [gbts edge]
 /// Edge between two GBTS nodes with fit parameters.
@@ -64,4 +64,4 @@ struct GbtsEdge final {
 };
 //! [gbts edge]
 
-}  // namespace Acts::Experimental
+}  // namespace Acts::Experimental::detail
