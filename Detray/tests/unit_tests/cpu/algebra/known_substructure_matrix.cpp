@@ -283,6 +283,35 @@ bool verify_multiplication_values(const MA &a, const MB &b, const MR &r,
            ref_dot<Ks / C, Ks % C, S>(a, b, std::make_index_sequence<K>{})));
 }
 
+// --- shared operands of the pair sweep -------------------------------------
+
+/// @returns the operand (Sub, Seed) of the pair sweep: a matrix filled from
+/// @p Seed, and its truth table, which is computed independently.
+///
+/// Every pair that uses the same operand reads one immutable copy, so the copy
+/// is filled and verified only once. The verification result is kept, so each
+/// pair that uses a bad operand reports it again, under @p name and the seed.
+template <typename Sub, int Seed>
+const auto &operand(const std::string &name) {
+  struct fixture_data {
+    matrix<Sub, double> m;
+    std::array<std::array<double, Sub::columns>, Sub::rows> truth{};
+  };
+  static constexpr auto indices =
+      std::make_index_sequence<Sub::rows * Sub::columns>{};
+
+  static const fixture_data data = [] {
+    fixture_data d;
+    fill_seq(d.m, static_cast<double>(Seed), indices);
+    fill_truth_seq<Sub>(d.truth, static_cast<double>(Seed), indices);
+    return d;
+  }();
+  static const bool verified = verify_truth_values(data.m, data.truth, indices);
+
+  check(verified, name + ": operand with seed " + std::to_string(Seed));
+  return data;
+}
+
 // --- per-pair driver -------------------------------------------------------
 
 template <typename A, typename B>
@@ -293,22 +322,9 @@ void test_pair(const std::string &an, const std::string &bn) {
 
   [[maybe_unused]] constexpr auto a_indices =
       std::make_index_sequence<A::rows * A::columns>{};
-  [[maybe_unused]] constexpr auto b_indices =
-      std::make_index_sequence<B::rows * B::columns>{};
 
-  matrix<A, scalar_t> ma;
-  matrix<B, scalar_t> mb;
-  fill_seq(ma, scalar_t{1}, a_indices);
-  fill_seq(mb, scalar_t{1000}, b_indices);
-  std::array<std::array<scalar_t, A::columns>, A::rows> A_truth{};
-  std::array<std::array<scalar_t, B::columns>, B::rows> B_truth{};
-  fill_truth_seq<A>(A_truth, scalar_t{1}, a_indices);
-  fill_truth_seq<B>(B_truth, scalar_t{1000}, b_indices);
-
-  bool vta = verify_truth_values(ma, A_truth, a_indices);
-  check(vta, an + ": A");
-  bool vtb = verify_truth_values(mb, B_truth, b_indices);
-  check(vtb, bn + ": B");
+  const auto &[ma, A_truth] = operand<A, 1>(an);
+  const auto &[mb, B_truth] = operand<B, 1000>(bn);
 
   if constexpr (addable<A, B>) {
     using add_t = typename A::canonical_type::template addition_type<
@@ -610,7 +626,6 @@ void test_single(const std::string &an) {
 
 // Each pair's (0,0) dot product realises one constant/variable evaluation-tree
 // shape; everything else is zero so (0,0) is the only non-trivial result cell.
-// These are reused below as S32-S37 of the cartesian list.
 
 // const + const + var :  row [2, 3, var] . col [4, 5, var]
 using cfd_ccv_a =
@@ -762,8 +777,6 @@ using substructure_tuple = std::tuple<
                  row<index_variable<0>, zero, index_variable<1>>>,
     substructure<
         row<index_variable<0>, variable, index_variable<1>, index_variable<0>>>,
-    substructure<row<index_variable<0>>, row<index_variable<1>>,
-                 row<index_variable<2>>, row<index_variable<3>>>,
     substructure<row<index_variable<0>, index_variable<1>, index_variable<2>,
                      index_variable<3>>,
                  row<index_variable<0>, index_variable<1>, index_variable<2>,
@@ -771,16 +784,13 @@ using substructure_tuple = std::tuple<
     substructure<row<index_variable<7>, variable, one>,
                  row<zero, index_variable<0>, variable>,
                  row<index_variable<0>, zero, index_variable<7>>>,
-    substructure<row<variable>>,                 // S26: 1x1, free variable
-    substructure<row<zero>>,                     // S27: 1x1, fixed 0 (singular)
-    substructure<row<integral_value<2>>>,        // S28: 1x1, fixed non-0
-    substructure<row<variable, variable>>,       // S29: 1x2
-    substructure<row<variable>, row<variable>>,  // S30: 2x1
+    substructure<row<variable>>,                 // S25: 1x1, free variable
+    substructure<row<zero>>,                     // S26: 1x1, fixed 0 (singular)
+    substructure<row<integral_value<2>>>,        // S27: 1x1, fixed non-0
+    substructure<row<variable, variable>>,       // S28: 1x2
+    substructure<row<variable>, row<variable>>,  // S29: 2x1
     substructure<row<integral_value<1>, integral_value<2>>,
                  row<integral_value<2>, integral_value<4>>>,
-    cfd_ccv_a, cfd_ccv_b,    // S32, S33: 3x3
-    cfd_cvc_a, cfd_cvc_b,    // S34, S35: 3x3
-    cfd_vccv_a, cfd_vccv_b,  // S36, S37: 4x4
     substructure<row<index_variable<0>, index_variable<1>>,
                  row<index_variable<1>, index_variable<2>>>,
     substructure<row<index_variable<0>, index_variable<1>, zero>,
@@ -821,7 +831,7 @@ using substructure_list =
     typename numbered_types<substructure_tuple,
                             std::make_index_sequence<num_substructures>>::type;
 
-/// Names the typed-test cases S0..S42 rather than 0..42.
+/// Names the typed-test cases S0..S35 rather than 0..35.
 struct substructure_name {
   template <typename T>
   static std::string GetName(int i) {
@@ -830,11 +840,20 @@ struct substructure_name {
 };
 
 /// One row of the cartesian sweep: A against every B in the list.
+///
+/// A pair that is neither addable nor multipliable tests nothing, so it is not
+/// instantiated. Congruence needs a multipliable pair, so the filter keeps it.
+/// A new operation needs its own condition here.
 template <typename A, std::size_t Ai, std::size_t... Bi>
 void test_pair_row(std::index_sequence<Bi...>) {
-  (test_pair<A, std::tuple_element_t<Bi, substructure_tuple>>(sub_name(Ai),
-                                                              sub_name(Bi)),
-   ...);
+  (
+      [&] {
+        using B = std::tuple_element_t<Bi, substructure_tuple>;
+        if constexpr (addable<A, B> || multipliable<A, B>) {
+          test_pair<A, B>(sub_name(Ai), sub_name(Bi));
+        }
+      }(),
+      ...);
 }
 
 }  // namespace

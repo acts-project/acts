@@ -39,6 +39,16 @@ if(DETRAY_BUILD_KNOWN_SUBSTRUCTURE_MATRIX_TEST)
        LINK_LIBRARIES GTest::gtest GTest::gtest_main detray::test_utils
        detray::core_array
     )
+
+    # Compile the test at -O1 in the optimised configurations, to keep its
+    # compile time down. The target option comes after the -O2 or -O3 of the
+    # configuration, so it wins. Debug keeps its own flags.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(
+            detray_unit_test_known_substructure_matrix
+            PRIVATE $<$<CONFIG:Release,RelWithDebInfo>:-O1>
+        )
+    endif()
 endif()
 
 # Macro setting up the CPU tests for a specific algebra plugin.
