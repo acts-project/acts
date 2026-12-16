@@ -17,7 +17,7 @@
 
 namespace traccc::alpaka {
 
-/// Algorithm for estimating track parameters for seeds using Alpaka
+/// @copydoc traccc::device::seed_parameter_estimation_algorithm
 struct seed_parameter_estimation_algorithm
     : public device::seed_parameter_estimation_algorithm,
       public alpaka::algorithm_base {
@@ -44,10 +44,7 @@ struct seed_parameter_estimation_algorithm
   /// @c traccc::device::seed_parameter_estimation_algorithm
   /// @{
 
-  /// Seed parameter estimation kernel launcher
-  ///
-  /// @param payload The payload for the kernel
-  ///
+  /// @copydoc traccc::device::seed_parameter_estimation_algorithm::estimate_seed_params_kernel
   void estimate_seed_params_kernel(
       const struct estimate_seed_params_kernel_payload& payload) const override;
 
