@@ -22,7 +22,18 @@ if(ACTS_GNN_ENABLE_MODULEMAP)
         PRIVATE ModuleMapGraph::CPU ModuleMapGraph::GPU
     )
     # EdgeLayerConnector.cu is included in ModuleMapGraph.cu because of ODR violations in ModuleMapGraph
-    target_sources(ActsPluginGnn PRIVATE src/ModuleMapCuda.cu)
+    target_sources(
+        ActsPluginGnn
+        PRIVATE src/ModuleMapCuda.cu src/ModuleMapCudaMixedPrecision.cu
+    )
+    # The single-precision cuts of ModuleMapCudaMixedPrecision need IEEE
+    # division and no flush-to-zero. nvcc defines no macro for
+    # --use_fast_math, so it cannot be detected in the code: force both here,
+    # they take precedence over --use_fast_math.
+    set_source_files_properties(
+        src/ModuleMapCudaMixedPrecision.cu
+        PROPERTIES COMPILE_OPTIONS "-prec-div=true;-ftz=false"
+    )
 endif()
 
 if(ACTS_GNN_ENABLE_ONNX)

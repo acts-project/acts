@@ -2331,6 +2331,7 @@ def addGnn(
     outputDirRoot: Optional[Union[Path, str]] = None,
     device=None,
     shrinkNodes: bool = False,
+    retainMemPool: bool = False,
     geometryIdMap=None,
     writeMatchingDetails: bool = False,
     logLevel: Optional[acts.logging.Level] = None,
@@ -2353,6 +2354,9 @@ def addGnn(
         outputDirRoot: Optional output directory for performance ROOT files
         device: acts.gnn.Device to run the GNN pipeline on (default: acts.gnn.Device.Cuda())
         shrinkNodes: Remove unused nodes before each edge classification step
+        retainMemPool: Keep freed memory in the device's default CUDA memory
+                       pool instead of releasing it at every synchronization.
+                       Affects all users of that pool, for the rest of the process
         geometryIdMap: Athena <-> ACTS geometry identifier map, needed when the
                        measurements are on ACTS surfaces but the module map uses
                        Athena identifiers
@@ -2385,6 +2389,7 @@ def addGnn(
         featureScales=featureScales,
         device=device,
         shrinkNodes=shrinkNodes,
+        retainMemPool=retainMemPool,
         geometryIdMap=geometryIdMap,
     )
     s.addAlgorithm(findingAlg)
