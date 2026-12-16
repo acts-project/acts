@@ -9,10 +9,10 @@
 #pragma once
 
 // This file contains just forward declarations.
-namespace detray::ksm {
+namespace detray::algebra::ksm {
 template <typename... value_ts>
 struct row;
 
 template <typename... row_ts>
 struct substructure;
-}  // namespace detray::ksm
+}  // namespace detray::algebra::ksm

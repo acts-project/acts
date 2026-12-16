@@ -20,7 +20,7 @@
 
 // This file defines many of the concepts KSM supplies, and some helper
 // traits.
-namespace detray::ksm {
+namespace detray::algebra::ksm {
 namespace detail {
 template <typename T>
 struct is_integral_value_helper {
@@ -320,4 +320,4 @@ concept is_closed_under_multiplication =
         typename substructure_t::template multiplication_type<substructure_t>,
         substructure_t>;
 }  // namespace concepts
-}  // namespace detray::ksm
+}  // namespace detray::algebra::ksm

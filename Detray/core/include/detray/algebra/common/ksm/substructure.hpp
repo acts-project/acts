@@ -22,7 +22,7 @@
 
 // This file defines what a KSM substructure looks like, which contains the
 // structural values but contains no storage and no scalar type.
-namespace detray::ksm {
+namespace detray::algebra::ksm {
 namespace detail {
 /// @brief Helpers to get a column out of a substructure
 ///
@@ -115,4 +115,4 @@ struct substructure {
   using congruence_type = detail::congruence_substructure<
       this_t, other_substructure_t>::type::canonical_type;
 };
-}  // namespace detray::ksm
+}  // namespace detray::algebra::ksm

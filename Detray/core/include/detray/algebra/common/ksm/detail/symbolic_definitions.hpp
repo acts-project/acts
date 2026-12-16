@@ -9,7 +9,7 @@
 #pragma once
 
 // This file defines a simple struct that models symbolic operations.
-namespace detray::ksm::detail {
+namespace detray::algebra::ksm::detail {
 /// @brief Symbolic operators: addition, subtraction, multiplication, and
 /// division.
 enum class SymbolicOp { ADD, SUB, MUL, DIV };
@@ -21,4 +21,4 @@ struct symbolic {
   using operandA = A;
   using operandB = B;
 };
-}  // namespace detray::ksm::detail
+}  // namespace detray::algebra::ksm::detail

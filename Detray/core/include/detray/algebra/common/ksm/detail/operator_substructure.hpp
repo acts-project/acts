@@ -25,7 +25,7 @@
 //
 // All of these functions only work on canonical substructures. Always
 // canonicalize first!
-namespace detray::ksm::detail {
+namespace detray::algebra::ksm::detail {
 /// @brief Type function that computes element (I, J) of the addition of
 /// substructures A+B.
 template <typename substructure_A, typename substructure_B, std::size_t I,
@@ -365,4 +365,4 @@ struct congruence_substructure {
 
   using type = sym_ABAT_type;
 };
-}  // namespace detray::ksm::detail
+}  // namespace detray::algebra::ksm::detail

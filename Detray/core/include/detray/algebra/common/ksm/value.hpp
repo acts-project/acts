@@ -12,7 +12,7 @@
 #include <cstddef>
 
 // This file describes the values that a KSM matrix can take.
-namespace detray::ksm {
+namespace detray::algebra::ksm {
 /// @brief A constant integral value.
 ///
 /// Note we don't support floating point constants right now, as static
@@ -39,4 +39,4 @@ using zero = integral_value<0>;
 
 /// @brief A constant value one.
 using one = integral_value<1>;
-}  // namespace detray::ksm
+}  // namespace detray::algebra::ksm

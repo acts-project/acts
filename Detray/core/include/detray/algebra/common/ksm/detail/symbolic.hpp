@@ -18,7 +18,7 @@
 
 // This file describes how symbolic operations are built over values, and how
 // they are resolved back down to a value.
-namespace detray::ksm::detail {
+namespace detray::algebra::ksm::detail {
 /// @brief Compute the negation of a value.
 template <typename value_t>
 constexpr auto negate_value() {
@@ -227,4 +227,4 @@ template <typename value_t>
   requires(concepts::is_value<value_t>)
 using value_negation = decltype(negate_value<value_t>());
 /// @}
-}  // namespace detray::ksm::detail
+}  // namespace detray::algebra::ksm::detail

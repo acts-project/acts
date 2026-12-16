@@ -23,7 +23,7 @@
 // that name the same index variable share one stored scalar, and a constant
 // cell is not stored at all, so the map from a coordinate to a slot in the
 // value array is what this file computes.
-namespace detray::ksm::detail {
+namespace detray::algebra::ksm::detail {
 /// @brief Helper functions that get the index of an index variable, or a
 /// sentinel value of -1 if another value type is passed.
 ///
@@ -122,4 +122,4 @@ template <typename substructure_t>
 inline constexpr auto get_num_variables =
     index_table_info<substructure_t>.num_variables;
 /// @}
-}  // namespace detray::ksm::detail
+}  // namespace detray::algebra::ksm::detail

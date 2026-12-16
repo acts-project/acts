@@ -24,7 +24,7 @@
 
 namespace {
 
-using namespace detray::ksm;
+using namespace detray::algebra::ksm;
 using detray::test::counted;
 using detray::test::op_counts;
 

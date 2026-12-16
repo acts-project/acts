@@ -18,7 +18,7 @@
 
 // This file contains a few helper functions, in particular related to
 // matrix determinants.
-namespace detray::ksm::detail {
+namespace detray::algebra::ksm::detail {
 /// @brief Helper functions for getting a matrix determinant as a symbolic
 /// value.
 ///
@@ -62,9 +62,9 @@ struct get_determinant_helper<T> {
   using type = resolve_value<value_subtraction<r1, r2>, true, true>::type;
 };
 /// @}
-}  // namespace detray::ksm::detail
+}  // namespace detray::algebra::ksm::detail
 
-namespace detray::ksm::concepts {
+namespace detray::algebra::ksm::concepts {
 /// @brief True iff the matrix is possibly invertible, i.e. if the determinant
 /// is not structurally zero.
 ///
@@ -75,4 +75,4 @@ concept is_invertible =
     is_canonical<T> && T::rows == T::columns &&
     (T::rows == 1 || T::rows == 2) &&
     !std::same_as<typename detail::get_determinant_helper<T>::type, zero>;
-}  // namespace detray::ksm::concepts
+}  // namespace detray::algebra::ksm::concepts

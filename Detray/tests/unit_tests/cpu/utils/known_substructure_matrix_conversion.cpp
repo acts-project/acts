@@ -24,11 +24,11 @@ namespace detray::test {
 
 namespace {
 
-using ksm::one;
-using ksm::row;
-using ksm::substructure;
-using ksm::variable;
-using ksm::zero;
+using algebra::ksm::one;
+using algebra::ksm::row;
+using algebra::ksm::substructure;
+using algebra::ksm::variable;
+using algebra::ksm::zero;
 
 /// The substructure of the full Jacobian.
 using j_full = substructure<
@@ -39,7 +39,7 @@ using j_full = substructure<
     row<zero, zero, zero, zero, one, zero>,
     row<variable, variable, variable, variable, variable, one>>::canonical_type;
 
-using sym6 = ksm::make_symmetric_substructure<6>::canonical_type;
+using sym6 = algebra::ksm::make_symmetric_substructure<6>::canonical_type;
 
 template <typename Sub, typename F>
 void for_each_cell(F f) {
@@ -50,13 +50,13 @@ void for_each_cell(F f) {
 
 /// @returns a matrix whose free cells hold small distinct integers.
 template <typename Sub, typename scalar_t>
-ksm::matrix<Sub, scalar_t> filled(scalar_t base) {
-  ksm::matrix<Sub, scalar_t> m;
+algebra::ksm::matrix<Sub, scalar_t> filled(scalar_t base) {
+  algebra::ksm::matrix<Sub, scalar_t> m;
 
   for_each_cell<Sub>([&m, base]<std::size_t I, std::size_t J>() {
     using value_t = typename Sub::template value_at<I, J>;
 
-    if constexpr (ksm::concepts::is_index_variable<value_t>) {
+    if constexpr (algebra::ksm::concepts::is_index_variable<value_t>) {
       m.template at<I, J>() = base + static_cast<scalar_t>(value_t::index);
     }
   });
@@ -91,7 +91,7 @@ TEST_F(detray_algebra, ksm_to_dense_materialises_structure) {
 /// ksm -> dense -> ksm is the identity.
 TEST_F(detray_algebra, ksm_round_trip) {
   const auto m = filled<j_full>(scalar{1});
-  const auto back = ksm::matrix<j_full, scalar>::from_dense<algebra_t>(
+  const auto back = algebra::ksm::matrix<j_full, scalar>::from_dense<algebra_t>(
       m.to_dense<algebra_t>());
 
   for_each_cell<j_full>([&back, &m]<std::size_t I, std::size_t J>() {
@@ -105,8 +105,8 @@ TEST_F(detray_algebra, ksm_round_trip_shared_cells) {
   static_assert(sym6::num_variables == 21u);
 
   const auto m = filled<sym6>(scalar{1});
-  const auto back =
-      ksm::matrix<sym6, scalar>::from_dense<algebra_t>(m.to_dense<algebra_t>());
+  const auto back = algebra::ksm::matrix<sym6, scalar>::from_dense<algebra_t>(
+      m.to_dense<algebra_t>());
 
   for_each_cell<sym6>([&back, &m]<std::size_t I, std::size_t J>() {
     EXPECT_EQ((back.template at<I, J>()), (m.template at<I, J>()));

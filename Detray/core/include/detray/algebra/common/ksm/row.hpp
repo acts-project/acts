@@ -16,7 +16,7 @@
 #include <tuple>
 
 // This file describes how a single row of a substructure looks.
-namespace detray::ksm {
+namespace detray::algebra::ksm {
 /// @brief A single row of a substructure.
 ///
 /// A row consists of a series of values, each of which may be an integral
@@ -37,4 +37,4 @@ struct row {
   template <std::size_t I>
   using value_at = std::tuple_element<I, std::tuple<value_ts...>>::type;
 };
-}  // namespace detray::ksm
+}  // namespace detray::algebra::ksm

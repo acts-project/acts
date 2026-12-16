@@ -24,7 +24,7 @@
 #include <string>
 #include <utility>
 
-namespace detray::ksm {
+namespace detray::algebra::ksm {
 
 /// @brief Print a known-substructure matrix
 ///
@@ -122,4 +122,4 @@ DETRAY_HOST std::ostream &operator<<(
   return out;
 }
 
-}  // namespace detray::ksm
+}  // namespace detray::algebra::ksm

@@ -18,7 +18,7 @@
 #include <utility>
 
 // This file contains logic to create some common substructures.
-namespace detray::ksm {
+namespace detray::algebra::ksm {
 namespace detail {
 /// @brief The bread and butter of all substructure generation, these types
 /// respectively generate a row and a whole substructure using a callable.
@@ -158,4 +158,4 @@ using make_identity_substructure =
 template <std::size_t Rows, std::size_t Cols, std::size_t K>
 using make_left_columns_substructure =
     make_substructure<detail::left_columns_cell<K>::template cell, Rows, Cols>;
-}  // namespace detray::ksm
+}  // namespace detray::algebra::ksm

@@ -25,7 +25,7 @@
 // which we turn a matrix substructure into a canonical format. This allows us
 // to easily reason about structural properties of matrices even after complex
 // series of operations.
-namespace detray::ksm::detail {
+namespace detray::algebra::ksm::detail {
 /// @brief Internal helper function for `first_equal_flat_index_v`.
 ///
 /// Iterates over a list of flat indices Ks and uses a constexpr loop to find
@@ -169,4 +169,4 @@ struct canonicalize_substructure {
   using type = typename generate_substructure_rows<
       accessor, T::columns, std::make_index_sequence<T::rows>>::type;
 };
-}  // namespace detray::ksm::detail
+}  // namespace detray::algebra::ksm::detail

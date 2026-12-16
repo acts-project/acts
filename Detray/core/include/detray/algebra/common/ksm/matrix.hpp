@@ -32,7 +32,7 @@
 
 // This file defines the KSM matrix, which materializes a substructure into a
 // type that can actually be used.
-namespace detray::ksm {
+namespace detray::algebra::ksm {
 
 /// @brief The primary KSM matrix type.
 ///
@@ -679,7 +679,7 @@ struct matrix {
   template <class, class>
   friend struct matrix;
 };
-}  // namespace detray::ksm
+}  // namespace detray::algebra::ksm
 
 #ifdef __CUDACC__
 #pragma nv_diag_default 445
