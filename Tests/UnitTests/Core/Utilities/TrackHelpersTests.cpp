@@ -15,6 +15,11 @@
 #include "Acts/EventData/VectorMultiTrajectory.hpp"
 #include "Acts/EventData/VectorTrackContainer.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
+#include "Acts/Propagator/Propagation.hpp"
+#include "Acts/Propagator/PropagatorError.hpp"
+#include "Acts/Propagator/StraightLineStepper.hpp"
+#include "Acts/Propagator/VoidNavigator.hpp"
 #include "Acts/Surfaces/PlaneSurface.hpp"
 #include "Acts/Surfaces/RectangleBounds.hpp"
 #include "Acts/Utilities/TrackHelpers.hpp"
@@ -367,6 +372,60 @@ BOOST_AUTO_TEST_CASE(FindTrackStateForExtrapolationPartialParameters) {
     BOOST_CHECK_EQUAL(result.error(),
                       TrackExtrapolationError::CompatibleTrackStateNotFound);
   }
+}
+
+BOOST_AUTO_TEST_CASE(ExtrapolateTrackWithObserver) {
+  const auto gctx = GeometryContext::dangerouslyDefaultConstruct();
+  const MagneticFieldContext mctx;
+  const auto target = makeTargetSurface();
+  const std::vector<ParameterSlot> slots(3, ParameterSlot::smoothed);
+
+  using TestPropagator = Propagator<StraightLineStepper, VoidNavigator>;
+  const TestPropagator propagator(StraightLineStepper{});
+  const TestPropagator::Options<> options(gctx, mctx);
+
+  TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  // The transport to the target is not defined along the z axis
+  auto makeTrack = [&]() {
+    auto t = createExtrapolationTestTrack(tc, slots);
+    for (auto ts : t.trackStatesReversed()) {
+      ts.smoothed()[eBoundDir1] = 0.1;
+    }
+    return t;
+  };
+  auto expected = makeTrack();
+  auto track = makeTrack();
+  auto failing = makeTrack();
+
+  // An observer that does nothing gives the result of the plain extrapolation
+  BOOST_REQUIRE(
+      extrapolateTrackToReferenceSurface(expected, *target, propagator, options,
+                                         TrackExtrapolationStrategy::first)
+          .ok());
+  std::size_t calls = 0;
+  BOOST_REQUIRE(extrapolateTrackToReferenceSurface(
+                    track, *target, propagator, options,
+                    [&calls](auto& /*propagation*/) {
+                      ++calls;
+                      return Result<void>::success();
+                    },
+                    TrackExtrapolationStrategy::first)
+                    .ok());
+  BOOST_CHECK_GE(calls, 3u);
+  BOOST_CHECK_EQUAL(&track.referenceSurface(), target.get());
+  BOOST_CHECK_EQUAL(track.parameters(), expected.parameters());
+  BOOST_CHECK_EQUAL(track.covariance(), expected.covariance());
+
+  // The error of an observer is returned and leaves the track unchanged
+  const auto failed = extrapolateTrackToReferenceSurface(
+      failing, *target, propagator, options,
+      [](auto& /*propagation*/) {
+        return Result<void>::failure(PropagatorError::Failure);
+      },
+      TrackExtrapolationStrategy::first);
+  BOOST_REQUIRE(!failed.ok());
+  BOOST_CHECK(failed.error() == PropagatorError::Failure);
+  BOOST_CHECK(!failing.hasReferenceSurface());
 }
 
 BOOST_AUTO_TEST_CASE(FindTrackStateForExtrapolationUnreachable) {

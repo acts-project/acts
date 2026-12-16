@@ -33,12 +33,15 @@ namespace Acts {
 ///       propagation, like any other actor. Add @c DefaultActor to stop at the
 ///       target surface and at the path limit. Put it first, so the loop
 ///       protection sees the start momentum before other actors change it.
+///
+/// @deprecated Drive a @c Propagation and call the actors in the loop.
 template <typename... actors_t>
   requires((std::is_default_constructible_v<actors_t> && ...) &&
            (std::is_copy_constructible_v<actors_t> && ...) &&
            (std::is_move_constructible_v<actors_t> && ...) &&
            ((Types::count<actors_t, TypeList<actors_t...>>::value == 1) && ...))
-struct ActorList {
+struct [[deprecated(
+    "Drive an Acts::Propagation and call the actors in the loop")]] ActorList {
   /// State of the composite: the states of the actors that have one
   using State = typename Types::apply<
       detail::Extendable,

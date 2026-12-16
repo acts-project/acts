@@ -37,6 +37,7 @@
 #include "Acts/Surfaces/PlaneSurface.hpp"
 #include "Acts/Surfaces/RectangleBounds.hpp"
 #include "Acts/Surfaces/Surface.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Visualization/ObjVisualization3D.hpp"
@@ -50,6 +51,9 @@
 #include <numbers>
 #include <string>
 #include <vector>
+
+// The actor loop is under test or the reference here
+ACTS_PUSH_IGNORE_DEPRECATED()
 
 using namespace Acts;
 using namespace Acts::UnitLiterals;
@@ -869,3 +873,5 @@ BOOST_AUTO_TEST_CASE(CurvedTargetStatusCompatibilityAndErrors) {
 BOOST_AUTO_TEST_SUITE_END()
 
 }  // namespace ActsTests
+
+ACTS_POP_IGNORE_DEPRECATED()

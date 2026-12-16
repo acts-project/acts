@@ -3,7 +3,7 @@
 Fatras is an ACTS implementation for fast track simulation which was primarily built to easily obtain hits from a tracking geometry.
 Note that it is not meant for detailed physical simulations or studies.
 
-Fatras is using the {class}`Acts::Propagator` as a backend for the track extrapolation. The simulation is just an **Actor** in the terminology of the ACTS propagation.
+Fatras is using the {class}`Acts::Propagator` as a backend for the track extrapolation. It drives an {class}`Acts::Propagation` and simulates the particle after every step.
 
 :::{tip}
 A dedicated description of the propagation can be found [here](propagation_impl).

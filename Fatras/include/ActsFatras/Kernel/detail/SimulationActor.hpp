@@ -9,7 +9,6 @@
 #pragma once
 
 #include "Acts/Propagator/ConstrainedStep.hpp"
-#include "Acts/Propagator/PropagatorState.hpp"
 #include "Acts/Propagator/detail/AbortConditions.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 #include "ActsFatras/EventData/Particle.hpp"
@@ -21,10 +20,11 @@
 
 namespace ActsFatras::detail {
 
-/// Fatras simulation actor for the Acts propagator.
+/// Fatras simulation of a particle along an `Acts::Propagation`.
 ///
-/// This actor must be added to the action list of the propagator and is the
-/// equivalent to the `MaterialInteractor` for the reconstruction. This
+/// The caller drives the propagation and calls @ref start before the first
+/// step, @ref afterStep after every step and @ref finish after the stop. This
+/// is the equivalent to the `MaterialInteractor` for the reconstruction. It
 /// implements surface-based simulation of particle interactions with matter
 /// using a configurable interaction list as well as the decay simulation. The
 /// interactions are simulated for every surface with valid material.
@@ -52,92 +52,54 @@ struct SimulationActor {
   /// Relative tolerance of the particles proper time limit
   double properTimeRelativeTolerance = 1e-3;
 
-  /// Simulate the interaction with a single surface.
+  /// Prepare the simulation at the start of the propagation.
+  ///
+  /// There is no previous state, and the decay simulation is armed for all
+  /// future steps.
   ///
   /// @tparam propagator_state_t is propagator state
   /// @tparam stepper_t is the stepper instance
+  /// @tparam navigator_t is the navigator instance
   ///
   /// @param state is the mutable propagator state object
   /// @param stepper is the propagation stepper object
+  /// @param navigator is the propagation navigator object
   /// @param result is the mutable result/cache object
-  /// @param logger a logger instance
   template <typename propagator_state_t, typename stepper_t,
             typename navigator_t>
-  Acts::Result<void> act(propagator_state_t &state, stepper_t &stepper,
-                         navigator_t &navigator, State &result,
-                         const Acts::Logger & /*logger*/) const {
+  void start(propagator_state_t &state, stepper_t &stepper,
+             navigator_t &navigator, State &result) const {
     assert(generator != nullptr && "The generator pointer must be valid");
 
-    if (state.stage == Acts::PropagatorStage::prePropagation) {
-      // first step is special: there is no previous state and we need to arm
-      // the decay simulation for all future steps.
-      result.particle =
-          makeParticle(initialParticle, state, stepper, navigator);
-      result.properTimeLimit =
-          decay.generateProperTimeLimit(*generator, initialParticle);
-      return Acts::Result<void>::success();
+    result.particle = makeParticle(initialParticle, state, stepper, navigator);
+    result.properTimeLimit =
+        decay.generateProperTimeLimit(*generator, initialParticle);
+  }
+
+  /// Simulate the step that the propagation just performed.
+  ///
+  /// Updates the particle, decays it and simulates the interaction with a
+  /// reached surface. The propagation stops once the particle is not alive.
+  ///
+  /// @tparam propagator_state_t is propagator state
+  /// @tparam stepper_t is the stepper instance
+  /// @tparam navigator_t is the navigator instance
+  ///
+  /// @param state is the mutable propagator state object
+  /// @param stepper is the propagation stepper object
+  /// @param navigator is the propagation navigator object
+  /// @param result is the mutable result/cache object
+  template <typename propagator_state_t, typename stepper_t,
+            typename navigator_t>
+  void afterStep(propagator_state_t &state, stepper_t &stepper,
+                 navigator_t &navigator, State &result) const {
+    if (!updateParticle(state, stepper, navigator, result)) {
+      return;
     }
 
-    // actors are called once more after the propagation terminated
-    if (!result.isAlive) {
-      return Acts::Result<void>::success();
-    }
-
-    if (Acts::detail::endOfWorldReached(state, navigator)) {
-      result.isAlive = false;
-      return Acts::Result<void>::success();
-    }
-
-    // update the particle state first. this also computes the proper time which
-    // needs the particle state from the previous step for reference. that means
-    // this must happen for every step (not just on surface) and before
-    // everything, e.g. any interactions that could modify the state.
-    result.particle = makeParticle(result.particle, state, stepper, navigator);
-
-    // decay check. needs to happen at every step, not just on surfaces.
-    if (std::isfinite(result.properTimeLimit) &&
-        (result.properTimeLimit - result.particle.properTime() <
-         result.properTimeLimit * properTimeRelativeTolerance)) {
-      auto descendants = decay.run(generator, result.particle);
-      for (const auto &descendant : descendants) {
-        result.generatedParticles.emplace_back(descendant);
-      }
-      result.isAlive = false;
-      return Acts::Result<void>::success();
-    }
-
-    // Regulate the step size
-    if (std::isfinite(result.properTimeLimit)) {
-      assert(result.particle.mass() > 0.0 && "Particle must have mass");
-      //    beta² = p²/E²
-      //    gamma = 1 / sqrt(1 - beta²) = sqrt(m² + p²) / m = E / m
-      //     time = proper-time * gamma
-      // ds = beta * dt = (p/E) dt (E/m) = (p/m) proper-time
-      const auto properTimeDiff =
-          result.properTimeLimit - result.particle.properTime();
-      // Evaluate the step size for massive particle, assuming massless
-      // particles to be stable
-      const auto stepSize = properTimeDiff *
-                            result.particle.absoluteMomentum() /
-                            result.particle.mass();
-      stepper.releaseStepSize(state.stepping,
-                              Acts::ConstrainedStep::Type::User);
-      stepper.updateStepSize(state.stepping, stepSize,
-                             Acts::ConstrainedStep::Type::User);
-    }
-
-    // arm the point-like interaction limits in the first step
-    if (std::isnan(result.x0Limit) || std::isnan(result.l0Limit)) {
-      armPointLikeInteractions(initialParticle, result);
-    }
-
-    // If we are on target, everything should have been done
-    if (state.stage == Acts::PropagatorStage::postPropagation) {
-      return Acts::Result<void>::success();
-    }
     // If we are not on a surface, there is nothing further for us to do
     if (!navigator.currentSurface(state.navigation)) {
-      return Acts::Result<void>::success();
+      return;
     }
     const Acts::Surface &surface = *navigator.currentSurface(state.navigation);
 
@@ -185,23 +147,94 @@ struct SimulationActor {
 
     if (after.absoluteMomentum() == 0.0) {
       result.isAlive = false;
-      return Acts::Result<void>::success();
+      return;
     }
 
     // continue the propagation with the modified parameters
     stepper.update(state.stepping, after.position(), after.direction(),
                    after.qOverP(), after.time());
-
-    return Acts::Result<void>::success();
   }
 
+  /// Update the particle at the end of the propagation.
+  ///
+  /// Called once after the stop, at the position of the last step, which
+  /// @ref afterStep already handled. There is no new surface to interact with.
+  ///
+  /// @tparam propagator_state_t is propagator state
+  /// @tparam stepper_t is the stepper instance
+  /// @tparam navigator_t is the navigator instance
+  ///
+  /// @param state is the mutable propagator state object
+  /// @param stepper is the propagation stepper object
+  /// @param navigator is the propagation navigator object
+  /// @param result is the mutable result/cache object
   template <typename propagator_state_t, typename stepper_t,
             typename navigator_t>
-  bool checkAbort(propagator_state_t & /*state*/, const stepper_t & /*stepper*/,
-                  const navigator_t & /*navigator*/, const State &result,
-                  const Acts::Logger & /*logger*/) const {
-    // must return true if the propagation should abort
-    return !result.isAlive;
+  void finish(propagator_state_t &state, stepper_t &stepper,
+              navigator_t &navigator, State &result) const {
+    if (result.isAlive) {
+      updateParticle(state, stepper, navigator, result);
+    }
+  }
+
+  /// Update the particle from the stepper, decay it and arm the interactions.
+  ///
+  /// @return Whether the particle is alive
+  template <typename propagator_state_t, typename stepper_t,
+            typename navigator_t>
+  bool updateParticle(propagator_state_t &state, stepper_t &stepper,
+                      navigator_t &navigator, State &result) const {
+    assert(generator != nullptr && "The generator pointer must be valid");
+
+    if (Acts::detail::endOfWorldReached(state, navigator)) {
+      result.isAlive = false;
+      return false;
+    }
+
+    // update the particle state first. this also computes the proper time which
+    // needs the particle state from the previous step for reference. that means
+    // this must happen for every step (not just on surface) and before
+    // everything, e.g. any interactions that could modify the state.
+    result.particle = makeParticle(result.particle, state, stepper, navigator);
+
+    // decay check. needs to happen at every step, not just on surfaces.
+    if (std::isfinite(result.properTimeLimit) &&
+        (result.properTimeLimit - result.particle.properTime() <
+         result.properTimeLimit * properTimeRelativeTolerance)) {
+      auto descendants = decay.run(generator, result.particle);
+      for (const auto &descendant : descendants) {
+        result.generatedParticles.emplace_back(descendant);
+      }
+      result.isAlive = false;
+      return false;
+    }
+
+    // Regulate the step size
+    if (std::isfinite(result.properTimeLimit)) {
+      assert(result.particle.mass() > 0.0 && "Particle must have mass");
+      //    beta² = p²/E²
+      //    gamma = 1 / sqrt(1 - beta²) = sqrt(m² + p²) / m = E / m
+      //     time = proper-time * gamma
+      // ds = beta * dt = (p/E) dt (E/m) = (p/m) proper-time
+      const auto properTimeDiff =
+          result.properTimeLimit - result.particle.properTime();
+      // Evaluate the step size for massive particle, assuming massless
+      // particles to be stable
+      const auto stepSize = properTimeDiff *
+                            result.particle.absoluteMomentum() /
+                            result.particle.mass();
+      stepper.releaseStepSize(state.stepping,
+                              Acts::ConstrainedStep::Type::User);
+      stepper.updateStepSize(state.stepping, stepSize,
+                             Acts::ConstrainedStep::Type::User);
+    }
+
+    // arm the point-like interaction limits in the first step
+    if (std::isnan(result.x0Limit) || std::isnan(result.l0Limit)) {
+      armPointLikeInteractions(initialParticle, result);
+    }
+
+    return true;
   }
 
   /// Construct the current particle state from the propagation state.

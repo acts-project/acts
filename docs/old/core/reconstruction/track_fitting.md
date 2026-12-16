@@ -308,9 +308,8 @@ The structure of the *GX2F* implementation follows coarsely the mathematical out
 It is best to start reading the implementation from `fit()`:
 
 1. Set up the fitter:
-    - Actor
-    - Aborter
     - Propagator
+    - Actor, which handles each surface
     - Variables we need longer than one iteration
 2. Iterate
     1. Update parameters

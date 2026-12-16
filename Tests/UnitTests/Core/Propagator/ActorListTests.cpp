@@ -11,6 +11,10 @@
 
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Propagator/StraightLineStepper.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
+
+// The actor loop is under test or the reference here
+ACTS_PUSH_IGNORE_DEPRECATED()
 
 using namespace Acts;
 
@@ -130,3 +134,5 @@ BOOST_AUTO_TEST_CASE(composite_abort) {
   BOOST_CHECK(options.actor.checkAbort(state, stepper, navigator, state.actor));
   BOOST_CHECK(called[0] && !called[1]);
 }
+
+ACTS_POP_IGNORE_DEPRECATED()

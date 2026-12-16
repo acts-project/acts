@@ -127,33 +127,28 @@ struct GsfActor {
 
   using FiltProjector = MultiTrajectoryProjector<StatesType::eFiltered, traj_t>;
 
-  /// @brief GSF actor operation
+  /// @brief GSF update on a surface
   ///
-  /// @tparam propagator_state_t is the type of Propagator state
-  /// @tparam stepper_t Type of the stepper
-  /// @tparam navigator_t Type of the navigator
+  /// @tparam propagation_t is the type of the propagation
   ///
-  /// @param state is the mutable propagator state object
-  /// @param stepper The stepper in use
+  /// @param surface The surface where the update happens
+  /// @param propagation The propagation, which is on the surface
   /// @param result is the mutable result state object
-  template <typename propagator_state_t, typename stepper_t,
-            typename navigator_t>
-  Result<void> act(propagator_state_t& state, const stepper_t& stepper,
-                   const navigator_t& navigator, State& result,
-                   const Logger& /*logger*/) const {
+  /// @return Failure of the update
+  template <typename propagation_t>
+  Result<void> filter(const Surface& surface, propagation_t& propagation,
+                      State& result) const {
     assert(result.fittedStates && "No MultiTrajectory set");
+
+    auto& state = propagation.state();
+    const auto& stepper = propagation.stepper();
+    const auto& navigator = propagation.navigator();
 
     // Prints some VERBOSE things and performs some asserts. Can be removed
     // without change of behaviour
     const ScopedGsfInfoPrinterAndChecker printer(state, stepper, navigator,
                                                  logger());
 
-    // We only need to do something if we are on a surface
-    if (navigator.currentSurface(state.navigation) == nullptr) {
-      return Result<void>::success();
-    }
-
-    const auto& surface = *navigator.currentSurface(state.navigation);
     ACTS_VERBOSE("Step is at surface " << surface.geometryId());
 
     // All components must be normalized at the beginning here, otherwise the
@@ -163,9 +158,7 @@ struct GsfActor {
     assert(weightsAreNormalized(stepperComponents,
                                 [](const auto& cmp) { return cmp.weight(); }));
 
-    // All components must have status "on surface". It is however possible,
-    // that currentSurface is nullptr and all components are "on surface" (e.g.,
-    // for surfaces excluded from the navigation)
+    // All components must have status "on surface"
     using Status [[maybe_unused]] = IntersectionStatus;
     assert(std::all_of(
         stepperComponents.begin(), stepperComponents.end(),
@@ -357,11 +350,9 @@ struct GsfActor {
     return Result<void>::success();
   }
 
-  template <typename propagator_state_t, typename stepper_t,
-            typename navigator_t>
-  bool checkAbort(propagator_state_t& /*state*/, const stepper_t& /*stepper*/,
-                  const navigator_t& /*navigator*/, const State& result,
-                  const Logger& /*logger*/) const {
+  /// @param result The result state
+  /// @return Whether all measurements are found, which ends the propagation
+  bool allMeasurementsFound(const State& result) const {
     if (m_cfg.numberMeasurements &&
         result.measurementStates == m_cfg.numberMeasurements) {
       ACTS_VERBOSE("Stop navigation because all measurements are found");
