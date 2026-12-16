@@ -88,9 +88,11 @@ class GbtsGraphBuilder {
     /// Minimum delta radius between layers.
     float minDeltaRadius = 2.0f * Acts::UnitConstants::mm;
 
-    /// Largest |cot(theta)| accepted for a doublet. The default corresponds to
-    /// |eta| of about 4.3, beyond the acceptance of any current tracker.
-    float maxAbsTau = 36.0f;
+    /// Largest |eta| accepted for a doublet, turned into the largest
+    /// |cot(theta)| = sinh(maxAbsEta) when the graph is built. The default
+    /// corresponds to |cot(theta)| of about 36, beyond the acceptance of any
+    /// current tracker.
+    float maxAbsEta = 4.277f;
 
     /// Maximum d0 impact parameter when validating an edge-connection triplet.
     float d0Max = 3.0f * Acts::UnitConstants::mm;

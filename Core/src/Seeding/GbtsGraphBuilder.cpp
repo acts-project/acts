@@ -314,6 +314,9 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
   const float ptScale = m_cfg.tuningPt / m_cfg.minPt;
 
+  // the doublet cut is on |tau| = |cot(theta)|, which is sinh of |eta|
+  const float maxAbsTau = std::sinh(m_cfg.maxAbsEta);
+
   // the curvature cuts are made on dphi/dr, which is half the curvature
   const float dPhiDrCutHighEta = 0.5f * m_cfg.maxCurvatureHighEta * ptScale;
   const float dPhiDrCutLowEta = 0.5f * m_cfg.maxCurvatureLowEta * ptScale;
@@ -538,7 +541,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
       const float z1 = n1pars.z;
 
       // n1's side of the tau window, the same for every n2
-      const float maxTau1 = std::min(m_cfg.maxAbsTau, n1pars.maxTau);
+      const float maxTau1 = std::min(maxAbsTau, n1pars.maxTau);
 
       // Forced inline: it runs for every pair of a window, and since the graph
       // building became a template for the profiler the compiler no longer
@@ -552,7 +555,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
             // The doublet cuts as one test rather than a branch each: which cut
             // a pair fails depends on the data, so separate branches
             // mispredict. Equivalent to the separate cuts for finite values
-            // (dr >= minDeltaRadius > 0 by default). First maxAbsTau and both
+            // (dr >= minDeltaRadius > 0 by default). First maxAbsEta and both
             // nodes' tau windows; z0 is bounded only by the detector's size,
             // which keeps the casts below in range,
             const float minTau = std::max(n1pars.minTau, n2pars.minTau);
@@ -595,9 +598,9 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
               const std::uint16_t nodeInfo, const float r1c, const float z1c,
               const float tau, const float dPhiDr) {
             const float ftau = std::abs(tau);
-            if (ftau > m_cfg.maxAbsTau) {
+            if (ftau > maxAbsTau) {
               rejectDoublet(n1Idx, n2Idx, DoubletCut::MaxAbsTau, ftau,
-                            m_cfg.maxAbsTau);
+                            maxAbsTau);
               return;
             }
             if (ftau < n1pars.minTau || ftau > n1pars.maxTau) {
