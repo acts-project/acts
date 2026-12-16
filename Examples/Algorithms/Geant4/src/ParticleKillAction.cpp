@@ -14,6 +14,7 @@
 #include "ActsFatras/EventData/SimulationOutcome.hpp"
 
 #include <ostream>
+#include <stdexcept>
 #include <utility>
 
 #include <G4RunManager.hh>
@@ -27,7 +28,11 @@ namespace ActsExamples::Geant4 {
 
 ParticleKillAction::ParticleKillAction(
     const Config& cfg, std::unique_ptr<const Acts::Logger> logger)
-    : G4UserSteppingAction(), m_cfg(cfg), m_logger(std::move(logger)) {}
+    : G4UserSteppingAction(), m_cfg(cfg), m_logger(std::move(logger)) {
+  if (!m_cfg.eventContext) {
+    throw std::invalid_argument("ParticleKillAction requires an event context");
+  }
+}
 
 void ParticleKillAction::UserSteppingAction(const G4Step* stepPtr) {
   assert(stepPtr != nullptr);
