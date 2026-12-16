@@ -121,7 +121,7 @@ BOOST_AUTO_TEST_CASE(covariance_engine_test) {
                                                 particleHypothesis);
   BOOST_CHECK(!curvPars.covariance().has_value());
   CHECK_CLOSE_ABS(curvPars.position(tgContext), position, 1e-12);
-  CHECK_CLOSE_ABS(curvPars.direction(), direction, 1e-12);
+  CHECK_CLOSE_ABS(curvPars.direction(tgContext), direction, 1e-12);
 
   // Produce curvilinear parameters with covariance matrix
   curvPars =
@@ -187,7 +187,7 @@ BoundVector localToLocal(const propagator_t& prop, const BoundVector& local,
 
   // The perturbed start can be past the destination
   const Intersection3D intersection =
-      dst.intersect(gctx, start.position(gctx), start.direction(),
+      dst.intersect(gctx, start.position(gctx), start.direction(gctx),
                     BoundaryTolerance::Infinite())
           .closest();
   options.direction =

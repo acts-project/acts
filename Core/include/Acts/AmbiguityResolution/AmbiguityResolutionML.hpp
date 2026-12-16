@@ -9,6 +9,7 @@
 #pragma once
 
 #include "Acts/AmbiguityResolution/AmbiguityNetworkConcept.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
 #include <cstddef>
@@ -94,6 +95,26 @@ class AmbiguityResolutionML {
       ++trackIndex;
     }
     return trackMap;
+  }
+
+  /// Select a track per cluster, passing the context to classifiers that accept
+  /// it.
+  /// @param clusters Track IDs grouped by cluster ID
+  /// @param tracks Input track container
+  /// @param gctx Geometry context for track observables
+  /// @return Selected track IDs
+  template <TrackContainerFrontend track_container_t>
+  std::vector<std::size_t> solveAmbiguity(
+      std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
+      const track_container_t& tracks, const GeometryContext& gctx) const {
+    if constexpr (requires {
+                    m_duplicateClassifier.inferScores(clusters, tracks, gctx);
+                  }) {
+      auto scores = m_duplicateClassifier.inferScores(clusters, tracks, gctx);
+      return m_duplicateClassifier.trackSelection(clusters, scores);
+    } else {
+      return solveAmbiguity(clusters, tracks);
+    }
   }
 
   /// Select the track associated with each cluster

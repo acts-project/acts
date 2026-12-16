@@ -12,6 +12,8 @@
 #include "Acts/EventData/TrackContainer.hpp"
 #include "Acts/EventData/TrackContainerFrontendConcept.hpp"
 #include "Acts/EventData/TrackProxyConcept.hpp"
+#include "Acts/EventData/detail/TrackObservables.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/TrackFinding/detail/AmbiguityTrackClustering.hpp"
 #include "Acts/Utilities/VectorHelpers.hpp"
 #include "ActsPlugins/Onnx/OnnxRuntimeBase.hpp"
@@ -40,11 +42,32 @@ class AmbiguityTrackClassifier {
   ///
   /// @param clusters is a map of clusters, each cluster correspond to a vector of track ID
   /// @param tracks is the input track container
+  /// @param gctx geometry context for track momenta
   /// @return a vector of vector of track score. Due to the architecture of the network each track only have a size 1 score vector.
   template <Acts::TrackContainerFrontend track_container_t>
   std::vector<std::vector<float>> inferScores(
       std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
+      const track_container_t& tracks,
+      const Acts::GeometryContext& gctx) const {
+    return inferScoresImpl(clusters, tracks, gctx);
+  }
+
+  /// Score tracks using context-free observables.
+  /// @param clusters Track IDs grouped by cluster ID
+  /// @param tracks Input track container
+  /// @return One network output per track in cluster order
+  template <Acts::TrackContainerFrontend track_container_t>
+  std::vector<std::vector<float>> inferScores(
+      std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
       const track_container_t& tracks) const {
+    return inferScoresImpl(clusters, tracks);
+  }
+
+ private:
+  template <Acts::TrackContainerFrontend track_container_t, typename... Context>
+  std::vector<std::vector<float>> inferScoresImpl(
+      std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
+      const track_container_t& tracks, const Context&... context) const {
     // Compute the number of entry (since it is smaller than the number of
     // track)
     int trackNb = 0;
@@ -67,8 +90,10 @@ class AmbiguityTrackClassifier {
         networkInput(inputID, 4) = trajState.NDF;
         networkInput(inputID, 5) = (trajState.chi2Sum * 1.0) /
                                    (trajState.NDF != 0 ? trajState.NDF : 1);
-        networkInput(inputID, 6) = Acts::VectorHelpers::eta(track.momentum());
-        networkInput(inputID, 7) = Acts::VectorHelpers::phi(track.momentum());
+        const auto momentum =
+            Acts::detail::TrackObservables::momentum(track, context...);
+        networkInput(inputID, 6) = Acts::VectorHelpers::eta(momentum);
+        networkInput(inputID, 7) = Acts::VectorHelpers::phi(momentum);
         inputID++;
       }
     }
@@ -78,6 +103,7 @@ class AmbiguityTrackClassifier {
     return outputTensor;
   }
 
+ public:
   /// Select the track associated with each cluster based on the score vector
   ///
   /// @param clusters is a map of clusters, each cluster correspond to a vector of track ID

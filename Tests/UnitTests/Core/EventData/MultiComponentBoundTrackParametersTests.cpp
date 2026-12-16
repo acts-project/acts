@@ -79,6 +79,7 @@ BOOST_AUTO_TEST_CASE(test_constructors) {
 }
 
 BOOST_AUTO_TEST_CASE(test_accessors) {
+  const auto gctx = GeometryContext::dangerouslyDefaultConstruct();
   using cov_t = std::optional<BoundMatrix>;
   for (const auto &cov : {cov_t{}, cov_t{BoundMatrix::Identity()},
                           cov_t{BoundMatrix::Identity()}}) {
@@ -105,21 +106,18 @@ BOOST_AUTO_TEST_CASE(test_accessors) {
     BOOST_CHECK_EQUAL(multi_pars_as_single.absoluteMomentum(),
                       single_pars.absoluteMomentum());
     BOOST_CHECK_EQUAL(multi_pars_as_single.charge(), single_pars.charge());
-    BOOST_CHECK_EQUAL(multi_pars_as_single.fourPosition(
-                          GeometryContext::dangerouslyDefaultConstruct()),
-                      single_pars.fourPosition(
-                          GeometryContext::dangerouslyDefaultConstruct()));
-    BOOST_CHECK_EQUAL(multi_pars_as_single.momentum(), single_pars.momentum());
+    BOOST_CHECK_EQUAL(multi_pars_as_single.fourPosition(gctx),
+                      single_pars.fourPosition(gctx));
+    BOOST_CHECK_EQUAL(multi_pars_as_single.momentum(gctx),
+                      single_pars.momentum(gctx));
     BOOST_CHECK_EQUAL(multi_pars_as_single.parameters(),
                       single_pars.parameters());
-    BOOST_CHECK_EQUAL(
-        multi_pars_as_single.position(
-            GeometryContext::dangerouslyDefaultConstruct()),
-        single_pars.position(GeometryContext::dangerouslyDefaultConstruct()));
-    BOOST_CHECK_EQUAL(multi_pars_as_single.transverseMomentum(),
-                      single_pars.transverseMomentum());
-    BOOST_CHECK_EQUAL(multi_pars_as_single.direction(),
-                      single_pars.direction());
+    BOOST_CHECK_EQUAL(multi_pars_as_single.position(gctx),
+                      single_pars.position(gctx));
+    BOOST_CHECK_EQUAL(multi_pars_as_single.transverseMomentum(gctx),
+                      single_pars.transverseMomentum(gctx));
+    BOOST_CHECK_EQUAL(multi_pars_as_single.direction(gctx),
+                      single_pars.direction(gctx));
 
     // Check the behaviour for std::nullopt or zero covariance
     if (cov.has_value()) {

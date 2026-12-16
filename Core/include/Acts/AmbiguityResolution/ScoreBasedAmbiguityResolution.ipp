@@ -12,6 +12,7 @@
 
 #include "Acts/Definitions/Units.hpp"
 #include "Acts/EventData/TrackContainerFrontendConcept.hpp"
+#include "Acts/EventData/detail/TrackObservables.hpp"
 #include "Acts/Utilities/VectorHelpers.hpp"
 
 #include <unordered_map>
@@ -70,12 +71,12 @@ ScoreBasedAmbiguityResolution::computeInitialState(
   return trackFeaturesVectors;
 }
 
-template <TrackContainerFrontend track_container_t>
-std::vector<double> Acts::ScoreBasedAmbiguityResolution::simpleScore(
+template <TrackContainerFrontend track_container_t, typename... Context>
+std::vector<double> Acts::ScoreBasedAmbiguityResolution::simpleScoreImpl(
     const track_container_t& tracks,
     const std::vector<std::vector<TrackFeatures>>& trackFeaturesVectors,
-    const Optionals<typename track_container_t::ConstTrackProxy>& optionals)
-    const {
+    const Optionals<typename track_container_t::ConstTrackProxy>& optionals,
+    const Context&... context) const {
   std::vector<double> trackScore;
   trackScore.reserve(tracks.size());
 
@@ -90,7 +91,8 @@ std::vector<double> Acts::ScoreBasedAmbiguityResolution::simpleScore(
     // get the trackFeatures map for the track
     const auto& trackFeaturesVector = trackFeaturesVectors[iTrack];
     double score = 1;
-    auto eta = Acts::VectorHelpers::eta(track.momentum());
+    const auto momentum = detail::TrackObservables::momentum(track, context...);
+    auto eta = Acts::VectorHelpers::eta(momentum);
 
     // cuts on optional cuts
     for (const auto& cutFunction : optionals.cuts) {
@@ -187,12 +189,12 @@ std::vector<double> Acts::ScoreBasedAmbiguityResolution::simpleScore(
   return trackScore;
 }
 
-template <TrackContainerFrontend track_container_t>
-std::vector<double> Acts::ScoreBasedAmbiguityResolution::ambiguityScore(
+template <TrackContainerFrontend track_container_t, typename... Context>
+std::vector<double> Acts::ScoreBasedAmbiguityResolution::ambiguityScoreImpl(
     const track_container_t& tracks,
     const std::vector<std::vector<TrackFeatures>>& trackFeaturesVectors,
-    const Optionals<typename track_container_t::ConstTrackProxy>& optionals)
-    const {
+    const Optionals<typename track_container_t::ConstTrackProxy>& optionals,
+    const Context&... context) const {
   std::vector<double> trackScore;
   trackScore.reserve(tracks.size());
 
@@ -209,8 +211,9 @@ std::vector<double> Acts::ScoreBasedAmbiguityResolution::ambiguityScore(
     // get the trackFeatures map for the track
     const auto& trackFeaturesVector = trackFeaturesVectors[iTrack];
     double score = 1;
-    auto pT = Acts::VectorHelpers::perp(track.momentum());
-    auto eta = Acts::VectorHelpers::eta(track.momentum());
+    const auto momentum = detail::TrackObservables::momentum(track, context...);
+    auto pT = Acts::VectorHelpers::perp(momentum);
+    auto eta = Acts::VectorHelpers::eta(momentum);
 
     // cuts on optional cuts
     for (const auto& cutFunction : optionals.cuts) {
@@ -325,12 +328,12 @@ std::vector<double> Acts::ScoreBasedAmbiguityResolution::ambiguityScore(
 }
 
 template <TrackContainerFrontend track_container_t, typename source_link_hash_t,
-          typename source_link_equality_t>
-std::vector<int> Acts::ScoreBasedAmbiguityResolution::solveAmbiguity(
+          typename source_link_equality_t, typename... Context>
+std::vector<int> Acts::ScoreBasedAmbiguityResolution::solveAmbiguityImpl(
     const track_container_t& tracks, source_link_hash_t sourceLinkHash,
     source_link_equality_t sourceLinkEquality,
-    const Optionals<typename track_container_t::ConstTrackProxy>& optionals)
-    const {
+    const Optionals<typename track_container_t::ConstTrackProxy>& optionals,
+    const Context&... context) const {
   ACTS_INFO("Number of tracks before Ambiguty Resolution: " << tracks.size());
   // vector of trackFeaturesVectors. where each trackFeaturesVector contains the
   // number of hits/hole/outliers for each detector in a track.
@@ -341,9 +344,11 @@ std::vector<int> Acts::ScoreBasedAmbiguityResolution::solveAmbiguity(
   std::vector<double> trackScore;
   trackScore.reserve(tracks.size());
   if (m_cfg.useAmbiguityScoring) {
-    trackScore = ambiguityScore(tracks, trackFeaturesVectors, optionals);
+    trackScore =
+        ambiguityScoreImpl(tracks, trackFeaturesVectors, optionals, context...);
   } else {
-    trackScore = simpleScore(tracks, trackFeaturesVectors, optionals);
+    trackScore =
+        simpleScoreImpl(tracks, trackFeaturesVectors, optionals, context...);
   }
 
   auto MeasurementIndexMap =

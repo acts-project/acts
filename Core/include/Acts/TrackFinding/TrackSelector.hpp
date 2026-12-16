@@ -9,6 +9,8 @@
 #pragma once
 
 #include "Acts/EventData/TrackProxyConcept.hpp"
+#include "Acts/EventData/detail/TrackObservables.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/GeometryHierarchyMap.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
 #include "Acts/Utilities/AngleHelpers.hpp"
@@ -259,22 +261,53 @@ class TrackSelector {
   /// @tparam output_tracks_t is the type of the output track container
   /// @param inputTracks is the input track container
   /// @param outputTracks is the output track container
+  /// @param gctx geometry context for track observables
   template <typename input_tracks_t, typename output_tracks_t>
   void selectTracks(const input_tracks_t& inputTracks,
-                    output_tracks_t& outputTracks) const;
+                    output_tracks_t& outputTracks,
+                    const GeometryContext& gctx) const;
+
+  /// Select tracks using context-free observables.
+  /// @param inputTracks Tracks to filter
+  /// @param outputTracks Destination for selected tracks
+  template <typename input_tracks_t, typename output_tracks_t>
+  void selectTracks(const input_tracks_t& inputTracks,
+                    output_tracks_t& outputTracks) const {
+    selectTracksImpl(inputTracks, outputTracks);
+  }
 
   /// Helper function to check if a track is valid
   /// @tparam track_proxy_t is the type of the track proxy
+  /// @param gctx geometry context for track observables
   /// @param track is the track proxy
   /// @return true if the track is valid
   template <TrackProxyConcept track_proxy_t>
-  bool isValidTrack(const track_proxy_t& track) const;
+  bool isValidTrack(const track_proxy_t& track,
+                    const GeometryContext& gctx) const;
+
+  /// Check a track using context-free observables.
+  /// @param track Track to check
+  /// @return Whether the track passes the selection
+  template <TrackProxyConcept track_proxy_t>
+  bool isValidTrack(const track_proxy_t& track) const {
+    return isValidTrackImpl(track);
+  }
 
   /// Get readonly access to the config parameters
   /// @return the config object
   const EtaBinnedConfig& config() const { return m_cfg; }
 
  private:
+  template <typename input_tracks_t, typename output_tracks_t,
+            typename... Context>
+  void selectTracksImpl(const input_tracks_t& inputTracks,
+                        output_tracks_t& outputTracks,
+                        const Context&... context) const;
+
+  template <TrackProxyConcept track_proxy_t, typename... context_t>
+  bool isValidTrackImpl(const track_proxy_t& track,
+                        const context_t&... context) const;
+
   EtaBinnedConfig m_cfg;
   bool m_isUnbinned = false;
 };
@@ -432,9 +465,18 @@ inline std::ostream& operator<<(std::ostream& os,
 
 template <typename input_tracks_t, typename output_tracks_t>
 void TrackSelector::selectTracks(const input_tracks_t& inputTracks,
-                                 output_tracks_t& outputTracks) const {
+                                 output_tracks_t& outputTracks,
+                                 const GeometryContext& gctx) const {
+  selectTracksImpl(inputTracks, outputTracks, gctx);
+}
+
+template <typename input_tracks_t, typename output_tracks_t,
+          typename... Context>
+void TrackSelector::selectTracksImpl(const input_tracks_t& inputTracks,
+                                     output_tracks_t& outputTracks,
+                                     const Context&... context) const {
   for (auto track : inputTracks) {
-    if (!isValidTrack(track)) {
+    if (!isValidTrack(track, context...)) {
       continue;
     }
     auto destProxy = outputTracks.makeTrack();
@@ -443,14 +485,21 @@ void TrackSelector::selectTracks(const input_tracks_t& inputTracks,
 }
 
 template <TrackProxyConcept track_proxy_t>
-bool TrackSelector::isValidTrack(const track_proxy_t& track) const {
+bool TrackSelector::isValidTrack(const track_proxy_t& track,
+                                 const GeometryContext& gctx) const {
+  return isValidTrackImpl(track, gctx);
+}
+
+template <TrackProxyConcept track_proxy_t, typename... context_t>
+bool TrackSelector::isValidTrackImpl(const track_proxy_t& track,
+                                     const context_t&... context) const {
   auto checkMin = [](auto x, auto min) { return min <= x; };
   auto checkMax = [](auto x, auto max) { return x <= max; };
   auto within = [](double x, double min, double max) {
     return (min <= x) && (x < max);
   };
 
-  const auto theta = track.theta();
+  const auto theta = detail::TrackObservables::theta(track, context...);
 
   constexpr double kUnset = -std::numeric_limits<double>::infinity();
 
@@ -480,11 +529,14 @@ bool TrackSelector::isValidTrack(const track_proxy_t& track) const {
   const Config& cuts = *cutsPtr;
 
   auto parameterCuts = [&]() {
-    return within(track.transverseMomentum(), cuts.ptMin, cuts.ptMax) &&
+    return within(
+               detail::TrackObservables::transverseMomentum(track, context...),
+               cuts.ptMin, cuts.ptMax) &&
            (!m_isUnbinned ||
             (within(absEta(), cuts.absEtaMin, cuts.absEtaMax) &&
              within(_eta, cuts.etaMin, cuts.etaMax))) &&
-           within(track.phi(), cuts.phiMin, cuts.phiMax) &&
+           within(detail::TrackObservables::phi(track, context...), cuts.phiMin,
+                  cuts.phiMax) &&
            within(track.loc0(), cuts.loc0Min, cuts.loc0Max) &&
            within(track.loc1(), cuts.loc1Min, cuts.loc1Max) &&
            within(track.time(), cuts.timeMin, cuts.timeMax);

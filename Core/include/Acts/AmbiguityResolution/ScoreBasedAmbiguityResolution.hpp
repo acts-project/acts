@@ -13,6 +13,7 @@
 #include "Acts/EventData/TrackContainerFrontendConcept.hpp"
 #include "Acts/EventData/TrackProxyConcept.hpp"
 #include "Acts/EventData/TrackStateProxy.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Utilities/Delegate.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
@@ -194,26 +195,60 @@ class ScoreBasedAmbiguityResolution {
   /// @param tracks is the input track container
   /// @param trackFeaturesVectors is the trackFeatures map from detector ID to trackFeatures
   /// @param optionals is the user defined optional cuts to be applied.
+  /// @param gctx geometry context for track momenta
   /// @return a vector of scores for each track
   template <TrackContainerFrontend track_container_t>
   std::vector<double> simpleScore(
       const track_container_t& tracks,
       const std::vector<std::vector<TrackFeatures>>& trackFeaturesVectors,
+      const Optionals<typename track_container_t::ConstTrackProxy>& optionals,
+      const GeometryContext& gctx) const {
+    return simpleScoreImpl(tracks, trackFeaturesVectors, optionals, gctx);
+  }
+
+  /// Compute simple scores using context-free observables.
+  /// @param tracks Input track container
+  /// @param trackFeaturesVectors Per-detector features for each track
+  /// @param optionals Additional cuts and score modifiers
+  /// @return One score per track
+  template <TrackContainerFrontend track_container_t>
+  std::vector<double> simpleScore(
+      const track_container_t& tracks,
+      const std::vector<std::vector<TrackFeatures>>& trackFeaturesVectors,
       const Optionals<typename track_container_t::ConstTrackProxy>& optionals =
-          {}) const;
+          {}) const {
+    return simpleScoreImpl(tracks, trackFeaturesVectors, optionals);
+  }
 
   /// Compute the score of each track based on the ambiguity function.
   ///
   /// @param tracks is the input track container
   /// @param trackFeaturesVectors is the trackFeatures map from detector ID to trackFeatures
   /// @param optionals is the user defined optional cuts to be applied.
+  /// @param gctx geometry context for track momenta
   /// @return a vector of scores for each track
   template <TrackContainerFrontend track_container_t>
   std::vector<double> ambiguityScore(
       const track_container_t& tracks,
       const std::vector<std::vector<TrackFeatures>>& trackFeaturesVectors,
+      const Optionals<typename track_container_t::ConstTrackProxy>& optionals,
+      const GeometryContext& gctx) const {
+    return ambiguityScoreImpl(tracks, trackFeaturesVectors, optionals, gctx);
+  }
+
+  /// Compute ambiguity scores using context-free observables.
+  /// @param tracks Input track container
+  /// @param trackFeaturesVectors Per-detector features for each track
+  /// @param optionals Additional cuts and score modifiers
+  /// @return One score per track
+  template <TrackContainerFrontend track_container_t>
+  std::vector<double> ambiguityScore(
+      const track_container_t& tracks,
+      const std::vector<std::vector<TrackFeatures>>& trackFeaturesVectors,
       const Optionals<typename track_container_t::ConstTrackProxy>& optionals =
-          {}) const;
+          {}) const {
+    return ambiguityScoreImpl(tracks, trackFeaturesVectors, optionals);
+  }
 
   /// Rejects Tracks based on eta dependent cuts.
   ///
@@ -252,16 +287,60 @@ class ScoreBasedAmbiguityResolution {
   /// @param sourceLinkHash is the  source links
   /// @param sourceLinkEquality is the equality function for the source links
   /// @param optionals are the optional cuts and score modifiers to be applied
+  /// @param gctx geometry context for track momenta
   /// @return a vector of IDs of the tracks we want to keep
   template <TrackContainerFrontend track_container_t,
             typename source_link_hash_t, typename source_link_equality_t>
   std::vector<int> solveAmbiguity(
       const track_container_t& tracks, source_link_hash_t sourceLinkHash,
       source_link_equality_t sourceLinkEquality,
+      const Optionals<typename track_container_t::ConstTrackProxy>& optionals,
+      const GeometryContext& gctx) const {
+    return solveAmbiguityImpl(tracks, sourceLinkHash, sourceLinkEquality,
+                              optionals, gctx);
+  }
+
+  /// Resolve ambiguities using context-free observables.
+  /// @param tracks Input track container
+  /// @param sourceLinkHash Hash function for source links
+  /// @param sourceLinkEquality Equality predicate for source links
+  /// @param optionals Additional cuts and score modifiers
+  /// @return IDs of the selected tracks
+  template <TrackContainerFrontend track_container_t,
+            typename source_link_hash_t, typename source_link_equality_t>
+  std::vector<int> solveAmbiguity(
+      const track_container_t& tracks, source_link_hash_t sourceLinkHash,
+      source_link_equality_t sourceLinkEquality,
       const Optionals<typename track_container_t::ConstTrackProxy>& optionals =
-          {}) const;
+          {}) const {
+    return solveAmbiguityImpl(tracks, sourceLinkHash, sourceLinkEquality,
+                              optionals);
+  }
 
  private:
+  template <TrackContainerFrontend track_container_t, typename... Context>
+  std::vector<double> simpleScoreImpl(
+      const track_container_t& tracks,
+      const std::vector<std::vector<TrackFeatures>>& trackFeaturesVectors,
+      const Optionals<typename track_container_t::ConstTrackProxy>& optionals,
+      const Context&... context) const;
+
+  template <TrackContainerFrontend track_container_t, typename... Context>
+  std::vector<double> ambiguityScoreImpl(
+      const track_container_t& tracks,
+      const std::vector<std::vector<TrackFeatures>>& trackFeaturesVectors,
+      const Optionals<typename track_container_t::ConstTrackProxy>& optionals,
+      const Context&... context) const;
+
+  template <TrackContainerFrontend track_container_t,
+            typename source_link_hash_t, typename source_link_equality_t,
+            typename... Context>
+  std::vector<int> solveAmbiguityImpl(
+      const track_container_t& tracks, source_link_hash_t sourceLinkHash,
+      source_link_equality_t sourceLinkEquality,
+      const Optionals<typename track_container_t::ConstTrackProxy>& optionals,
+      const Context&... context) const;
+
   Config m_cfg;
 
   /// Logging instance

@@ -89,6 +89,9 @@ BOOST_FIXTURE_TEST_CASE(ComputeInitialStateTest, Fixture) {
                                       {HasMeasurement, IsOutlier},
                                   });
 
+  t.parameters()[eBoundQOverP] = 0.5;
+  t.parameters()[eBoundDir1] = 1.;
+
   BOOST_CHECK_EQUAL(t.nHoles(), 2);
   BOOST_CHECK_EQUAL(t.nMeasurements(), 3);
   BOOST_CHECK_EQUAL(t.nOutliers(), 3);
@@ -105,11 +108,16 @@ BOOST_FIXTURE_TEST_CASE(ComputeInitialStateTest, Fixture) {
   BOOST_CHECK_EQUAL(trackFeaturesVectors.size(), ctc.size());
 
   std::vector<double> trackScores;
+  const auto gctx = GeometryContext::dangerouslyDefaultConstruct();
   trackScores = tester.simpleScore(ctc, trackFeaturesVectors);
+  BOOST_CHECK(trackScores ==
+              tester.simpleScore(ctc, trackFeaturesVectors, {}, gctx));
 
   BOOST_CHECK_EQUAL(trackScores.size(), ctc.size());
 
   trackScores = tester.ambiguityScore(ctc, trackFeaturesVectors);
+  BOOST_CHECK(trackScores ==
+              tester.ambiguityScore(ctc, trackFeaturesVectors, {}, gctx));
 
   BOOST_CHECK_EQUAL(trackScores.size(), ctc.size());
 

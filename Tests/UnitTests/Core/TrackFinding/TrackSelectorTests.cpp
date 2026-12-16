@@ -180,6 +180,23 @@ std::vector<double> etaValues{-5.0, -4.5, -4.0, -3.5, -3.0, -2.5, -2.0, -1.5,
                               -1.0, -0.5, 0.0,  0.5,  1.0,  1.5,  2.0,  2.5,
                               3.0,  3.5,  4.0,  4.5,  5.0,  1.0};
 
+BOOST_AUTO_TEST_CASE(SelectWithPartialContextSupport) {
+  struct Track : MockTrack {
+    using MockTrack::phi;
+    double phi(const GeometryContext&) const { return 1.; }
+  };
+
+  Track track;
+  track.m_theta = 1.;
+  track.m_phi = 0.;
+  TrackSelector::Config cuts;
+  cuts.phiMin = 0.5;
+  TrackSelector selector{cuts};
+  const auto gctx = GeometryContext::dangerouslyDefaultConstruct();
+  BOOST_CHECK(!selector.isValidTrack(track));
+  BOOST_CHECK(selector.isValidTrack(track, gctx));
+}
+
 BOOST_DATA_TEST_CASE(TestSingleBinCase, bdata::make(etaValues), eta) {
   TrackSelector::EtaBinnedConfig cfgBase;
 

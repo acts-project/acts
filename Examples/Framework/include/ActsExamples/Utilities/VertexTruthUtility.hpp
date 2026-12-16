@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
 #include "ActsExamples/EventData/SimParticle.hpp"
@@ -26,7 +27,13 @@ std::uint32_t getNumberOfReconstructableVertices(
 std::uint32_t getNumberOfTruePriVertices(
     const SimParticleContainer& collection);
 
-double calcSumPt2(const Acts::Vertex& vtx, double minTrkWeight);
+/// Sum the squared transverse momenta of tracks assigned to a vertex.
+/// @param gctx Geometry context for the track parameters
+/// @param vtx Vertex whose tracks are considered
+/// @param minTrkWeight Only include tracks with weight above this threshold
+/// @return Sum of @f$p_\mathrm{T}^2@f$ over the selected tracks
+double calcSumPt2(const Acts::GeometryContext& gctx, const Acts::Vertex& vtx,
+                  double minTrkWeight);
 
 double calculateTruthPrimaryVertexDensity(
     const SimVertexContainer& truthVertices, const Acts::Vertex& vtx,
