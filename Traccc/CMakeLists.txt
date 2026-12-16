@@ -217,11 +217,6 @@ else()
         ACTS_TRACCC_BUILD_EXAMPLES
     )
     traccc_set_from_acts(
-        TRACCC_ENABLE_NVTX_PROFILING
-        "${ACTS_TRACCC_ENABLE_NVTX_PROFILING}"
-        ACTS_TRACCC_ENABLE_NVTX_PROFILING
-    )
-    traccc_set_from_acts(
         TRACCC_SUPPORTED_DETECTORS
         "${ACTS_TRACCC_SUPPORTED_DETECTORS}"
         ACTS_TRACCC_SUPPORTED_DETECTORS
@@ -679,12 +674,6 @@ if(TRACCC_SETUP_GOOGLETEST)
         add_subdirectory(extern/googletest)
     endif()
 endif()
-
-option(
-    TRACCC_ENABLE_NVTX_PROFILING
-    "Use instrument functions to enable fine grained profiling"
-    FALSE
-)
 
 # Build the traccc code.
 add_subdirectory(core)
