@@ -527,11 +527,12 @@ auto combinatorial_kalman_filter_algorithm::build_tracks_from_pass(
       copy().setup(vecmem::ignore_event, best_tips_per_measurement_pval_buffer);
 
       gather_best_tips_per_measurement_kernel(
-          n_tips_total, {tips_buffer, links_buffer, measurements_view,
-                         best_tips_per_measurement_insertion_mutex_buffer,
-                         best_tips_per_measurement_index_buffer,
-                         best_tips_per_measurement_pval_buffer,
-                         cfg.max_num_tracks_per_measurement});
+          n_tips_total,
+          {tips_buffer, links_buffer, measurements_view,
+           best_tips_per_measurement_insertion_mutex_buffer,
+           best_tips_per_measurement_index_buffer,
+           best_tips_per_measurement_pval_buffer,
+           cfg.max_num_tracks_per_measurement, cfg.voting_track_score});
 
       // The gather kernel still accesses the local p-value buffer.
       synchronize();

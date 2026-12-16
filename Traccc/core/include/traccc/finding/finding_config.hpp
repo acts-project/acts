@@ -67,6 +67,46 @@ TRACCC_HOST inline std::istream &operator>>(std::istream &is,
   return is;
 }
 
+/// Score used to rank tracks sharing a measurement in the voting-based
+/// ambiguity resolution (higher is better)
+enum class voting_ambiguity_resolution_track_score : std::uint_least8_t {
+  /// The p-value of the track fit
+  p_value,
+  /// The number of measurements, with the p-value as a tie-breaker
+  length_then_p_value,
+};
+
+TRACCC_HOST inline std::ostream &operator<<(
+    std::ostream &os, voting_ambiguity_resolution_track_score ts) {
+  using enum voting_ambiguity_resolution_track_score;
+  switch (ts) {
+    case p_value:
+      os << "p_value";
+      break;
+    case length_then_p_value:
+      os << "length_then_p_value";
+      break;
+    default:
+      os << "unknown";
+  }
+  return os;
+}
+
+TRACCC_HOST inline std::istream &operator>>(
+    std::istream &is, voting_ambiguity_resolution_track_score &ts) {
+  using enum voting_ambiguity_resolution_track_score;
+  std::string tmp_str;
+  is >> tmp_str;
+  if (tmp_str == "p_value") {
+    ts = p_value;
+  } else if (tmp_str == "length_then_p_value") {
+    ts = length_then_p_value;
+  } else {
+    is.setstate(std::ios_base::failbit);
+  }
+  return is;
+}
+
 /// Configuration struct for track finding
 struct finding_config {
   /// Maximum number of branches per seed
@@ -92,6 +132,11 @@ struct finding_config {
   /// then this value determines the minimum fraction of measurements in
   /// each track that vote for it
   float min_measurement_voting_fraction = 0.5f;
+
+  /// If `max_num_tracks_per_measurement` is enabled, i.e. if it is non-zero
+  /// then this score determines which tracks a measurement votes for
+  voting_ambiguity_resolution_track_score voting_track_score =
+      voting_ambiguity_resolution_track_score::p_value;
 
   /// Run the progressive Kalman filter (PKF) for track finding if branching
   /// is turned off

@@ -16,6 +16,7 @@
 #include "traccc/definitions/qualifiers.hpp"
 #include "traccc/edm/measurement_collection.hpp"
 #include "traccc/finding/candidate_link.hpp"
+#include "traccc/finding/finding_config.hpp"
 
 // VecMem include(s).
 #include <vecmem/containers/data/vector_view.hpp>
@@ -32,6 +33,7 @@ struct gather_best_tips_per_measurement_payload {
   vecmem::data::vector_view<unsigned int> tip_index;
   vecmem::data::vector_view<typename algebra_t::scalar> tip_pval;
   unsigned int max_num_tracks_per_measurement;
+  voting_ambiguity_resolution_track_score track_score;
 };
 
 template <typename algebra_t, concepts::barrier barrier_t>
