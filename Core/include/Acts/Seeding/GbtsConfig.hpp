@@ -95,9 +95,14 @@ struct GbtsGraphConfig {
   /// cut without a value.
   std::optional<float> sumRatioCutMax;
 
-  /// pT at which the default cut coefficients were tuned; they scale by
-  /// `tuningPt / minPt`.
+  /// pT at which the curvature cuts and phi window slopes below were tuned.
+  /// They scale with the curvature of the softest track,
+  /// `tuningPt / minPt * |B| / tuningField`, except without a field, which
+  /// leaves no pT to cut on: they are then as wide as at `tuningField`.
   float tuningPt = 0.9f * UnitConstants::GeV;
+
+  /// Field at which they were tuned.
+  float tuningField = 2.0f * UnitConstants::T;
 
   /// Maximum |curvature|, 1 / R, above `curvatureSplitAbsTau`, before that
   /// scaling.
@@ -118,15 +123,15 @@ struct GbtsGraphConfig {
   /// times the radial separation.
   float phiWindowNearOffset = 0.002f;
 
-  /// Slope of the near phi window per unit radial separation. Scaled by
-  /// `tuningPt / minPt`.
+  /// Slope of the near phi window per unit radial separation, before that
+  /// scaling.
   float phiWindowNearSlope = 4.33e-4f / UnitConstants::mm;
 
   /// Phi window above `phiWindowSplitDeltaRadius`, in the same form.
   float phiWindowFarOffset = 0.015f;
 
-  /// Slope of the far phi window per unit radial separation. Scaled by
-  /// `tuningPt / minPt`.
+  /// Slope of the far phi window per unit radial separation, before that
+  /// scaling.
   float phiWindowFarSlope = 2.2e-4f / UnitConstants::mm;
 
   /// Incoming edge count below which a node is accepted without a tau match.

@@ -2008,6 +2008,68 @@ BOOST_AUTO_TEST_CASE(CurvatureCutIsOnTheInverseRadius) {
   BOOST_CHECK_GT(nRejected, 0u);
 }
 
+// The same pT threshold in any field, whatever its sign.
+BOOST_AUTO_TEST_CASE(GraphCutsScaleWithTheField) {
+  // the last two far enough apart for the phi window to matter
+  ToyDetector detector = barrelDetector();
+  detector.layers.back() = barrelLayer(83000, 180.f);
+  SeederConfig config;
+  config.minPt = 0.9_GeV;
+
+  const auto numSeeds = [&](const float pT, const float field,
+                            const float tuningField) {
+    config.graph.tuningField = tuningField;
+    SeederSetup setup = makeSeeder(detector, config, /*quiet=*/true);
+    setup.options.bFieldInZ = field;
+    const SpacePointContainer spacePoints =
+        makeHelixSpacePoints(detector, 1 / pT, field, 0.3f, 0.2f);
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options,
+                             seeds);
+    return seeds.size();
+  };
+
+  for (const float field : {0.5_T, 1_T, 2_T, 3.8_T, -2_T, -3.8_T}) {
+    BOOST_TEST_CONTEXT("field " << field / 1_T << " T") {
+      BOOST_CHECK_EQUAL(numSeeds(0.95_GeV, field, 2_T), 1u);
+      BOOST_CHECK_EQUAL(numSeeds(0.6_GeV, field, 2_T), 0u);
+    }
+  }
+  // the same cuts taken as tuned at 3.8 T: there they are at 1.9 times the pT
+  BOOST_CHECK_EQUAL(numSeeds(0.95_GeV, 3.8_T, 3.8_T), 0u);
+  BOOST_CHECK_EQUAL(numSeeds(1.81_GeV, 3.8_T, 3.8_T), 1u);
+}
+
+// Without a field straight tracks are seeded, also the ones that miss the beam
+// line, which no pT cut may reject.
+BOOST_AUTO_TEST_CASE(SeedsWithoutAField) {
+  const ToyDetector detector = barrelDetector();
+  SeederSetup setup = makeSeeder(detector);
+  setup.options.bFieldInZ = 0;
+
+  const std::vector<Track> tracks = makeSparseTracks();
+  for (const float d0 : {0.f, 0.2f, -0.2f}) {
+    SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+    for (auto sp : spacePoints) {
+      const float phi = sp.phi() + std::asin(d0 / sp.r());
+      sp.phi() = phi;
+      sp.x() = sp.r() * std::cos(phi);
+      sp.y() = sp.r() * std::sin(phi);
+    }
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    std::vector<std::optional<Experimental::GbtsSeedFit>> fits;
+    setup.seeder.createSeeds(gbtsSpacePoints(spacePoints), setup.options, seeds,
+                             &fits);
+    BOOST_CHECK_EQUAL(seeds.size(), tracks.size());
+    for (const auto& fit : fits) {
+      BOOST_REQUIRE(fit.has_value());
+      BOOST_CHECK_SMALL(1. * fit->qOverPt, 1e-6);
+    }
+  }
+}
+
 // The curvature difference is cut on by size, and recorded so, whatever its
 // sign. The default cut lets every toy triplet through, so a tight one.
 BOOST_AUTO_TEST_CASE(ProfilerRecordsTheDeltaCurvatureCut) {

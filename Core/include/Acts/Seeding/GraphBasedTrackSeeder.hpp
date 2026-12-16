@@ -55,7 +55,7 @@ class GraphBasedTrackSeeder {
   struct Options {
     /// Magnetic field in z in ACTS units, for the cuts on the doublet graph and
     /// for the tracking filter along the bin links without a field of their
-    /// own.
+    /// own. At zero the seeds are straight and there is no cut on pT.
     float bFieldInZ{};
   };
 

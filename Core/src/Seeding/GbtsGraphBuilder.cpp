@@ -110,16 +110,17 @@ PhiNodes makePhiNodes(const SpacePointIndexRange& nodes,
 
 /// Half-width of the phi window of a pair of eta bins, at most half a turn.
 /// @param cfg Graph builder configuration
-/// @param ptScale `tuningPt / minPt`, which scales the slopes
+/// @param curvatureScale Scale of the slopes, see `GbtsGraphConfig::tuningPt`
 /// @param absDr Largest radial separation of the nodes of the bins
 /// @return The half-width
-float phiWindow(const GbtsGraphConfig& cfg, const float ptScale,
+float phiWindow(const GbtsGraphConfig& cfg, const float curvatureScale,
                 const float absDr) {
   const bool isNear = absDr < cfg.phiWindowSplitDeltaRadius;
   const float offset =
       isNear ? cfg.phiWindowNearOffset : cfg.phiWindowFarOffset;
   const float slope = isNear ? cfg.phiWindowNearSlope : cfg.phiWindowFarSlope;
-  return std::min(offset + slope * ptScale * absDr, std::numbers::pi_v<float>);
+  return std::min(offset + slope * curvatureScale * absDr,
+                  std::numbers::pi_v<float>);
 }
 
 /// Check a triplet against the pT and d0 cuts.
@@ -196,8 +197,8 @@ bool validateTriplet(const GbtsGraphConfig& cfg, const GbtsNodeView& nodeView,
     return false;
   }
 
-  if (conformalIntercept != 0.0) {  // straight-line track is OK
-
+  // a straight line is OK, and without a field every track is one
+  if (conformalIntercept != 0.0 && bFieldInZ != 0) {
     const float inverseCurvature =
         std::sqrt(1 + conformalSlope * conformalSlope) /
         (2 * conformalIntercept);
@@ -362,11 +363,17 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
   const float tripletPtMin = m_cfg.tripletPtFraction * m_minPt;
 
-  const float ptScale = m_cfg.tuningPt / m_minPt;
+  // the curvature of a track at minPt over the one the cuts were tuned for,
+  // without a field as if at the tuning field
+  const float fieldScale =
+      bFieldInZ != 0 ? std::abs(bFieldInZ) / m_cfg.tuningField : 1.f;
+  const float curvatureScale = m_cfg.tuningPt / m_minPt * fieldScale;
 
   // the curvature cuts are made on dphi/dr, which is half the curvature
-  const float dPhiDrCutHighEta = 0.5f * m_cfg.maxCurvatureHighEta * ptScale;
-  const float dPhiDrCutLowEta = 0.5f * m_cfg.maxCurvatureLowEta * ptScale;
+  const float dPhiDrCutHighEta =
+      0.5f * m_cfg.maxCurvatureHighEta * curvatureScale;
+  const float dPhiDrCutLowEta =
+      0.5f * m_cfg.maxCurvatureLowEta * curvatureScale;
   const float deltaDPhiDrCut = 0.5f * m_cfg.maxDeltaCurvature;
 
   // (outer edge, inner edge) of every link, in the order they are made
@@ -399,7 +406,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
       if (!outerBin.empty()) {
         maxPhiWindow[link.bin] = std::max(
             maxPhiWindow[link.bin],
-            phiWindow(m_cfg, ptScale,
+            phiWindow(m_cfg, curvatureScale,
                       std::fabs(outerBin.maxRadius - innerBin.minRadius)));
       }
     }
@@ -523,7 +530,8 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
       const float rb2 = outerBin.maxRadius;
 
-      const float deltaPhi = phiWindow(m_cfg, ptScale, std::fabs(rb2 - rb1));
+      const float deltaPhi =
+          phiWindow(m_cfg, curvatureScale, std::fabs(rb2 - rb1));
 
       const PhiNodes& binPhiNodes = phiNodes[link.bin];
 
