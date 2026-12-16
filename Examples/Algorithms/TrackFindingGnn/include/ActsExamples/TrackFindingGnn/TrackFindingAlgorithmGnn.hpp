@@ -130,6 +130,10 @@ class TrackFindingAlgorithmGnn final : public IAlgorithm {
 
     /// Remove unused nodes before each edge classification step
     bool shrinkNodes = false;
+
+    /// Keep freed memory in the device's default CUDA memory pool, see
+    /// ActsPlugins::GnnPipeline. Affects all users of that pool.
+    bool retainMemPool = false;
   };
 
   /// Constructor of the track finding algorithm

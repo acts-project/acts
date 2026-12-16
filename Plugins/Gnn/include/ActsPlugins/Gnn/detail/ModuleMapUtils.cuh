@@ -9,11 +9,13 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <numbers>
 #include <vector>
 
-#include <MMG/CUDA_graph_creator>
 #include <cuda_runtime_api.h>
 
 namespace ActsPlugins::detail {

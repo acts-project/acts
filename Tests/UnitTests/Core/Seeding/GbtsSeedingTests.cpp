@@ -1862,6 +1862,51 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheSumRatioCut) {
   BOOST_CHECK_GT(nRejected, 0u);
 }
 
+// The curvature cut is on 1 / R: a helix passes a cut just above it and fails
+// one just below.
+BOOST_AUTO_TEST_CASE(CurvatureCutIsOnTheInverseRadius) {
+  const ToyDetector detector = barrelDetector();
+  const float pT = 5_GeV;
+  const float field = 2_T;
+  const float curvature = field / pT;
+  const SpacePointContainer spacePoints =
+      makeHelixSpacePoints(detector, 1 / pT, field, 0.3f, 0.2f);
+  const SeederSetup setup =
+      makeSeeder(detector, /*calibrateStrips=*/true, /*quiet=*/true);
+
+  const auto run = [&](const float maxCurvature) {
+    Experimental::GbtsGraphBuilder::Config graphConfig;
+    graphConfig.minPt = 1_GeV;
+    // no scaling of the cut
+    graphConfig.tuningPt = graphConfig.minPt;
+    graphConfig.maxOuterRadius = detector.maxOuterRadius;
+    graphConfig.maxCurvatureLowEta = maxCurvature;
+    const Experimental::GbtsGraphBuilder graphBuilder(
+        graphConfig, makeGeometry(detector, {}), getDummyLogger().clone());
+
+    Experimental::detail::GbtsProfiler::Record record;
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    setup.seeder.createSeeds(spacePoints, setup.roi, graphBuilder, setup.filter,
+                             setup.options, seeds, &record);
+    return std::pair(seeds.size(), record);
+  };
+
+  BOOST_CHECK_EQUAL(run(1.1f * curvature).first, 1u);
+
+  const auto [nSeeds, record] = run(0.9f * curvature);
+  BOOST_CHECK_EQUAL(nSeeds, 0u);
+  std::size_t nRejected = 0;
+  for (const auto& doublet : record.rejectedDoublets) {
+    if (doublet.cut == Experimental::detail::GbtsCut::Doublet::Curvature) {
+      BOOST_CHECK_CLOSE(doublet.value, curvature, 1.f);
+      BOOST_CHECK_CLOSE(doublet.threshold, 0.9f * curvature, 1e-3f);
+      ++nRejected;
+    }
+  }
+  BOOST_CHECK_GT(nRejected, 0u);
+}
+
 // The curvature difference is cut on by size, and recorded so, whatever its
 // sign. The default cut lets every toy triplet through, so a tight one.
 BOOST_AUTO_TEST_CASE(ProfilerRecordsTheDeltaCurvatureCut) {
@@ -1873,7 +1918,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheDeltaCurvatureCut) {
   Experimental::GbtsGraphBuilder::Config graphConfig;
   graphConfig.minPt = 1_GeV;
   graphConfig.maxOuterRadius = detector.maxOuterRadius;
-  graphConfig.cutDCurvMax = 1e-9f;
+  graphConfig.maxDeltaCurvature = 1e-9f;
   const Experimental::GbtsGraphBuilder graphBuilder(
       graphConfig, makeGeometry(detector, {}), getDummyLogger().clone());
 

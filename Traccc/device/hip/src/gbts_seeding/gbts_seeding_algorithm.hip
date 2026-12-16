@@ -82,8 +82,9 @@ __global__ void gbts_build_edge_work_list(
   const traccc::hip::barrier barrier;
   device::gbts_build_edge_work_list(
       details::thread_id1{}, barrier, payload,
-      {vecmem::data::vector_view<unsigned int>(
-          device::gbts_build_edge_work_list_block_size, scratch)});
+      device::gbts_build_edge_work_list_shared_payload{
+          .scratch = vecmem::data::vector_view<unsigned int>(
+              device::gbts_build_edge_work_list_block_size, scratch)});
 }
 
 /// HIP kernel for running @c traccc::device::gbts_count_graph_edges

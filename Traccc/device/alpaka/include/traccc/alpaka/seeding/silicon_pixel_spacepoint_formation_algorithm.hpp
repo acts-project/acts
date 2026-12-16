@@ -17,11 +17,7 @@
 
 namespace traccc::alpaka {
 
-/// Algorithm forming space points out of measurements
-///
-/// This algorithm performs the local-to-global transformation of the 2D
-/// measurements made on every detector module, into 3D spacepoint coordinates.
-///
+/// @copydoc traccc::device::silicon_pixel_spacepoint_formation_algorithm
 class silicon_pixel_spacepoint_formation_algorithm
     : public device::silicon_pixel_spacepoint_formation_algorithm,
       public alpaka::algorithm_base {
@@ -46,24 +42,15 @@ class silicon_pixel_spacepoint_formation_algorithm
   /// @c traccc::device::silicon_pixel_spacepoint_formation_algorithm
   /// @{
 
-  /// Launch the spacepoint counting kernel
-  ///
-  /// @param payload The payload for the kernel
-  ///
+  /// @copydoc traccc::device::silicon_pixel_spacepoint_formation_algorithm::count_spacepoints_kernel
   void count_spacepoints_kernel(
       const count_spacepoints_kernel_payload& payload) const override;
 
-  /// Turn the spacepoint flags into a prefix sum, in place
-  ///
-  /// @param spacepoint_flags The flags to scan
-  ///
+  /// @copydoc traccc::device::silicon_pixel_spacepoint_formation_algorithm::scan_spacepoint_flags
   void scan_spacepoint_flags(
       vecmem::data::vector_view<unsigned int>& spacepoint_flags) const override;
 
-  /// Launch the spacepoint formation kernel
-  ///
-  /// @param payload The payload for the kernel
-  ///
+  /// @copydoc traccc::device::silicon_pixel_spacepoint_formation_algorithm::form_spacepoints_kernel
   void form_spacepoints_kernel(
       const form_spacepoints_kernel_payload& payload) const override;
 

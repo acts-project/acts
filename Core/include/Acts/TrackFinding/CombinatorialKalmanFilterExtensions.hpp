@@ -124,7 +124,9 @@ struct CombinatorialKalmanFilterExtensions {
   ///         @ref CombinatorialKalmanFilterError::UnsupportedTrackState. An
   ///         empty list means that the CKF creates a hole, the error
   ///         @ref CombinatorialKalmanFilterError::NoMeasurementExpected that it
-  ///         creates a state without an expected measurement.
+  ///         creates a state without an expected measurement. A track state
+  ///         may be on another surface, except with a multi-component stepper.
+  ///         The CKF continues such a branch from there.
   using TrackStateCreator =
       Delegate<Result<CkfTypes::BranchVector<TrackIndexType>>(
           const CkfTypes::TrackStateCreatorArguments<traj_t>& args,

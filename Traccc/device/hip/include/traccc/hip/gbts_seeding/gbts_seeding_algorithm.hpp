@@ -17,11 +17,7 @@
 
 namespace traccc::hip {
 
-/// @brief Main algorithm for performing GBTS seeding on a HIP device.
-///
-/// This algorithm returns a buffer which is not necessarily filled yet. A
-/// synchronisation statement is required before destroying this buffer.
-///
+/// @copydoc traccc::device::gbts_seeding_algorithm
 class gbts_seeding_algorithm : public device::gbts_seeding_algorithm,
                                public hip::algorithm_base {
  public:

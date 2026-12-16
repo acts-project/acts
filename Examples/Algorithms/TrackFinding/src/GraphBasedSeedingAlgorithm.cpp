@@ -246,9 +246,7 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("headsFromOutside: " << cfg1.headsFromOutside);
   ACTS_DEBUG("=====GbtsGraphBuilder=====");
   const auto &cfg2 = m_cfg.graphConfig;
-  ACTS_DEBUG("matchBeforeCreate: " << cfg2.matchBeforeCreate);
   ACTS_DEBUG("tauRatioCut: " << cfg2.tauRatioCut);
-  ACTS_DEBUG("tauRatioPrecut: " << cfg2.tauRatioPrecut);
   ACTS_DEBUG("minPt: " << cfg2.minPt);
   ACTS_DEBUG("useEtaBinning: " << cfg2.useEtaBinning);
   ACTS_DEBUG("doubletFilterRZ: " << cfg2.doubletFilterRZ);
@@ -257,7 +255,7 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("validateTriplets: " << cfg2.validateTriplets);
   ACTS_DEBUG("d0Max: " << cfg2.d0Max);
   ACTS_DEBUG("cutDPhiMax: " << cfg2.cutDPhiMax);
-  ACTS_DEBUG("cutDCurvMax: " << cfg2.cutDCurvMax);
+  ACTS_DEBUG("maxDeltaCurvature: " << cfg2.maxDeltaCurvature);
   ACTS_DEBUG("maxOuterRadius: " << cfg2.maxOuterRadius);
   ACTS_DEBUG("useAdaptiveCuts: " << m_cfg.useAdaptiveCuts);
   ACTS_DEBUG("tauRatioCut: " << m_cfg.tauRatioCuts.tauRatioCut);
