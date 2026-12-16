@@ -46,12 +46,14 @@ class TrackProxyCommon {
   using IndexType = TrackIndexType;
 
   /// Get the tip index, i.e. the entry point into the track state container.
+  /// @param self The track proxy
   /// @return The value, or a reference for mutable access
   decltype(auto) tipIndex(this auto&& self) {
     return scalar<IndexType, detail_tp::kTipIndexKey>(self);
   }
 
   /// Get the stem index, i.e. the innermost track state in the track.
+  /// @param self The track proxy
   /// @return The value, or a reference for mutable access
   decltype(auto) stemIndex(this auto&& self) {
     return scalar<IndexType, detail_tp::kStemIndexKey>(self);
@@ -60,110 +62,130 @@ class TrackProxyCommon {
   /// Return whether the track is forward-linked, i.e. whether each track state
   /// has a valid next-state index. Forward-linking is required to use the
   /// inside-out @c trackStates() range.
+  /// @param self The track proxy
   /// @return True if the track is forward-linked
   bool isForwardLinked(this const auto& self) {
     return self.stemIndex() != kTrackIndexInvalid;
   }
 
   /// Return the number of measurements assigned to this track.
+  /// @param self The track proxy
   /// @return The value, or a reference for mutable access
   decltype(auto) nMeasurements(this auto&& self) {
     return scalar<unsigned int, detail_tp::kMeasurementsKey>(self);
   }
 
   /// Return the number of holes on this track.
+  /// @param self The track proxy
   /// @return The value, or a reference for mutable access
   decltype(auto) nHoles(this auto&& self) {
     return scalar<unsigned int, detail_tp::kHolesKey>(self);
   }
 
   /// Return the number of outliers for this track.
+  /// @param self The track proxy
   /// @return The value, or a reference for mutable access
   decltype(auto) nOutliers(this auto&& self) {
     return scalar<unsigned int, detail_tp::kOutliersKey>(self);
   }
 
   /// Return the number of shared hits for this track.
+  /// @param self The track proxy
   /// @return The value, or a reference for mutable access
   decltype(auto) nSharedHits(this auto&& self) {
     return scalar<unsigned int, detail_tp::kSharedHitsKey>(self);
   }
 
   /// Return the number of split hits for this track.
+  /// @param self The track proxy
   /// @return The value, or a reference for mutable access
   decltype(auto) nSplitHits(this auto&& self) {
     return scalar<unsigned int, detail_tp::kSplitHitsKey>(self);
   }
 
   /// Return the local chi-squared contribution.
+  /// @param self The track proxy
   /// @return The value, or a reference for mutable access
   decltype(auto) chi2(this auto&& self) {
     return scalar<float, detail_tp::kChi2Key>(self);
   }
 
   /// Return the number of degrees of freedom.
+  /// @param self The track proxy
   /// @return The value, or a reference for mutable access
   decltype(auto) nDoF(this auto&& self) {
     return scalar<unsigned int, detail_tp::kNdfKey>(self);
   }
 
   /// Access the theta parameter of the track at the reference surface
+  /// @param self The track proxy
   /// @return The theta parameter
   double theta(this const auto& self) { return self.parameters()[eBoundDir1]; }
 
   /// Access the phi parameter of the track at the reference surface
+  /// @param self The track proxy
   /// @return The phi parameter
   double phi(this const auto& self) { return self.parameters()[eBoundDir0]; }
 
   /// Access the loc0 parameter of the track at the reference surface
+  /// @param self The track proxy
   /// @return The loc0 parameter
   double loc0(this const auto& self) { return self.parameters()[eBoundLoc0]; }
 
   /// Access the loc1 parameter of the track at the reference surface
+  /// @param self The track proxy
   /// @return The loc1 parameter
   double loc1(this const auto& self) { return self.parameters()[eBoundLoc1]; }
 
   /// Access the time parameter of the track at the reference surface
+  /// @param self The track proxy
   /// @return The time parameter
   double time(this const auto& self) { return self.parameters()[eBoundTime]; }
 
   /// Access the q/p (curvature) parameter of the track at the reference surface
+  /// @param self The track proxy
   /// @return The q/p parameter
   double qOverP(this const auto& self) {
     return self.parameters()[eBoundQOverP];
   }
 
   /// Get the charge
+  /// @param self The track proxy
   /// @return The charge value
   double charge(this const auto& self) {
     return self.particleHypothesis().extractCharge(self.qOverP());
   }
 
   /// Get the absolute momentum
+  /// @param self The track proxy
   /// @return The absolute momentum value
   double absoluteMomentum(this const auto& self) {
     return self.particleHypothesis().extractMomentum(self.qOverP());
   }
 
   /// Get the transverse momentum
+  /// @param self The track proxy
   /// @return The transverse momentum value
   double transverseMomentum(this const auto& self) {
     return std::sin(self.theta()) * self.absoluteMomentum();
   }
 
   /// Get a unit vector along the track direction at the reference surface
+  /// @param self The track proxy
   /// @return The direction unit vector
   Vector3 direction(this const auto& self) {
     return makeDirectionFromPhiTheta(self.phi(), self.theta());
   }
 
   /// Get the global momentum vector
+  /// @param self The track proxy
   /// @return the global momentum vector
   Vector3 momentum(this const auto& self) {
     return self.absoluteMomentum() * self.direction();
   }
 
   /// Get the four-momentum vector: (px, py, pz, e)
+  /// @param self The track proxy
   /// @return the four-momentum vector
   Vector4 fourMomentum(this const auto& self) {
     Vector4 p4 = Vector4::Zero();
