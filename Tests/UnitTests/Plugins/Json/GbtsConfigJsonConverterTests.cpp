@@ -54,8 +54,9 @@ BOOST_AUTO_TEST_CASE(GbtsConnectionTableRoundTrip) {
            .minEdges = 2},
           {.outer = {.layer = 81000, .bin = 2},
            .inner = {.layer = 80000, .bin = 1},
-           .magneticField = {static_cast<float>(1.9 * Acts::UnitConstants::T),
-                             static_cast<float>(-0.1 * Acts::UnitConstants::T)},
+           .magneticField = {{static_cast<float>(1.9 * Acts::UnitConstants::T),
+                              static_cast<float>(-0.1 *
+                                                 Acts::UnitConstants::T)}},
            .radLen = 0.045f}}};
 
   const auto read = nlohmann::json(table).get<GbtsConnectionTable>();
@@ -70,15 +71,16 @@ BOOST_AUTO_TEST_CASE(GbtsConnectionTableRoundTrip) {
 
   // field and radiation lengths of a connection, the field written in tesla
   const auto& filled = read.connections.back();
-  BOOST_CHECK_CLOSE(filled.magneticField[0], 1.9 * Acts::UnitConstants::T,
+  BOOST_REQUIRE(filled.magneticField.has_value());
+  BOOST_CHECK_CLOSE((*filled.magneticField)[0], 1.9 * Acts::UnitConstants::T,
                     1e-4);
-  BOOST_CHECK_CLOSE(filled.magneticField[1], -0.1 * Acts::UnitConstants::T,
+  BOOST_CHECK_CLOSE((*filled.magneticField)[1], -0.1 * Acts::UnitConstants::T,
                     1e-4);
   BOOST_CHECK_CLOSE(filled.radLen, 0.045f, 1e-4);
 
-  // a table without them reads the defaults
+  // a table without them reads the defaults, and no field is written
   nlohmann::json withoutValues = table;
-  withoutValues["connections"][0].erase("magneticField");
+  BOOST_CHECK(!withoutValues["connections"][0].contains("magneticField"));
   withoutValues["connections"][0].erase("radLen");
   const GbtsBinConnection defaults{};
   const auto readDefaults =

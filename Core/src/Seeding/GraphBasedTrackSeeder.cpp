@@ -86,7 +86,7 @@ void GraphBasedTrackSeeder::createSeeds(
   }
 
   std::vector<OutputSeedProperties> vOutputSeeds;
-  extractSeedsFromTheGraph(nodeStorage, graph, vOutputSeeds,
+  extractSeedsFromTheGraph(nodeStorage, graph, options.bFieldInZ, vOutputSeeds,
                            outputFits != nullptr, profile);
 
   ACTS_DEBUG("GBTS created " << vOutputSeeds.size() << " seeds");
@@ -107,8 +107,8 @@ void GraphBasedTrackSeeder::createSeeds(
 
 void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     const detail::GbtsNodeStorage& nodeStorage, const detail::GbtsGraph& graph,
-    std::vector<OutputSeedProperties>& vOutputSeeds, const bool withFits,
-    GbtsProfiler::Record* const profile) const {
+    const float bFieldInZ, std::vector<OutputSeedProperties>& vOutputSeeds,
+    const bool withFits, GbtsProfiler::Record* const profile) const {
   std::vector<SeedCandidateProperties> vSeedCandidates;
 
   std::vector<std::pair<float, std::uint32_t>> vArgSort;
@@ -137,8 +137,8 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
   std::vector<std::uint8_t> outerHits(nodeStorage.numberOfNodes(), 0);
 
   // Turn the fitted path of every head edge into a seed candidate.
-  for (const auto& [rs, edges] :
-       extractBestPathPerEdge(nodeStorage, graph, outerHits, profile)) {
+  for (const auto& [rs, edges] : extractBestPathPerEdge(
+           nodeStorage, graph, bFieldInZ, outerHits, profile)) {
     std::vector<SpacePointIndex> vN;
     vN.reserve(edges.size() + 1);
     vN.push_back(graph.edgeStorage[edges.back()].n1);
@@ -312,19 +312,20 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 std::vector<GraphBasedTrackSeeder::FittedPath>
 GraphBasedTrackSeeder::extractBestPathPerEdge(
     const detail::GbtsNodeStorage& nodeStorage, const detail::GbtsGraph& graph,
-    std::vector<std::uint8_t>& outerHits,
+    const float bFieldInZ, std::vector<std::uint8_t>& outerHits,
     GbtsProfiler::Record* const profile) const {
-  return profile != nullptr ? extractBestPathPerEdgeImpl<true>(
-                                  nodeStorage, graph, outerHits, profile)
-                            : extractBestPathPerEdgeImpl<false>(
-                                  nodeStorage, graph, outerHits, nullptr);
+  return profile != nullptr
+             ? extractBestPathPerEdgeImpl<true>(nodeStorage, graph, bFieldInZ,
+                                                outerHits, profile)
+             : extractBestPathPerEdgeImpl<false>(nodeStorage, graph, bFieldInZ,
+                                                 outerHits, nullptr);
 }
 
 template <bool doProfile>
 std::vector<GraphBasedTrackSeeder::FittedPath>
 GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
     const detail::GbtsNodeStorage& nodeStorage, const detail::GbtsGraph& graph,
-    std::vector<std::uint8_t>& outerHits,
+    const float bFieldInZ, std::vector<std::uint8_t>& outerHits,
     GbtsProfiler::Record* const profile) const {
   const detail::GbtsNodeView nodeView = nodeStorage.nodeView();
   const std::vector<detail::GbtsEdge>& edgeStorage = graph.edgeStorage;
@@ -413,9 +414,9 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
   const auto update = [&](const detail::GbtsEdge& edge,
                           detail::GbtsEdgeState& state) {
     if constexpr (doProfile) {
-      return m_filter.update(nodeView, edge, state, failure);
+      return m_filter.update(nodeView, edge, bFieldInZ, state, failure);
     } else {
-      return m_filter.update(nodeView, edge, state);
+      return m_filter.update(nodeView, edge, bFieldInZ, state);
     }
   };
   // an edge that does not extend the path of edges before it

@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "Acts/Definitions/Units.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 
 #include <array>
@@ -56,8 +55,9 @@ struct GbtsBinConnection {
   /// Chain length, in edges, a seed candidate whose innermost edge joins this
   /// pair must reach: a triplet plus one confirmation by default.
   std::uint8_t minEdges = 3;
-  /// (Bz, Br) along the pair, for the tracking filter.
-  std::array<float, 2> magneticField = {2 * UnitConstants::T, 0.f};
+  /// (Bz, Br) along the pair, for the tracking filter. Without it the filter
+  /// bends with `GraphBasedTrackSeeder::Options::bFieldInZ`.
+  std::optional<std::array<float, 2>> magneticField;
   /// Radiation lengths crossed from the inner to the outer bin, the outer layer
   /// included, for the tracking filter.
   float radLen = 0.025f;

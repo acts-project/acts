@@ -42,8 +42,11 @@ void Acts::Experimental::to_json(nlohmann::json& j,
   // the key existing tables use
   j["minSeedLevel"] = connection.minEdges;
   // in tesla
-  j["magneticField"] = {connection.magneticField[0] / Acts::UnitConstants::T,
-                        connection.magneticField[1] / Acts::UnitConstants::T};
+  if (connection.magneticField.has_value()) {
+    const auto& [bz, br] = *connection.magneticField;
+    j["magneticField"] = {bz / Acts::UnitConstants::T,
+                          br / Acts::UnitConstants::T};
+  }
   j["radLen"] = connection.radLen;
 }
 

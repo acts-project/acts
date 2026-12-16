@@ -54,19 +54,22 @@ class GbtsTrackingFilter final {
   /// Step the state to the inner node of the edge and update it with that node.
   /// @param nodeView View of the node positions and layers
   /// @param edge Edge whose inner node is added
+  /// @param bFieldInZ Bz for an edge whose bin link has no field
   /// @param state State at the outer node of the edge
   /// @return False if the node is rejected
   bool update(const GbtsNodeView& nodeView, const GbtsEdge& edge,
-              GbtsEdgeState& state) const;
+              float bFieldInZ, GbtsEdgeState& state) const;
 
   /// `update`, saying which cut failed on a rejection.
   /// @param nodeView View of the node positions and layers
   /// @param edge Edge whose inner node is added
+  /// @param bFieldInZ Bz for an edge whose bin link has no field
   /// @param state State at the outer node of the edge
   /// @param failure Set to the failed cut on a rejection
   /// @return False if the node is rejected
   bool update(const GbtsNodeView& nodeView, const GbtsEdge& edge,
-              GbtsEdgeState& state, GbtsCutFailure& failure) const;
+              float bFieldInZ, GbtsEdgeState& state,
+              GbtsCutFailure& failure) const;
 
  private:
   /// Configuration for the tracking filter.
@@ -89,7 +92,8 @@ class GbtsTrackingFilter final {
   /// Both `update`s, with the failure reported only if not null.
   template <bool doProfile>
   ACTS_FLATTEN bool updateImpl(const GbtsNodeView& nodeView,
-                               const GbtsEdge& edge, GbtsEdgeState& state,
+                               const GbtsEdge& edge, float bFieldInZ,
+                               GbtsEdgeState& state,
                                GbtsCutFailure* failure) const;
 };
 

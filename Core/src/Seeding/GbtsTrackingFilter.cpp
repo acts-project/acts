@@ -67,29 +67,31 @@ GbtsEdgeState GbtsTrackingFilter::initialize(const GbtsNodeView& nodeView,
 }
 
 bool GbtsTrackingFilter::update(const GbtsNodeView& nodeView,
-                                const GbtsEdge& edge,
+                                const GbtsEdge& edge, const float bFieldInZ,
                                 GbtsEdgeState& state) const {
-  return updateImpl<false>(nodeView, edge, state, nullptr);
+  return updateImpl<false>(nodeView, edge, bFieldInZ, state, nullptr);
 }
 
 bool GbtsTrackingFilter::update(const GbtsNodeView& nodeView,
-                                const GbtsEdge& edge, GbtsEdgeState& state,
+                                const GbtsEdge& edge, const float bFieldInZ,
+                                GbtsEdgeState& state,
                                 GbtsCutFailure& failure) const {
-  return updateImpl<true>(nodeView, edge, state, &failure);
+  return updateImpl<true>(nodeView, edge, bFieldInZ, state, &failure);
 }
 
 template <bool doProfile>
 bool GbtsTrackingFilter::updateImpl(const GbtsNodeView& nodeView,
-                                    const GbtsEdge& edge, GbtsEdgeState& state,
+                                    const GbtsEdge& edge, const float bFieldInZ,
+                                    GbtsEdgeState& state,
                                     GbtsCutFailure* failure) const {
   // step to the inner node, chi2 cuts and score, Kalman update, then the q/pT
   // and z0 cuts
   const GbtsBinLink& link = m_geometry->binLink(edge.linkIndex);
+  const auto [bz, br] =
+      link.magneticField.value_or(std::array<float, 2>{bFieldInZ, 0.f});
   const auto prediction =
       m_filter.predict(state.filter, input(*m_geometry, nodeView, edge.n1),
-                       {.bz = link.magneticField[0],
-                        .br = link.magneticField[1],
-                        .radLen = link.radLen});
+                       {.bz = bz, .br = br, .radLen = link.radLen});
   if (!prediction.ok()) {
     if constexpr (doProfile) {
       *failure = {GbtsCut::Filter::TurnedPastHeadFrame,

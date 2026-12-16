@@ -486,7 +486,8 @@ struct SeederSetup {
 ///              purpose: the log failure threshold makes the warning that says
 ///              so an error, and a level above it cannot be asked for either
 /// @param levels chain length a seed needs, per connection
-/// @param linkField field filled into the bin links, nominal field without it
+/// @param linkField field filled into the bin links, which without it take the
+///                  one of the options
 SeederSetup makeSeeder(const ToyDetector& detector,
                        const SeederConfig& config = {},
                        const bool quiet = false,
@@ -1543,8 +1544,10 @@ SpacePointContainer makeHelixSpacePoints(const ToyDetector& detector,
 /// The q/pT the tracking filter fits to the one seed of a helix.
 double fittedQOverPt(const ToyDetector& detector,
                      const SpacePointContainer& spacePoints,
-                     const MagneticFieldProvider* linkField = nullptr) {
-  const SeederSetup setup = makeSeeder(detector, {}, false, {}, linkField);
+                     const MagneticFieldProvider* linkField = nullptr,
+                     const float bFieldInZ = 2_T) {
+  SeederSetup setup = makeSeeder(detector, {}, false, {}, linkField);
+  setup.options.bFieldInZ = bFieldInZ;
 
   SeedContainer seeds;
   seeds.assignSpacePointContainer(spacePoints);
@@ -1594,8 +1597,8 @@ BOOST_AUTO_TEST_CASE(EdgesAcrossPhiWrapAroundInAWideWindow) {
   }
 }
 
-// A helix in half the nominal field: true q/pT with the field of the bin links,
-// half without.
+// A helix in half the nominal field: true q/pT with the field of the bin links
+// or, without one, of the options, and half with twice the field in those.
 BOOST_AUTO_TEST_CASE(FilterBendsWithTheLinkField) {
   const ToyDetector detector = barrelDetector();
   const float qOverPt = 0.5f / 1_GeV;
@@ -1604,6 +1607,8 @@ BOOST_AUTO_TEST_CASE(FilterBendsWithTheLinkField) {
 
   const ConstantBField field(Vector3(0, 0, 1_T));
   BOOST_CHECK_CLOSE(fittedQOverPt(detector, spacePoints, &field), qOverPt, 5.);
+  BOOST_CHECK_CLOSE(fittedQOverPt(detector, spacePoints, nullptr, 1_T), qOverPt,
+                    5.);
   BOOST_CHECK_CLOSE(fittedQOverPt(detector, spacePoints), 0.5f * qOverPt, 5.);
 }
 
@@ -1621,7 +1626,7 @@ BOOST_AUTO_TEST_CASE(LinkFieldAndBinConnectionsRoundTrip) {
   Experimental::GbtsGeometry geometry(layers, wholeLayers, kEtaBinWidth,
                                       z0Range);
 
-  // the table's value, here the default, until the fill replaces it
+  // the table's value, here none, until the fill replaces it
   const Experimental::GbtsBinConnection defaults{};
   std::size_t nLinks = 0;
   for (const Experimental::GbtsBinGroup& group : geometry.binGroups()) {
@@ -1638,8 +1643,9 @@ BOOST_AUTO_TEST_CASE(LinkFieldAndBinConnectionsRoundTrip) {
       GeometryContext::dangerouslyDefaultConstruct());
   for (const Experimental::GbtsBinGroup& group : geometry.binGroups()) {
     for (const Experimental::GbtsBinLink& link : group.links) {
-      BOOST_CHECK_CLOSE(link.magneticField[0], 1_T, 1e-4);
-      BOOST_CHECK_SMALL(link.magneticField[1], 1e-9f);
+      BOOST_REQUIRE(link.magneticField.has_value());
+      BOOST_CHECK_CLOSE((*link.magneticField)[0], 1_T, 1e-4);
+      BOOST_CHECK_SMALL((*link.magneticField)[1], 1e-9f);
       // without a tracking geometry the radiation lengths stay
       BOOST_CHECK_EQUAL(link.radLen, defaults.radLen);
     }
@@ -1651,7 +1657,8 @@ BOOST_AUTO_TEST_CASE(LinkFieldAndBinConnectionsRoundTrip) {
   for (const Experimental::GbtsBinConnection& connection : connections) {
     BOOST_CHECK(connection.outer.bin.has_value());
     BOOST_CHECK(connection.inner.bin.has_value());
-    BOOST_CHECK_CLOSE(connection.magneticField[0], 1_T, 1e-4);
+    BOOST_REQUIRE(connection.magneticField.has_value());
+    BOOST_CHECK_CLOSE((*connection.magneticField)[0], 1_T, 1e-4);
   }
 
   const Experimental::GbtsGeometry roundTrip(layers, connections, kEtaBinWidth,

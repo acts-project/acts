@@ -109,7 +109,9 @@ configured from.
 > of the trained pairs, written with `GbtsGeometry::binConnections`). The
 > seeding fills every bin link the same way when it is set up, over the
 > table's values; with `fillLinkFieldAndMaterial` off the links keep the
-> table's values, or the `GbtsBinConnection` defaults where the table has none.
+> table's values. A connection without a field bends with `bFieldInZ` of the seeder
+> options, and one without radiation lengths takes the `GbtsBinConnection`
+> default.
 > The Open Data Detector table kept in the repository,
 > `Examples/Configs/odd-gbts-connection-table.json`, connects whole layers and
 > is the default of `full_chain_odd.py` and of the physics performance
@@ -278,8 +280,8 @@ The third variable of the circle is @f$q/p_T@f$, so a step bends with
 field @f$B_z - \cot\theta\,B_r@f$ of the bin link the edge of the step was
 made in, averaged along lines from its inner to its outer eta bin, so one
 @f$q/p_T@f$ describes the chain also where the field drops at the ends of a
-solenoid; otherwise it is the table's field of the link, 2 T by default.
-A table field of zero makes the steps straight lines. Likewise a step scatters with the
+solenoid; otherwise it is the table's field of the link or, without one, the
+`bFieldInZ` of the seeder options. A field of zero makes the steps straight lines. Likewise a step scatters with the
 radiation lengths crossed along its bin link, taken from the tracking
 geometry's material, or the table's `radLen`, 0.025 by default.
 

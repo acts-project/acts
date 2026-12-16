@@ -53,8 +53,9 @@ class GraphBasedTrackSeeder {
 
   /// Options that may change from event to event.
   struct Options {
-    /// Magnetic field in z in ACTS units, for the cuts on the doublet graph.
-    /// The tracking filter bends with the field of the geometry's bin links.
+    /// Magnetic field in z in ACTS units, for the cuts on the doublet graph and
+    /// for the tracking filter along the bin links without a field of their
+    /// own.
     float bFieldInZ{};
   };
 
@@ -132,12 +133,13 @@ class GraphBasedTrackSeeder {
   /// Extract seed candidates from the graph.
   /// @param nodeStorage Storage containing the graph nodes
   /// @param graph The graph
+  /// @param bFieldInZ Magnetic field in z
   /// @param vOutputSeeds Output vector for seed candidates
   /// @param withFits Whether the fit of the filter to each seed is kept
   /// @param profile Records the path heads, the filter rejections and the seed
   ///                candidates, if not null
   void extractSeedsFromTheGraph(const detail::GbtsNodeStorage& nodeStorage,
-                                const detail::GbtsGraph& graph,
+                                const detail::GbtsGraph& graph, float bFieldInZ,
                                 std::vector<OutputSeedProperties>& vOutputSeeds,
                                 bool withFits,
                                 GbtsProfiler::Record* profile) const;
@@ -152,6 +154,7 @@ class GraphBasedTrackSeeder {
   /// Extract the best fitted path from every edge inwards to a root edge.
   /// @param nodeStorage Storage containing the graph nodes
   /// @param graph The graph
+  /// @param bFieldInZ Magnetic field in z
   /// @param outerHits Set for the outer node of each edge too far out to head
   ///                  a path, which the clone removal counts as taken twice
   /// @param profile Records the path heads and the filter rejections, if not
@@ -159,14 +162,16 @@ class GraphBasedTrackSeeder {
   /// @return The fitted paths
   std::vector<FittedPath> extractBestPathPerEdge(
       const detail::GbtsNodeStorage& nodeStorage,
-      const detail::GbtsGraph& graph, std::vector<std::uint8_t>& outerHits,
+      const detail::GbtsGraph& graph, float bFieldInZ,
+      std::vector<std::uint8_t>& outerHits,
       GbtsProfiler::Record* profile) const;
 
   /// `extractBestPathPerEdge`, compiled with and without the profiling.
   template <bool doProfile>
   std::vector<FittedPath> extractBestPathPerEdgeImpl(
       const detail::GbtsNodeStorage& nodeStorage,
-      const detail::GbtsGraph& graph, std::vector<std::uint8_t>& outerHits,
+      const detail::GbtsGraph& graph, float bFieldInZ,
+      std::vector<std::uint8_t>& outerHits,
       GbtsProfiler::Record* profile) const;
 };
 
