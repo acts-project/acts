@@ -87,21 +87,9 @@ void TrackSummaryPlotTool::fill(
     const Acts::BoundTrackParameters& fittedParameters, std::size_t nStates,
     std::size_t nMeasurements, std::size_t nOutliers, std::size_t nHoles,
     std::size_t nSharedHits) {
-  fill(fittedParameters.referenceSurface().boundParametrization(gctx),
-       fittedParameters, nStates, nMeasurements, nOutliers, nHoles,
-       nSharedHits);
-}
-
-void TrackSummaryPlotTool::fill(
-    const Acts::BoundParametrization& parametrization,
-    const Acts::BoundTrackParameters& fittedParameters, std::size_t nStates,
-    std::size_t nMeasurements, std::size_t nOutliers, std::size_t nHoles,
-    std::size_t nSharedHits) {
   using Acts::VectorHelpers::eta;
   using Acts::VectorHelpers::perp;
-  const Acts::Vector3 momentum =
-      fittedParameters.absoluteMomentum() *
-      parametrization.direction(fittedParameters.parameters());
+  const auto momentum = fittedParameters.momentum(gctx);
   const double fit_eta = eta(momentum);
   const double fit_pT = perp(momentum);
 

@@ -13,7 +13,6 @@
 #include "Acts/Utilities/VectorHelpers.hpp"
 #include "ActsExamples/EventData/IndexSourceLink.hpp"
 
-#include <cmath>
 #include <stdexcept>
 #include <utility>
 
@@ -147,9 +146,8 @@ void TrackParameterPerformanceCollector::fill(
     reconParticleIds.push_back(ip->particleId());
 
     if (fromTrackStates) {
-      const TrackStateTruth truth{geoContext, *ip, *simHits,
-                                  *measurementSimHitsMap};
-      fillTrackStates(&geoContext, track, &truth);
+      const TrackStateTruth truth{*ip, *simHits, *measurementSimHitsMap};
+      fillTrackStates(geoContext, track, &truth);
       continue;
     }
 
@@ -197,12 +195,6 @@ void TrackParameterPerformanceCollector::fill(
 void TrackParameterPerformanceCollector::fill(
     const Acts::GeometryContext& geoContext,
     const ConstTrackContainer& tracks) {
-  fillMeasurements(&geoContext, tracks);
-}
-
-void TrackParameterPerformanceCollector::fillMeasurements(
-    const Acts::GeometryContext* geoContext,
-    const ConstTrackContainer& tracks) {
   if (m_cfg.reference != TrackParameterReference::Measurement) {
     throw std::invalid_argument(
         "This fill overload requires the Measurement reference");
@@ -216,7 +208,7 @@ void TrackParameterPerformanceCollector::fillMeasurements(
 }
 
 void TrackParameterPerformanceCollector::fillTrackStates(
-    const Acts::GeometryContext* geoContext, const ConstTrackProxy& track,
+    const Acts::GeometryContext& geoContext, const ConstTrackProxy& track,
     const TrackStateTruth* truth) {
   using Acts::VectorHelpers::eta;
   using Acts::VectorHelpers::phi;
@@ -253,13 +245,9 @@ void TrackParameterPerformanceCollector::fillTrackStates(
       }
 
       // without truth the binning comes off the reconstructed side
-      const auto parametrization =
-          geoContext != nullptr ? surface.boundParametrization(*geoContext)
-                                : Acts::BoundParametrization::globalSpherical();
-      const auto direction = parametrization.direction(reco->parameters());
-      const double pt = reco->absoluteMomentum() *
-                        std::sin(parametrization.theta(reco->parameters()));
-      const ResPlotTool::Binning binning{eta(direction), phi(direction), pt};
+      const auto direction = reco->direction(geoContext);
+      const ResPlotTool::Binning binning{eta(direction), phi(direction),
+                                         reco->transverseMomentum(geoContext)};
 
       m_resPlotTool.fill(binning, residual->subspace, residual->residual,
                          residual->covariance);
@@ -275,17 +263,15 @@ void TrackParameterPerformanceCollector::fillTrackStates(
     }
 
     const std::optional<Acts::BoundTrackParameters> truthParameters =
-        truthParametersOnSurface(truth->geoContext, surface,
-                                 indexSourceLink->index(), truth->particle,
-                                 truth->simHits, truth->measurementSimHitsMap,
-                                 logger());
+        truthParametersOnSurface(geoContext, surface, indexSourceLink->index(),
+                                 truth->particle, truth->simHits,
+                                 truth->measurementSimHitsMap, logger());
     if (!truthParameters.has_value()) {
       ++m_stats.nMissingStateTruth;
       continue;
     }
 
-    m_resPlotTool.fill(truth->geoContext, truthParameters.value(),
-                       reco.value());
+    m_resPlotTool.fill(geoContext, truthParameters.value(), reco.value());
   }
 }
 

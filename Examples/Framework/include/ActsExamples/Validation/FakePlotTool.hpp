@@ -63,12 +63,6 @@ class FakePlotTool {
   void fill(const Acts::GeometryContext& gctx,
             const Acts::BoundTrackParameters& fittedParameters, bool status);
 
-  /// Use the canonical global-spherical interpretation.
-  void fill(const Acts::BoundTrackParameters& fittedParameters, bool status) {
-    fill(Acts::BoundParametrization::globalSpherical(), fittedParameters,
-         status);
-  }
-
   /// @brief fill number of reco/truth-matched/fake tracks for a truth particle
   ///
   /// @param truthParticle the truth Particle
@@ -86,9 +80,6 @@ class FakePlotTool {
   }
 
  private:
-  void fill(const Acts::BoundParametrization& parametrization,
-            const Acts::BoundTrackParameters& fittedParameters, bool status);
-
   const Acts::Logger& logger() const { return *m_logger; }
 
   Config m_cfg;

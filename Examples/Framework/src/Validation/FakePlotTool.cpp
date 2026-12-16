@@ -81,16 +81,7 @@ FakePlotTool::FakePlotTool(const FakePlotTool::Config& cfg,
 void FakePlotTool::fill(const Acts::GeometryContext& gctx,
                         const Acts::BoundTrackParameters& fittedParameters,
                         bool status) {
-  fill(fittedParameters.referenceSurface().boundParametrization(gctx),
-       fittedParameters, status);
-}
-
-void FakePlotTool::fill(const Acts::BoundParametrization& parametrization,
-                        const Acts::BoundTrackParameters& fittedParameters,
-                        bool status) {
-  const Acts::Vector3 momentum =
-      fittedParameters.absoluteMomentum() *
-      parametrization.direction(fittedParameters.parameters());
+  const auto momentum = fittedParameters.momentum(gctx);
   const double fit_phi = phi(momentum);
   const double fit_eta = eta(momentum);
   const double fit_pT = perp(momentum);

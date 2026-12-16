@@ -179,13 +179,6 @@ void ResPlotTool::fill(const Acts::GeometryContext& gctx,
 void ResPlotTool::fill(const Acts::GeometryContext& gctx,
                        const Acts::BoundTrackParameters& truthParameters,
                        const Acts::BoundTrackParameters& fittedParameters) {
-  fill(truthParameters.referenceSurface().boundParametrization(gctx),
-       truthParameters, fittedParameters);
-}
-
-void ResPlotTool::fill(const Acts::BoundParametrization& parametrization,
-                       const Acts::BoundTrackParameters& truthParameters,
-                       const Acts::BoundTrackParameters& fittedParameters) {
   using Acts::VectorHelpers::eta;
   using Acts::VectorHelpers::phi;
 
@@ -196,14 +189,11 @@ void ResPlotTool::fill(const Acts::BoundParametrization& parametrization,
         "reference surfaces");
   }
 
-  const auto direction =
-      parametrization.direction(truthParameters.parameters());
   const double truthCharge = truthParameters.charge();
+  const auto direction = truthParameters.direction(gctx);
   fill(truthParameters.parameters(),
-       Binning{
-           eta(direction), phi(direction),
-           truthParameters.absoluteMomentum() *
-               std::sin(parametrization.theta(truthParameters.parameters()))},
+       Binning{eta(direction), phi(direction),
+               truthParameters.transverseMomentum(gctx)},
        truthCharge, std::abs(truthCharge), fittedParameters);
 }
 

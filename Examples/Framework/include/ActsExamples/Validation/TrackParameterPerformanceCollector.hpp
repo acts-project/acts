@@ -141,11 +141,6 @@ class TrackParameterPerformanceCollector {
   void fill(const Acts::GeometryContext& geoContext,
             const ConstTrackContainer& tracks);
 
-  /// Use the canonical global-spherical interpretation.
-  void fill(const ConstTrackContainer& tracks) {
-    fillMeasurements(nullptr, tracks);
-  }
-
   /// Summary count statistics accumulated across all filled events.
   struct Stats {
     std::size_t nTotalTracks = 0;
@@ -192,14 +187,10 @@ class TrackParameterPerformanceCollector {
   FittedProfiles fitProfiles() const;
 
  private:
-  void fillMeasurements(const Acts::GeometryContext* geoContext,
-                        const ConstTrackContainer& tracks);
-
   const Acts::Logger& logger() const { return *m_logger; }
 
   /// The truth inputs needed to compare track states against the truth.
   struct TrackStateTruth {
-    const Acts::GeometryContext& geoContext;
     const SimParticle& particle;
     const SimHitContainer& simHits;
     const MeasurementSimHitsMap& measurementSimHitsMap;
@@ -212,7 +203,7 @@ class TrackParameterPerformanceCollector {
   /// @param track the track to take the states from
   /// @param truth the truth inputs for the `Truth` reference; a null pointer
   ///        selects the `Measurement` reference
-  void fillTrackStates(const Acts::GeometryContext* geoContext,
+  void fillTrackStates(const Acts::GeometryContext& geoContext,
                        const ConstTrackProxy& track,
                        const TrackStateTruth* truth);
 
