@@ -35,7 +35,7 @@ if(DETRAY_BUILD_KNOWN_SUBSTRUCTURE_MATRIX_TEST)
     # detray/definitions/algebra.hpp, which #errors without a plugin selected.
     # The test itself is algebra agnostic, so one plugin is enough.
     detray_add_unit_test(known_substructure_matrix
-       "utils/known_substructure_matrix.cpp"
+       "algebra/known_substructure_matrix.cpp"
        LINK_LIBRARIES GTest::gtest GTest::gtest_main detray::test_utils
        detray::core_array
     )
@@ -49,6 +49,7 @@ macro(detray_add_cpu_test algebra)
        "algebra/transform.cpp"
        "algebra/vector.cpp"
        "algebra/columnwise_operations.cpp"
+       "algebra/known_substructure_matrix_conversion.cpp"
        "builders/detector_builder.cpp"
        "builders/grid_builder.cpp"
        "builders/homogeneous_volume_material_builder.cpp"
@@ -117,7 +118,6 @@ macro(detray_add_cpu_test algebra)
        "utils/grids/populators.cpp"
        "utils/grids/serializers.cpp"
        "utils/hash_tree.cpp"
-       "utils/known_substructure_matrix_conversion.cpp"
        "utils/bounding_volume.cpp"
        "utils/curvilinear_frame.cpp"
        "utils/axis_rotation.cpp"
