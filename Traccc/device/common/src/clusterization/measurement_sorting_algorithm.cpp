@@ -52,8 +52,12 @@ measurement_sorting_algorithm::operator()(
   copy().setup(vecmem::ignore_event, keys);
   copy().setup(vecmem::ignore_event, indices);
 
-  sorting_kernel({static_cast<unsigned int>(n_measurements), measurements,
-                  result, keys, indices});
+  sorting_kernel(measurement_sorting_kernel_payload{
+      .n_measurements = static_cast<unsigned int>(n_measurements),
+      .measurements = measurements,
+      .output = result,
+      .keys = keys,
+      .indices = indices});
 
   // Complete measurement sorting before releasing its intermediate buffers.
   synchronize();

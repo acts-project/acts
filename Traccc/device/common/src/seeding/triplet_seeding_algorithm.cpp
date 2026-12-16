@@ -111,9 +111,13 @@ auto triplet_seeding_algorithm::execute(
   copy().memset(vecmem::ignore_event, grid_capacities_buffer, 0);
 
   // Launch the grid capacity counting kernel.
-  count_grid_capacities_kernel({n_spacepoints, m_data->m_finder_config,
-                                m_data->m_axes.first, m_data->m_axes.second,
-                                spacepoints, grid_capacities_buffer});
+  count_grid_capacities_kernel(count_grid_capacities_kernel_payload{
+      .n_spacepoints = n_spacepoints,
+      .config = m_data->m_finder_config,
+      .phi_axis = m_data->m_axes.first,
+      .z_axis = m_data->m_axes.second,
+      .spacepoints = spacepoints,
+      .grid_capacities = grid_capacities_buffer});
 
   // Copy grid capacities back to the host
   vecmem::vector<unsigned int> grid_capacities_host(mr().host ? mr().host
@@ -133,8 +137,12 @@ auto triplet_seeding_algorithm::execute(
   copy().setup(vecmem::ignore_event, grid_prefix_sum_buffer);
 
   // Launch the grid population kernel.
-  populate_grid_kernel({n_spacepoints, m_data->m_finder_config, spacepoints,
-                        grid_buffer, grid_prefix_sum_buffer});
+  populate_grid_kernel(
+      populate_grid_kernel_payload{.n_spacepoints = n_spacepoints,
+                                   .config = m_data->m_finder_config,
+                                   .spacepoints = spacepoints,
+                                   .grid = grid_buffer,
+                                   .grid_prefix_sum = grid_prefix_sum_buffer});
 
   // The seeds refer to indices in the full spacepoint collection
   const edm::spacepoint_collection::const_view::size_type n_all_spacepoints =
@@ -167,10 +175,16 @@ auto triplet_seeding_algorithm::execute(
                 0);
 
   // Launch the doublet counting kernel.
-  count_doublets_kernel(
-      {n_spacepoints, m_data->m_finder_config, spacepoints, strip_calibrations,
-       grid_buffer, grid_prefix_sum_buffer, doublet_counter_buffer,
-       globalCounter_device->m_nMidBot, globalCounter_device->m_nMidTop});
+  count_doublets_kernel(count_doublets_kernel_payload{
+      .n_spacepoints = n_spacepoints,
+      .config = m_data->m_finder_config,
+      .spacepoints = spacepoints,
+      .strip_calibrations = strip_calibrations,
+      .grid = grid_buffer,
+      .grid_prefix_sum = grid_prefix_sum_buffer,
+      .doublet_counter = doublet_counter_buffer,
+      .nMidBot = globalCounter_device->m_nMidBot,
+      .nMidTop = globalCounter_device->m_nMidTop});
 
   // Get the number of doublets found.
   device::doublet_counter_collection_types::buffer::size_type n_doublets = 0u;
@@ -207,9 +221,15 @@ auto triplet_seeding_algorithm::execute(
   copy().setup(vecmem::ignore_event, doublet_buffer_mt);
 
   // Launch the doublet finding kernel.
-  find_doublets_kernel({n_doublets, m_data->m_finder_config, spacepoints,
-                        strip_calibrations, grid_buffer, doublet_counter_buffer,
-                        doublet_buffer_mb, doublet_buffer_mt});
+  find_doublets_kernel(
+      find_doublets_kernel_payload{.n_doublets = n_doublets,
+                                   .config = m_data->m_finder_config,
+                                   .spacepoints = spacepoints,
+                                   .strip_calibrations = strip_calibrations,
+                                   .grid = grid_buffer,
+                                   .doublet_counter = doublet_counter_buffer,
+                                   .mb_doublets = doublet_buffer_mb,
+                                   .mt_doublets = doublet_buffer_mt});
 
   // Set up the triplet counter buffers
   triplet_counter_spM_collection_types::buffer triplet_counter_spM_buffer{
@@ -222,15 +242,23 @@ auto triplet_seeding_algorithm::execute(
   copy().setup(vecmem::ignore_event, triplet_counter_midBot_buffer);
 
   // Launch the triplet counting kernel.
-  count_triplets_kernel({globalCounter_host->m_nMidBot, m_data->m_finder_config,
-                         spacepoints, strip_calibrations, grid_buffer,
-                         doublet_counter_buffer, doublet_buffer_mb,
-                         doublet_buffer_mt, triplet_counter_spM_buffer,
-                         triplet_counter_midBot_buffer});
+  count_triplets_kernel(count_triplets_kernel_payload{
+      .nMidBot = globalCounter_host->m_nMidBot,
+      .config = m_data->m_finder_config,
+      .spacepoints = spacepoints,
+      .strip_calibrations = strip_calibrations,
+      .grid = grid_buffer,
+      .doublet_counter = doublet_counter_buffer,
+      .mb_doublets = doublet_buffer_mb,
+      .mt_doublets = doublet_buffer_mt,
+      .spM_counter = triplet_counter_spM_buffer,
+      .midBot_counter = triplet_counter_midBot_buffer});
   // Launch the triplet count reduction kernel.
-  triplet_counts_reduction_kernel({n_doublets, doublet_counter_buffer,
-                                   triplet_counter_spM_buffer,
-                                   globalCounter_device->m_nTriplets});
+  triplet_counts_reduction_kernel(triplet_counts_reduction_kernel_payload{
+      .n_doublets = n_doublets,
+      .doublet_counter = doublet_counter_buffer,
+      .spM_counter = triplet_counter_spM_buffer,
+      .nTriplets = globalCounter_device->m_nTriplets});
 
   // Get the number of triplets found.
   triplet_counter_collection_types::buffer::size_type n_midBotTriplets = 0u;
@@ -260,16 +288,26 @@ auto triplet_seeding_algorithm::execute(
   copy().setup(vecmem::ignore_event, triplet_buffer);
 
   // Launch the triplet finding kernel.
-  find_triplets_kernel({n_midBotTriplets, m_data->m_finder_config,
-                        m_data->m_filter_config, spacepoints,
-                        strip_calibrations, grid_buffer, doublet_counter_buffer,
-                        doublet_buffer_mt, triplet_counter_spM_buffer,
-                        triplet_counter_midBot_buffer, triplet_buffer});
+  find_triplets_kernel(
+      find_triplets_kernel_payload{.nMidBot = n_midBotTriplets,
+                                   .finding_config = m_data->m_finder_config,
+                                   .filter_config = m_data->m_filter_config,
+                                   .spacepoints = spacepoints,
+                                   .strip_calibrations = strip_calibrations,
+                                   .grid = grid_buffer,
+                                   .doublet_counter = doublet_counter_buffer,
+                                   .mt_doublets = doublet_buffer_mt,
+                                   .spM_tc = triplet_counter_spM_buffer,
+                                   .midBot_tc = triplet_counter_midBot_buffer,
+                                   .triplets = triplet_buffer});
   // Launch the triplet weight updating/filling kernel.
-  update_triplet_weights_kernel(
-      {globalCounter_host->m_nTriplets, m_data->m_filter_config, spacepoints,
-       triplet_counter_spM_buffer, triplet_counter_midBot_buffer,
-       triplet_buffer});
+  update_triplet_weights_kernel(update_triplet_weights_kernel_payload{
+      .n_triplets = globalCounter_host->m_nTriplets,
+      .config = m_data->m_filter_config,
+      .spacepoints = spacepoints,
+      .spM_tc = triplet_counter_spM_buffer,
+      .midBot_tc = triplet_counter_midBot_buffer,
+      .triplets = triplet_buffer});
 
   // Create the result object.
   edm::seed_collection::buffer seed_buffer(
@@ -279,9 +317,15 @@ auto triplet_seeding_algorithm::execute(
 
   // Launch the seed selecting/filling kernel.
   select_seeds_kernel(
-      {n_doublets, m_data->m_finder_config, m_data->m_filter_config,
-       spacepoints, grid_buffer, triplet_counter_spM_buffer,
-       triplet_counter_midBot_buffer, triplet_buffer, seed_buffer});
+      select_seeds_kernel_payload{.n_doublets = n_doublets,
+                                  .finder_config = m_data->m_finder_config,
+                                  .filter_config = m_data->m_filter_config,
+                                  .spacepoints = spacepoints,
+                                  .grid = grid_buffer,
+                                  .spM_tc = triplet_counter_spM_buffer,
+                                  .midBot_tc = triplet_counter_midBot_buffer,
+                                  .triplets = triplet_buffer,
+                                  .seeds = seed_buffer});
 
   // Complete seed selection before releasing its intermediate buffers.
   synchronize();
@@ -309,13 +353,19 @@ auto triplet_seeding_algorithm::execute(
       n_all_spacepoints, mr().main};
   copy().setup(vecmem::ignore_event, best_weight_buffer);
   copy().memset(vecmem::ignore_event, best_weight_buffer, 0);
-  mark_seed_weights_kernel({n_seeds, seed_buffer, best_weight_buffer});
+  mark_seed_weights_kernel(
+      mark_seed_weights_kernel_payload{.n_seeds = n_seeds,
+                                       .seeds = seed_buffer,
+                                       .best_weights = best_weight_buffer});
 
   edm::seed_collection::buffer selected_seed_buffer(
       n_seeds, mr().main, vecmem::data::buffer_type::resizable);
   copy().setup(vecmem::ignore_event, selected_seed_buffer);
   suppress_seeds_kernel(
-      {n_seeds, seed_buffer, best_weight_buffer, selected_seed_buffer});
+      suppress_seeds_kernel_payload{.n_seeds = n_seeds,
+                                    .seeds = seed_buffer,
+                                    .best_weights = best_weight_buffer,
+                                    .out = selected_seed_buffer});
 
   return selected_seed_buffer;
 }

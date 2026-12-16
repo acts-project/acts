@@ -47,7 +47,7 @@ auto gbts_seeding_algorithm::make_nodes(
   vecmem::data::vector_buffer<unsigned int> sort_values_buf(nSp, mr().main);
   copy().setup(vecmem::ignore_event, sort_values_buf);
 
-  gbts_bin_spacepoints_kernel({
+  gbts_bin_spacepoints_kernel(gbts_bin_spacepoints_payload{
       .nSp = nSp,
       .spacepoints = spacepoints,
       .measurements = measurements,
@@ -76,7 +76,7 @@ auto gbts_seeding_algorithm::make_nodes(
       cfg.n_eta_bins + 1, mr().main);
   copy().setup(vecmem::ignore_event, eta_bin_offsets_buf);
 
-  gbts_sort_nodes_kernel({
+  gbts_sort_nodes_kernel(gbts_sort_nodes_payload{
       .nSp = nSp,
       .nEtaBins = cfg.n_eta_bins,
       .reducedSP = reducedSP_buf,
@@ -94,7 +94,7 @@ auto gbts_seeding_algorithm::make_nodes(
                                                   mr().main);
   copy().setup(vecmem::ignore_event, bin_rads_buf);
 
-  gbts_find_minmax_radius_kernel({
+  gbts_find_minmax_radius_kernel(gbts_find_minmax_radius_payload{
       .nEtaBins = cfg.n_eta_bins,
       .eta_bin_offsets = eta_bin_offsets_buf,
       .node_params = node_params_buf,
@@ -133,7 +133,7 @@ auto gbts_seeding_algorithm::create_edges(
   vecmem::data::vector_buffer<gbts_graph_edges_work_item> work_items_buf(
       nWorkMax, mr().main);
   copy().setup(vecmem::ignore_event, work_items_buf);
-  gbts_build_edge_work_list_kernel({
+  gbts_build_edge_work_list_kernel(gbts_build_edge_work_list_payload{
       .nBinPairs = m_nBinPairs,
       .bin_pairs = m_bin_pairs_buffer,
       .eta_bin_offsets = eta_bin_offsets,
@@ -158,7 +158,7 @@ auto gbts_seeding_algorithm::create_edges(
                                                                    mr().main);
   copy().setup(vecmem::ignore_event, num_outgoing_edges_buf);
   copy().memset(vecmem::ignore_event, num_outgoing_edges_buf, 0);
-  gbts_count_graph_edges_kernel({
+  gbts_count_graph_edges_kernel(gbts_count_graph_edges_payload{
       .nWorkMax = nWorkMax,
       .pair_work_begin = pair_work_begin_buf,
       .work_items = work_items_buf,
@@ -196,7 +196,7 @@ auto gbts_seeding_algorithm::create_edges(
   vecmem::data::vector_buffer<short4> edge_params_buf(nEdgesMax, mr().main);
   copy().setup(vecmem::ignore_event, edge_params_buf);
 
-  gbts_fill_graph_edges_kernel({
+  gbts_fill_graph_edges_kernel(gbts_fill_graph_edges_payload{
       .nWorkMax = nWorkMax,
       .pair_work_begin = pair_work_begin_buf,
       .work_items = work_items_buf,
@@ -226,7 +226,7 @@ auto gbts_seeding_algorithm::create_edges(
   vecmem::data::vector_buffer<unsigned int> reIndexer_buf(nEdgesMax, mr().main);
   copy().setup(vecmem::ignore_event, reIndexer_buf);
 
-  gbts_match_graph_edges_kernel({
+  gbts_match_graph_edges_kernel(gbts_match_graph_edges_payload{
       .nEdgesMax = nEdgesMax,
       .nMaxNei = cfg.max_num_neighbours,
       .gbts_match_graph_edges_params = cfg.gbts_match_graph_edges_params,
@@ -253,7 +253,7 @@ auto gbts_seeding_algorithm::create_edges(
       nConnectedEdgesMax, mr().main);
   copy().setup(vecmem::ignore_event, output_num_neighbours_buf);
 
-  gbts_compress_graph_kernel({
+  gbts_compress_graph_kernel(gbts_compress_graph_payload{
       .nEdgesMax = nEdgesMax,
       .num_outgoing_edges = num_outgoing_edges_buf,
       .nConnectedEdgesMax = nConnectedEdgesMax,
@@ -343,7 +343,7 @@ auto gbts_seeding_algorithm::extract_seeds(
     cca.iter = iter;
     gbts_run_cca_iteration_kernel(cca);
   }
-  gbts_finish_cca_kernel({
+  gbts_finish_cca_kernel(gbts_finish_cca_payload{
       .nConnectedEdges = nConnectedEdges,
       .nConnectedEdgesMax = nConnectedEdgesMax,
       .minLevel = cfg.minLevel,
@@ -375,7 +375,7 @@ auto gbts_seeding_algorithm::extract_seeds(
   copy().setup(vecmem::ignore_event, seed_ambiguity_buf);
   copy().memset(vecmem::ignore_event, seed_ambiguity_buf, 0);
 
-  gbts_count_paths_kernel({
+  gbts_count_paths_kernel(gbts_count_paths_payload{
       .nConnectedEdges = nConnectedEdges,
       .outgoing_paths = outgoing_paths_buf,
       .has_parent = has_parent_buf,
@@ -388,7 +388,7 @@ auto gbts_seeding_algorithm::extract_seeds(
   vecmem::data::vector_buffer<int2> seed_proposals_buf(nPathsMax, mr().main);
   copy().setup(vecmem::ignore_event, seed_proposals_buf);
 
-  gbts_fill_path_store_kernel({
+  gbts_fill_path_store_kernel(gbts_fill_path_store_payload{
       .nPathsMax = nPathsMax,
       .nPathsGrid = nPathsGrid,
       .path_count = path_count,
@@ -415,7 +415,7 @@ auto gbts_seeding_algorithm::extract_seeds(
       2 * nPathsMax, mr().main, vecmem::data::buffer_type::resizable);
   copy().setup(vecmem::ignore_event, output_seeds);
 
-  gbts_bid_seeds_for_hits_kernel({
+  gbts_bid_seeds_for_hits_kernel(gbts_bid_seeds_for_hits_payload{
       .nPathsMax = nPathsMax,
       .nPathsGrid = nPathsGrid,
       .path_count = path_count,
@@ -426,7 +426,7 @@ auto gbts_seeding_algorithm::extract_seeds(
       .hit_bids = hit_bids_buf,
   });
 
-  gbts_convert_seeds_kernel({
+  gbts_convert_seeds_kernel(gbts_convert_seeds_payload{
       .nPathsMax = nPathsMax,
       .nPathsGrid = nPathsGrid,
       .path_count = path_count,

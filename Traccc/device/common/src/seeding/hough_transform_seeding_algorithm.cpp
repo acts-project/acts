@@ -89,7 +89,8 @@ auto hough_transform_seeding_algorithm::operator()(
   copy().setup(vecmem::ignore_event, edges_y);
   copy().memset(vecmem::ignore_event, edges_y, 0);
 
-  define_plane_edges_kernel({m_config, edges_x, edges_y});
+  define_plane_edges_kernel(define_plane_edges_kernel_payload{
+      .config = m_config, .edges_x = edges_x, .edges_y = edges_y});
 
   // ---------------------------------------------------
   // Pre-compute some quantities
@@ -117,10 +118,20 @@ auto hough_transform_seeding_algorithm::operator()(
   copy().memset(vecmem::ignore_event, spacepoint_bfield_z, 0);
 
   precompute_spacepoint_variables_kernel(
-      {m_config, bfield, wedges, m_config.invalid, shift_map, measurements,
-       n_spacepoints, spacepoints, spacepoint_wedge_association,
-       spacepoint_detector_id, spacepoint_r, spacepoint_phi,
-       spacepoint_bfield_z});
+      precompute_spacepoint_variables_payload{
+          .config = m_config,
+          .bfield = bfield,
+          .wedges = wedges,
+          .invalid_shift = m_config.invalid,
+          .shift_map = shift_map,
+          .measurements = measurements,
+          .n_spacepoints = n_spacepoints,
+          .spacepoints = spacepoints,
+          .spacepoint_wedge_association = spacepoint_wedge_association,
+          .spacepoint_detector_id = spacepoint_detector_id,
+          .spacepoint_r = spacepoint_r,
+          .spacepoint_phi = spacepoint_phi,
+          .spacepoint_bfield_z = spacepoint_bfield_z});
 
   // ---------------------------------------------------
   // Fill the planes with space points
@@ -130,11 +141,19 @@ auto hough_transform_seeding_algorithm::operator()(
   copy().setup(vecmem::ignore_event, houghplane_bins);
   copy().memset(vecmem::ignore_event, houghplane_bins, 0);
 
-  fill_hough_plane_kernel({m_config, n_spacepoints,
-                           spacepoint_wedge_association, spacepoint_detector_id,
-                           spacepoint_r, spacepoint_phi, spacepoint_bfield_z,
-                           edges_x, edges_y, houghplane_bins, wedge_hit_counts,
-                           wedge_hit_ids});
+  fill_hough_plane_kernel(fill_hough_planes_kernel_payload{
+      .config = m_config,
+      .n_spacepoints = n_spacepoints,
+      .spacepoint_wedge_association = spacepoint_wedge_association,
+      .spacepoint_detector_id = spacepoint_detector_id,
+      .spacepoint_r = spacepoint_r,
+      .spacepoint_phi = spacepoint_phi,
+      .spacepoint_bfield_z = spacepoint_bfield_z,
+      .edges_x = edges_x,
+      .edges_y = edges_y,
+      .bins = houghplane_bins,
+      .wedge_hit_counts = wedge_hit_counts,
+      .wedge_hit_ids = wedge_hit_ids});
 
   // ---------------------------------------------------
   // COUNT BITS
@@ -146,7 +165,9 @@ auto hough_transform_seeding_algorithm::operator()(
   copy().memset(vecmem::ignore_event, houghplane_entries, 0);
 
   count_bits_kernel(
-      {n_slices * n_cols * n_rows, houghplane_bins, houghplane_entries});
+      count_bits_kernel_payload{.n_entries = n_slices * n_cols * n_rows,
+                                .bits = houghplane_bins,
+                                .values = houghplane_entries});
 
   // ---------------------------------------------------
   // Count and then find the maxima
@@ -155,7 +176,10 @@ auto hough_transform_seeding_algorithm::operator()(
   copy().setup(vecmem::ignore_event, maxima_sizes);
   copy().memset(vecmem::ignore_event, maxima_sizes, 0);
 
-  count_maxima_kernel({m_config, houghplane_entries, thresholds, maxima_sizes});
+  count_maxima_kernel(count_maxima_payload{.config = m_config,
+                                           .houghplanes = houghplane_entries,
+                                           .thresholds = thresholds,
+                                           .count_vector = maxima_sizes});
 
   vecmem::vector<unsigned int> maxima_sizes_host =
       ((mr().host != nullptr) ? vecmem::vector<unsigned int>(mr().host)
@@ -180,8 +204,10 @@ auto hough_transform_seeding_algorithm::operator()(
       vecmem::data::buffer_type::resizable);
   copy().setup(vecmem::ignore_event, maxima_global_index);
 
-  find_maxima_kernel(
-      {m_config, houghplane_entries, thresholds, maxima_global_index});
+  find_maxima_kernel(find_maxima_payload{.config = m_config,
+                                         .houghplanes = houghplane_entries,
+                                         .thresholds = thresholds,
+                                         .global_index = maxima_global_index});
 
   // ---------------------------------------------------
   // Take the pictures from the merged maxima
@@ -195,8 +221,13 @@ auto hough_transform_seeding_algorithm::operator()(
   copy().memset(vecmem::ignore_event, maxima_x_value, 0);
   copy().setup(vecmem::ignore_event, images);
 
-  take_picture_kernel({m_config, total_maxima, houghplane_entries, edges_x,
-                       maxima_global_index, images, maxima_x_value});
+  take_picture_kernel(take_picture_payload{.config = m_config,
+                                           .n_maxima = total_maxima,
+                                           .houghplanes = houghplane_entries,
+                                           .edges_x = edges_x,
+                                           .global_index = maxima_global_index,
+                                           .images = images,
+                                           .maxima_x = maxima_x_value});
 
   // ---------------------------------------------------
   // Run NN
@@ -205,7 +236,10 @@ auto hough_transform_seeding_algorithm::operator()(
   copy().setup(vecmem::ignore_event, nn_outcome);
   copy().memset(vecmem::ignore_event, nn_outcome, 0);
 
-  evaluate_nn_kernel({total_maxima, images, maxima_x_value, nn_outcome});
+  evaluate_nn_kernel(evaluate_nn_payload{.n_images = total_maxima,
+                                         .images = images,
+                                         .maxima_x = maxima_x_value,
+                                         .nn_outcome = nn_outcome});
 
   // ---------------------------------------------------
   // Count and find the contributing hits
@@ -213,10 +247,21 @@ auto hough_transform_seeding_algorithm::operator()(
   vecmem::data::vector_buffer<unsigned int> hits_sizes(total_maxima, mr().main);
   copy().setup(vecmem::ignore_event, hits_sizes);
 
-  count_contributing_hits_kernel(
-      {m_config, total_maxima, edges_x, edges_y, spacepoint_r, spacepoint_phi,
-       spacepoint_bfield_z, spacepoint_wedge_association, maxima_global_index,
-       nn_outcome, hits_sizes, wedge_hit_counts, wedge_hit_ids, cached_hits});
+  count_contributing_hits_kernel(count_contributing_hits_payload{
+      .config = m_config,
+      .n_images = total_maxima,
+      .edges_x = edges_x,
+      .edges_y = edges_y,
+      .spacepoint_r = spacepoint_r,
+      .spacepoint_phi = spacepoint_phi,
+      .spacepoint_bfield_z = spacepoint_bfield_z,
+      .spacepoint_wedge_association = spacepoint_wedge_association,
+      .global_index = maxima_global_index,
+      .nn_outcome = nn_outcome,
+      .count_vector = hits_sizes,
+      .wedge_hit_counts = wedge_hit_counts,
+      .wedge_hit_ids = wedge_hit_ids,
+      .cached_hits = cached_hits});
 
   vecmem::vector<unsigned int> hits_sizes_host =
       ((mr().host != nullptr) ? vecmem::vector<unsigned int>(mr().host)
@@ -236,10 +281,19 @@ auto hough_transform_seeding_algorithm::operator()(
       vecmem::data::buffer_type::fixed_size);
   copy().setup(vecmem::ignore_event, hits);
 
-  find_contributing_hits_kernel({m_config, total_maxima, edges_x, edges_y,
-                                 spacepoint_r, spacepoint_phi,
-                                 spacepoint_bfield_z, maxima_global_index, hits,
-                                 wedge_hit_counts, wedge_hit_ids, cached_hits});
+  find_contributing_hits_kernel(
+      find_contributing_hits_payload{.config = m_config,
+                                     .n_images = total_maxima,
+                                     .edges_x = edges_x,
+                                     .edges_y = edges_y,
+                                     .spacepoint_r = spacepoint_r,
+                                     .spacepoint_phi = spacepoint_phi,
+                                     .spacepoint_bfield_z = spacepoint_bfield_z,
+                                     .global_index = maxima_global_index,
+                                     .hits = hits,
+                                     .wedge_hit_counts = wedge_hit_counts,
+                                     .wedge_hit_ids = wedge_hit_ids,
+                                     .cached_hits = cached_hits});
 
   // Compute cot-theta
   std::vector<unsigned int> matrices_sizes(hits_sizes_host.size());
@@ -251,9 +305,15 @@ auto hough_transform_seeding_algorithm::operator()(
       vecmem::data::buffer_type::fixed_size);
   copy().setup(vecmem::ignore_event, matrices);
 
-  compute_cottheta_matrix_kernel({total_maxima, max_hits, m_config.z_window,
-                                  spacepoints, spacepoint_r, nn_outcome, hits,
-                                  matrices});
+  compute_cottheta_matrix_kernel(
+      compute_cottheta_matrix_payload{.n_images = total_maxima,
+                                      .max_n_hits = max_hits,
+                                      .z_window = m_config.z_window,
+                                      .spacepoints = spacepoints,
+                                      .spacepoint_r = spacepoint_r,
+                                      .nn_outcome = nn_outcome,
+                                      .hits = hits,
+                                      .cot_theta_matrix = matrices});
 
   // Filter hits
   vecmem::data::vector_buffer<unsigned int> n_filtered_hits(total_maxima,
@@ -270,8 +330,14 @@ auto hough_transform_seeding_algorithm::operator()(
   copy().setup(vecmem::ignore_event, mode_values);
   copy().memset(vecmem::ignore_event, mode_values, 0);
 
-  select_hits_kernel({total_maxima, max_hits, nn_outcome, hits, matrices,
-                      mode_values, n_filtered_hits, best_hit_indexes});
+  select_hits_kernel(select_hits_payload{.n_images = total_maxima,
+                                         .max_n_hits = max_hits,
+                                         .nn_outcome = nn_outcome,
+                                         .hits = hits,
+                                         .cot_theta_matrix = matrices,
+                                         .mode_values = mode_values,
+                                         .n_filtered_hits = n_filtered_hits,
+                                         .hit_indexes = best_hit_indexes});
 
   vecmem::vector<unsigned int> n_filtered_hits_host =
       ((mr().host != nullptr) ? vecmem::vector<unsigned int>(mr().host)
@@ -307,9 +373,15 @@ auto hough_transform_seeding_algorithm::operator()(
       n_valid_seeds, mr().main, vecmem::data::buffer_type::resizable);
   copy().setup(vecmem::ignore_event, seed_buffer);
 
-  make_seeds_kernel({total_maxima, spacepoint_r, nn_outcome, hits, matrices,
-                     mode_values, best_hit_indexes, selected_hits,
-                     seed_buffer});
+  make_seeds_kernel(make_seeds_payload{.n_images = total_maxima,
+                                       .spacepoints_r = spacepoint_r,
+                                       .nn_outcome = nn_outcome,
+                                       .hits = hits,
+                                       .cot_theta_matrix = matrices,
+                                       .mode_values = mode_values,
+                                       .best_matches = best_hit_indexes,
+                                       .filtered_hits = selected_hits,
+                                       .seeds = seed_buffer});
 
   // synchronization
   synchronize();

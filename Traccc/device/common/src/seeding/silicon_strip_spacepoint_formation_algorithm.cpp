@@ -69,9 +69,14 @@ auto silicon_strip_spacepoint_formation_algorithm::operator()(
       standard_offsets_buffer);
   vecmem::data::vector_view<unsigned int> overlap_offsets(
       overlap_offsets_buffer);
-  count_strip_pairs_kernel({n_measurements, measurements, surface_infos,
-                            pairing_rules, beam_spot, standard_offsets,
-                            overlap_offsets});
+  count_strip_pairs_kernel(
+      count_strip_pairs_kernel_payload{.n_measurements = n_measurements,
+                                       .measurements = measurements,
+                                       .surface_infos = surface_infos,
+                                       .pairing_rules = pairing_rules,
+                                       .beam_spot = beam_spot,
+                                       .standard_counts = standard_offsets,
+                                       .overlap_counts = overlap_offsets});
   scan_offsets(standard_offsets);
   scan_offsets(overlap_offsets);
 
@@ -101,10 +106,16 @@ auto silicon_strip_spacepoint_formation_algorithm::operator()(
   copy().memset(vecmem::ignore_event, opposite_pairs_buffer, 0xff);
   copy().memset(vecmem::ignore_event, overlap_pairs_buffer, 0xff);
   if ((n_opposite_pairs > 0u) || (n_overlap_pairs > 0u)) {
-    find_strip_pairs_kernel({n_measurements, measurements, surface_infos,
-                             pairing_rules, beam_spot, standard_offsets,
-                             overlap_offsets, opposite_pairs_buffer,
-                             overlap_pairs_buffer});
+    find_strip_pairs_kernel(
+        find_strip_pairs_kernel_payload{.n_measurements = n_measurements,
+                                        .measurements = measurements,
+                                        .surface_infos = surface_infos,
+                                        .pairing_rules = pairing_rules,
+                                        .beam_spot = beam_spot,
+                                        .standard_offsets = standard_offsets,
+                                        .overlap_offsets = overlap_offsets,
+                                        .opposite_pairs = opposite_pairs_buffer,
+                                        .overlap_pairs = overlap_pairs_buffer});
   }
 
   const auto form_and_gather =
@@ -127,9 +138,15 @@ auto silicon_strip_spacepoint_formation_algorithm::operator()(
         copy().setup(vecmem::ignore_event, candidates);
         copy().setup(vecmem::ignore_event, accepted_buffer);
         vecmem::data::vector_view<unsigned int> accepted(accepted_buffer);
-        form_spacepoints_kernel({n_pairs, measurements, pairs, surface_infos,
-                                 beam_spot, accepted, candidates,
-                                 candidate_shapes});
+        form_spacepoints_kernel(
+            form_spacepoints_kernel_payload{.n_pairs = n_pairs,
+                                            .measurements = measurements,
+                                            .pairs = pairs,
+                                            .surface_infos = surface_infos,
+                                            .beam_spot = beam_spot,
+                                            .accepted = accepted,
+                                            .spacepoints = candidates,
+                                            .shapes = candidate_shapes});
         synchronize();
         scan_offsets(accepted);
         const unsigned int n_spacepoints = read_total(accepted);
@@ -143,8 +160,13 @@ auto silicon_strip_spacepoint_formation_algorithm::operator()(
         copy().setup(vecmem::ignore_event, result);
         const edm::spacepoint_collection::const_view candidates_view(
             candidates);
-        gather_spacepoints_kernel({n_pairs, candidates_view, accepted, result,
-                                   candidate_shapes, shapes});
+        gather_spacepoints_kernel(gather_spacepoints_kernel_payload{
+            .n_pairs = n_pairs,
+            .candidates = candidates_view,
+            .offsets = accepted,
+            .spacepoints = result,
+            .candidate_shapes = candidate_shapes,
+            .shapes = shapes});
         // Finish gathering kernel before destroying its buffers.
         synchronize();
         return result_type{std::move(result), std::move(shapes)};
