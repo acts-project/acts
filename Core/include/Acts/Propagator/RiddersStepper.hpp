@@ -266,7 +266,7 @@ class RiddersStepper final {
   /// @param surface the surface on which the bound parameters are defined
   void initialize(State& state, const BoundVector& boundVector,
                   const std::optional<BoundMatrix>& covariance,
-                  ParticleHypothesis particleHypothesis,
+                  const ParticleHypothesis& particleHypothesis,
                   const Surface& surface) const {
     state.variationMap.clear();
     state.secondaryStepperStates.clear();

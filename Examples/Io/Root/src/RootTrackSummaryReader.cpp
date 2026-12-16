@@ -186,8 +186,7 @@ ProcessCode RootTrackSummaryReader::read(const AlgorithmContext& context) {
 
       // TODO we do not have a hypothesis at hand here. defaulting to pion
       trackParameterCollection.push_back(Acts::BoundTrackParameters(
-          perigeeSurface, paramVec, std::move(covMat),
-          Acts::ParticleHypothesis::pion()));
+          perigeeSurface, paramVec, covMat, Acts::ParticleHypothesis::pion()));
     }
 
     unsigned int nTruthParticles = m_t_vx->size();

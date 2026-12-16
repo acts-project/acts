@@ -59,7 +59,7 @@ barrel layer. If the caller leaves the field unset,
 them, because the constructor rejects a partial ordering.
 
 The cuts that were tuned on the pixel barrel read `barrelOrder` and nothing
-else: the two innermost-layer cuts of @ref gbts-graph ask how deep a layer sits.
+else: the innermost-layer cut of @ref gbts-graph asks how deep a layer sits.
 The @f$\tau@f$ ratio tolerance comes from the bin pairs instead, see below.
 GBTS therefore runs on any layer numbering.
 
@@ -192,7 +192,9 @@ A candidate pair @f$(n_1, n_2)@f$ becomes an edge if it survives, in order:
 | @f$\lvert\kappa\rvert@f$ below an @f$\eta@f$-dependent bound | consistent with the @f$p_T@f$ threshold |
 
 with @f$\tau = \Delta z/\Delta r@f$, @f$z_0 = z_1 - r_1\tau@f$ and the curvature
-proxy @f$\kappa = (\phi_2-\phi_1)/\Delta r@f$.
+proxy @f$\kappa = (\phi_2-\phi_1)/\Delta r \approx 1/(2R)@f$, half the curvature.
+The curvature cuts of the configuration are on @f$1/R@f$, and the builder halves
+them.
 
 Surviving pairs are appended to a flat edge array:
 
@@ -220,20 +222,12 @@ pixel-barrel triplets an optional
 @ref Acts::Experimental::GraphBasedTrackSeeder "validateTriplets" step also fits
 a circle through the three points and cuts on @f$d_0@f$ and @f$p_T@f$.
 
-Two further cuts apply on the innermost pixel barrel layers, where the
-combinatorics are worst. Each cut has its own depth limit on the `barrelOrder`
-of the inner layer, and a negative limit switches the cut off:
-
-- `matchBeforeCreate` (off by default, limited by
-  `matchBeforeCreateMaxBarrelOrder`) demands the @f$\tau@f$ half of the
-  triplet test *before* the edge exists: @f$n_2@f$ must already carry an
-  incoming edge whose @f$\tau@f$ agrees with the candidate's within
-  `tauRatioPrecut`. A node with two or fewer incoming edges passes
-  unconditionally, there being too little evidence to reject it.
-- Every inner node accumulates a 16-bit @f$z_0@f$ **histogram bitmask** of its
-  confirmed edges. On the layers down to `z0HistogramMaxBarrelOrder` that mask
-  rejects candidates whose @f$z_0@f$ falls in an empty bin, and nodes with no
-  connections at all are skipped outright.
+A further cut applies on the innermost pixel barrel layers, where the
+combinatorics are worst: every inner node accumulates a 16-bit @f$z_0@f$
+**histogram bitmask** of its confirmed edges. On the layers down to
+`z0HistogramMaxBarrelOrder` (a negative value switches the cut off) that mask
+rejects candidates whose @f$z_0@f$ falls in an empty bin, and nodes with no
+connections at all are skipped outright.
 
 The graph builder leaves out the edges that cannot be on a chain long enough
 for a seed. A chain needs the `minSeedLevel` of the connection its innermost
@@ -341,12 +335,11 @@ The cuts that build and link the doublets live on
 | `minPt` | @ref gbts-graph | drives the curvature and @f$\phi@f$-window bounds |
 | `minDeltaRadius`, `maxAbsTau` | @ref gbts-graph | doublet acceptance |
 | `doubletFilterRZ` | @ref gbts-graph | luminous-region cuts on the doublet, against the geometry's `GbtsZ0Range` |
-| `cutDPhiMax`, `cutDCurvMax` | @ref gbts-graph | edge-to-edge linking tolerances |
+| `cutDPhiMax`, `maxDeltaCurvature` | @ref gbts-graph | edge-to-edge linking tolerances |
 | `useSumRatioCut`, `sumRatioCutMax` | @ref gbts-graph | bound on the summed linking tolerances, against pairs marginal in all three |
 | `tauRatioCut` | @ref gbts-graph | @f$\tau@f$ scale of the `validateTriplets` high-pT check. The linking cut comes from @ref Acts::Experimental::GbtsBinConnection |
 | `validateTriplets`, `d0Max` | @ref gbts-graph | circle fit on pixel-barrel triplets |
 | `maxEdgesPerSP` | @ref gbts-graph | cap on the edge array per space point (30 by default); exceeding it costs efficiency |
-| `matchBeforeCreate`, `tauRatioPrecut`, `matchBeforeCreateMaxBarrelOrder` | @ref gbts-graph | require a compatible incoming edge before creating one, down to that depth in the pixel barrel |
 | `z0HistogramMaxBarrelOrder`, `z0Resolution` | @ref gbts-graph | @f$z_0@f$ histogram cut, down to that depth in the pixel barrel |
 The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackSeeder::Config":
 

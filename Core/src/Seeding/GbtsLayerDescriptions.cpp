@@ -39,7 +39,7 @@ void addSurfaceToGbtsLayers(const Acts::Surface &surface,
   Acts::GeometryIdentifier geoId = surface.geometryId();
   auto actsVolId = geoId.volume();
   auto actsLayId = geoId.layer();
-  auto mod_id = geoId.sensitive();
+  auto actsModId = geoId.sensitive();
   auto center = surface.center(gctx);
 
   // A polygonal surface gives its corners whatever the segment count
@@ -126,7 +126,7 @@ void addSurfaceToGbtsLayers(const Acts::Surface &surface,
   }
 
   ACTS_DEBUG("GBTS module: volume " << actsVolId << " layer " << actsLayId
-                                    << " sensitive " << mod_id << " GBTS id "
+                                    << " sensitive " << actsModId << " GBTS id "
                                     << gbtsId << " z " << center.z() << " r "
                                     << Acts::fastHypot(center.x(), center.y()));
 }

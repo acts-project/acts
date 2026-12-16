@@ -91,6 +91,13 @@ container. In the common case of a track from the center of a cylindrical
 detector going outward, the default iteration order is from the outside
 inwards.
 
+On a track proxy, `parameters()[index]` reads a stored coordinate from the
+@ref Acts::BoundVector. To obtain the global direction, pass the event geometry
+context to @ref track-proxy-global-direction "direction(gctx)".
+See @ref track-parametrization "Track parametrization" for the coordinates and
+their illustration, and @ref bound_track_parametrization for the direction
+Jacobians.
+
 In case of `TrackStateProxy`, functionality is exposed in the frontend
 layer to allocate optional components, with the goal of reduced memory
 footprint. There are two main use cases of this: track parameters and measurements.

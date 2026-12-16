@@ -60,18 +60,12 @@ class GbtsGraphBuilder {
  public:
   /// Config for the prompt graph
   struct Config {
-    /// Match seeds before creating them.
-    bool matchBeforeCreate = false;
-
     /// Optional validation for barrel triplets.
     bool validateTriplets = true;
 
     /// Tau ratio scale of the `validateTriplets` high-pT check. The linking cut
     /// comes from the bin pairs, see `GbtsBinConnection`.
     float tauRatioCut = 0.007f;
-
-    /// Tau ratio precut threshold.
-    float tauRatioPrecut = 0.009f;
 
     /// Minimum transverse momentum.
     float minPt = 1.0f * Acts::UnitConstants::GeV;
@@ -105,8 +99,9 @@ class GbtsGraphBuilder {
     /// connections.
     float cutDPhiMax = 0.012f;
 
-    /// Maximum allowed curvature tolerance for candidate edge connections.
-    float cutDCurvMax = 0.001f;
+    /// Maximum difference in curvature, 1 / R, between candidate edge
+    /// connections.
+    float maxDeltaCurvature = 2e-3f / Acts::UnitConstants::mm;
 
     /// Reject a candidate edge connection whose tau ratio, phi and curvature
     /// differences, each divided by its own cut, add up to more than
@@ -121,11 +116,13 @@ class GbtsGraphBuilder {
     /// `tuningPt / minPt`.
     float tuningPt = 0.9f * Acts::UnitConstants::GeV;
 
-    /// Maximum |curvature| above `curvatureSplitAbsTau`, before that scaling.
-    float maxCurvatureHighEta = 4.75e-4f / Acts::UnitConstants::mm;
+    /// Maximum |curvature|, 1 / R, above `curvatureSplitAbsTau`, before that
+    /// scaling.
+    float maxCurvatureHighEta = 9.5e-4f / Acts::UnitConstants::mm;
 
-    /// Maximum |curvature| below `curvatureSplitAbsTau`, before that scaling.
-    float maxCurvatureLowEta = 3.75e-4f / Acts::UnitConstants::mm;
+    /// Maximum |curvature|, 1 / R, below `curvatureSplitAbsTau`, before that
+    /// scaling.
+    float maxCurvatureLowEta = 7.5e-4f / Acts::UnitConstants::mm;
 
     /// |cot(theta)| separating the two curvature cuts, corresponding to |eta|
     /// of about 2.1.
@@ -149,18 +146,10 @@ class GbtsGraphBuilder {
     /// `tuningPt / minPt`.
     float phiWindowFarSlope = 2.2e-4f / Acts::UnitConstants::mm;
 
-    /// Incoming edge count below which a node is accepted without a tau match.
-    std::uint32_t matchBeforeCreateMaxEdges = 2;
-
     /// Highest pixel barrel layer, counted inside out, whose nodes are cut
     /// against the z0 histogram of their outer neighbourhood and whose isolated
     /// nodes are skipped. A negative value disables the cut.
     std::int32_t z0HistogramMaxBarrelOrder = 0;
-
-    /// Highest pixel barrel layer, counted inside out, to which
-    /// `matchBeforeCreate` applies when it is enabled. A negative value
-    /// disables it.
-    std::int32_t matchBeforeCreateMaxBarrelOrder = 1;
 
     /// Half-width of the z0 window against which a node is matched in the
     /// histogram.

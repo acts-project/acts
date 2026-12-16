@@ -10,7 +10,10 @@
 
 #include "Acts/Definitions/Common.hpp"
 #include "Acts/Definitions/TrackParametrization.hpp"
+#include "Acts/EventData/TrackParameterHelpers.hpp"
 #include "Acts/EventData/Types.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/Surfaces/Surface.hpp"
 #include "Acts/Utilities/HashedString.hpp"
 #include "Acts/Utilities/UnitVectors.hpp"
 
@@ -231,19 +234,63 @@ class TrackProxyCommon {
   /// Get the transverse momentum
   /// @return The transverse momentum value
   double transverseMomentum() const {
-    return std::sin(derived().theta()) * derived().absoluteMomentum();
+    return std::sin(derived().parameters()[eBoundDir1]) *
+           derived().absoluteMomentum();
   }
 
   /// Get a unit vector along the track direction at the reference surface
   /// @return The direction unit vector
-  Vector3 direction() const {
-    return makeDirectionFromPhiTheta(derived().phi(), derived().theta());
-  }
+  Vector3 direction() const { return canonicalDirection(); }
 
   /// Get the global momentum vector
   /// @return the global momentum vector
   Vector3 momentum() const {
-    return derived().absoluteMomentum() * derived().direction();
+    return derived().absoluteMomentum() * canonicalDirection();
+  }
+
+  /// Global azimuthal direction angle in radians.
+  /// @param geoCtx Geometry context for direction interpretation
+  /// @return Global phi
+  double phi(const GeometryContext& geoCtx) const {
+    return boundParametrization(geoCtx).phi(derived().parameters());
+  }
+  /// Global polar direction angle in radians.
+  /// @param geoCtx Geometry context for direction interpretation
+  /// @return Global theta
+  double theta(const GeometryContext& geoCtx) const {
+    return boundParametrization(geoCtx).theta(derived().parameters());
+  }
+  /// Global unit direction vector.
+  /// @anchor track-proxy-global-direction
+  /// Uses @ref Acts::Surface::boundParametrization on the reference surface,
+  /// or @ref Acts::BoundParametrization::globalSpherical for a surface-less track.
+  /// @param geoCtx Geometry context for direction interpretation
+  /// @return Normalized global direction
+  Vector3 direction(const GeometryContext& geoCtx) const {
+    return boundParametrization(geoCtx).direction(derived().parameters());
+  }
+  /// Global momentum vector.
+  /// @param geoCtx Geometry context for direction interpretation
+  /// @return Global momentum
+  Vector3 momentum(const GeometryContext& geoCtx) const {
+    return derived().absoluteMomentum() * direction(geoCtx);
+  }
+  /// Transverse momentum relative to the global z axis.
+  /// @param geoCtx Geometry context for direction interpretation
+  /// @return Transverse momentum magnitude
+  double transverseMomentum(const GeometryContext& geoCtx) const {
+    return std::sin(theta(geoCtx)) * derived().absoluteMomentum();
+  }
+  /// Global four-momentum vector: (px, py, pz, e).
+  /// @param geoCtx Geometry context for direction interpretation
+  /// @return Global four-momentum
+  Vector4 fourMomentum(const GeometryContext& geoCtx) const {
+    Vector4 p4;
+    const Vector3 p3 = momentum(geoCtx);
+    p4.template head<3>() = p3;
+    const float m = derived().particleHypothesis().mass();
+    p4[eEnergy] = std::sqrt(m * m + p3.squaredNorm());
+    return p4;
   }
 
   /// Get the four-momentum vector: (px, py, pz, e)
@@ -251,7 +298,7 @@ class TrackProxyCommon {
   Vector4 fourMomentum() const {
     Vector4 p4 = Vector4::Zero();
 
-    Vector3 p3 = derived().momentum();
+    const Vector3 p3 = derived().absoluteMomentum() * canonicalDirection();
     p4[eMom0] = p3[eMom0];
     p4[eMom1] = p3[eMom1];
     p4[eMom2] = p3[eMom2];
@@ -260,6 +307,22 @@ class TrackProxyCommon {
     p4[eEnergy] = std::sqrt(m * m + p3.squaredNorm());
 
     return p4;
+  }
+
+ private:
+  Vector3 canonicalDirection() const {
+    const auto& parameters = derived().parameters();
+    return makeDirectionFromPhiTheta(parameters[eBoundDir0],
+                                     parameters[eBoundDir1]);
+  }
+
+  BoundParametrization boundParametrization(
+      const GeometryContext& geoCtx) const {
+    // Tracks without a reference surface retain their canonical interpretation.
+    if (!derived().hasReferenceSurface()) {
+      return BoundParametrization::globalSpherical();
+    }
+    return derived().referenceSurface().boundParametrization(geoCtx);
   }
 };
 
