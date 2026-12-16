@@ -13,8 +13,10 @@
 #include "traccc/utils/particle.hpp"
 
 // System include(s).
+#include <algorithm>
 #include <format>
 #include <sstream>
+#include <stdexcept>
 
 namespace traccc::opts {
 
@@ -95,13 +97,26 @@ track_finding::track_finding() : interface("Track Finding Options") {
   m_desc.add_options()(
       "finding-run-smoother",
       po::value(&m_config.run_smoother)->default_value(m_config.run_smoother),
-      "Configure the smoother [none, MBF, Kalman, KalmanInfo (PKF only)]");
+      "Configure the smoother [none, MBF, Kalman, InfoFilter]");
   m_desc.add_options()(
       "finding-pkf-seed-dedup",
       po::value(&m_config.pkf_seed_dedup_max_distance)
           ->default_value(m_config.pkf_seed_dedup_max_distance),
       "Maximum distance of duplicate seeds at the z axis in units of the seed "
       "resolution, for the PKF (0: off)");
+  m_desc.add_options()(
+      "finding-pkf-pause-n-track-states",
+      po::value(&m_pkf_pause_n_track_states)
+          ->multitoken()
+          ->default_value(m_pkf_pause_n_track_states,
+                          std::to_string(m_pkf_pause_n_track_states[0])),
+      "Pause the PKF propagation after these numbers of new track states to "
+      "re-sort the tracks, one value per segment (the last value repeats, "
+      "0: off)");
+  m_desc.add_options()(
+      "finding-pkf-remove-duplicates",
+      po::bool_switch(&m_config.pkf_remove_duplicates),
+      "Remove duplicate tracks when the PKF propagation pauses");
   m_desc.add_options()("initial-links-per-seed",
                        po::value(&m_config.initial_links_per_seed)
                            ->default_value(m_config.initial_links_per_seed),
@@ -112,6 +127,17 @@ track_finding::track_finding() : interface("Track Finding Options") {
 void track_finding::read(const po::variables_map &) {
   m_config.min_p *= traccc::unit<float>::GeV;
   m_config.min_pT *= traccc::unit<float>::GeV;
+
+  if (m_pkf_pause_n_track_states.empty() ||
+      m_pkf_pause_n_track_states.size() >
+          m_config.pkf_pause_n_track_states.size()) {
+    throw std::invalid_argument(
+        std::format("Give 1 to {} PKF pause intervals",
+                    m_config.pkf_pause_n_track_states.size()));
+  }
+  m_config.pkf_pause_n_track_states.fill(0u);
+  std::ranges::copy(m_pkf_pause_n_track_states,
+                    m_config.pkf_pause_n_track_states.begin());
 }
 
 track_finding::operator finding_config() const {
@@ -175,6 +201,14 @@ std::unique_ptr<configuration_printable> track_finding::as_printable() const {
   cat->add_child(std::make_unique<configuration_kv_pair>(
       "PKF seed deduplication distance",
       std::to_string(m_config.pkf_seed_dedup_max_distance)));
+  std::string pause_str;
+  for (unsigned int n : m_pkf_pause_n_track_states) {
+    pause_str += (pause_str.empty() ? "" : " ") + std::to_string(n);
+  }
+  cat->add_child(std::make_unique<configuration_kv_pair>(
+      "PKF pause after n track states", pause_str));
+  cat->add_child(std::make_unique<configuration_kv_pair>(
+      "PKF duplicate removal", m_config.pkf_remove_duplicates ? "yes" : "no"));
   cat->add_child(std::make_unique<configuration_kv_pair>(
       "Initial links per seed",
       std::to_string(m_config.initial_links_per_seed)));

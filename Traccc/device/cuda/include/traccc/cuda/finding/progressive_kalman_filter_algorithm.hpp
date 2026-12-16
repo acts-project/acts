@@ -71,6 +71,7 @@ class progressive_kalman_filter_algorithm
       unsigned int n_seeds, const finding_config& config,
       const detector_buffer& det, const magnetic_field& bfield,
       const device::progressive_kalman_filter_payload& payload,
+      edm::track_container<default_algebra>::buffer& tracks_buffer,
       const device::kalman_fitting_algorithm::fit_payload& smoothing_payload)
       const override;
 

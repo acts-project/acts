@@ -20,6 +20,8 @@
 #include "traccc/utils/subspace.hpp"
 
 // System include(s)
+#include <array>
+#include <cstdint>
 #include <limits>
 
 namespace traccc {
@@ -179,22 +181,62 @@ struct measurement_selector {
     symmetrize<algebra_t, e_bound_size>(cov);
   }
 
+  /// Projection of the predicted track parameters into the measurement
+  /// space (only depends on the measurement subspace and dimension)
+  ///
+  /// @tparam algebra_t the algebra type
+  template <detray::concepts::algebra algebra_t>
+  struct projected_prediction {
+    /// Projected track parameters (H * x)
+    matrix_t<algebra_t, 2u, 1u> local;
+    /// Projected track parameter covariance (H * C * H^T)
+    matrix_t<algebra_t, 2u, 2u> covariance;
+  };
+
+  /// Project the predicted track parameters into the measurement space
+  ///
+  /// @param measurement the measurement
+  /// @param bound_params predicted bound track parameters
+  /// @param is_line whether the measurement belong to a line surface
+  ///
+  /// @returns the projected parameters and covariance
+  template <typename measurement_backend_t, detray::concepts::algebra algebra_t>
+  TRACCC_HOST_DEVICE static projected_prediction<algebra_t> project_prediction(
+      const edm::measurement<measurement_backend_t>& measurement,
+      const bound_track_parameters<algebra_t>& bound_params,
+      const bool is_line) {
+    // Measurement maximal dimension
+    constexpr unsigned int D = 2;
+
+    assert(measurement.dimensions() == 1u || measurement.dimensions() == 2u);
+
+    assert(!bound_params.is_invalid());
+    assert(!bound_params.surface_link().is_invalid());
+
+    // Project the predicted covariance to the observation
+    const matrix_t<algebra_t, D, e_bound_size> H =
+        observation_model<algebra_t, D>(measurement, bound_params, is_line);
+
+    return {H * bound_params.vector(),
+            H * matrix::transposed_product<false, true>(
+                    bound_params.covariance(), H)};
+  }
+
   /// Calculate the predicted chi2
   ///
   /// @brief Based on "Application of Kalman filtering to track and vertex
   /// fitting", R.Frühwirth, NIM A
   ///
   /// @param measurement the measurement
-  /// @param bound_params predicted bound track parameters
+  /// @param prediction the predicted track parameters, projected into the
+  ///                   space of the measurement (see @c project_prediction)
   /// @param cfg the calibration configuration
-  /// @param is_line whether the measurement belong to a line surface
   ///
   /// @returns the predicted chi2 of the calibrated measurement
   template <typename measurement_backend_t, detray::concepts::algebra algebra_t>
   TRACCC_HOST_DEVICE static detray::dscalar<algebra_t> predicted_chi2(
       const edm::measurement<measurement_backend_t>& measurement,
-      const bound_track_parameters<algebra_t>& bound_params, const config& cfg,
-      const bool is_line) {
+      const projected_prediction<algebra_t>& prediction, const config& cfg) {
     using scalar_t = detray::dscalar<algebra_t>;
 
     // Measurement maximal dimension
@@ -204,9 +246,6 @@ struct measurement_selector {
 
     assert(measurement.dimensions() == 1u || measurement.dimensions() == 2u);
 
-    assert(!bound_params.is_invalid());
-    assert(!bound_params.surface_link().is_invalid());
-
     // Get calibrated measurement and covariance
     const matrix_t<algebra_t, D, 1> meas_local =
         calibrated_measurement_position<algebra_t, D>(measurement, cfg);
@@ -214,14 +253,7 @@ struct measurement_selector {
     const matrix_t<algebra_t, D, D> V =
         calibrated_measurement_covariance<algebra_t, D>(measurement, cfg);
 
-    // Project the predicted covariance to the observation
-    const matrix_t<algebra_t, D, e_bound_size> H =
-        observation_model<algebra_t, D>(measurement, bound_params, is_line);
-
-    const matrix_t<algebra_t, D, D> R =
-        H * matrix::transposed_product<false, true>(bound_params.covariance(),
-                                                    H) +
-        V;
+    const matrix_t<algebra_t, D, D> R = prediction.covariance + V;
 
     const matrix_t<algebra_t, D, D> R_inv =
         masked_inverse<algebra_t>(R, measurement.dimensions());
@@ -230,8 +262,7 @@ struct measurement_selector {
     TRACCC_DEBUG_HOST("--> R_inv:\n" << R_inv);
 
     // Residual between measurement and (projected) vector (innovation)
-    const matrix_t<algebra_t, D, 1> residual =
-        meas_local - H * bound_params.vector();
+    const matrix_t<algebra_t, D, 1> residual = meas_local - prediction.local;
 
     TRACCC_DEBUG_HOST("--> Predicted residual:\n" << residual);
 
@@ -249,6 +280,24 @@ struct measurement_selector {
     }
 
     return pred_chi2_val;
+  }
+
+  /// Calculate the predicted chi2
+  ///
+  /// @param measurement the measurement
+  /// @param bound_params predicted bound track parameters
+  /// @param cfg the calibration configuration
+  /// @param is_line whether the measurement belong to a line surface
+  ///
+  /// @returns the predicted chi2 of the calibrated measurement
+  template <typename measurement_backend_t, detray::concepts::algebra algebra_t>
+  TRACCC_HOST_DEVICE static detray::dscalar<algebra_t> predicted_chi2(
+      const edm::measurement<measurement_backend_t>& measurement,
+      const bound_track_parameters<algebra_t>& bound_params, const config& cfg,
+      const bool is_line) {
+    return predicted_chi2(
+        measurement, project_prediction(measurement, bound_params, is_line),
+        cfg);
   }
 
   /// Measurement selection (optimal)
@@ -279,14 +328,32 @@ struct measurement_selector {
     TRACCC_VERBOSE_HOST_DEVICE("Have %d measurement(s) on surface %d...",
                                up - lo, sf_idx);
 
+    // The projection of the track parameters only depends on the subspace
+    // and dimension of the measurement, which are usually the same for all
+    // measurements on a surface: Compute it only when they change
+    projected_prediction<algebra_t> prediction{};
+    std::array<std::uint8_t, 2u> subspace{0u, 0u};
+    unsigned int dim{0u};
+
     // Find the best fitting measurement by predicted chi2
     // TODO: Load balancing
     for (unsigned int meas_idx = lo; meas_idx < up; meas_idx++) {
       TRACCC_VERBOSE_HOST_DEVICE("-> measurement %d:", meas_idx);
 
+      const auto measurement = measurements.at(meas_idx);
+      // (Compare the subspace element-wise: the std::array operator does
+      // not work reliably in device code)
+      if (measurement.dimensions() != dim ||
+          measurement.subspace()[0] != subspace[0] ||
+          measurement.subspace()[1] != subspace[1]) {
+        prediction = project_prediction(measurement, bound_params, is_line);
+        dim = measurement.dimensions();
+        subspace = measurement.subspace();
+      }
+
       // Predicted chi2
-      const scalar_t chi2 = measurement_selector::predicted_chi2(
-          measurements.at(meas_idx), bound_params, cfg, is_line);
+      const scalar_t chi2 =
+          measurement_selector::predicted_chi2(measurement, prediction, cfg);
 
       // Check predicted chi2 cut
       if (chi2 < cand.chi2 && chi2 >= 0.f) {

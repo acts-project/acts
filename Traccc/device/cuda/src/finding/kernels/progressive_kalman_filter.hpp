@@ -25,6 +25,8 @@ void progressive_kalman_filter(
     const typename propagator_t::stepper_type::magnetic_field_type& field_data,
     const vecmem::data::jagged_vector_view<
         typename propagator_t::detector_type::surface_type>& surfaces_view,
+    const vecmem::data::vector_view<device::pkf_resume_state_t<propagator_t>>&
+        resume_states_view,
     const device::progressive_kalman_filter_payload& payload);
 
 }  // namespace traccc::cuda

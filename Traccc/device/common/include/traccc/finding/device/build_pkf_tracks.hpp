@@ -25,7 +25,12 @@ namespace traccc::device {
 /// statistics and the track state candidates of the seed and fills the track
 /// container. It does not depend on the detector or the magnetic field.
 ///
-/// @param[in] globalIndex   The index of the current thread (= seed index)
+/// Thread @c i builds the output track @c i from the seed
+/// @c payload.seed_ids_view[i]. In this kernel, the seed index view must
+/// contain all seeds (e.g. sorted by track length). If the view is empty,
+/// thread @c i builds the track of seed @c i.
+///
+/// @param[in] globalIndex   The index of the current thread (= track index)
 /// @param[in] cfg           Track finding config object
 /// @param[in,out] payload   The payload of the progressive Kalman filter
 ///

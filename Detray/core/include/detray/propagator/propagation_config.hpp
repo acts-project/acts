@@ -27,6 +27,11 @@ struct config {
   stepping::config stepping{};
   /// Geometry context passed to propagator actors and surface transforms.
   geometry_context context{};
+  /// Return from the propagation when a step reaches a portal, after the
+  /// volume switch and before the actors run on it (e.g. to synchronize the
+  /// threads of a GPU warp). The propagation keeps its heartbeat: the next
+  /// call continues with the actors
+  bool pause_on_portal{false};
 
   /// Print the propagation configuration
   DETRAY_HOST

@@ -174,6 +174,15 @@ class base_stepper {
       m_abs_path_length += math::fabs(seg);
     }
 
+    /// Set all path lengths (e.g. to resume a paused propagation)
+    /// @param path Signed track path length.
+    /// @param abs_path Absolute (total) path length.
+    DETRAY_HOST_DEVICE inline void set_path_lengths(scalar_type path,
+                                                    scalar_type abs_path) {
+      m_path_length = path;
+      m_abs_path_length = abs_path;
+    }
+
     /// Set new step constraint
     /// @tparam type Constraint category to update.
     /// @param step_size Maximum step size imposed by the constraint.

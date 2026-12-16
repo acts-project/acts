@@ -17,6 +17,7 @@
 
 // System include(s).
 #include <limits>
+#include <vector>
 
 namespace traccc::opts {
 
@@ -51,6 +52,9 @@ class track_finding : public interface, public config_provider<finding_config> {
       m_config.max_track_candidates_per_track};
   /// Helper variable for setting the PDG ID of the particle hypothesis
   int m_pdg_number{m_config.ptc_hypothesis.pdg_num()};
+  /// Helper variable for the list of PKF pause intervals
+  std::vector<unsigned int> m_pkf_pause_n_track_states{
+      m_config.pkf_pause_n_track_states[0]};
 
 };  // class track_finding
 

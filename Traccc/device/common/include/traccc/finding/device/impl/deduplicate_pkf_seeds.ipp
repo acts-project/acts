@@ -15,6 +15,7 @@
 
 // Detray include(s).
 #include <detray/geometry/tracking_surface.hpp>
+#include <detray/utils/find_bound.hpp>
 
 // VecMem include(s).
 #include <vecmem/containers/device_vector.hpp>
@@ -38,18 +39,18 @@ struct pkf_seed_grid {
     // |delta_k| / sigma_k < sqrt(2 * 4) * cut
     const scalar scale{math::sqrt(8.f) * cfg.pkf_seed_dedup_max_distance};
     const scalar two_pi{2.f * constant<scalar>::pi};
-    n_phi = math::max(
-        1u, static_cast<unsigned int>(
-                two_pi / (scale * cfg.pkf_seed_dedup_sigma_phi0)));
+    n_phi =
+        math::max(1u, static_cast<unsigned int>(
+                          two_pi / (scale * cfg.pkf_seed_dedup_sigma_phi0)));
     w_phi = two_pi / static_cast<scalar>(n_phi);
     w_theta = scale * cfg.pkf_seed_dedup_sigma_theta;
     n_theta = static_cast<unsigned int>(constant<scalar>::pi / w_theta) + 1u;
   }
 
   TRACCC_HOST_DEVICE unsigned int phi_bin(const scalar phi0) const {
-    return math::min(n_phi - 1u, static_cast<unsigned int>(math::max(
-                                     0.f, (phi0 + constant<scalar>::pi) /
-                                              w_phi)));
+    return math::min(
+        n_phi - 1u, static_cast<unsigned int>(
+                        math::max(0.f, (phi0 + constant<scalar>::pi) / w_phi)));
   }
 
   TRACCC_HOST_DEVICE unsigned int theta_bin(const scalar theta) const {
@@ -141,16 +142,9 @@ TRACCC_HOST_DEVICE inline void mark_pkf_seed_duplicates(
                              (ip + grid.n_phi - 1u + k) % grid.n_phi};
 
       // First seed in the cell (binary search in the sorted keys)
-      unsigned int lo{0u};
-      unsigned int hi{keys.size()};
-      while (lo < hi) {
-        const unsigned int mid{lo + (hi - lo) / 2u};
-        if (keys.at(mid) < key) {
-          lo = mid + 1u;
-        } else {
-          hi = mid;
-        }
-      }
+      const auto lo{static_cast<unsigned int>(
+          detray::detail::lower_bound(keys.begin(), keys.end(), key) -
+          keys.begin())};
 
       for (unsigned int j = lo; j < keys.size() && keys.at(j) == key; ++j) {
         const unsigned int other{ids.at(j)};

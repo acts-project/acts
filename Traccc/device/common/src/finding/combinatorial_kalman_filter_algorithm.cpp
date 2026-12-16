@@ -49,12 +49,6 @@ combinatorial_kalman_filter_algorithm::combinatorial_kalman_filter_algorithm(
         "smoother is enabled");
   }
 
-  if (config.run_smoother == smoother_type::e_kalman_info) {
-    throw std::invalid_argument(
-        "The Kalman smoother in information form is only available for the "
-        "progressive Kalman filter algorithm");
-  }
-
   if (config.min_step_length_for_next_surface <=
       math::fabs(
           config.propagation.navigation.intersection.overstep_tolerance)) {
@@ -127,7 +121,10 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
       link_buffer_capacity, mr().main, vecmem::data::buffer_type::resizable);
   copy().setup(vecmem::ignore_event, links_buffer);
 
-  // Buffers needed for MBF smoother (if enabled). Note that at index i, the
+  // The MBF and the information smoother need the transport between the links
+  const bool store_link_transport{needs_transport(cfg.run_smoother)};
+
+  // Buffers needed for the smoothers (if enabled). Note that at index i, the
   // Jacobian buffer contains J(i -> C(i)), i.e. it contains, for link i, the
   // Jacobian from that link to the next surface.
   vecmem::data::vector_buffer<bound_matrix<algebra_t>> jacobian_buffer;
@@ -140,11 +137,11 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
       link_filtered_parameter_buffer;
 
   /*
-   * If we are aiming to run the MBF smoother at the end of the track
-   * finding, we need some space to store the intermediate Jacobians
-   * and parameters. Allocate that space here.
+   * If we are aiming to run the MBF or the information smoother at the end
+   * of the track finding, we need some space to store the intermediate
+   * Jacobians and parameters. Allocate that space here.
    */
-  if (cfg.run_smoother == smoother_type::e_mbf) {
+  if (store_link_transport) {
     jacobian_buffer = {link_buffer_capacity, mr().main};
     link_predicted_parameter_buffer = {link_buffer_capacity, mr().main};
     link_filtered_parameter_buffer = {link_buffer_capacity, mr().main};
@@ -219,8 +216,8 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
 
       links_buffer = std::move(new_links_buffer);
 
-      if (cfg.run_smoother == smoother_type::e_mbf) {
-        // Create new, larger buffers for the MBF smoother data.
+      if (store_link_transport) {
+        // Create new, larger buffers for the smoother data.
         vecmem::data::vector_buffer<bound_matrix<algebra_t>>
             new_jacobian_buffer{link_buffer_capacity, mr().main};
         bound_track_parameters_collection_types::buffer
@@ -474,7 +471,7 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
   synchronize();
 
   // Release the temporary allocation cache and all of the per-step scratch
-  // buffers. Only the links, the tips, the tip lengths and the MBF smoother
+  // buffers. Only the links, the tips, the tip lengths and the smoother
   // buffers are still needed by the track building.
   in_params_buffer = {};
   in_params_liveness_buffer = {};
@@ -649,7 +646,7 @@ auto combinatorial_kalman_filter_algorithm::build_tracks_from_pass(
   }
 
   unsigned int n_states = 0u;
-  if (cfg.run_smoother == smoother_type::e_mbf) {
+  if (needs_transport(cfg.run_smoother)) {
     n_states =
         std::accumulate(tips_length_host.begin(), tips_length_host.end(), 0u);
   }
@@ -667,8 +664,7 @@ auto combinatorial_kalman_filter_algorithm::build_tracks_from_pass(
   // chi2_max cfg is set tightly and no tips are found
   if (n_tips_total > 0) {
     build_tracks_kernel(
-        n_tips_total, cfg.run_smoother == smoother_type::e_mbf,
-        cfg.meas_calibration,
+        n_tips_total, cfg.run_smoother, cfg.meas_calibration,
         device::build_tracks_payload{
             .seeds_view = seeds,
             .links_view = links_buffer,
@@ -692,8 +688,6 @@ auto combinatorial_kalman_filter_algorithm::operator()(
     const edm::measurement_collection::const_view& measurements_view,
     const bound_track_parameters_collection_types::const_view& seeds) const
     -> output_type {
-  using algebra_t = default_algebra;
-
   assert(m_data);
   assert(input_is_valid(measurements_view));
 

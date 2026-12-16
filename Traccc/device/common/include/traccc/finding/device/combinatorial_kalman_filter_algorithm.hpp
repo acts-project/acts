@@ -235,12 +235,12 @@ class combinatorial_kalman_filter_algorithm : public track_finding_algorithm,
   /// Launch the @c build_tracks kernel
   ///
   /// @param n_threads The number of threads to launch the kernel with
-  /// @param run_mbf_smoother Whether the MBF smoother was run
+  /// @param smoother The type of smoother to run on the tracks
   /// @param calib_cfg The measurement selector calibration configuration
   /// @param payload The payload for the kernel
   ///
   virtual void build_tracks_kernel(
-      unsigned int n_threads, bool run_mbf_smoother,
+      unsigned int n_threads, smoother_type smoother,
       const measurement_selector::config& calib_cfg,
       const device::build_tracks_payload& payload) const = 0;
 

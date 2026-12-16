@@ -233,30 +233,44 @@ int seq_run(const traccc::opts::track_finding& finding_opts,
     async_copy(track_candidates_cuda_buffer.tracks,
                track_candidates_cuda.tracks, vecmem::copy::type::device_to_host)
         ->wait();
+    // With a smoother, the track constituents link to (smoothed) track states
+    async_copy(track_candidates_cuda_buffer.states,
+               track_candidates_cuda.states, vecmem::copy::type::device_to_host)
+        ->wait();
 
     // Instantiate cuda containers/collections
     traccc::edm::track_container<traccc::default_algebra>::buffer
         track_states_cuda_buffer;
-
-    {
-      traccc::performance::timer t("Track fitting  (cuda)", elapsedTimes);
-
-      // Run fitting
-      track_states_cuda_buffer = device_fitting(detector_buffer, device_field,
-                                                track_candidates_cuda_buffer);
-    }
     traccc::edm::track_container<traccc::default_algebra>::host
         track_states_cuda{host_mr};
-    async_copy(track_states_cuda_buffer.tracks, track_states_cuda.tracks,
-               vecmem::copy::type::device_to_host)
-        ->wait();
-    async_copy(track_states_cuda_buffer.states, track_states_cuda.states,
-               vecmem::copy::type::device_to_host)
-        ->wait();
+
+    // With a smoother, the track finding already fits and smooths the
+    // tracks. The fitter only runs on the unsmoothed track candidates, as it
+    // expects measurement links
+    const bool run_fitting{cfg.run_smoother == smoother_type::e_none};
+    if (run_fitting) {
+      {
+        traccc::performance::timer t("Track fitting  (cuda)", elapsedTimes);
+
+        // Run fitting
+        track_states_cuda_buffer = device_fitting(detector_buffer, device_field,
+                                                  track_candidates_cuda_buffer);
+      }
+      async_copy(track_states_cuda_buffer.tracks, track_states_cuda.tracks,
+                 vecmem::copy::type::device_to_host)
+          ->wait();
+      async_copy(track_states_cuda_buffer.states, track_states_cuda.states,
+                 vecmem::copy::type::device_to_host)
+          ->wait();
+    }
+    // The fitted (and smoothed) tracks
+    traccc::edm::track_container<traccc::default_algebra>::host&
+        fitted_tracks_cuda =
+            run_fitting ? track_states_cuda : track_candidates_cuda;
 
     /// Statistics
     n_found_tracks_cuda += track_candidates_cuda.tracks.size();
-    n_fitted_tracks_cuda += track_states_cuda.tracks.size();
+    n_fitted_tracks_cuda += fitted_tracks_cuda.tracks.size();
 
     if (performance_opts.run) {
       find_performance_writer.write(
@@ -265,12 +279,12 @@ int seq_run(const traccc::opts::track_finding& finding_opts,
 
           evt_data);
 
-      for (unsigned int i = 0; i < track_states_cuda.tracks.size(); i++) {
+      for (unsigned int i = 0; i < fitted_tracks_cuda.tracks.size(); i++) {
         host_detector_visitor<detector_type_list>(
             polymorphic_detector,
             [&]<detray::concepts::detector detector_t>(const detector_t& det) {
               fit_performance_writer.write(
-                  track_states_cuda.tracks.at(i), track_states_cuda.states,
+                  fitted_tracks_cuda.tracks.at(i), fitted_tracks_cuda.states,
                   measurements_per_event, det, evt_data);
             });
       }

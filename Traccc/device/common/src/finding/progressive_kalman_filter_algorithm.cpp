@@ -95,20 +95,17 @@ auto progressive_kalman_filter_algorithm::operator()(
   copy()(vecmem::ignore_event, seeds, in_params_buffer,
          vecmem::copy::type::device_to_device);
 
-  // Create the track candidate buffer: one track per seed
+  // Create the track candidate buffer: one track per seed. The track state
+  // collection is created by the progressive filter
   vecmem::vector<unsigned int> n_constituent_links(mr().host);
   n_constituent_links.resize(n_seeds, cfg.max_track_candidates_per_track);
 
   typename edm::track_container<algebra_t>::buffer track_candidates_buffer{
       {n_constituent_links, mr().main, mr().host,
        vecmem::data::buffer_type::resizable},
-      {cfg.run_smoother == smoother_type::e_none
-           ? 0u
-           : n_seeds * cfg.max_track_candidates_per_track,
-       mr().main, vecmem::data::buffer_type::resizable},
+      {0u, mr().main, vecmem::data::buffer_type::resizable},
       measurements_view};
   copy().setup(vecmem::ignore_event, track_candidates_buffer.tracks);
-  copy().setup(vecmem::ignore_event, track_candidates_buffer.states);
 
   // Prepare the payload for the Kalman smoother (only for a valid fitter)
   kalman_fitting_algorithm::fit_payload smoothing_payload{det, bfield};
@@ -140,8 +137,6 @@ auto progressive_kalman_filter_algorithm::operator()(
     smoothing_payload.host_tpayload = tmp.host_tpayload;
     smoothing_payload.device_tpayload = std::move(tmp.device_tpayload);
   }
-  smoothing_payload.payload.tracks = track_candidates_buffer;
-
   // Get output track statistics
   vecmem::data::vector_buffer<track_stats<scalar_t>> track_stats_buffer{
       n_seeds, mr().main};
@@ -152,34 +147,8 @@ auto progressive_kalman_filter_algorithm::operator()(
     copy().memset(track_stats_buffer, 0)->ignore();
   }
 
-  // Get the output track state data, depending on which data is required
-  vecmem::data::vector_buffer<track_state_candidate> track_cand_buffer{
-      0, mr().main};
-  vecmem::data::vector_buffer<filtered_track_state_candidate<algebra_t>>
-      filtered_track_cand_buffer{0, mr().main};
-  vecmem::data::vector_buffer<full_track_state_candidate<algebra_t>>
-      full_track_cand_buffer{0, mr().main};
-  vecmem::data::vector_buffer<info_track_state_candidate<algebra_t>>
-      info_track_cand_buffer{0, mr().main};
-
-  // Allocate memory for the required data collection mode
-  const unsigned int max_cands{n_seeds * cfg.max_track_candidates_per_track};
-  if (cfg.run_smoother == smoother_type::e_none) {
-    track_cand_buffer =
-        vecmem::data::vector_buffer<track_state_candidate>{max_cands, mr().main};
-  } else if (cfg.run_smoother == smoother_type::e_kalman) {
-    filtered_track_cand_buffer = vecmem::data::vector_buffer<
-        filtered_track_state_candidate<algebra_t>>{max_cands, mr().main};
-  } else if (cfg.run_smoother == smoother_type::e_mbf) {
-    full_track_cand_buffer =
-        vecmem::data::vector_buffer<full_track_state_candidate<algebra_t>>{
-            max_cands, mr().main};
-  } else if (cfg.run_smoother == smoother_type::e_kalman_info) {
-    info_track_cand_buffer =
-        vecmem::data::vector_buffer<info_track_state_candidate<algebra_t>>{
-            max_cands, mr().main};
-  }
-
+  // The track state candidates and the track states are allocated by the
+  // progressive filter
   progressive_kalman_filter_kernel(
       n_seeds, cfg, det, bfield,
       {
@@ -187,16 +156,17 @@ auto progressive_kalman_filter_algorithm::operator()(
           .measurements_view = measurements_view,
           .measurement_ranges_view = meas_ranges_buffer,
           .track_stats_view = track_stats_buffer,
-          .track_cand_view = track_cand_buffer,
-          .filtered_track_cand_view = filtered_track_cand_buffer,
-          .full_track_cand_view = full_track_cand_buffer,
-          .info_track_cand_view = info_track_cand_buffer,
-          .tracks_view = {track_candidates_buffer},
+          .track_cand_view = {},
+          .filtered_track_cand_view = {},
+          .full_track_cand_view = {},
+          .tracks_view = {},
       },
-      smoothing_payload);
+      track_candidates_buffer, smoothing_payload);
 
   // Finish before releasing the progressive filter scratch buffers.
   synchronize();
+
+  smoothing_payload.payload.tracks = track_candidates_buffer;
 
   // Run a Kalman filter in back propagation mode to smooth the tracks
   if (cfg.run_smoother == smoother_type::e_kalman) {

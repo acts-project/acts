@@ -22,16 +22,16 @@ namespace traccc::hip {
 namespace kernels {
 
 /// HIP kernel for running @c traccc::device::build_tracks
-__global__ void build_tracks(const bool run_mbf,
+__global__ void build_tracks(const smoother_type smoother,
                              const measurement_selector::config calib_cfg,
                              const device::build_tracks_payload payload) {
-  device::build_tracks(details::global_index1(), run_mbf, calib_cfg, payload);
+  device::build_tracks(details::global_index1(), smoother, calib_cfg, payload);
 }
 
 }  // namespace kernels
 
 void combinatorial_kalman_filter_algorithm::build_tracks_kernel(
-    unsigned int n_threads, bool run_mbf_smoother,
+    unsigned int n_threads, smoother_type smoother,
     const measurement_selector::config& calib_cfg,
     const device::build_tracks_payload& payload) const {
   // Establish the kernel launch parameters.
@@ -41,7 +41,7 @@ void combinatorial_kalman_filter_algorithm::build_tracks_kernel(
 
   // Launch the kernel.
   hipLaunchKernelGGL(kernels::build_tracks, deviceBlocks, deviceThreads, 0,
-                     details::get_stream(stream()), run_mbf_smoother, calib_cfg,
+                     details::get_stream(stream()), smoother, calib_cfg,
                      payload);
   TRACCC_HIP_ERROR_CHECK(hipGetLastError());
 }

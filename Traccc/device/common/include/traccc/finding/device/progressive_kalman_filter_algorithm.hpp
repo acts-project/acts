@@ -104,17 +104,23 @@ class progressive_kalman_filter_algorithm : public track_finding_algorithm,
 
   /// Launch the @c progressive_kalman_filter kernel and build the tracks
   ///
+  /// Allocates the track state candidates and the track state collection of
+  /// @p tracks_buffer
+  ///
   /// @param n_seeds The number of seeds
   /// @param config The track finding configuration
   /// @param det The detector object
   /// @param bfield The magnetic field object
-  /// @param payload The payload for the kernel
+  /// @param payload The payload for the kernel (without the track state
+  ///                candidates and the output tracks)
+  /// @param[in,out] tracks_buffer The output tracks (one track per seed)
   /// @param smoothing_payload The payload for the Kalman smoother
   ///
   virtual void progressive_kalman_filter_kernel(
       unsigned int n_seeds, const finding_config& config,
       const detector_buffer& det, const magnetic_field& bfield,
       const device::progressive_kalman_filter_payload& payload,
+      edm::track_container<default_algebra>::buffer& tracks_buffer,
       const kalman_fitting_algorithm::fit_payload& smoothing_payload) const = 0;
 
   /// @}

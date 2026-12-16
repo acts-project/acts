@@ -40,6 +40,8 @@ struct track_stats {
   std::uint_least16_t ndf_sum{0u};
   std::uint_least16_t n_holes{0u};
   std::uint_least16_t n_consecutive_holes{0u};
+  /// Number of holes before the first track state
+  std::uint_least16_t n_leading_holes{0u};
 };
 
 /// Find the optimal next measurement and perform a Kalman update on it
@@ -63,6 +65,9 @@ struct measurement_updater : detray::base_actor {
 
     /// Track states for the current track
     void* m_cand_ptr{nullptr};
+    /// Index of the track state that @c m_cand_ptr points to (the track
+    /// states can be stored in chunks, e.g. one chunk per PKF segment)
+    unsigned int m_first_cand_idx{0u};
 
     /// Statistics for the current track
     track_stats<scalar_t> m_stats{};
@@ -74,7 +79,12 @@ struct measurement_updater : detray::base_actor {
     /// Max no. holes on track
     std::uint_least16_t max_n_holes{3u};
     /// Max no. consecutive holes on track
-    std::uint_least16_t max_n_consecutive_holes{2u};
+    std::uint_least16_t max_n_consecutive_holes{1u};
+    /// Pause the propagation after this number of new track states in the
+    /// current segment (zero: do not pause)
+    std::uint_least16_t pause_n_track_states{0u};
+    /// This actor paused the propagation
+    bool m_is_paused{false};
 
     /// The track candidate collection type pointed to
     smoother_type m_run_smoother{smoother_type::e_mbf};
@@ -89,23 +99,14 @@ struct measurement_updater : detray::base_actor {
         nullptr};
 
     /// @returns the track state candidate with index @param idx for the MBF
-    /// smoother
+    /// and the information smoother
     TRACCC_HOST_DEVICE
-    full_track_state_candidate<algebra_t>& mbf_candidate(
+    full_track_state_candidate<algebra_t>& full_candidate(
         const unsigned int idx) const {
-      assert(m_run_smoother == smoother_type::e_mbf);
+      assert(needs_transport(m_run_smoother));
+      assert(idx >= m_first_cand_idx);
       return static_cast<full_track_state_candidate<algebra_t>*>(
-          m_cand_ptr)[idx];
-    }
-
-    /// @returns the track state candidate with index @param idx for the
-    /// information smoother
-    TRACCC_HOST_DEVICE
-    info_track_state_candidate<algebra_t>& info_candidate(
-        const unsigned int idx) const {
-      assert(m_run_smoother == smoother_type::e_kalman_info);
-      return static_cast<info_track_state_candidate<algebra_t>*>(
-          m_cand_ptr)[idx];
+          m_cand_ptr)[idx - m_first_cand_idx];
     }
 
     /// Measurement container
@@ -182,10 +183,9 @@ struct measurement_updater : detray::base_actor {
     if (cand.chi2 <= max_chi2) {
       const auto meas = measurements.at(cand.meas_idx);
 
-      // Information smoother: record the predicted parameters (point of
-      // linearization of the transport and process noise to this surface)
-      if (updater_state.m_run_smoother == smoother_type::e_kalman_info) {
-        updater_state.info_candidate(updater_state.m_stats.n_track_states)
+      // MBF and information smoother: record the predicted parameters
+      if (needs_transport(updater_state.m_run_smoother)) {
+        updater_state.full_candidate(updater_state.m_stats.n_track_states)
             .predicted_params = bound_param;
       }
 
@@ -206,25 +206,6 @@ struct measurement_updater : detray::base_actor {
         // Predicted position on the surface
         const scalar_t pred_loc0{bound_param.bound_local()[0]};
         const scalar_t pred_loc1{bound_param.bound_local()[1]};
-
-        // MBF smoother: record the predicted residual information, which
-        // cannot be recovered precisely from the filtered parameters
-        if (updater_state.m_run_smoother == smoother_type::e_mbf &&
-            updater_state.m_jacobian_state != nullptr) {
-          auto& mbf_cand =
-              updater_state.mbf_candidate(updater_state.m_stats.n_track_states);
-          const auto H = measurement_selector::observation_model<algebra_t, 2>(
-              meas, bound_param, is_line);
-          const auto V = measurement_selector::calibrated_measurement_covariance<
-              algebra_t, 2>(meas, updater_state.m_calib_cfg);
-          const auto m = measurement_selector::calibrated_measurement_position<
-              algebra_t, 2>(meas, updater_state.m_calib_cfg);
-          mbf_cand.inv_residual_cov = masked_inverse<algebra_t>(
-              H * bound_param.covariance() * matrix::transpose(H) + V,
-              meas.dimensions());
-          mbf_cand.weighted_residual =
-              mbf_cand.inv_residual_cov * (m - H * bound_param.vector());
-        }
 
         // Run the Kalman update on the bound track params (in place!)
         constexpr gain_matrix_updater<algebra_t> kalman_updater{};
@@ -295,12 +276,16 @@ struct measurement_updater : detray::base_actor {
       }
     } else {
       // Make a track state and record the track parameters
-      const auto i{static_cast<int>(updater_state.m_stats.n_track_states)};
+      const auto i{static_cast<int>(updater_state.m_stats.n_track_states -
+                                    updater_state.m_first_cand_idx)};
       traccc::make_track_state_candidate(updater_state.m_cand_ptr,
                                          updater_state.m_run_smoother, i, cand,
                                          bound_param);
 
       // Update statistics
+      if (updater_state.m_stats.n_track_states == 0u) {
+        updater_state.m_stats.n_leading_holes = updater_state.m_stats.n_holes;
+      }
       updater_state.m_stats.n_consecutive_holes = 0u;
       updater_state.m_stats.ndf_sum += static_cast<std::uint_least16_t>(
           measurements.at(cand.meas_idx).dimensions());
@@ -318,31 +303,43 @@ struct measurement_updater : detray::base_actor {
         // Add the new measurement and track data to the track candidate
         TRACCC_VERBOSE_HOST_DEVICE("Assigned measurement: %d", cand.meas_idx);
 
-        // MBF smoother: accumulate the Jacobian to the next measurement in
-        // the next candidate
-        const unsigned int next_idx{updater_state.m_stats.n_track_states};
-        if (updater_state.m_run_smoother == smoother_type::e_mbf &&
+        // Pause the propagation after the number of new track states of
+        // this segment, e.g. to re-sort the tracks
+        const bool do_pause{updater_state.pause_n_track_states > 0u &&
+                            updater_state.m_stats.n_track_states -
+                                    updater_state.m_first_cand_idx ==
+                                updater_state.pause_n_track_states};
+
+        // MBF and information smoother: accumulate the Jacobian to the next
+        // measurement in the next candidate. If the propagation pauses, the
+        // next candidate can be in a different chunk: it is set up when the
+        // propagation resumes
+        if (needs_transport(updater_state.m_run_smoother) &&
             updater_state.m_jacobian_state != nullptr) {
-          auto& next_cand = updater_state.mbf_candidate(next_idx);
-          next_cand.jacobian = matrix::identity<bound_matrix<algebra_t>>();
-          updater_state.m_jacobian_state->set_full_jacobian(
-              &next_cand.jacobian);
+          bound_matrix<algebra_t>* next_jacobian{nullptr};
+          if (!do_pause) {
+            auto& next_cand = updater_state.full_candidate(
+                updater_state.m_stats.n_track_states);
+            next_cand.jacobian = matrix::identity<bound_matrix<algebra_t>>();
+            next_jacobian = &next_cand.jacobian;
+          }
+          updater_state.m_jacobian_state->set_full_jacobian(next_jacobian);
         }
-        // Information smoother: accumulate the Jacobian to the next
-        // measurement in the next candidate
-        if (updater_state.m_run_smoother == smoother_type::e_kalman_info &&
-            updater_state.m_jacobian_state != nullptr) {
-          auto& next_cand = updater_state.info_candidate(next_idx);
-          next_cand.jacobian = matrix::identity<bound_matrix<algebra_t>>();
-          updater_state.m_jacobian_state->set_full_jacobian(
-              &next_cand.jacobian);
+
+        if (do_pause) {
+          TRACCC_VERBOSE_HOST_DEVICE("Pause propagation");
+          navigation.pause();
+          propagation.heartbeat(false);
+          updater_state.m_is_paused = true;
         }
       }
     }
 
-    transporter_result.status = propagation.is_alive()
-                                    ? detray::actor::status::e_success
-                                    : detray::actor::status::e_failure;
+    // Update the track parameters also if the propagation pauses
+    transporter_result.status =
+        (propagation.is_alive() || updater_state.m_is_paused)
+            ? detray::actor::status::e_success
+            : detray::actor::status::e_failure;
   }
 };
 

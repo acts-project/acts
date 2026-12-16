@@ -27,7 +27,8 @@ namespace traccc::details {
 ///
 template <typename bfield_t>
 using ckf_stepper_t = detray::rk_stepper<
-    bfield_t, traccc::default_algebra, detray::constrained_step<traccc::scalar>,
+    bfield_t, traccc::default_algebra,
+    detray::unconstrained_step<traccc::scalar>,
     detray::stepper_rk_policy<traccc::scalar>, detray::stepping::void_inspector,
     static_cast<std::uint32_t>(
         detray::rk_stepper_flags::e_allow_covariance_transport)>;
