@@ -10,6 +10,7 @@
 
 // System include(s)
 #include <cstddef>
+#include <type_traits>
 
 // This file describes the values that a KSM matrix can take.
 namespace detray::algebra::ksm {
@@ -21,9 +22,7 @@ namespace detray::algebra::ksm {
 /// canonicalization could never unify them; and eliding x * 0 is wrong when x
 /// is NaN or infinite.
 template <int I>
-struct integral_value {
-  static constexpr int value = I;
-};
+using integral_value = std::integral_constant<int, I>;
 
 /// @brief An anonymous variable.
 struct variable {};
