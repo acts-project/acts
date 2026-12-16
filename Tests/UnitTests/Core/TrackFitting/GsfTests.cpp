@@ -20,6 +20,7 @@
 #include "Acts/EventData/VectorTrackContainer.hpp"
 #include "Acts/EventData/detail/TestSourceLink.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
+#include "Acts/Propagator/EigenStepper.hpp"
 #include "Acts/Propagator/MultiEigenStepperLoop.hpp"
 #include "Acts/Propagator/Navigator.hpp"
 #include "Acts/Propagator/Propagator.hpp"
@@ -30,7 +31,9 @@
 #include "Acts/TrackFitting/GaussianSumFitter.hpp"
 #include "Acts/TrackFitting/GsfMixtureReduction.hpp"
 #include "Acts/TrackFitting/GsfOptions.hpp"
+#include "Acts/TrackFitting/KalmanFitter.hpp"
 #include "Acts/Utilities/Holders.hpp"
+#include "ActsTests/CommonHelpers/FloatComparisons.hpp"
 #include "ActsTests/CommonHelpers/MeasurementsCreator.hpp"
 
 #include <memory>
@@ -38,6 +41,7 @@
 #include <random>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "FitterTestsCommon.hpp"
@@ -291,6 +295,51 @@ BOOST_AUTO_TEST_CASE(WithFinalMultiComponentState) {
   BOOST_CHECK(res->template component<FinalMultiComponentState>(
                      kFinalMultiComponentStateColumn)
                   .has_value());
+}
+
+// Without material and with a single component, the GSF is a Kalman filter
+BOOST_AUTO_TEST_CASE(SingleComponentMatchesKalmanFitter) {
+  const BoundTrackParameters start = makeParameters();
+  auto measurements =
+      createMeasurements(tester.simPropagator, tester.geoCtx, tester.magCtx,
+                         start, tester.resolutions, rng);
+  auto sourceLinks = tester.prepareSourceLinks(measurements.sourceLinks);
+
+  auto gsfOptions = makeDefaultGsfOptions();
+  gsfOptions.referenceSurface = &start.referenceSurface();
+  gsfOptions.disableAllMaterialHandling = true;
+
+  KalmanFitterExtensions<VectorMultiTrajectory> kfExtensions;
+  kfExtensions.calibrator = gsfOptions.extensions.calibrator;
+  kfExtensions.updater = gsfOptions.extensions.updater;
+  kfExtensions.surfaceAccessor = gsfOptions.extensions.surfaceAccessor;
+  KalmanFitterOptions<VectorMultiTrajectory> kfOptions(
+      tester.geoCtx, tester.magCtx, tester.calCtx, kfExtensions,
+      gsfOptions.propagatorPlainOptions, gsfOptions.referenceSurface, false,
+      false, true);
+
+  auto kfPropagator =
+      makeConstantFieldPropagator<EigenStepper<>>(tester.geometry, 0_T);
+  const KalmanFitter<decltype(kfPropagator), VectorMultiTrajectory> kf(
+      std::move(kfPropagator));
+
+  TrackContainer tracks{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  auto gsfResult = gsfZero.fit(sourceLinks.begin(), sourceLinks.end(), start,
+                               gsfOptions, tracks);
+  auto kfResult =
+      kf.fit(sourceLinks.begin(), sourceLinks.end(), start, kfOptions, tracks);
+  BOOST_REQUIRE(gsfResult.ok());
+  BOOST_REQUIRE(kfResult.ok());
+
+  CHECK_CLOSE_ABS(gsfResult->parameters(), kfResult->parameters(), 1e-6);
+  CHECK_CLOSE_COVARIANCE(gsfResult->covariance(), kfResult->covariance(), 1e-6);
+
+  // the backward pass must not overwrite the filtered parameters
+  const auto gsfLast = gsfResult->outermostTrackState();
+  const auto kfLast = kfResult->outermostTrackState();
+  CHECK_CLOSE_ABS(gsfLast.filtered(), kfLast.filtered(), 1e-6);
+  CHECK_CLOSE_COVARIANCE(gsfLast.filteredCovariance(),
+                         kfLast.filteredCovariance(), 1e-6);
 }
 
 BOOST_AUTO_TEST_CASE(OutputTrackParticleHypothesis) {
