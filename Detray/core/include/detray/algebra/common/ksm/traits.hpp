@@ -60,9 +60,10 @@ struct static_symmetric_assertable<
 template <typename substructure_t, typename scalar_t>
 struct static_symmetric<
     ::detray::algebra::ksm::matrix<substructure_t, scalar_t>> {
-  static constexpr bool value = ::detray::algebra::ksm::concepts::is_symmetric<
-      typename ::detray::algebra::ksm::matrix<
-          substructure_t, scalar_t>::canonical_substructure_type>;
+  static constexpr bool value =
+      ::detray::algebra::ksm::concepts::symmetric_substructure<
+          typename ::detray::algebra::ksm::matrix<
+              substructure_t, scalar_t>::canonical_substructure_type>;
 };
 
 // And then we define checks for diagonality. Again, nothing more involved
@@ -76,9 +77,10 @@ struct static_diagonal_assertable<
 template <typename substructure_t, typename scalar_t>
 struct static_diagonal<
     ::detray::algebra::ksm::matrix<substructure_t, scalar_t>> {
-  static constexpr bool value = ::detray::algebra::ksm::concepts::is_diagonal<
-      typename ::detray::algebra::ksm::matrix<
-          substructure_t, scalar_t>::canonical_substructure_type>;
+  static constexpr bool value =
+      ::detray::algebra::ksm::concepts::diagonal_substructure<
+          typename ::detray::algebra::ksm::matrix<
+              substructure_t, scalar_t>::canonical_substructure_type>;
 };
 
 }  // namespace detray::traits

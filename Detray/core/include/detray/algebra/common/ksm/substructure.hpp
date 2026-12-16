@@ -77,7 +77,7 @@ struct substructure {
   static constexpr std::size_t num_variables =
       detail::get_num_variables<canonical_type>;
 
-  static_assert((concepts::is_row<row_ts> && ...));
+  static_assert((concepts::substructure_row<row_ts> && ...));
 
   /// @brief Helper to get the column at a certain index; useful for matrix
   /// multiplication.
@@ -87,31 +87,31 @@ struct substructure {
 
   /// @brief Helper to compute the substructure of this + X.
   template <typename other_substructure_t>
-    requires(concepts::is_canonical<this_t> &&
-             concepts::is_canonical<other_substructure_t>)
+    requires(concepts::canonical_substructure<this_t> &&
+             concepts::canonical_substructure<other_substructure_t>)
   using addition_type =
       detail::additive_substructure<this_t,
                                     other_substructure_t>::type::canonical_type;
 
   /// @brief Helper to compute the substructure of this - X.
   template <typename other_substructure_t>
-    requires(concepts::is_canonical<this_t> &&
-             concepts::is_canonical<other_substructure_t>)
+    requires(concepts::canonical_substructure<this_t> &&
+             concepts::canonical_substructure<other_substructure_t>)
   using subtraction_type = detail::subtractive_substructure<
       this_t, other_substructure_t>::type::canonical_type;
 
   /// @brief Helper to compute the substructure of this * X.
   template <typename other_substructure_t>
-    requires(concepts::is_canonical<this_t> &&
-             concepts::is_canonical<other_substructure_t>)
+    requires(concepts::canonical_substructure<this_t> &&
+             concepts::canonical_substructure<other_substructure_t>)
   using multiplication_type = detail::multiplicative_substructure<
       this_t, other_substructure_t>::type::canonical_type;
 
   /// @brief Helper to compute the substructure of this * X * this^T.
   template <typename other_substructure_t>
-    requires(concepts::is_canonical<this_t> &&
-             concepts::is_canonical<other_substructure_t> &&
-             concepts::is_symmetric<other_substructure_t>)
+    requires(concepts::canonical_substructure<this_t> &&
+             concepts::canonical_substructure<other_substructure_t> &&
+             concepts::symmetric_substructure<other_substructure_t>)
   using congruence_type = detail::congruence_substructure<
       this_t, other_substructure_t>::type::canonical_type;
 };

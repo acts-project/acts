@@ -31,7 +31,7 @@ template <typename... value_ts>
 struct row {
   static constexpr std::size_t num_values = sizeof...(value_ts);
 
-  static_assert((concepts::is_value<value_ts> && ...));
+  static_assert((concepts::value<value_ts> && ...));
 
   /// @brief Get the value at index I of this row.
   template <std::size_t I>

@@ -30,8 +30,8 @@ namespace detray::algebra::ksm::detail {
 /// substructures A+B.
 template <typename substructure_A, typename substructure_B, std::size_t I,
           std::size_t J>
-  requires(concepts::is_canonical<substructure_A> &&
-           concepts::is_canonical<substructure_B>)
+  requires(concepts::canonical_substructure<substructure_A> &&
+           concepts::canonical_substructure<substructure_B>)
 struct get_addition_element {
   using A_value_type = substructure_A::template value_at<I, J>;
   using B_value_type = substructure_B::template value_at<I, J>;
@@ -44,8 +44,8 @@ struct get_addition_element {
 /// substructures A-B.
 template <typename substructure_A, typename substructure_B, std::size_t I,
           std::size_t J>
-  requires(concepts::is_canonical<substructure_A> &&
-           concepts::is_canonical<substructure_B>)
+  requires(concepts::canonical_substructure<substructure_A> &&
+           concepts::canonical_substructure<substructure_B>)
 struct get_subtraction_element {
   using A_value_type = substructure_A::template value_at<I, J>;
   using B_value_type = substructure_B::template value_at<I, J>;
@@ -101,8 +101,8 @@ struct dot_product<row<>, row<>> {
 /// a dot product!
 template <typename substructure_A, typename substructure_B, std::size_t I,
           std::size_t J>
-  requires(concepts::is_canonical<substructure_A> &&
-           concepts::is_canonical<substructure_B>)
+  requires(concepts::canonical_substructure<substructure_A> &&
+           concepts::canonical_substructure<substructure_B>)
 struct get_multiplication_element {
  private:
   using A_row_type = typename substructure_A::template row_at<I>;
@@ -117,7 +117,7 @@ struct get_multiplication_element {
 /// @brief Type function that computes element (I, J) of a matrix A after
 /// applying the identity to it, i.e. just the element A_IJ!
 template <typename substructure_A, std::size_t I, std::size_t J>
-  requires(concepts::is_canonical<substructure_A>)
+  requires(concepts::canonical_substructure<substructure_A>)
 struct get_identity_element {
   using type = typename substructure_A::template value_at<I, J>;
 };
@@ -125,7 +125,7 @@ struct get_identity_element {
 /// @brief Type function that computes element (I, J) of a matrix A after
 /// negating it, i.e. -A_IJ.
 template <typename substructure_A, std::size_t I, std::size_t J>
-  requires(concepts::is_canonical<substructure_A>)
+  requires(concepts::canonical_substructure<substructure_A>)
 struct get_negation_element {
   using type = value_negation<typename substructure_A::template value_at<I, J>>;
 };
@@ -133,7 +133,8 @@ struct get_negation_element {
 /// @brief Type function that computes the substructure of the addition of
 /// substructures A+B.
 template <typename A, typename B>
-  requires(concepts::is_canonical<A> && concepts::is_canonical<B>)
+  requires(concepts::canonical_substructure<A> &&
+           concepts::canonical_substructure<B>)
 struct additive_substructure {
   static_assert(A::columns == B::columns);
   static_assert(A::rows == B::rows);
@@ -154,7 +155,8 @@ struct additive_substructure {
 /// @brief Type function that computes the substructure of the subtraction of
 /// substructures A-B.
 template <typename A, typename B>
-  requires(concepts::is_canonical<A> && concepts::is_canonical<B>)
+  requires(concepts::canonical_substructure<A> &&
+           concepts::canonical_substructure<B>)
 struct subtractive_substructure {
   static_assert(A::columns == B::columns);
   static_assert(A::rows == B::rows);
@@ -173,7 +175,8 @@ struct subtractive_substructure {
 /// @brief Type function that computes the substructure of the multiplication of
 /// substructures A*B.
 template <typename A, typename B>
-  requires(concepts::is_canonical<A> && concepts::is_canonical<B>)
+  requires(concepts::canonical_substructure<A> &&
+           concepts::canonical_substructure<B>)
 struct multiplicative_substructure {
   static_assert(A::columns == B::rows);
 
@@ -191,7 +194,7 @@ struct multiplicative_substructure {
 /// @brief Type function that computes the substructure of negated substructure
 /// -A.
 template <typename A>
-  requires(concepts::is_canonical<A>)
+  requires(concepts::canonical_substructure<A>)
 struct negated_substructure {
   static constexpr std::size_t columns = A::columns;
   static constexpr std::size_t rows = A::rows;
@@ -251,8 +254,8 @@ struct inverted_substructure {};
 
 // The 1D case.
 template <typename A>
-  requires(concepts::is_canonical<A> && concepts::is_invertible<A> &&
-           A::rows == 1)
+  requires(concepts::canonical_substructure<A> &&
+           concepts::invertible_substructure<A> && A::rows == 1)
 struct inverted_substructure<A> {
   static constexpr std::size_t columns = A::columns;
   static constexpr std::size_t rows = A::rows;
@@ -268,13 +271,14 @@ struct inverted_substructure<A> {
 
   // Note that symmetrizing a 1D matrix makes little sense, although it also
   // does no harm...
-  using type = upper_symmetric_if<raw_type, concepts::is_symmetric<A>>::type;
+  using type =
+      upper_symmetric_if<raw_type, concepts::symmetric_substructure<A>>::type;
 };
 
 // The 2D case.
 template <typename A>
-  requires(concepts::is_canonical<A> && concepts::is_invertible<A> &&
-           A::rows == 2)
+  requires(concepts::canonical_substructure<A> &&
+           concepts::invertible_substructure<A> && A::rows == 2)
 struct inverted_substructure<A> {
   static constexpr std::size_t columns = A::columns;
   static constexpr std::size_t rows = A::rows;
@@ -307,13 +311,14 @@ struct inverted_substructure<A> {
   // Here, we explicitly symmetrize the inverse of a symmetric 2D matrix, as
   // this symmetry is difficult (but not impossible) to extract through
   // canonicalization.
-  using type = upper_symmetric_if<raw_type, concepts::is_symmetric<A>>::type;
+  using type =
+      upper_symmetric_if<raw_type, concepts::symmetric_substructure<A>>::type;
 };
 
 /// @brief Type functions that compute the substructure of transposed
 /// substructure A^T.
 template <typename A>
-  requires(concepts::is_canonical<A>)
+  requires(concepts::canonical_substructure<A>)
 struct transposed_substructure {
   static constexpr std::size_t columns = A::rows;
   static constexpr std::size_t rows = A::columns;
@@ -332,7 +337,8 @@ struct transposed_substructure {
 /// @brief Type functions that compute the substructure of congruence
 /// substructure ABA^T.
 template <typename A, typename B>
-  requires(concepts::is_canonical<A> && concepts::is_canonical<B>)
+  requires(concepts::canonical_substructure<A> &&
+           concepts::canonical_substructure<B>)
 struct congruence_substructure {
   static_assert(A::columns == B::rows);
   static_assert(B::columns == A::columns);
@@ -358,7 +364,7 @@ struct congruence_substructure {
   // AB^TA^T = ABA^T
   using sym_ABAT_type =
       typename upper_symmetric_substructure<ABAT_type>::type::canonical_type;
-  static_assert(concepts::is_symmetric<sym_ABAT_type>);
+  static_assert(concepts::symmetric_substructure<sym_ABAT_type>);
 
   static constexpr std::size_t columns = A::rows;
   static constexpr std::size_t rows = A::rows;

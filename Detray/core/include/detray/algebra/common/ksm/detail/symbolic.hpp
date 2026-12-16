@@ -22,9 +22,9 @@ namespace detray::algebra::ksm::detail {
 /// @brief Compute the negation of a value.
 template <typename value_t>
 constexpr auto negate_value() {
-  if constexpr (concepts::is_variable<value_t>) {
+  if constexpr (concepts::any_variable<value_t>) {
     // The negation of a variable, is simply another variable.
-    static_assert(concepts::is_index_variable<value_t>);
+    static_assert(concepts::named_variable<value_t>);
     return value_t{};
   } else {
     // The negation of a constant is also just a constant with the sign
@@ -62,24 +62,24 @@ constexpr auto resolve_symbolic() {
     // Note that the last line is unnecessarily generic; if oi or oj are
     // symbolic operations, we can simplify further. But for now we just
     // collapse them.
-    if constexpr (concepts::is_variable<typename symbolic_t::operandA> ||
-                  concepts::is_variable<typename symbolic_t::operandB>) {
+    if constexpr (concepts::any_variable<typename symbolic_t::operandA> ||
+                  concepts::any_variable<typename symbolic_t::operandB>) {
       if constexpr (CollapseToVariable) {
         return variable{};
       } else {
         return symbolic_t{};
       }
-    } else if constexpr (concepts::is_integral_value<
+    } else if constexpr (concepts::constant_value<
                              typename symbolic_t::operandA> &&
-                         concepts::is_integral_value<
+                         concepts::constant_value<
                              typename symbolic_t::operandB>) {
       return integral_value<symbolic_t::operandA::value +
                             symbolic_t::operandB::value>{};
     } else {
       // Neither operand is a variable, and they are not both constants, so at
       // least one of them has to be a symbolic operation.
-      static_assert(concepts::is_symbolic<typename symbolic_t::operandA> ||
-                    concepts::is_symbolic<typename symbolic_t::operandB>);
+      static_assert(concepts::symbolic_value<typename symbolic_t::operandA> ||
+                    concepts::symbolic_value<typename symbolic_t::operandB>);
       if constexpr (CollapseToVariable) {
         return variable{};
       } else {
@@ -100,23 +100,25 @@ constexpr auto resolve_symbolic() {
                   std::same_as<typename symbolic_t::operandA,
                                typename symbolic_t::operandB>) {
       return zero{};
-    } else if constexpr (concepts::is_variable<typename symbolic_t::operandA> ||
-                         concepts::is_variable<typename symbolic_t::operandB>) {
+    } else if constexpr (concepts::any_variable<
+                             typename symbolic_t::operandA> ||
+                         concepts::any_variable<
+                             typename symbolic_t::operandB>) {
       if constexpr (CollapseToVariable) {
         return variable{};
       } else {
         return symbolic_t{};
       }
-    } else if constexpr (concepts::is_integral_value<
+    } else if constexpr (concepts::constant_value<
                              typename symbolic_t::operandA> &&
-                         concepts::is_integral_value<
+                         concepts::constant_value<
                              typename symbolic_t::operandB>) {
       return integral_value<symbolic_t::operandA::value -
                             symbolic_t::operandB::value>{};
     } else {
       // As with addition: at least one operand must be a symbolic operation.
-      static_assert(concepts::is_symbolic<typename symbolic_t::operandA> ||
-                    concepts::is_symbolic<typename symbolic_t::operandB>);
+      static_assert(concepts::symbolic_value<typename symbolic_t::operandA> ||
+                    concepts::symbolic_value<typename symbolic_t::operandB>);
       if constexpr (CollapseToVariable) {
         return variable{};
       } else {
@@ -135,23 +137,25 @@ constexpr auto resolve_symbolic() {
     if constexpr (std::same_as<typename symbolic_t::operandA, zero> ||
                   std::same_as<typename symbolic_t::operandB, zero>) {
       return zero{};
-    } else if constexpr (concepts::is_variable<typename symbolic_t::operandA> ||
-                         concepts::is_variable<typename symbolic_t::operandB>) {
+    } else if constexpr (concepts::any_variable<
+                             typename symbolic_t::operandA> ||
+                         concepts::any_variable<
+                             typename symbolic_t::operandB>) {
       if constexpr (CollapseToVariable) {
         return variable{};
       } else {
         return symbolic_t{};
       }
-    } else if constexpr (concepts::is_integral_value<
+    } else if constexpr (concepts::constant_value<
                              typename symbolic_t::operandA> &&
-                         concepts::is_integral_value<
+                         concepts::constant_value<
                              typename symbolic_t::operandB>) {
       return integral_value<symbolic_t::operandA::value *
                             symbolic_t::operandB::value>{};
     } else {
       // As with addition: at least one operand must be a symbolic operation.
-      static_assert(concepts::is_symbolic<typename symbolic_t::operandA> ||
-                    concepts::is_symbolic<typename symbolic_t::operandB>);
+      static_assert(concepts::symbolic_value<typename symbolic_t::operandA> ||
+                    concepts::symbolic_value<typename symbolic_t::operandB>);
       if constexpr (CollapseToVariable) {
         return variable{};
       } else {
@@ -190,7 +194,7 @@ struct resolve_value {};
 
 // For symbolic operations, call into resolve_symbolic.
 template <typename value_t, bool FromSameMatrix, bool CollapseToVariable>
-  requires(concepts::is_symbolic<value_t>)
+  requires(concepts::symbolic_value<value_t>)
 struct resolve_value<value_t, FromSameMatrix, CollapseToVariable> {
   using type =
       decltype(resolve_symbolic<value_t, FromSameMatrix, CollapseToVariable>());
@@ -198,7 +202,7 @@ struct resolve_value<value_t, FromSameMatrix, CollapseToVariable> {
 
 // For non-operations, simply return the input!
 template <typename value_t, bool FromSameMatrix, bool CollapseToVariable>
-  requires(!concepts::is_symbolic<value_t>)
+  requires(!concepts::symbolic_value<value_t>)
 struct resolve_value<value_t, FromSameMatrix, CollapseToVariable> {
   using type = value_t;
 };
@@ -208,23 +212,23 @@ struct resolve_value<value_t, FromSameMatrix, CollapseToVariable> {
 ///
 /// @{
 template <typename A, typename B>
-  requires(concepts::is_value<A> && concepts::is_value<B>)
+  requires(concepts::value<A> && concepts::value<B>)
 using value_addition = symbolic<SymbolicOp::ADD, A, B>;
 
 template <typename A, typename B>
-  requires(concepts::is_value<A> && concepts::is_value<B>)
+  requires(concepts::value<A> && concepts::value<B>)
 using value_subtraction = symbolic<SymbolicOp::SUB, A, B>;
 
 template <typename A, typename B>
-  requires(concepts::is_value<A> && concepts::is_value<B>)
+  requires(concepts::value<A> && concepts::value<B>)
 using value_multiplication = symbolic<SymbolicOp::MUL, A, B>;
 
 template <typename A, typename B>
-  requires(concepts::is_value<A> && concepts::is_value<B>)
+  requires(concepts::value<A> && concepts::value<B>)
 using value_division = symbolic<SymbolicOp::DIV, A, B>;
 
 template <typename value_t>
-  requires(concepts::is_value<value_t>)
+  requires(concepts::value<value_t>)
 using value_negation = decltype(negate_value<value_t>());
 /// @}
 }  // namespace detray::algebra::ksm::detail

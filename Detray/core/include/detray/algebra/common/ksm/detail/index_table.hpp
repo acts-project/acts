@@ -67,11 +67,11 @@ struct index_table_t {
 ///
 /// [A, B, D, E, F, H]
 template <typename substructure_t, std::size_t... Ks>
-  requires(concepts::is_canonical<substructure_t>)
+  requires(concepts::canonical_substructure<substructure_t>)
 constexpr auto make_index_table(std::index_sequence<Ks...>) {
   constexpr std::size_t C = substructure_t::columns;
   constexpr std::array<bool, sizeof...(Ks)> is_indexvar = {
-      (concepts::is_index_variable<
+      (concepts::named_variable<
           typename substructure_t::template value_at<Ks / C, Ks % C>>)...};
   constexpr std::array<long, sizeof...(Ks)> indexvar_indices = {
       (index_variable_getter<typename substructure_t::template value_at<
@@ -109,16 +109,16 @@ constexpr auto make_index_table(std::index_sequence<Ks...>) {
 ///
 /// @{
 template <typename substructure_t>
-  requires(concepts::is_canonical<substructure_t>)
+  requires(concepts::canonical_substructure<substructure_t>)
 inline constexpr auto index_table_info = make_index_table<substructure_t>(
     std::make_index_sequence<substructure_t::rows * substructure_t::columns>{});
 
 template <typename substructure_t>
-  requires(concepts::is_canonical<substructure_t>)
+  requires(concepts::canonical_substructure<substructure_t>)
 inline constexpr auto index_table = index_table_info<substructure_t>.table;
 
 template <typename substructure_t>
-  requires(concepts::is_canonical<substructure_t>)
+  requires(concepts::canonical_substructure<substructure_t>)
 inline constexpr auto get_num_variables =
     index_table_info<substructure_t>.num_variables;
 /// @}

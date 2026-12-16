@@ -67,7 +67,7 @@ DETRAY_HOST std::ostream &operator<<(
     // substructure names the same index variable in both places, so the cell
     // that first claimed the storage is the one printed unmarked.
     constexpr bool is_shared =
-        concepts::is_index_variable<value_t> &&
+        concepts::named_variable<value_t> &&
         detail::first_equal_flat_index_v<
             typename matrix_t::canonical_substructure_type, value_t> !=
             I * n_cols + J;
@@ -88,7 +88,7 @@ DETRAY_HOST std::ostream &operator<<(
 
       if constexpr (std::same_as<value_t, zero>) {
         out << std::setw(width) << ".";
-      } else if constexpr (concepts::is_integral_value<value_t>) {
+      } else if constexpr (concepts::constant_value<value_t>) {
         marked(width, '\'');
       } else if constexpr (is_shared) {
         marked(width, '&');

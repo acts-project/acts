@@ -55,7 +55,7 @@ struct matrix {
   static_assert(std::same_as<canonical_substructure_type,
                              typename detail::canonicalize_substructure<
                                  canonical_substructure_type>::type>);
-  static_assert(concepts::is_canonical<canonical_substructure_type>);
+  static_assert(concepts::canonical_substructure<canonical_substructure_type>);
 
   /// @brief The scalar type stored inside this matrix.
   using scalar_type = scalar_t;
@@ -77,12 +77,12 @@ struct matrix {
     using value_t =
         typename canonical_substructure_type::template value_at<I, J>;
 
-    static_assert(concepts::is_canonical_value<value_t>);
+    static_assert(concepts::canonical_value<value_t>);
 
     // Decide whether the value is structural or not; if it is, just return
     // the value as a scalar. If it is a runtime value, load it from memory
     // using the element_index accessor.
-    if constexpr (concepts::is_index_variable<value_t>) {
+    if constexpr (concepts::named_variable<value_t>) {
       return m_elems[canonical_substructure_type::template element_index<I, J>];
     } else {
       return static_cast<scalar_t>(
@@ -98,13 +98,13 @@ struct matrix {
   /// this type less ergonomic at first, but it allows us to enforce structure
   /// at compile time which is an enormously powerful tool.
   template <std::size_t I, std::size_t J>
-    requires(concepts::is_index_variable<
+    requires(concepts::named_variable<
              typename canonical_substructure_type::template value_at<I, J>>)
   DETRAY_HOST_DEVICE scalar_t &at() {
     using value_t =
         typename canonical_substructure_type::template value_at<I, J>;
 
-    static_assert(concepts::is_canonical_value<value_t>);
+    static_assert(concepts::canonical_value<value_t>);
     return m_elems[canonical_substructure_type::template element_index<I, J>];
   }
 
@@ -118,7 +118,7 @@ struct matrix {
   /// @brief Mutable accessor for a value at a given index, with detray
   /// terminology.
   template <std::size_t I, std::size_t J>
-    requires(concepts::is_index_variable<
+    requires(concepts::named_variable<
              typename canonical_substructure_type::template value_at<I, J>>)
   DETRAY_HOST_DEVICE scalar_t &element() {
     return this->template at<I, J>();
@@ -320,7 +320,8 @@ struct matrix {
 
     // Check some constraints that are relevant for inversion.
     static_assert(rows == 1 || rows == 2);
-    static_assert(concepts::is_invertible<canonical_substructure_type>);
+    static_assert(
+        concepts::invertible_substructure<canonical_substructure_type>);
 
     using determinant_type =
         detail::get_determinant_helper<canonical_substructure_type>::type;
@@ -438,7 +439,7 @@ struct matrix {
     using value_t =
         typename canonical_substructure_type::template value_at<I, J>;
 
-    if constexpr (concepts::is_index_variable<value_t>) {
+    if constexpr (concepts::named_variable<value_t>) {
       assert((static_cast<scalar_t>(getter::element<I, J>(m)) ==
               this->template at<I, J>()));
     } else {
@@ -468,8 +469,8 @@ struct matrix {
     using A_val = typename canonical_substructure_type::template value_at<I, K>;
     using B_val =
         typename other_substructure_t::canonical_type::template value_at<K, J>;
-    if constexpr (concepts::is_integral_value<A_val> &&
-                  concepts::is_integral_value<B_val>) {
+    if constexpr (concepts::constant_value<A_val> &&
+                  concepts::constant_value<B_val>) {
       return static_cast<long>(A_val::value) * static_cast<long>(B_val::value);
     } else {
       return 0;
@@ -512,8 +513,8 @@ struct matrix {
         std::same_as<A_val, zero> || std::same_as<B_val, zero>;
 
     // Second, check whether the result of this computation will be constant.
-    constexpr bool both_const = concepts::is_integral_value<A_val> &&
-                                concepts::is_integral_value<B_val>;
+    constexpr bool both_const =
+        concepts::constant_value<A_val> && concepts::constant_value<B_val>;
 
     // Finally, check whether this will actually produce a variable.
     constexpr bool is_var_term = !is_zero_term && !both_const;
@@ -635,7 +636,7 @@ struct matrix {
     // Remember that we cannot write to structural cells, and anonymous
     // variables don't exist in canonical substructures, so we only write to
     // non-anonymous cells.
-    if constexpr (concepts::is_index_variable<
+    if constexpr (concepts::named_variable<
                       typename result_t::canonical_substructure_type::
                           template value_at<I, J>>) {
       // We also don't want to do unnecessary work writing to non-anonymous

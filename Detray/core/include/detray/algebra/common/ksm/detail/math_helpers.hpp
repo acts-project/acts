@@ -71,8 +71,8 @@ namespace detray::algebra::ksm::concepts {
 /// @warning This doesn't guarantee that a matrix is invertible at runtime, as
 /// the runtime values might still make inversion impossible.
 template <typename T>
-concept is_invertible =
-    is_canonical<T> && T::rows == T::columns &&
+concept invertible_substructure =
+    canonical_substructure<T> && T::rows == T::columns &&
     (T::rows == 1 || T::rows == 2) &&
     !std::same_as<typename detail::get_determinant_helper<T>::type, zero>;
 }  // namespace detray::algebra::ksm::concepts

@@ -56,43 +56,43 @@ struct is_index_variable_helper<index_variable<I>> {
 namespace concepts {
 /// @brief True iff the value is a constant integral value.
 template <typename T>
-concept is_integral_value = detail::is_integral_value_helper<T>::value;
+concept constant_value = detail::is_integral_value_helper<T>::value;
 
 /// @brief True iff the value is a symbolic operation.
 template <typename T>
-concept is_symbolic = detail::is_symbolic_helper<T>::value;
+concept symbolic_value = detail::is_symbolic_helper<T>::value;
 
 /// @brief True iff the value is an indexed (i.e. non-anonymous) variable.
 template <typename T>
-concept is_index_variable = detail::is_index_variable_helper<T>::value;
+concept named_variable = detail::is_index_variable_helper<T>::value;
 
 /// @brief True iff the value is an anonymous or non-anonymous variable.
 template <typename T>
-concept is_variable = is_index_variable<T> || std::same_as<T, variable>;
+concept any_variable = named_variable<T> || std::same_as<T, variable>;
 
 /// @brief True iff the type is any valid KSM value, i.e. a symbolic
 /// operation, an anonymous variable, a non-anonymous variable, or an integral
 /// constant.
 template <typename T>
-concept is_value = is_symbolic<T> || is_integral_value<T> || is_variable<T>;
+concept value = symbolic_value<T> || constant_value<T> || any_variable<T>;
 
 /// @brief True iff the type is a canonical KSM value, i.e. an integral
 /// constant or a non-anonymous variable.
 template <typename T>
-concept is_canonical_value = is_integral_value<T> || is_index_variable<T>;
+concept canonical_value = constant_value<T> || named_variable<T>;
 }  // namespace concepts
 
 namespace detail {
 template <typename T>
 inline constexpr bool is_row_v = false;
 template <typename... Vs>
-inline constexpr bool is_row_v<row<Vs...>> = (concepts::is_value<Vs> && ...);
+inline constexpr bool is_row_v<row<Vs...>> = (concepts::value<Vs> && ...);
 
 template <typename T>
 inline constexpr bool is_canonical_row_v = false;
 template <typename... Vs>
 inline constexpr bool is_canonical_row_v<row<Vs...>> =
-    (concepts::is_canonical_value<Vs> && ...);
+    (concepts::canonical_value<Vs> && ...);
 
 template <typename T>
 inline constexpr bool is_canonical_substructure_v = false;
@@ -177,7 +177,7 @@ struct is_unit_upper_triangular_helper {
 ///
 /// @{
 template <typename substructure_t, std::size_t I, std::size_t J,
-          bool Stored = concepts::is_index_variable<
+          bool Stored = concepts::named_variable<
               typename substructure_t::template value_at<I, J>>>
 struct identity_constant_ok {
   static constexpr bool value =
@@ -204,9 +204,9 @@ struct identity_sharing_ok {
   using b_value = typename substructure_t::template value_at<B / C, B % C>;
 
  public:
-  static constexpr bool value = !(concepts::is_index_variable<a_value> &&
-                                  std::same_as<a_value, b_value>) ||
-                                ((A / C == A % C) == (B / C == B % C));
+  static constexpr bool value =
+      !(concepts::named_variable<a_value> && std::same_as<a_value, b_value>) ||
+      ((A / C == A % C) == (B / C == B % C));
 };
 
 template <typename substructure_t>
@@ -256,39 +256,41 @@ struct is_unit_upper_triangular_helper<substructure_t, true> {
 namespace concepts {
 /// @brief True iff the type is a KSM row.
 template <typename T>
-concept is_row = detail::is_row_v<T>;
+concept substructure_row = detail::is_row_v<T>;
 
 /// @brief True iff the type is a KSM row with only canonical values.
 template <typename T>
-concept is_canonical_row = detail::is_canonical_row_v<T>;
+concept canonical_row = detail::is_canonical_row_v<T>;
 
 /// @brief True iff the type is a KSM substructure with only canonical values.
 template <typename T>
-concept is_canonical = detail::is_canonical_substructure_v<T>;
+concept canonical_substructure = detail::is_canonical_substructure_v<T>;
 
 /// @brief True iff the type is a symmetric KSM substructure.
 template <typename substructure_t>
-concept is_symmetric = is_canonical<substructure_t> &&
-                       detail::is_symmetric_helper<substructure_t>::value;
+concept symmetric_substructure =
+    canonical_substructure<substructure_t> &&
+    detail::is_symmetric_helper<substructure_t>::value;
 
 /// @brief True iff every cell off the diagonal is a structural zero. A
 /// diagonal substructure is also a symmetric one.
 template <typename substructure_t>
-concept is_diagonal = is_canonical<substructure_t> &&
-                      detail::is_diagonal_helper<substructure_t>::value;
+concept diagonal_substructure =
+    canonical_substructure<substructure_t> &&
+    detail::is_diagonal_helper<substructure_t>::value;
 
 /// @brief True iff the type is an upper triangular substructure, i.e. all
 /// elements in the lower triangle are zero.
 template <typename substructure_t>
-concept is_upper_triangular =
-    is_canonical<substructure_t> &&
+concept upper_triangular_substructure =
+    canonical_substructure<substructure_t> &&
     detail::is_upper_triangular_helper<substructure_t>::value;
 
 /// @brief True iff the type is an upper triangular substructure, i.e. all
 /// elements in the lower triangle are zero, and the diagonal is all ones.
 template <typename substructure_t>
-concept is_unit_upper_triangular =
-    is_canonical<substructure_t> &&
+concept unit_upper_triangular_substructure =
+    canonical_substructure<substructure_t> &&
     detail::is_unit_upper_triangular_helper<substructure_t>::value;
 
 /// @brief True iff the substructure can hold the identity matrix.
@@ -302,7 +304,7 @@ concept is_unit_upper_triangular =
 /// along the leading diagonal and zeros elsewhere.
 template <typename substructure_t>
 concept can_represent_identity =
-    is_canonical<substructure_t> &&
+    canonical_substructure<substructure_t> &&
     detail::can_represent_identity_helper<substructure_t>::value;
 
 /// @brief True iff multiplying a substructure by itself gives that same
@@ -313,8 +315,8 @@ concept can_represent_identity =
 /// important class of substructures as it enables e.g. using the substructure
 /// for propagating a Jacobian.
 template <typename substructure_t>
-concept is_closed_under_multiplication =
-    is_canonical<substructure_t> &&
+concept closed_under_multiplication =
+    canonical_substructure<substructure_t> &&
     (substructure_t::rows == substructure_t::columns) &&
     std::same_as<
         typename substructure_t::template multiplication_type<substructure_t>,

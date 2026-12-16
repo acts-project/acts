@@ -98,7 +98,7 @@ struct canonicalize_substructure_helper {
   using type = std::conditional_t<
       std::same_as<curr_value, variable>, index_variable<T::columns * I + J>,
       std::conditional_t<
-          concepts::is_integral_value<resolved_value>, resolved_value,
+          concepts::constant_value<resolved_value>, resolved_value,
           index_variable<first_equal_flat_index_v<T, curr_value>>>>;
 };
 

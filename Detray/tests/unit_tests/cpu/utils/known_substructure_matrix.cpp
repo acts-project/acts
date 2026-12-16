@@ -35,8 +35,9 @@ template <typename A, typename B>
 concept multipliable = (A::columns == B::rows);
 
 template <typename A, typename B>
-concept congruable = concepts::is_symmetric<typename B::canonical_type> &&
-                     (A::columns == B::rows);
+concept congruable =
+    concepts::symmetric_substructure<typename B::canonical_type> &&
+    (A::columns == B::rows);
 
 // Count the structural zeros (cells whose value type is `zero`) of a
 // substructure. Inversion permutes the cofactor pattern, so the inverse must
@@ -115,7 +116,7 @@ void set_cell(matrix<Sub, S> &m, S v) {
   using value_t = typename Sub::template value_at<I, J>;
   if constexpr (std::is_same_v<value_t, variable>) {
     m.template at<I, J>() = S{v + static_cast<S>((I + 1) * 412 + J)};
-  } else if constexpr (concepts::is_index_variable<value_t>) {
+  } else if constexpr (concepts::named_variable<value_t>) {
     m.template at<I, J>() = S{v + static_cast<S>(value_t::index)};
   }
 }
@@ -126,7 +127,7 @@ void set_truth_cell(std::array<std::array<S, Sub::columns>, Sub::rows> &m,
   using value_t = typename Sub::template value_at<I, J>;
   if constexpr (std::is_same_v<value_t, variable>) {
     m.at(I).at(J) = S{v + static_cast<S>((I + 1) * 412 + J)};
-  } else if constexpr (concepts::is_index_variable<value_t>) {
+  } else if constexpr (concepts::named_variable<value_t>) {
     m.at(I).at(J) = S{v + static_cast<S>(value_t::index)};
   } else {
     m.at(I).at(J) = S{static_cast<S>(value_t::value)};
@@ -400,7 +401,7 @@ void test_pair(const std::string &an, const std::string &bn) {
 
     // Declared structure: A*B*A^T is symmetric for symmetric B, the property a
     // plain triple product drops (its mirror cells are distinct dot products).
-    check(concepts::is_symmetric<typename cong_t::canonical_type>,
+    check(concepts::symmetric_substructure<typename cong_t::canonical_type>,
           pair + ": congruence(A, symmetric B) is symmetric");
 
     // Storage payoff: a symmetric m*m result stores at most the upper triangle,
@@ -464,7 +465,7 @@ void test_single(const std::string &an) {
   // Structure invariant: if A is symmetric then A + A is symmetric with the
   // same sharing, so A + A must store exactly as many values as A. Only checked
   // for symmetric A; same caveat as above about the additive algebra.
-  if constexpr (concepts::is_symmetric<typename A::canonical_type>) {
+  if constexpr (concepts::symmetric_substructure<typename A::canonical_type>) {
     using apa_t = typename A::canonical_type::template addition_type<
         typename A::canonical_type>;
     constexpr std::size_t apa_vars = apa_t::num_variables;
@@ -524,20 +525,20 @@ void test_single(const std::string &an) {
 
   // The transpose of a symmetric matrix is symmetric (in fact equal to the
   // original, which the value check above already pins).
-  if constexpr (concepts::is_symmetric<typename A::canonical_type>) {
-    check(concepts::is_symmetric<typename tr_t::canonical_type>,
+  if constexpr (concepts::symmetric_substructure<typename A::canonical_type>) {
+    check(concepts::symmetric_substructure<typename tr_t::canonical_type>,
           an + ": transpose(symmetric) stays symmetric");
   }
 
   // -- inverse: closed-form for small (1x1, 2x2) invertible matrices --------
-  // Gated on the library's is_invertible: singularity is semantic, not a shape
-  // predicate, so structurally-singular matrices (a det that folds to a
-  // compile-time zero) are excluded here rather than divided by. The defining
-  // property is S*inverse(S) == I; the inverse of a symmetric matrix is
-  // symmetric, reusing the upper-triangle storage; and 1/det introduces a
+  // Gated on the library's invertible_substructure: singularity is semantic,
+  // not a shape predicate, so structurally-singular matrices (a det that folds
+  // to a compile-time zero) are excluded here rather than divided by. The
+  // defining property is S*inverse(S) == I; the inverse of a symmetric matrix
+  // is symmetric, reusing the upper-triangle storage; and 1/det introduces a
   // division.
   if constexpr ((A::rows == A::columns) && (A::rows <= 2) &&
-                concepts::is_invertible<typename A::canonical_type>) {
+                concepts::invertible_substructure<typename A::canonical_type>) {
     using ca_t = typename A::canonical_type;
     using inv_t = typename detail::inverted_substructure<
         typename ca_t::canonical_type>::type;
@@ -568,8 +569,8 @@ void test_single(const std::string &an) {
 
     // For symmetric input the inverse is symmetric, so it stores only the upper
     // triangle (m(m+1)/2), not m*m.
-    if constexpr (concepts::is_symmetric<ca_t>) {
-      check(concepts::is_symmetric<typename inv_t::canonical_type>,
+    if constexpr (concepts::symmetric_substructure<ca_t>) {
+      check(concepts::symmetric_substructure<typename inv_t::canonical_type>,
             an + ": inverse(symmetric) is symmetric");
       constexpr std::size_t m = ca_t::rows;
       constexpr std::size_t tri = m * (m + 1) / 2;
