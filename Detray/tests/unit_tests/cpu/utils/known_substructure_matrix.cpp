@@ -286,7 +286,7 @@ bool verify_multiplication_values(const MA &a, const MB &b, const MR &r,
 
 template <typename A, typename B>
 void test_pair(const std::string &an, const std::string &bn) {
-  using S = double;  // integer-valued fills keep == comparisons exact
+  using scalar_t = double;  // integer-valued fills keep == comparisons exact
   const std::string pair = an + ", " + bn;
   SCOPED_TRACE(pair);
 
@@ -295,14 +295,14 @@ void test_pair(const std::string &an, const std::string &bn) {
   [[maybe_unused]] constexpr auto b_indices =
       std::make_index_sequence<B::rows * B::columns>{};
 
-  matrix<A, S> ma;
-  matrix<B, S> mb;
-  fill_seq(ma, S{1}, a_indices);
-  fill_seq(mb, S{1000}, b_indices);
-  std::array<std::array<S, A::columns>, A::rows> A_truth{};
-  std::array<std::array<S, B::columns>, B::rows> B_truth{};
-  fill_truth_seq<A>(A_truth, S{1}, a_indices);
-  fill_truth_seq<B>(B_truth, S{1000}, b_indices);
+  matrix<A, scalar_t> ma;
+  matrix<B, scalar_t> mb;
+  fill_seq(ma, scalar_t{1}, a_indices);
+  fill_seq(mb, scalar_t{1000}, b_indices);
+  std::array<std::array<scalar_t, A::columns>, A::rows> A_truth{};
+  std::array<std::array<scalar_t, B::columns>, B::rows> B_truth{};
+  fill_truth_seq<A>(A_truth, scalar_t{1}, a_indices);
+  fill_truth_seq<B>(B_truth, scalar_t{1000}, b_indices);
 
   bool vta = verify_truth_values(ma, A_truth, a_indices);
   check(vta, an + ": A");
@@ -310,13 +310,13 @@ void test_pair(const std::string &an, const std::string &bn) {
   check(vtb, bn + ": B");
 
   if constexpr (addable<A, B>) {
-    using ADD = typename A::canonical_type::template addition_type<
+    using add_t = typename A::canonical_type::template addition_type<
         typename B::canonical_type>;
-    using SUB = typename A::canonical_type::template subtraction_type<
+    using sub_t = typename A::canonical_type::template subtraction_type<
         typename B::canonical_type>;
-    static_assert(ADD::rows == A::rows && ADD::columns == A::columns,
+    static_assert(add_t::rows == A::rows && add_t::columns == A::columns,
                   "addition result has wrong shape");
-    static_assert(SUB::rows == A::rows && SUB::columns == A::columns,
+    static_assert(sub_t::rows == A::rows && sub_t::columns == A::columns,
                   "subtraction result has wrong shape");
 
     auto add = [](auto a, auto b) { return a + b; };
@@ -339,12 +339,12 @@ void test_pair(const std::string &an, const std::string &bn) {
   }
 
   if constexpr (multipliable<A, B>) {
-    using MUL = typename A::canonical_type::template multiplication_type<
+    using mul_t = typename A::canonical_type::template multiplication_type<
         typename B::canonical_type>;
-    static_assert(MUL::rows == A::rows && MUL::columns == B::columns,
+    static_assert(mul_t::rows == A::rows && mul_t::columns == B::columns,
                   "multiplication result has wrong shape");
     constexpr auto r_indices =
-        std::make_index_sequence<MUL::rows * MUL::columns>{};
+        std::make_index_sequence<mul_t::rows * mul_t::columns>{};
 
     auto mul = [](auto a, auto b) { return a * b; };
     op_stat ms = measure_vs_dense<A, B>(mul);
@@ -355,7 +355,8 @@ void test_pair(const std::string &an, const std::string &bn) {
     require_dense_flops(ms.naive.flops(), M * P * (2 * N - 1),
                         pair + ": A * B dense");
 
-    bool vm = verify_multiplication_values<S>(ma, mb, ma * mb, r_indices);
+    bool vm =
+        verify_multiplication_values<scalar_t>(ma, mb, ma * mb, r_indices);
     check(vm, pair + ": A * B (add=" + std::to_string(ms.ops.add) +
                   ", mul=" + std::to_string(ms.ops.mul) +
                   ", ops=" + std::to_string(ms.ops.flops()) +
@@ -364,12 +365,12 @@ void test_pair(const std::string &an, const std::string &bn) {
 
   // Congruence A*B*A^T: only when B is symmetric (so the result is symmetric).
   if constexpr (congruable<A, B>) {
-    using CONG = typename A::canonical_type::template congruence_type<
+    using cong_t = typename A::canonical_type::template congruence_type<
         typename B::canonical_type>;
-    static_assert(CONG::rows == A::rows && CONG::columns == A::rows,
+    static_assert(cong_t::rows == A::rows && cong_t::columns == A::rows,
                   "congruence result must be A.rows x A.rows");
     constexpr auto c_indices =
-        std::make_index_sequence<CONG::rows * CONG::columns>{};
+        std::make_index_sequence<cong_t::rows * cong_t::columns>{};
 
     // Oracle: the plain triple product from already-tested ops. mb is
     // numerically symmetric (its mirror cells share storage), so this is the
@@ -399,17 +400,17 @@ void test_pair(const std::string &an, const std::string &bn) {
 
     // Declared structure: A*B*A^T is symmetric for symmetric B, the property a
     // plain triple product drops (its mirror cells are distinct dot products).
-    check(concepts::is_symmetric<typename CONG::canonical_type>,
+    check(concepts::is_symmetric<typename cong_t::canonical_type>,
           pair + ": congruence(A, symmetric B) is symmetric");
 
     // Storage payoff: a symmetric m*m result stores at most the upper triangle,
     // m(m+1)/2, versus up to m*m for the structure-blind product.
-    constexpr std::size_t m = CONG::rows;
+    constexpr std::size_t m = cong_t::rows;
     constexpr std::size_t tri = m * (m + 1) / 2;
-    check(CONG::num_variables <= tri, pair +
-                                          ": congruence stores <= m(m+1)/2 (" +
-                                          std::to_string(CONG::num_variables) +
-                                          " <= " + std::to_string(tri) + ")");
+    check(cong_t::num_variables <= tri,
+          pair + ": congruence stores <= m(m+1)/2 (" +
+              std::to_string(cong_t::num_variables) +
+              " <= " + std::to_string(tri) + ")");
   }
 }
 
@@ -422,20 +423,20 @@ void test_pair(const std::string &an, const std::string &bn) {
 
 template <typename A>
 void test_single(const std::string &an) {
-  using S = double;
+  using scalar_t = double;
   SCOPED_TRACE(an);
 
   constexpr auto a_indices = std::make_index_sequence<A::rows * A::columns>{};
 
-  matrix<A, S> ma;
-  fill_seq(ma, S{1}, a_indices);
-  std::array<std::array<S, A::columns>, A::rows> A_truth{};
-  fill_truth_seq<A>(A_truth, S{1}, a_indices);
+  matrix<A, scalar_t> ma;
+  fill_seq(ma, scalar_t{1}, a_indices);
+  std::array<std::array<scalar_t, A::columns>, A::rows> A_truth{};
+  fill_truth_seq<A>(A_truth, scalar_t{1}, a_indices);
   check(verify_truth_values(ma, A_truth, a_indices), an + ": A");
 
-  using NEG =
+  using neg_t =
       typename detail::negated_substructure<typename A::canonical_type>::type;
-  static_assert(NEG::rows == A::rows && NEG::columns == A::columns,
+  static_assert(neg_t::rows == A::rows && neg_t::columns == A::columns,
                 "negation result has wrong shape");
 
   auto neg = [](auto a) { return -a; };
@@ -455,7 +456,7 @@ void test_single(const std::string &an) {
   // collapses negated index_variables to anonymous variables and violates
   // this for any matrix with shared variables.)
   constexpr std::size_t a_vars = A::canonical_type::num_variables;
-  constexpr std::size_t neg_vars = NEG::num_variables;
+  constexpr std::size_t neg_vars = neg_t::num_variables;
   check(neg_vars == a_vars, an + ": -A preserves stored count (" +
                                 std::to_string(a_vars) + " -> " +
                                 std::to_string(neg_vars) + ")");
@@ -464,9 +465,9 @@ void test_single(const std::string &an) {
   // same sharing, so A + A must store exactly as many values as A. Only checked
   // for symmetric A; same caveat as above about the additive algebra.
   if constexpr (concepts::is_symmetric<typename A::canonical_type>) {
-    using APA = typename A::canonical_type::template addition_type<
+    using apa_t = typename A::canonical_type::template addition_type<
         typename A::canonical_type>;
-    constexpr std::size_t apa_vars = APA::num_variables;
+    constexpr std::size_t apa_vars = apa_t::num_variables;
     check(apa_vars == a_vars,
           an + ": A+A preserves stored count when A symmetric (" +
               std::to_string(a_vars) + " -> " + std::to_string(apa_vars) + ")");
@@ -481,12 +482,14 @@ void test_single(const std::string &an) {
   // and an all-*variable* matrix would turn structural zeros into stored
   // variables.
   {
-    using ConstM = typename make_const_substructure<A::rows, A::columns,
-                                                    7>::canonical_type;
-    using APC = typename A::canonical_type::template addition_type<ConstM>;
-    using AMC = typename A::canonical_type::template subtraction_type<ConstM>;
-    constexpr std::size_t apc_vars = APC::num_variables;
-    constexpr std::size_t amc_vars = AMC::num_variables;
+    using const_mat_t = typename make_const_substructure<A::rows, A::columns,
+                                                         7>::canonical_type;
+    using apc_t =
+        typename A::canonical_type::template addition_type<const_mat_t>;
+    using amc_t =
+        typename A::canonical_type::template subtraction_type<const_mat_t>;
+    constexpr std::size_t apc_vars = apc_t::num_variables;
+    constexpr std::size_t amc_vars = amc_t::num_variables;
     check(apc_vars == a_vars, an + ": A + const preserves stored count (" +
                                   std::to_string(a_vars) + " -> " +
                                   std::to_string(apc_vars) + ")");
@@ -498,14 +501,14 @@ void test_single(const std::string &an) {
   // -- transpose: the other single-matrix operation -------------------------
   // Shape swaps M*N -> N*M and each cell mirrors the input. Since transpose
   // only permutes cells it preserves the stored-value count and symmetry.
-  using TR = typename detail::transposed_substructure<
+  using tr_t = typename detail::transposed_substructure<
       typename A::canonical_type>::type;
-  static_assert(TR::rows == A::columns && TR::columns == A::rows,
+  static_assert(tr_t::rows == A::columns && tr_t::columns == A::rows,
                 "transpose result has wrong shape");
 
   auto mt = ma.transpose();
-  using MT = std::decay_t<decltype(mt)>;
-  static_assert(MT::rows == A::columns && MT::columns == A::rows,
+  using mt_t = std::decay_t<decltype(mt)>;
+  static_assert(mt_t::rows == A::columns && mt_t::columns == A::rows,
                 "transpose() matrix has wrong shape");
 
   check(verify_transpose_values(ma, mt, a_indices),
@@ -514,7 +517,7 @@ void test_single(const std::string &an) {
         an + ": transpose(transpose(A)) == A");
 
   // Transpose permutes cells, so it stores exactly as many values as A.
-  constexpr std::size_t t_vars = TR::num_variables;
+  constexpr std::size_t t_vars = tr_t::num_variables;
   check(t_vars == a_vars, an + ": transpose preserves stored count (" +
                               std::to_string(a_vars) + " -> " +
                               std::to_string(t_vars) + ")");
@@ -522,7 +525,7 @@ void test_single(const std::string &an) {
   // The transpose of a symmetric matrix is symmetric (in fact equal to the
   // original, which the value check above already pins).
   if constexpr (concepts::is_symmetric<typename A::canonical_type>) {
-    check(concepts::is_symmetric<typename TR::canonical_type>,
+    check(concepts::is_symmetric<typename tr_t::canonical_type>,
           an + ": transpose(symmetric) stays symmetric");
   }
 
@@ -535,10 +538,10 @@ void test_single(const std::string &an) {
   // division.
   if constexpr ((A::rows == A::columns) && (A::rows <= 2) &&
                 concepts::is_invertible<typename A::canonical_type>) {
-    using CA = typename A::canonical_type;
-    using INV = typename detail::inverted_substructure<
-        typename CA::canonical_type>::type;
-    static_assert(INV::rows == CA::rows && INV::columns == CA::columns,
+    using ca_t = typename A::canonical_type;
+    using inv_t = typename detail::inverted_substructure<
+        typename ca_t::canonical_type>::type;
+    static_assert(inv_t::rows == ca_t::rows && inv_t::columns == ca_t::columns,
                   "inverse has wrong shape");
 
     // Defining property: S * inverse(S) == I.
@@ -554,7 +557,8 @@ void test_single(const std::string &an) {
     // 1/det normally introduces a division -- except when det folds to 1, where
     // the inverse is just the adjugate and no division is performed. Pin both.
     if constexpr (std::same_as<
-                      typename detail::get_determinant_helper<CA>::type, one>) {
+                      typename detail::get_determinant_helper<ca_t>::type,
+                      one>) {
       check(is.ops.div == 0, an + ": inverse(det==1) uses no division (div=" +
                                  std::to_string(is.ops.div) + ")");
     } else {
@@ -564,14 +568,15 @@ void test_single(const std::string &an) {
 
     // For symmetric input the inverse is symmetric, so it stores only the upper
     // triangle (m(m+1)/2), not m*m.
-    if constexpr (concepts::is_symmetric<CA>) {
-      check(concepts::is_symmetric<typename INV::canonical_type>,
+    if constexpr (concepts::is_symmetric<ca_t>) {
+      check(concepts::is_symmetric<typename inv_t::canonical_type>,
             an + ": inverse(symmetric) is symmetric");
-      constexpr std::size_t m = CA::rows;
+      constexpr std::size_t m = ca_t::rows;
       constexpr std::size_t tri = m * (m + 1) / 2;
-      check(INV::num_variables <= tri, an + ": inverse stores <= m(m+1)/2 (" +
-                                           std::to_string(INV::num_variables) +
-                                           " <= " + std::to_string(tri) + ")");
+      check(inv_t::num_variables <= tri,
+            an + ": inverse stores <= m(m+1)/2 (" +
+                std::to_string(inv_t::num_variables) +
+                " <= " + std::to_string(tri) + ")");
     }
 
     // Structure preservation: inversion permutes the cofactor pattern, so the
@@ -580,11 +585,11 @@ void test_single(const std::string &an) {
     // cofactor *metafunctions* instead of their ::type, the operands never
     // matched zero/one, every cell fell back to a dense variable, and the
     // structural zeros were silently lost.)
-    constexpr std::size_t a_zeros = count_structural_zeros<CA>(
-        std::make_index_sequence<CA::rows * CA::columns>{});
+    constexpr std::size_t a_zeros = count_structural_zeros<ca_t>(
+        std::make_index_sequence<ca_t::rows * ca_t::columns>{});
     constexpr std::size_t inv_zeros =
-        count_structural_zeros<typename INV::canonical_type>(
-            std::make_index_sequence<INV::rows * INV::columns>{});
+        count_structural_zeros<typename inv_t::canonical_type>(
+            std::make_index_sequence<inv_t::rows * inv_t::columns>{});
     check(inv_zeros == a_zeros,
           an + ": inverse preserves structural-zero count (" +
               std::to_string(a_zeros) + " -> " + std::to_string(inv_zeros) +
@@ -631,18 +636,18 @@ using cfd_vccv_b = substructure<
 
 template <typename A, typename B>
 void check_dot_ops(const std::string &name, long exp_mul, long exp_add) {
-  using S = double;
+  using scalar_t = double;
   SCOPED_TRACE(name);
   constexpr auto a_indices = std::make_index_sequence<A::rows * A::columns>{};
   constexpr auto b_indices = std::make_index_sequence<B::rows * B::columns>{};
   constexpr auto r_indices = std::make_index_sequence<A::rows * B::columns>{};
 
   // Values must stay correct regardless of how the dot product is grouped.
-  matrix<A, S> ma;
-  matrix<B, S> mb;
-  fill_seq(ma, S{1}, a_indices);
-  fill_seq(mb, S{1000}, b_indices);
-  check(verify_multiplication_values<S>(ma, mb, ma * mb, r_indices),
+  matrix<A, scalar_t> ma;
+  matrix<B, scalar_t> mb;
+  fill_seq(ma, scalar_t{1}, a_indices);
+  fill_seq(mb, scalar_t{1000}, b_indices);
+  check(verify_multiplication_values<scalar_t>(ma, mb, ma * mb, r_indices),
         name + " values");
 
   // Op count must hit the structural minimum (constants folded to one offset).
