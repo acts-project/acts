@@ -66,9 +66,13 @@ TRACCC_HOST_DEVICE inline void progressive_kalman_filter(
   vecmem::device_vector<void*> cand_chunks(payload.cand_chunks_view);
   const unsigned int first_cand_idx{
       cand_chunks.size() == 0u ? 0u : resume.stats.n_track_states};
+  // Without pauses, the only segment is one chunk
+  const unsigned int n_seg_cands{payload.n_cands_per_segment == 0u
+                                     ? payload.n_cands_per_chunk
+                                     : payload.n_cands_per_segment};
   const auto cand_offset{static_cast<unsigned int>(
       cand_chunks.size() == 0u ? seed_idx * cfg.max_track_candidates_per_track
-                               : globalIndex * payload.n_cands_per_segment)};
+                               : globalIndex * n_seg_cands)};
 
   track_state_candidate_data<algebra_t> candidate_data(
       cfg.run_smoother, cand_offset, payload.track_cand_view,
@@ -79,8 +83,8 @@ TRACCC_HOST_DEVICE inline void progressive_kalman_filter(
     const unsigned int n_chunks{payload.n_chunks_per_seed(cfg)};
     const unsigned int first_chunk{first_cand_idx / payload.n_cands_per_chunk};
     for (unsigned int k = first_chunk;
-         k < math::min(n_chunks, first_chunk + payload.n_cands_per_segment /
-                                                   payload.n_cands_per_chunk);
+         k < math::min(n_chunks,
+                       first_chunk + n_seg_cands / payload.n_cands_per_chunk);
          ++k) {
       cand_chunks.at(seed_idx * n_chunks + k) =
           track_state_candidate_data<algebra_t>(
