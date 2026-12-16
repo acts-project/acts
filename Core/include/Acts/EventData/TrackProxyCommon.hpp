@@ -10,7 +10,10 @@
 
 #include "Acts/Definitions/Common.hpp"
 #include "Acts/Definitions/TrackParametrization.hpp"
+#include "Acts/EventData/TrackParameterHelpers.hpp"
 #include "Acts/EventData/Types.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/Surfaces/Surface.hpp"
 #include "Acts/Utilities/HashedString.hpp"
 #include "Acts/Utilities/UnitVectors.hpp"
 
@@ -167,21 +170,71 @@ class TrackProxyCommon {
   /// @param self The track proxy
   /// @return The transverse momentum value
   double transverseMomentum(this const auto& self) {
-    return std::sin(self.theta()) * self.absoluteMomentum();
+    return std::sin(self.parameters()[eBoundDir1]) * self.absoluteMomentum();
   }
 
   /// Get a unit vector along the track direction at the reference surface
   /// @param self The track proxy
   /// @return The direction unit vector
-  Vector3 direction(this const auto& self) {
-    return makeDirectionFromPhiTheta(self.phi(), self.theta());
-  }
+  Vector3 direction(this const auto& self) { return self.canonicalDirection(); }
 
   /// Get the global momentum vector
   /// @param self The track proxy
   /// @return the global momentum vector
   Vector3 momentum(this const auto& self) {
-    return self.absoluteMomentum() * self.direction();
+    return self.absoluteMomentum() * self.canonicalDirection();
+  }
+
+  /// Global azimuthal direction angle in radians.
+  /// @param self The track proxy
+  /// @param geoCtx Geometry context for direction interpretation
+  /// @return Global phi
+  double phi(this const auto& self, const GeometryContext& geoCtx) {
+    return self.boundParametrization(geoCtx).phi(self.parameters());
+  }
+  /// Global polar direction angle in radians.
+  /// @param self The track proxy
+  /// @param geoCtx Geometry context for direction interpretation
+  /// @return Global theta
+  double theta(this const auto& self, const GeometryContext& geoCtx) {
+    return self.boundParametrization(geoCtx).theta(self.parameters());
+  }
+  /// Global unit direction vector.
+  /// @anchor track-proxy-global-direction
+  /// Uses @ref Acts::Surface::boundParametrization on the reference surface,
+  /// or @ref Acts::BoundParametrization::globalSpherical for a surface-less track.
+  /// @param self The track proxy
+  /// @param geoCtx Geometry context for direction interpretation
+  /// @return Normalized global direction
+  Vector3 direction(this const auto& self, const GeometryContext& geoCtx) {
+    return self.boundParametrization(geoCtx).direction(self.parameters());
+  }
+  /// Global momentum vector.
+  /// @param self The track proxy
+  /// @param geoCtx Geometry context for direction interpretation
+  /// @return Global momentum
+  Vector3 momentum(this const auto& self, const GeometryContext& geoCtx) {
+    return self.absoluteMomentum() * self.direction(geoCtx);
+  }
+  /// Transverse momentum relative to the global z axis.
+  /// @param self The track proxy
+  /// @param geoCtx Geometry context for direction interpretation
+  /// @return Transverse momentum magnitude
+  double transverseMomentum(this const auto& self,
+                            const GeometryContext& geoCtx) {
+    return std::sin(self.theta(geoCtx)) * self.absoluteMomentum();
+  }
+  /// Global four-momentum vector: (px, py, pz, e).
+  /// @param self The track proxy
+  /// @param geoCtx Geometry context for direction interpretation
+  /// @return Global four-momentum
+  Vector4 fourMomentum(this const auto& self, const GeometryContext& geoCtx) {
+    Vector4 p4;
+    const Vector3 p3 = self.momentum(geoCtx);
+    p4.template head<3>() = p3;
+    const float m = self.particleHypothesis().mass();
+    p4[eEnergy] = std::sqrt(m * m + p3.squaredNorm());
+    return p4;
   }
 
   /// Get the four-momentum vector: (px, py, pz, e)
@@ -190,7 +243,7 @@ class TrackProxyCommon {
   Vector4 fourMomentum(this const auto& self) {
     Vector4 p4 = Vector4::Zero();
 
-    Vector3 p3 = self.momentum();
+    const Vector3 p3 = self.absoluteMomentum() * self.canonicalDirection();
     p4[eMom0] = p3[eMom0];
     p4[eMom1] = p3[eMom1];
     p4[eMom2] = p3[eMom2];
@@ -199,6 +252,22 @@ class TrackProxyCommon {
     p4[eEnergy] = std::sqrt(m * m + p3.squaredNorm());
 
     return p4;
+  }
+
+ private:
+  Vector3 canonicalDirection(this const auto& self) {
+    const auto& parameters = self.parameters();
+    return makeDirectionFromPhiTheta(parameters[eBoundDir0],
+                                     parameters[eBoundDir1]);
+  }
+
+  BoundParametrization boundParametrization(this const auto& self,
+                                            const GeometryContext& geoCtx) {
+    // Tracks without a reference surface retain their canonical interpretation.
+    if (!self.hasReferenceSurface()) {
+      return BoundParametrization::globalSpherical();
+    }
+    return self.referenceSurface().boundParametrization(geoCtx);
   }
 };
 
