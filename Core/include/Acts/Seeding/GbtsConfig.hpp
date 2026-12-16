@@ -50,7 +50,8 @@ struct GbtsGraphConfig {
   bool validateTriplets = true;
 
   /// Tau ratio scale of the `validateTriplets` high-pT check. The linking cut
-  /// comes from the bin pairs, see `GbtsBinConnection`.
+  /// comes from the bin pairs, see `GbtsBinConnection`; change this one with
+  /// `GbtsAdaptiveTauRatioCuts::tauRatioCut`.
   float tripletTauRatioCut = 0.007f;
 
   /// Tau ratio precut threshold.
@@ -65,7 +66,8 @@ struct GbtsGraphConfig {
   /// Apply RZ cuts on doublets.
   bool doubletFilterRZ = true;
 
-  /// Maximum number of GBTS edges/doublets per space point.
+  /// Maximum number of GBTS edges/doublets per space point, on average over the
+  /// event. Beyond it no more edges are made, which costs the innermost ones.
   float maxEdgesPerSP = 30.0f;
 
   /// Minimum delta radius between layers.
@@ -75,15 +77,20 @@ struct GbtsGraphConfig {
   /// |eta| of about 4.3, beyond the acceptance of any current tracker.
   float maxAbsTau = 36.0f;
 
-  /// Maximum d0 impact parameter when validating an edge-connection triplet.
+  /// Maximum |d0| of the circle through a pixel barrel triplet, with
+  /// `validateTriplets`. Usually not what limits d0, see `maxDeltaPhi`.
   float d0Max = 3.0f * UnitConstants::mm;
 
-  /// Maximum difference in allowed tangent between candidate edge
-  /// connections.
+  /// Maximum difference in azimuth between the directions of the two edges of a
+  /// link. It also limits the d0 of a triplet, to about
+  /// `maxDeltaPhi / (1 / r1 - 1 / r3)` with the radii of its inner and outer
+  /// space point. It does not scale with `minPt` or the field.
   float maxDeltaPhi = 0.012f;
 
   /// Maximum difference in curvature, 1 / R, between candidate edge
-  /// connections.
+  /// connections. With the defaults `maxDeltaPhi` is tighter for a middle space
+  /// point beyond a radius of 12 mm, so this matters only as the scale of the
+  /// curvature term of `sumRatioCutMax`.
   float maxDeltaCurvature = 2e-3f / UnitConstants::mm;
 
   /// Reject a candidate edge connection whose tau ratio, phi and curvature
@@ -213,11 +220,12 @@ struct GbtsExtractionConfig {
   /// but leaves the outer hits of a long chain out.
   bool headsFromOutside = true;
 
-  /// Threshold for hit sharing between seeds.
+  /// A candidate that lost more than this fraction of its own space points to
+  /// better ones is a clone; the default drops it from half of them on.
   float hitShareThreshold = 0.49;
 
-  /// Tighter |q/pT| cut on the fitted chain, as a factor on the filter's
-  /// largest |q/pT|; values below 1 do nothing.
+  /// Tighter |q/pT| cut on the fitted chain: the fitted |q/pT| times this may
+  /// not exceed the filter's largest |q/pT|. Values up to 1 do nothing.
   float postFitQOverPtFactor = 0.0f;
 };
 

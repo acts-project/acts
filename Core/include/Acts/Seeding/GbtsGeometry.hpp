@@ -41,8 +41,10 @@ struct GbtsZ0Range final {
 class GbtsGeometry final {
  public:
   /// Constructor
-  /// @param layerDescriptions Layer descriptions for the layers
-  /// @param binConnections Pairs of eta bins the seeder may connect
+  /// @param layerDescriptions Layer descriptions for the layers, each id once
+  /// @param binConnections Pairs of eta bins the seeder may connect, each pair
+  ///                       once: the seeder does the work of a repeated one
+  ///                       again
   /// @param etaBinWidth Width of the eta bins each layer is split into
   /// @param z0Range z0 range the bin table is built against
   /// @param logger Logging instance, only used during construction

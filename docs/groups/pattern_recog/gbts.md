@@ -73,7 +73,12 @@ geometrically compatible with the allowed @f$z_0@f$ range and drops the ones a
 layer does not have. The result is a **bin group** list — one inner bin
 together with all outer bins it may connect to — which serves as the graph
 builder's iteration schedule, ordered so that outer bins are processed before
-the inner bins that depend on them.
+the inner bins that depend on them. There is no such order if the connections
+lead from a layer back to it through another one, which the geometry rejects.
+
+Every layer id and every bin pair should be given once, which is not checked. No
+connection can reach the second layer of an id, and a repeated pair gives the
+same seeds from twice the edges.
 
 The bins only mean something together with the layers, the eta bin width and
 the layer tilt they were cut with, so a connection table has to be used with the
@@ -167,7 +172,9 @@ Each eta bin carries its node range and its radial and @f$z@f$ extent:
 The builder walks the bin pairs from @ref gbts-geometry. For each inner bin it
 prepares one **sliding window** in @f$\phi@f$ per connected outer bin, whose
 half-width grows with the radial separation of the two bins — the further apart
-they are, the more a low-@f$p_T@f$ track can bend between them. It then loops
+they are, the more a low-@f$p_T@f$ track can bend between them. It is an offset
+plus a slope times the separation, with one pair of numbers below
+`phiWindowSplitDeltaRadius` and one above. It then loops
 over the inner nodes, and for each one scans only the outer nodes inside the
 window. The @f$\phi@f$ index a window slides over repeats the nodes near the
 wrap-around shifted by @f$\pm 2\pi@f$, as far as the widest window of the bin
@@ -187,6 +194,18 @@ with @f$\tau = \Delta z/\Delta r@f$, @f$z_0 = z_1 - r_1\tau@f$ and the curvature
 proxy @f$\kappa = (\phi_2-\phi_1)/\Delta r \approx 1/(2R)@f$, half the curvature.
 The curvature cuts of the configuration are on @f$1/R@f$, and the builder halves
 them.
+
+The curvature cuts and the slopes of the @f$\phi@f$ window are tuned for tracks of
+`tuningPt` in a field of `tuningField`, 0.9 GeV and 2 T. The builder scales them
+by `tuningPt / minPt` and by the field of the event over `tuningField`, that is
+with the curvature of a track at `minPt`. The offsets of the window are not
+scaled, so away from the tuning point its two parts do not meet at the split,
+and for a larger scale the far part is the tightest cut on @f$p_T@f$: tracks just
+above `minPt` are lost between layers more than about 130 mm over the scale
+apart.
+
+Without a field there is no @f$p_T@f$ to cut on. The cuts are then as wide as at
+`tuningField`, and the filter fits straight lines.
 
 Surviving pairs are appended to a flat edge array:
 
@@ -209,10 +228,18 @@ layers: wider for a pair that skips a pixel barrel layer or, as the outer
 pair, leaves the pixel barrel, and wider again for a pair with a strip layer.
 With a `sumRatioCutMax` the three differences, each divided by its own cut, may
 not add up to more than that, which rejects a pair that is marginal
-in all three at once. For
+in all three at once. The @f$\tau@f$ ratio is the difference in @f$\eta@f$ of the
+two edges, for a small one. For
 pixel-barrel triplets an optional
 @ref Acts::Experimental::GbtsGraphConfig::validateTriplets "validateTriplets" step also fits
 a circle through the three points and cuts on @f$d_0@f$ and @f$p_T@f$.
+
+The seeds are for prompt tracks, and `d0Max` is not what limits their @f$d_0@f$. A
+track with an impact parameter differs in the @f$\phi@f$ of its two edges by
+@f$d_0 (1/r_1 - 1/r_3)@f$, with the radii of the inner and the outer space point,
+and that has to stay below `maxDeltaPhi`. With the default of 0.012 this is
+@f$\lvert d_0\rvert@f$ below 0.5 mm for layers at 34, 99 and 160 mm, and about 2 mm
+for the three after the innermost one. A larger `d0Max` alone gains no particles.
 
 Two further cuts apply on the innermost pixel barrel layers, where the
 combinatorics are worst. Each cut has its own depth limit on the `barrelOrder`
@@ -248,7 +275,8 @@ unsettled and take no part in the extraction.
 
 An edge with no settled edge further in exactly one level up is a **root**, the
 innermost edge of a chain. An edge further in that is more than one level up
-belongs to a longer chain outwards elsewhere and does not continue the chain.
+belongs to a longer chain outwards elsewhere and does not continue the chain. A
+longer wrong chain can cut off a true one this way, which is rare.
 
 ## Seed extraction {#gbts-extraction}
 
@@ -272,7 +300,8 @@ independent parts — a circle in the bending plane, as a position, the sine of
 the direction @f$\sin\phi@f$ and @f$q/p_T@f$, and @f$z@f$ with @f$\cot\theta@f$, linear in the
 arc length along the circle — and at each step extrapolates to the next node, forms a
 @f$\chi^2@f$ residual for each part and rejects the branch if either exceeds its
-threshold (`maxDChi2Transverse`, `maxDChi2Longitudinal`).
+threshold (`maxDChi2Transverse`, `maxDChi2Longitudinal`). The first step has no
+residual, since the direction it starts with comes from the node it goes to.
 
 The third variable of the circle is @f$q/p_T@f$, so a step bends with
 @f$q/p_T@f$ times the field, and the multiple scattering and the minimum
@@ -295,7 +324,9 @@ the filter is dropped.
 The result is a set of seed candidates, reduced by clone removal: candidates
 are ranked by quality, and each space point is assigned to the best candidate
 claiming it. A candidate that has lost more than `hitShareThreshold` of its hits
-to better candidates is dropped.
+to better candidates is dropped. A dropped candidate keeps its space points, so
+it can still cause the loss of a third one; giving them back yields more seeds
+but hardly any more particles.
 
 The surviving candidates are written to the output @ref Acts::SeedContainer, with
 node indices translated back to the caller's own space point indices.
@@ -319,7 +350,10 @@ table has to be made with the same lengths. Wide clusters in the pixel endcap ar
 > [!note]
 > The seeder takes the table itself as `tauLookupTable`, not a path to it;
 > `ActsExamples::GraphBasedSeedingAlgorithm` reads it from a JSON file.
-> It is only consulted for pixel barrel layers, and the ACTS examples framework
+> In the dense core of a jet clusters merge. A merged cluster is longer than the
+> track is inclined, and the lower bound of its width then rejects the track.
+>
+> The table is only consulted for pixel barrel layers, and the ACTS examples framework
 > does not currently provide cluster widths or local positions, so this path is
 > exercised only by experiment-side integrations that supply them with the
 > space points.
@@ -339,12 +373,16 @@ The cuts that build and link the doublets are its `graph`, a
 | --- | --- | --- |
 | `minDeltaRadius`, `maxAbsTau` | @ref gbts-graph | doublet acceptance |
 | `doubletFilterRZ` | @ref gbts-graph | luminous-region cuts on the doublet, against the geometry's `GbtsZ0Range` |
-| `maxDeltaPhi`, `maxDeltaCurvature` | @ref gbts-graph | edge-to-edge linking tolerances |
+| `maxCurvatureLowEta`, `maxCurvatureHighEta`, `curvatureSplitAbsTau` | @ref gbts-graph | largest curvature of a doublet, below and above that @f$\lvert\tau\rvert@f$ |
+| `phiWindowNearOffset`, `phiWindowNearSlope`, `phiWindowFarOffset`, `phiWindowFarSlope`, `phiWindowSplitDeltaRadius` | @ref gbts-graph | half-width of the @f$\phi@f$ window, below and above that radial separation |
+| `tuningPt`, `tuningField` | @ref gbts-graph | @f$p_T@f$ and field the curvature cuts and window slopes are given for |
+| `maxDeltaPhi`, `maxDeltaCurvature` | @ref gbts-graph | edge-to-edge linking tolerances. The first limits @f$d_0@f$ and is the tighter one with the defaults; the second then only matters for `sumRatioCutMax` |
 | `sumRatioCutMax` | @ref gbts-graph | optional bound on the summed linking tolerances, against pairs marginal in all three |
 | `tripletTauRatioCut` | @ref gbts-graph | @f$\tau@f$ scale of the `validateTriplets` high-pT check. The linking cut comes from @ref Acts::Experimental::GbtsBinConnection |
-| `validateTriplets`, `d0Max` | @ref gbts-graph | circle fit on pixel-barrel triplets |
-| `maxEdgesPerSP` | @ref gbts-graph | cap on the edge array per space point (30 by default); exceeding it costs efficiency |
-| `matchBeforeCreate`, `tauRatioPrecut`, `matchBeforeCreateMaxBarrelOrder` | @ref gbts-graph | require a compatible incoming edge before creating one, down to that depth in the pixel barrel |
+| `validateTriplets`, `d0Max` | @ref gbts-graph | circle fit on pixel-barrel triplets, also held to `tripletPtFraction` of `minPt` |
+| `maxEdgesPerSP` | @ref gbts-graph | cap on the edge array per space point (30 by default). Exceeding it costs the innermost edges, which are made last, and gives a warning |
+| `calibrateStrips`, `maxStripLengthFraction` | @ref gbts-graph | move the space points of a strip layer along their strip to where the doublet crosses it, at most this many half lengths from its middle |
+| `matchBeforeCreate`, `tauRatioPrecut`, `matchBeforeCreateMaxEdges`, `matchBeforeCreateMaxBarrelOrder` | @ref gbts-graph | require a compatible incoming edge before creating one, down to that depth in the pixel barrel |
 | `z0HistogramMaxBarrelOrder`, `z0Resolution` | @ref gbts-graph | @f$z_0@f$ histogram cut, down to that depth in the pixel barrel |
 
 Its `extraction`, a @ref Acts::Experimental::GbtsExtractionConfig, steers the
@@ -354,8 +392,8 @@ chain levels and the search:
 | --- | --- | --- |
 | `maxChainLength` | @ref gbts-levels | longest chain of edges taken into account |
 | `maxHeadsPerChain`, `headsFromOutside` | @ref gbts-extraction | how many edges of a chain a seed is searched from, and from which end; no limit by default |
-| `postFitQOverPtFactor` | @ref gbts-extraction | tighter @f$\lvert q/p_T\rvert@f$ bound on the fitted chain: rejects it if the fitted @f$\lvert q/p_T\rvert@f$ times this factor exceeds the filter's largest @f$\lvert q/p_T\rvert@f$; values below 1 do nothing |
-| `hitShareThreshold` | @ref gbts-extraction | fraction of shared hits above which a candidate is a clone |
+| `postFitQOverPtFactor` | @ref gbts-extraction | tighter @f$\lvert q/p_T\rvert@f$ bound on the fitted chain: rejects it if the fitted @f$\lvert q/p_T\rvert@f$ times this factor exceeds the filter's largest @f$\lvert q/p_T\rvert@f$; values up to 1 do nothing, 0 by default |
+| `hitShareThreshold` | @ref gbts-extraction | fraction of its own hits a candidate may lose to better ones before it is a clone; 0.49 drops it from half of them on |
 
 Its `clusterWidth`, a @ref Acts::Experimental::GbtsClusterWidthConfig, holds the
 cuts of @ref gbts-cluster-width "cluster-width acceptance":
@@ -376,6 +414,8 @@ chain-following filter of @ref gbts-extraction "seed extraction":
 | Option | Effect |
 | --- | --- |
 | `sigmaTransverse`, `sigmaLongitudinal` | measurement resolution across the head edge (edgeFrameY) and along @f$z@f$ (@f$r@f$ in an endcap) |
+| `sigmaTransverseStrip` | resolution across a strip; along it the strip length gives it |
+| `initialVarianceTransverse`, `initialVarianceLongitudinal` | variances the fit starts with, of (@f$y'@f$, @f$\sin\phi@f$, @f$q/p_T@f$) and (@f$z@f$, @f$\cot\theta@f$) |
 | `maxDChi2Transverse`, `maxDChi2Longitudinal` | per-step @f$\chi^2@f$ ceilings; a branch exceeding either is dropped |
 | `hitScore`, `weightTransverse`, `weightLongitudinal` | the reward and the two @f$\chi^2@f$ weights in the branch score |
 | `minPtFraction` | softest track kept, as a fraction of `minPt`: a state with larger @f$\lvert q/p_T\rvert@f$ is dropped after each update, with @f$z_0@f$ against the geometry's `GbtsZ0Range` |
