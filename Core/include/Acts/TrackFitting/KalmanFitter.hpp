@@ -19,6 +19,7 @@
 #include "Acts/Propagator/ActorList.hpp"
 #include "Acts/Propagator/DefaultActor.hpp"
 #include "Acts/Propagator/DirectNavigator.hpp"
+#include "Acts/Propagator/MaterialInteractor.hpp"
 #include "Acts/Propagator/PropagatorOptions.hpp"
 #include "Acts/Propagator/detail/AbortConditions.hpp"
 #include "Acts/Propagator/detail/LoopProtection.hpp"
@@ -967,10 +968,16 @@ class KalmanFitter {
     }
 
     if (!track.hasReferenceSurface() && kfOptions.referenceSurface != nullptr) {
-      typename propagator_t::template Options<> extrapolationOptions(
-          kfOptions.geoContext, kfOptions.magFieldContext);
+      typename propagator_t::template Options<
+          ActorList<DefaultActor, MaterialInteractor>>
+          extrapolationOptions(kfOptions.geoContext, kfOptions.magFieldContext);
       // The reference surface may lie outside the world
       extrapolationOptions.stopAtEndOfWorld = false;
+      // Include the material on the way to the reference surface
+      auto& interactor =
+          extrapolationOptions.actor.template get<MaterialInteractor>();
+      interactor.multipleScattering = kfOptions.multipleScattering;
+      interactor.energyLoss = kfOptions.energyLoss;
       auto extrapolationResult = extrapolateTrackToReferenceSurface(
           track, *kfOptions.referenceSurface, m_propagator,
           extrapolationOptions, kfOptions.referenceSurfaceStrategy, logger());

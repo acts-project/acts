@@ -303,6 +303,48 @@ BOOST_AUTO_TEST_CASE(OutputTrackParticleHypothesis) {
   tester.test_ParticleHypothesis(kfZero, kfOptions, start, rng);
 }
 
+// The parameters at the reference surface must include the material crossed on
+// the way there
+BOOST_AUTO_TEST_CASE(ReferenceSurfaceMaterial) {
+  auto start = makeParameters();
+  auto kfOptions = makeDefaultKalmanFitterOptions();
+  kfOptions.reverseFiltering = false;
+
+  // a target surface near the tracker exit, behind the material of the last
+  // measurement surface
+  auto targetSurface =
+      CurvilinearSurface(Vector3(3_m, 0., 0.), Vector3::UnitX()).planeSurface();
+  kfOptions.referenceSurface = targetSurface.get();
+
+  auto measurements =
+      createMeasurements(tester.simPropagator, tester.geoCtx, tester.magCtx,
+                         start, tester.resolutions, rng);
+  auto sourceLinks = FitterTester::prepareSourceLinks(measurements.sourceLinks);
+
+  Acts::TrackContainer tracks{Acts::VectorTrackContainer{},
+                              Acts::VectorMultiTrajectory{}};
+  auto res = kfZero.fit(sourceLinks.begin(), sourceLinks.end(), start,
+                        kfOptions, tracks);
+  BOOST_REQUIRE(res.ok());
+  const auto track = res.value();
+  BOOST_REQUIRE(track.hasReferenceSurface());
+
+  // extrapolate the last measurement state without material
+  auto last = findLastMeasurementState(track);
+  BOOST_REQUIRE(last.ok());
+  ConstantFieldPropagator::Options<> options(tester.geoCtx, tester.magCtx);
+  options.stopAtEndOfWorld = false;
+  auto bare = kfZeroPropagator.propagate(track.createParametersFromState(*last),
+                                         *targetSurface, options);
+  BOOST_REQUIRE(bare.ok());
+  const auto& bareCov = bare->endParameters.value().covariance().value();
+
+  BOOST_CHECK_GT(track.covariance()(eBoundDir0, eBoundDir0),
+                 bareCov(eBoundDir0, eBoundDir0));
+  BOOST_CHECK_GT(track.covariance()(eBoundDir1, eBoundDir1),
+                 bareCov(eBoundDir1, eBoundDir1));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 }  // namespace ActsTests
