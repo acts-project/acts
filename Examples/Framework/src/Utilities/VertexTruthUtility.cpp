@@ -11,6 +11,7 @@
 #include "ActsExamples/EventData/SimParticle.hpp"
 #include "ActsExamples/EventData/Track.hpp"
 
+#include <cmath>
 #include <map>
 #include <set>
 #include <vector>
@@ -62,16 +63,34 @@ std::uint32_t ActsExamples::getNumberOfTruePriVertices(
   return allPriVtxIds.size();
 }
 
-double ActsExamples::calcSumPt2(const Acts::Vertex& vtx, double minTrkWeight) {
+namespace {
+double calcSumPt2Impl(const Acts::Vertex& vtx, double minTrkWeight,
+                      auto transverseMomentum) {
   double sumPt2 = 0;
   for (const auto& trk : vtx.tracks()) {
     if (trk.trackWeight > minTrkWeight) {
-      double pt = trk.originalParams.as<Acts::BoundTrackParameters>()
-                      ->transverseMomentum();
+      const double pt = transverseMomentum(
+          *trk.originalParams.as<Acts::BoundTrackParameters>());
       sumPt2 += pt * pt;
     }
   }
   return sumPt2;
+}
+}  // namespace
+
+double ActsExamples::calcSumPt2(const Acts::GeometryContext& gctx,
+                                const Acts::Vertex& vtx, double minTrkWeight) {
+  return calcSumPt2Impl(vtx, minTrkWeight, [&](const auto& track) {
+    return track.transverseMomentum(gctx);
+  });
+}
+
+double ActsExamples::calcSumPt2(const Acts::Vertex& vtx, double minTrkWeight) {
+  return calcSumPt2Impl(vtx, minTrkWeight, [](const auto& track) {
+    const double theta =
+        Acts::BoundParametrization::globalSpherical().theta(track.parameters());
+    return track.absoluteMomentum() * std::sin(theta);
+  });
 }
 
 double ActsExamples::calculateTruthPrimaryVertexDensity(

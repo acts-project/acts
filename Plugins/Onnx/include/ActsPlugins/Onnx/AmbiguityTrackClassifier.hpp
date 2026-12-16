@@ -8,10 +8,12 @@
 
 #pragma once
 
+#include "Acts/AmbiguityResolution/detail/TrackMomentum.hpp"
 #include "Acts/EventData/MultiTrajectoryHelpers.hpp"
 #include "Acts/EventData/TrackContainer.hpp"
 #include "Acts/EventData/TrackContainerFrontendConcept.hpp"
 #include "Acts/EventData/TrackProxyConcept.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/TrackFinding/detail/AmbiguityTrackClustering.hpp"
 #include "Acts/Utilities/VectorHelpers.hpp"
 #include "ActsPlugins/Onnx/OnnxRuntimeBase.hpp"
@@ -40,42 +42,22 @@ class AmbiguityTrackClassifier {
   ///
   /// @param clusters is a map of clusters, each cluster correspond to a vector of track ID
   /// @param tracks is the input track container
+  /// @param gctx geometry context for track momenta
   /// @return a vector of vector of track score. Due to the architecture of the network each track only have a size 1 score vector.
   template <Acts::TrackContainerFrontend track_container_t>
   std::vector<std::vector<float>> inferScores(
       std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
+      const track_container_t& tracks,
+      const Acts::GeometryContext& gctx) const {
+    return inferScoresImpl(clusters, tracks, gctx);
+  }
+
+  /// Use the original context-free track observables.
+  template <Acts::TrackContainerFrontend track_container_t>
+  std::vector<std::vector<float>> inferScores(
+      std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
       const track_container_t& tracks) const {
-    // Compute the number of entry (since it is smaller than the number of
-    // track)
-    int trackNb = 0;
-    for (const auto& [_, val] : clusters) {
-      trackNb += val.size();
-    }
-    // Input of the neural network
-    NetworkBatchInput networkInput(trackNb, 8);
-    std::size_t inputID = 0;
-    // Get the input feature of the network for all the tracks
-    for (const auto& [key, val] : clusters) {
-      for (const auto& trackID : val) {
-        auto track = tracks.getTrack(trackID);
-        auto trajState = Acts::MultiTrajectoryHelpers::trajectoryState(
-            tracks.trackStateContainer(), track.tipIndex());
-        networkInput(inputID, 0) = trajState.nStates;
-        networkInput(inputID, 1) = trajState.nMeasurements;
-        networkInput(inputID, 2) = trajState.nOutliers;
-        networkInput(inputID, 3) = trajState.nHoles;
-        networkInput(inputID, 4) = trajState.NDF;
-        networkInput(inputID, 5) = (trajState.chi2Sum * 1.0) /
-                                   (trajState.NDF != 0 ? trajState.NDF : 1);
-        networkInput(inputID, 6) = Acts::VectorHelpers::eta(track.momentum());
-        networkInput(inputID, 7) = Acts::VectorHelpers::phi(track.momentum());
-        inputID++;
-      }
-    }
-    // Use the network to compute a score for all the tracks.
-    std::vector<std::vector<float>> outputTensor =
-        m_duplicateClassifier.runONNXInference(networkInput);
-    return outputTensor;
+    return inferScoresImpl(clusters, tracks);
   }
 
   /// Select the track associated with each cluster based on the score vector
@@ -106,6 +88,44 @@ class AmbiguityTrackClassifier {
   }
 
  private:
+  template <Acts::TrackContainerFrontend track_container_t, typename... Context>
+  std::vector<std::vector<float>> inferScoresImpl(
+      std::unordered_map<std::size_t, std::vector<std::size_t>>& clusters,
+      const track_container_t& tracks, const Context&... context) const {
+    // Compute the number of entry (since it is smaller than the number of
+    // track)
+    int trackNb = 0;
+    for (const auto& [_, val] : clusters) {
+      trackNb += val.size();
+    }
+    // Input of the neural network
+    NetworkBatchInput networkInput(trackNb, 8);
+    std::size_t inputID = 0;
+    // Get the input feature of the network for all the tracks
+    for (const auto& [key, val] : clusters) {
+      for (const auto& trackID : val) {
+        auto track = tracks.getTrack(trackID);
+        auto trajState = Acts::MultiTrajectoryHelpers::trajectoryState(
+            tracks.trackStateContainer(), track.tipIndex());
+        networkInput(inputID, 0) = trajState.nStates;
+        networkInput(inputID, 1) = trajState.nMeasurements;
+        networkInput(inputID, 2) = trajState.nOutliers;
+        networkInput(inputID, 3) = trajState.nHoles;
+        networkInput(inputID, 4) = trajState.NDF;
+        networkInput(inputID, 5) = (trajState.chi2Sum * 1.0) /
+                                   (trajState.NDF != 0 ? trajState.NDF : 1);
+        const auto momentum = Acts::detail::trackMomentum(track, context...);
+        networkInput(inputID, 6) = Acts::VectorHelpers::eta(momentum);
+        networkInput(inputID, 7) = Acts::VectorHelpers::phi(momentum);
+        inputID++;
+      }
+    }
+    // Use the network to compute a score for all the tracks.
+    std::vector<std::vector<float>> outputTensor =
+        m_duplicateClassifier.runONNXInference(networkInput);
+    return outputTensor;
+  }
+
   // ONNX environment
   Ort::Env m_env;
   // ONNX model for the duplicate neural network
