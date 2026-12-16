@@ -36,7 +36,7 @@
 
 namespace traccc::device {
 
-/// Base class for the algorithms performing hit clusterization
+/// Algorithm performing hit clusterization
 ///
 /// This algorithm implements hit clusterization in a massively-parallel
 /// approach. Each thread handles a pre-determined number of detector cells.

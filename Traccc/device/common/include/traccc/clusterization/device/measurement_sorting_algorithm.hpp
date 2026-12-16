@@ -26,7 +26,12 @@
 
 namespace traccc::device {
 
-/// Base class for algorithms sorting reconstructed measurements.
+/// Sort reconstructed measurements by detector module.
+///
+/// Track finding requires measurements from each detector module to be
+/// contiguous in memory. This algorithm groups them together because
+/// clusterization does not guarantee that ordering.
+///
 class measurement_sorting_algorithm
     : public algorithm<edm::measurement_collection::buffer(
           const edm::measurement_collection::const_view&)>,

@@ -17,11 +17,7 @@
 
 namespace traccc::cuda {
 
-/// Algorithm forming space points out of measurements
-///
-/// This algorithm forms 3D spacepoints from compatible pairs of 1D strip
-/// measurements, using adapter-provided static geometry and pairing rules.
-///
+/// @copydoc traccc::device::silicon_strip_spacepoint_formation_algorithm
 class silicon_strip_spacepoint_formation_algorithm
     : public device::silicon_strip_spacepoint_formation_algorithm,
       public cuda::algorithm_base {
@@ -46,18 +42,15 @@ class silicon_strip_spacepoint_formation_algorithm
   /// @c traccc::device::silicon_strip_spacepoint_formation_algorithm
   /// @{
 
-  /// Launch the strip pair counting kernel.
+  /// @copydoc traccc::device::silicon_strip_spacepoint_formation_algorithm::count_strip_pairs_kernel
   void count_strip_pairs_kernel(
       const count_strip_pairs_kernel_payload& payload) const override;
 
-  /// Launch the strip pair finding kernel.
+  /// @copydoc traccc::device::silicon_strip_spacepoint_formation_algorithm::find_strip_pairs_kernel
   void find_strip_pairs_kernel(
       const find_strip_pairs_kernel_payload& payload) const override;
 
-  /// Launch the spacepoint formation kernel
-  ///
-  /// @param payload The payload for the kernel
-  ///
+  /// @copydoc traccc::device::silicon_strip_spacepoint_formation_algorithm::form_spacepoints_kernel
   void form_spacepoints_kernel(
       const form_spacepoints_kernel_payload& payload) const override;
 
