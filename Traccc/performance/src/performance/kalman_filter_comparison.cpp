@@ -15,7 +15,7 @@
 #include "traccc/performance/kalman_filter_comparison.hpp"
 
 // Detray test include(s)
-#include <detray/test/utils/perigee_stopper.hpp>
+#include <detray/propagator/actors/perigee_stopper.hpp>
 #include <detray/test/validation/navigation_validation_utils.hpp>
 
 // VecMem include(s).
@@ -127,7 +127,7 @@ bool kalman_filter_comparison(
 
   // Define the actors
   using interactor = detray::actor::pointwise_material_interactor<algebra_t>;
-  using perigee_stopper = detray::perigee_stopper<algebra_t>;
+  using perigee_stopper = detray::actor::perigee_stopper<algebra_t>;
 
   // Reusable actor states
   interactor::state interactor_state{};

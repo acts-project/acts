@@ -54,6 +54,31 @@ struct build_tracks_payload {
   bound_matrix<default_algebra>* jacobian_ptr = nullptr;
   bound_track_parameters_collection_types::view link_predicted_parameter_view;
   bound_track_parameters_collection_types::view link_filtered_parameter_view;
+
+  /**
+   * @brief Optional output: the link index of every track state (MBF only)
+   */
+  vecmem::data::vector_view<unsigned int> state_link_view;
+
+  /**
+   * @brief Optional output: the output track index per seed, for passes with
+   * at most one track per seed (inward pass of the two-way track finding)
+   */
+  vecmem::data::vector_view<unsigned int> seed_to_track_view;
+
+  /**
+   * @brief Optional output: the MBF adjoint vector of every track transported
+   * to the step 0 link of its branch (MBF only)
+   */
+  vecmem::data::vector_view<bound_vector<default_algebra>>
+      start_small_lambda_view;
+
+  /**
+   * @brief Optional output: the MBF adjoint matrix of every track transported
+   * to the step 0 link of its branch (MBF only)
+   */
+  vecmem::data::vector_view<bound_matrix<default_algebra>>
+      start_big_lambda_view;
 };
 
 /// Function for building full tracks from the link container:

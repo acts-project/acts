@@ -9,6 +9,7 @@
 #pragma once
 
 // Project include(s)
+#include "traccc/definitions/math.hpp"
 #include "traccc/definitions/primitives.hpp"
 #include "traccc/definitions/qualifiers.hpp"
 #include "traccc/utils/logging.hpp"
@@ -42,7 +43,8 @@ struct ckf_aborter : detray::base_actor {
     const auto &stepping = prop_state.stepping();
 
     abrt_state.count++;
-    abrt_state.path_from_surface += stepping.step_size();
+    // The step size is negative during backward navigation
+    abrt_state.path_from_surface += math::fabs(stepping.step_size());
 
     TRACCC_VERBOSE_HOST_DEVICE("Aborter: Checking CKF aborter");
 

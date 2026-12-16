@@ -87,7 +87,6 @@ EXCLUDE_FILES = (
     "Detray/codegen/detray-sympy/tests/test_assumptions_D.py",
     "Detray/codegen/detray-sympy/tests/test_matrices.py",
     # Used in traccc
-    "Detray/tests/include/detray/test/utils/perigee_stopper.hpp",
     "Detray/tests/include/detray/test/validation/propagation_validation.hpp",
     # Build-time metadata generation
     "Detray/detectors/codegen/detray_metadata/impl/definitions.py",

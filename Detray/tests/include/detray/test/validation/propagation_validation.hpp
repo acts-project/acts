@@ -15,7 +15,7 @@
 #include "detray/utils/logging.hpp"
 
 // Detray test include(s)
-#include "detray/test/utils/perigee_stopper.hpp"
+#include "detray/propagator/actors/perigee_stopper.hpp"
 #include "detray/test/validation/material_validation_utils.hpp"
 #include "detray/test/validation/navigation_validation_utils.hpp"
 
@@ -124,7 +124,7 @@ bool propagation_validation(
 
   // Define the actors
   using interactor = actor::pointwise_material_interactor<algebra_t>;
-  using perigee_stopper = perigee_stopper<algebra_t>;
+  using perigee_stopper = actor::perigee_stopper<algebra_t>;
 
   // Reusable actor states
   typename interactor::state interactor_state{};

@@ -28,6 +28,7 @@
 #include "traccc/finding/device/fill_finding_propagation_sort_keys.hpp"
 #include "traccc/finding/device/find_tracks.hpp"
 #include "traccc/finding/device/geo_id_surface_comparator.hpp"
+#include "traccc/finding/device/inward_pass.hpp"
 #include "traccc/finding/device/progressive_kalman_filter.hpp"
 #include "traccc/finding/device/propagate_to_next_surface.hpp"
 #include "traccc/finding/device/remove_duplicates.hpp"
@@ -234,6 +235,30 @@ struct build_tracks {
     device::global_index_t globalThreadIdx =
         ::alpaka::getIdx<::alpaka::Grid, ::alpaka::Threads>(acc)[0];
     device::build_tracks(globalThreadIdx, run_mbf, calib_cfg, payload);
+  }
+};
+
+/// Alpaka kernel functor for @c traccc::device::prepare_inward_pass
+struct prepare_inward_pass {
+  template <typename TAcc>
+  ALPAKA_FN_ACC void operator()(
+      TAcc const& acc,
+      const device::prepare_inward_pass_payload& payload) const {
+    device::global_index_t globalThreadIdx =
+        ::alpaka::getIdx<::alpaka::Grid, ::alpaka::Threads>(acc)[0];
+    device::prepare_inward_pass(globalThreadIdx, payload);
+  }
+};
+
+/// Alpaka kernel functor for @c traccc::device::join_inward_tracks
+struct join_inward_tracks {
+  template <typename TAcc>
+  ALPAKA_FN_ACC void operator()(
+      TAcc const& acc, const measurement_selector::config& calib_cfg,
+      const device::join_inward_tracks_payload& payload) const {
+    device::global_index_t globalThreadIdx =
+        ::alpaka::getIdx<::alpaka::Grid, ::alpaka::Threads>(acc)[0];
+    device::join_inward_tracks(globalThreadIdx, calib_cfg, payload);
   }
 };
 
@@ -583,6 +608,34 @@ void combinatorial_kalman_filter_algorithm::build_tracks_kernel(
                       makeWorkDiv<Acc>(deviceBlocks, deviceThreads),
                       kernels::build_tracks{}, run_mbf_smoother, calib_cfg,
                       payload);
+}
+
+void combinatorial_kalman_filter_algorithm::prepare_inward_pass_kernel(
+    unsigned int n_threads,
+    const device::prepare_inward_pass_payload& payload) const {
+  // Establish the kernel launch parameters.
+  const unsigned int deviceThreads = warp_size() * 2;
+  const unsigned int deviceBlocks =
+      (n_threads + deviceThreads - 1) / deviceThreads;
+
+  // Launch the kernel.
+  ::alpaka::exec<Acc>(details::get_queue(queue()),
+                      makeWorkDiv<Acc>(deviceBlocks, deviceThreads),
+                      kernels::prepare_inward_pass{}, payload);
+}
+
+void combinatorial_kalman_filter_algorithm::join_inward_tracks_kernel(
+    unsigned int n_threads, const measurement_selector::config& calib_cfg,
+    const device::join_inward_tracks_payload& payload) const {
+  // Establish the kernel launch parameters.
+  const unsigned int deviceThreads = warp_size() * 2;
+  const unsigned int deviceBlocks =
+      (n_threads + deviceThreads - 1) / deviceThreads;
+
+  // Launch the kernel.
+  ::alpaka::exec<Acc>(details::get_queue(queue()),
+                      makeWorkDiv<Acc>(deviceBlocks, deviceThreads),
+                      kernels::join_inward_tracks{}, calib_cfg, payload);
 }
 
 }  // namespace traccc::alpaka
