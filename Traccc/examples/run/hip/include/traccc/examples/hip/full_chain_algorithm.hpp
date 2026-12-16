@@ -18,7 +18,6 @@
 #include "traccc/geometry/detector_design_description.hpp"
 #include "traccc/geometry/host_detector.hpp"
 #include "traccc/hip/clusterization/clusterization_algorithm.hpp"
-#include "traccc/hip/clusterization/measurement_sorting_algorithm.hpp"
 #include "traccc/hip/finding/combinatorial_kalman_filter_algorithm.hpp"
 #include "traccc/hip/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/hip/gbts_seeding/gbts_seeding_algorithm.hpp"
@@ -178,8 +177,6 @@ class full_chain_algorithm
 
   /// Clusterization algorithm
   clusterization_algorithm m_clusterization;
-  /// Measurement sorting algorithm
-  measurement_sorting_algorithm m_measurement_sorting;
   /// Spacepoint formation algorithm
   spacepoint_formation_algorithm m_spacepoint_formation;
   /// Seeding algorithm

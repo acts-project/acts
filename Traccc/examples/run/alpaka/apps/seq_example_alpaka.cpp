@@ -8,7 +8,6 @@
 
 // Project include(s).
 #include "traccc/alpaka/clusterization/clusterization_algorithm.hpp"
-#include "traccc/alpaka/clusterization/measurement_sorting_algorithm.hpp"
 #include "traccc/alpaka/finding/combinatorial_kalman_filter_algorithm.hpp"
 #include "traccc/alpaka/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/alpaka/gbts_seeding/gbts_seeding_algorithm.hpp"
@@ -152,8 +151,6 @@ int seq_run(const traccc::opts::detector& detector_opts,
   traccc::alpaka::clusterization_algorithm ca_alpaka(
       mr, copy, queue, clusterization_opts,
       logger().clone("AlpakaClusteringAlg"));
-  traccc::alpaka::measurement_sorting_algorithm ms_alpaka(
-      mr, copy, queue, logger().clone("AlpakaMeasSortingAlg"));
   device_spacepoint_formation_algorithm sf_alpaka(
       mr, copy, queue, logger().clone("AlpakaSpFormationAlg"));
   traccc::alpaka::triplet_seeding_algorithm sa_alpaka(
@@ -217,9 +214,8 @@ int seq_run(const traccc::opts::detector& detector_opts,
       {
         traccc::performance::timer t("Clusterization (alpaka)", elapsedTimes);
         // Reconstruct it into spacepoints on the device.
-        auto unsorted_measurements =
+        measurements_alpaka_buffer =
             ca_alpaka(cells_buffer, device_det_descr, device_det_cond);
-        measurements_alpaka_buffer = ms_alpaka(unsorted_measurements);
         queue.synchronize();
       }  // stop measuring clusterization alpaka timer
 

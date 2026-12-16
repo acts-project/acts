@@ -10,7 +10,6 @@
 
 // Project include(s).
 #include "traccc/alpaka/clusterization/clusterization_algorithm.hpp"
-#include "traccc/alpaka/clusterization/measurement_sorting_algorithm.hpp"
 #include "traccc/alpaka/finding/combinatorial_kalman_filter_algorithm.hpp"
 #include "traccc/alpaka/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/alpaka/gbts_seeding/gbts_seeding_algorithm.hpp"
@@ -182,8 +181,6 @@ class full_chain_algorithm
 
   /// Clusterization algorithm
   clusterization_algorithm m_clusterization;
-  /// Measurement sorting algorithm
-  measurement_sorting_algorithm m_measurement_sorting;
   /// Spacepoint formation algorithm
   spacepoint_formation_algorithm m_spacepoint_formation;
   /// Seeding algorithm

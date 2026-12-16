@@ -11,7 +11,6 @@
 // Project include(s).
 #include "traccc/clusterization/clustering_config.hpp"
 #include "traccc/cuda/clusterization/clusterization_algorithm.hpp"
-#include "traccc/cuda/clusterization/measurement_sorting_algorithm.hpp"
 #include "traccc/cuda/finding/combinatorial_kalman_filter_algorithm.hpp"
 #include "traccc/cuda/seeding/hough_transform_seeding_algorithm.hpp"
 #include "traccc/cuda/seeding/seed_parameter_estimation_algorithm.hpp"
@@ -167,8 +166,6 @@ class full_chain_hough_transform_algorithm
 
   /// Clusterization algorithm
   clusterization_algorithm m_clusterization;
-  /// Measurement sorting algorithm
-  measurement_sorting_algorithm m_measurement_sorting;
   /// Spacepoint formation algorithm
   spacepoint_formation_algorithm m_spacepoint_formation;
   /// Seeding algorithm

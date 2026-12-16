@@ -19,7 +19,6 @@
 #include "traccc/geometry/host_detector.hpp"
 #include "traccc/seeding/detail/hough_seeding_config.hpp"
 #include "traccc/sycl/clusterization/clusterization_algorithm.hpp"
-#include "traccc/sycl/clusterization/measurement_sorting_algorithm.hpp"
 #include "traccc/sycl/finding/combinatorial_kalman_filter_algorithm.hpp"
 #include "traccc/sycl/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/sycl/gbts_seeding/gbts_seeding_algorithm.hpp"
@@ -182,8 +181,6 @@ class full_chain_algorithm
 
   /// Clusterization algorithm
   clusterization_algorithm m_clusterization;
-  /// Measurement sorting algorithm
-  measurement_sorting_algorithm m_measurement_sorting;
   /// Spacepoint formation algorithm
   spacepoint_formation_algorithm m_spacepoint_formation;
   /// Seeding algorithm
