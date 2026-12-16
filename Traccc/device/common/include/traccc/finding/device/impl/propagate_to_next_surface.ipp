@@ -37,19 +37,25 @@ TRACCC_HOST_DEVICE inline void propagate_to_next_surface(
     return;
   }
 
-  // Theta id
+  // Sorting permutes condensed IDs. Resolve the original find_tracks slot
+  // for reads, and use the sorted position for all next-step outputs.
   vecmem::device_vector<const unsigned int> param_ids(payload.param_ids_view);
 
-  const unsigned int in_param_id = param_ids.at(globalIndex);
-  const unsigned int out_param_id = in_param_id;
+  const vecmem::device_vector<const unsigned int> condensed_param_map(
+      payload.condensed_param_map_view);
+  const unsigned int condensed_param_id = param_ids.at(globalIndex);
+  const unsigned int in_param_id = condensed_param_map.at(condensed_param_id);
+  const unsigned int out_param_id = globalIndex;
 
   // Links
-  vecmem::device_vector<const candidate_link> links(payload.links_view);
+  const vecmem::device_vector<const candidate_link> in_links(
+      payload.in_links_view);
+  vecmem::device_vector<candidate_link> links(payload.links_view);
   bound_track_parameters_collection_types::device link_predicted_parameters(
       payload.link_predicted_parameter_view);
 
-  const unsigned int link_idx = payload.prev_links_idx + in_param_id;
-  const candidate_link link = links.at(link_idx);
+  const unsigned int link_idx = payload.curr_links_idx + out_param_id;
+  const candidate_link link = in_links.at(in_param_id);
   assert(link.step == payload.step);
   const unsigned int n_cands = link.step + 1 - link.n_skipped;
 
@@ -69,9 +75,17 @@ TRACCC_HOST_DEVICE inline void propagate_to_next_surface(
   bound_track_parameters_collection_types::device out_params(
       payload.out_params_view);
 
+  // Finalize the current step even for candidates killed by duplicate removal.
+  links.at(link_idx) = link;
+  bound_track_parameters_collection_types::device link_filtered_parameters(
+      payload.link_filtered_parameter_view);
+  if (link_filtered_parameters.capacity() > 0) {
+    link_filtered_parameters.at(link_idx) = in_params.at(in_param_id);
+  }
+
   out_params_liveness[out_param_id] = 0u;
 
-  if (in_params_liveness.at(in_param_id) == 0u) {
+  if (in_params_liveness.at(condensed_param_id) == 0u) {
     return;
   }
 
