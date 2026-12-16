@@ -19,7 +19,8 @@
 namespace Acts::Experimental {
 
 /// Cuts on the width of the pixel clusters. They need the cluster width and the
-/// local position of the space points.
+/// local position of the space points and the module length of the pixel barrel
+/// layers.
 struct GbtsClusterWidthConfig {
   /// Whether to cut at all: drop wide endcap clusters and narrow the
   /// |cot(theta)| range of barrel clusters.
@@ -34,12 +35,9 @@ struct GbtsClusterWidthConfig {
   /// Maximum width of a pixel endcap cluster.
   float maxEndcapClusterWidth = 0.35f * UnitConstants::mm;
 
-  /// Half-length in local y of a pixel module, against which the distance of
-  /// a cluster to the module edge is measured.
-  float moduleHalfLengthY = 10.0f * UnitConstants::mm;
-
-  /// Distance to the module edge below which a cluster may be shortened,
-  /// which switches to the near-edge bounds of the tau lookup table.
+  /// Distance along eta to the module edge, see
+  /// `GbtsLayerDescription::moduleHalfLengthEta`, below which a cluster may be
+  /// shortened, which switches to the near-edge bounds of the tau lookup table.
   float moduleEdgeTolerance = 0.3f * UnitConstants::mm;
 };
 

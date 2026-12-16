@@ -17,12 +17,15 @@
 #include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsBinConnectionTool.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
+#include "Acts/Seeding/GbtsLayerDescriptions.hpp"
 #include "Acts/Seeding/GbtsProfiler.hpp"
 #include "Acts/Seeding/GbtsSeedFit.hpp"
 #include "Acts/Seeding/GbtsSpacePoint.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
 #include "Acts/Seeding/detail/GbtsGraphBuilder.hpp"
 #include "Acts/Seeding/detail/GbtsNodeStorage.hpp"
+#include "Acts/Surfaces/Surface.hpp"
+#include "ActsTests/CommonHelpers/CylindricalTrackingGeometry.hpp"
 
 #include <algorithm>
 #include <array>
@@ -81,6 +84,8 @@ struct LayerSpec {
   /// z range for a barrel layer, r range for an endcap disc.
   float minBound{};
   float maxBound{};
+  /// Half length of the modules along eta.
+  float moduleHalfLengthEta{10.f};
 };
 
 constexpr LayerSpec barrelLayer(Experimental::GbtsExperimentLayerId id,
@@ -167,6 +172,7 @@ std::vector<Experimental::GbtsLayerDescription> makeLayerDescriptions(
     layer.refCoord = spec.refCoord;
     layer.minBound = spec.minBound;
     layer.maxBound = spec.maxBound;
+    layer.moduleHalfLengthEta = spec.moduleHalfLengthEta;
     layers.push_back(layer);
   }
   return layers;
@@ -302,7 +308,7 @@ SpacePointContainer makeSpacePoints(const ToyDetector& detector,
   auto layerColumn =
       container.createColumn<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
   auto clusterWidthColumn = container.createColumn<float>("clusterWidth");
-  auto localPositionColumn = container.createColumn<float>("localPositionY");
+  auto localPositionColumn = container.createColumn<float>("localPositionEta");
   auto trackColumn = container.createColumn<std::uint32_t>("trackId");
 
   container.reserve(
@@ -357,7 +363,7 @@ SpacePointContainer makeStripSpacePoints(const ToyDetector& detector,
   auto layerColumn =
       container.createColumn<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
   auto clusterWidthColumn = container.createColumn<float>("clusterWidth");
-  auto localPositionColumn = container.createColumn<float>("localPositionY");
+  auto localPositionColumn = container.createColumn<float>("localPositionEta");
   auto trackColumn = container.createColumn<std::uint32_t>("trackId");
 
   container.reserve(
@@ -433,7 +439,8 @@ std::vector<Experimental::GbtsSpacePoint> gbtsSpacePoints(
   const auto layerColumn =
       spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
   const auto clusterWidthColumn = spacePoints.column<float>("clusterWidth");
-  const auto localPositionColumn = spacePoints.column<float>("localPositionY");
+  const auto localPositionColumn =
+      spacePoints.column<float>("localPositionEta");
   const bool strips =
       spacePoints.hasColumns(SpacePointColumns::StripCalibrationDetails);
 
@@ -449,7 +456,7 @@ std::vector<Experimental::GbtsSpacePoint> gbtsSpacePoints(
          .phi = sp.phi(),
          .layer = sp.extra(layerColumn),
          .clusterWidth = sp.extra(clusterWidthColumn),
-         .localPositionY = sp.extra(localPositionColumn),
+         .localPositionEta = sp.extra(localPositionColumn),
          .strip = strips ? &sp.outerStripCalibrationDetails() : nullptr});
   }
   return result;
@@ -822,13 +829,13 @@ BOOST_AUTO_TEST_CASE(SeedsFromSpacePointsInAnyOrder) {
 BOOST_AUTO_TEST_CASE(ClusterWidthCuts) {
   const auto numSeeds = [](const ToyDetector& detector,
                            const std::vector<Track>& tracks, const bool enabled,
-                           const float width, const float localY) {
+                           const float width, const float localEta) {
     SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
     auto widthColumn = spacePoints.column<float>("clusterWidth");
-    auto localYColumn = spacePoints.column<float>("localPositionY");
+    auto localEtaColumn = spacePoints.column<float>("localPositionEta");
     for (auto sp : spacePoints) {
       sp.extra(widthColumn) = width;
-      sp.extra(localYColumn) = localY;
+      sp.extra(localEtaColumn) = localEta;
     }
 
     SeederConfig config;
@@ -858,12 +865,58 @@ BOOST_AUTO_TEST_CASE(ClusterWidthCuts) {
   BOOST_CHECK_EQUAL(numSeeds(barrel, tracks, true, 0.5f, 9.9f), all);
   BOOST_CHECK_EQUAL(numSeeds(barrel, tracks, false, 0.075f, 9.9f), all);
 
+  // not near the edge of a longer module
+  ToyDetector longModules = barrel;
+  for (LayerSpec& layer : longModules.layers) {
+    layer.moduleHalfLengthEta = 20.f;
+  }
+  BOOST_CHECK_EQUAL(numSeeds(longModules, tracks, true, 0.075f, 9.9f), all);
+  BOOST_CHECK_EQUAL(numSeeds(longModules, tracks, true, 0.075f, 19.9f), 0u);
+  // the cuts need the length of every pixel barrel layer
+  longModules.layers.back().moduleHalfLengthEta = 0.f;
+  BOOST_CHECK_THROW(numSeeds(longModules, tracks, true, 0.075f, 0.f),
+                    std::invalid_argument);
+  BOOST_CHECK_EQUAL(numSeeds(longModules, tracks, false, 0.075f, 0.f), all);
+
   // these tracks cross the innermost barrel layer and four discs
   const ToyDetector forward = forwardDetector();
   const std::vector<Track> forwardTracks = makeTracks(1, 0.f, 0.f, 2.f, 2.f);
   BOOST_CHECK_EQUAL(numSeeds(forward, forwardTracks, true, 0.34f, 0.f), 1u);
   BOOST_CHECK_EQUAL(numSeeds(forward, forwardTracks, true, 0.36f, 0.f), 0u);
   BOOST_CHECK_EQUAL(numSeeds(forward, forwardTracks, false, 0.36f, 0.f), 1u);
+}
+
+// The module length along eta comes from the surfaces, also of modules tilted
+// in phi.
+BOOST_AUTO_TEST_CASE(LayerDescriptionsHaveTheModuleLength) {
+  const auto gctx = GeometryContext::dangerouslyDefaultConstruct();
+  ActsTests::CylindricalTrackingGeometry cylindrical(gctx);
+  const auto trackingGeometry = cylindrical();
+
+  std::vector<Experimental::GbtsLayerConfig> layers;
+  trackingGeometry->visitSurfaces([&](const Surface* surface) {
+    if (surface->type() != Surface::Plane) {
+      return;
+    }
+    const GeometryIdentifier id = surface->geometryId();
+    const auto layerId =
+        static_cast<std::uint32_t>(1000 * id.volume() + id.layer());
+    if (layers.empty() || layers.back().id != layerId) {
+      layers.push_back(
+          {.id = layerId, .type = GbtsLayerType::Barrel, .surfaces = {}});
+    }
+    layers.back().surfaces.push_back(id);
+  });
+
+  const auto descriptions = Experimental::makeGbtsLayerDescriptions(
+      *trackingGeometry, Experimental::makeGbtsLayerMap(layers), gctx,
+      /*useLayerTilt=*/false);
+  const auto& halfLengths = cylindrical.kModuleHalfY;
+  BOOST_REQUIRE_EQUAL(descriptions.size(), halfLengths.size());
+  for (std::size_t i = 0; i < descriptions.size(); ++i) {
+    BOOST_CHECK_CLOSE(1. * descriptions[i].moduleHalfLengthEta, halfLengths[i],
+                      1e-3);
+  }
 }
 
 // Nodes with identical phi are ordered by position, so the node order does not
@@ -1513,7 +1566,7 @@ SpacePointContainer makeHelixSpacePoints(const ToyDetector& detector,
   auto layerColumn =
       container.createColumn<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
   auto clusterWidthColumn = container.createColumn<float>("clusterWidth");
-  auto localPositionColumn = container.createColumn<float>("localPositionY");
+  auto localPositionColumn = container.createColumn<float>("localPositionEta");
 
   const float curvature = qOverPt * field;
   for (std::size_t layer = 0; layer < detector.layers.size(); ++layer) {

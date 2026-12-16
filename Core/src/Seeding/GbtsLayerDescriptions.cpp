@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <ranges>
 #include <stdexcept>
 
 namespace Acts::Experimental {
@@ -87,8 +88,10 @@ void addSurfaceToGbtsLayers(const Acts::Surface &surface,
     throw std::runtime_error("Invalid barrel/endcap assignment for GbtsLayer");
   }
 
-  // tilt of a plane module in r-z, along which n_r dr + n_z dz = 0
+  // tilt of a plane module in r-z, along which n_r dr + n_z dz = 0, and its
+  // half length along it
   float slope = 0.f;
+  float moduleHalfLengthEta = 0.f;
   if (surface.type() == Acts::Surface::Plane) {
     const Acts::Vector3 normal =
         surface.normal(gctx, center, Acts::Vector3::UnitZ());
@@ -96,6 +99,13 @@ void addSurfaceToGbtsLayers(const Acts::Surface &surface,
     const double nz = normal.z();
     slope = static_cast<float>(barrelEc == GbtsLayerType::Barrel ? -nz / nr
                                                                  : -nr / nz);
+    const Acts::Vector3 phiDirection(-center.y(), center.x(), 0);
+    const Acts::Vector3 etaDirection = phiDirection.cross(normal).normalized();
+    const auto [first, last] = std::ranges::minmax(
+        corners | std::views::transform([&](const Acts::Vector3 &corner) {
+          return corner.dot(etaDirection);
+        }));
+    moduleHalfLengthEta = static_cast<float>(0.5 * (last - first));
   }
 
   const auto currentIndex =
@@ -110,17 +120,20 @@ void addSurfaceToGbtsLayers(const Acts::Surface &surface,
     inputVector[index].maxBound =
         std::max(inputVector[index].maxBound, maxBound);
     inputVector[index].slope += slope;
+    inputVector[index].moduleHalfLengthEta += moduleHalfLengthEta;
     countVector[index] += 1;  // increase count at the index
 
   } else {  // end so doesn't exists
     // make new if one with Gbts ID doesn't exist:
-    inputVector.push_back(GbtsLayerDescription{.id = gbtsId,
-                                               .type = barrelEc,
-                                               .technology = find->technology,
-                                               .refCoord = rc,
-                                               .minBound = minBound,
-                                               .maxBound = maxBound,
-                                               .slope = slope});
+    inputVector.push_back(
+        GbtsLayerDescription{.id = gbtsId,
+                             .type = barrelEc,
+                             .technology = find->technology,
+                             .refCoord = rc,
+                             .minBound = minBound,
+                             .maxBound = maxBound,
+                             .slope = slope,
+                             .moduleHalfLengthEta = moduleHalfLengthEta});
     // so the element exists and not divinding by 0
     countVector.push_back(1);
   }
@@ -166,6 +179,7 @@ std::vector<GbtsLayerDescription> makeGbtsLayerDescriptions(
     const float slope = inputVector[i].slope / countVector[i];
     inputVector[i].slope =
         useLayerTilt && std::abs(slope) >= 1e-3f ? slope : 0.f;
+    inputVector[i].moduleHalfLengthEta /= countVector[i];
   }
 
   return inputVector;

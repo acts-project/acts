@@ -43,6 +43,19 @@ GraphBasedTrackSeeder::GraphBasedTrackSeeder(
         "GraphBasedTrackSeeder: the cluster width cuts need a tau lookup "
         "table");
   }
+  for (std::size_t i = 0;
+       m_cfg.clusterWidth.enabled && i < m_geometry->numLayers(); ++i) {
+    const GbtsLayerDescription& layer =
+        m_geometry->layerDescription(static_cast<GbtsLayerIndex>(i));
+    if (layer.type == GbtsLayerType::Barrel &&
+        layer.technology == GbtsLayerTechnology::Pixel &&
+        layer.moduleHalfLengthEta <= 0) {
+      throw std::invalid_argument(
+          "GraphBasedTrackSeeder: the cluster width cuts need the module "
+          "length of layer " +
+          std::to_string(layer.id));
+    }
+  }
 
   if (m_geometry->binGroups().empty()) {
     return;

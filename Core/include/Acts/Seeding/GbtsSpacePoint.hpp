@@ -32,10 +32,11 @@ struct GbtsSpacePoint final {
   float phi{};
   /// Dense layer index, see `GbtsGeometry::layerIndex`
   GbtsLayerIndex layer{};
-  /// Pixel cluster width, only read by the cluster width cuts
+  /// Width of the pixel cluster along eta, only read by the cluster width cuts
   float clusterWidth{};
-  /// Local y cluster position, only read by the cluster width cuts
-  float localPositionY{};
+  /// Position of the cluster along eta from the middle of its module, only read
+  /// by the cluster width cuts
+  float localPositionEta{};
   /// Stereo pair the point was formed from, null for a pixel one. It has to
   /// live until the seeds are created.
   const OuterStripSpacePointCalibrationDetails* strip{};

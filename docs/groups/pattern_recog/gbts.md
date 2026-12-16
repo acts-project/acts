@@ -309,8 +309,11 @@ width alone constrains @f$\cot\theta@f$ before any pairing is attempted.
 
 The table carries two sets of bounds per width bin: one for clusters comfortably
 inside the module, and one for clusters within `moduleEdgeTolerance` of the module
-edge, where the cluster may be truncated and the width therefore underestimates
-the angle. Wide clusters in the pixel endcap are dropped entirely
+edge along @f$\eta@f$, where the cluster may be truncated and the width therefore
+underestimates the angle. The module length is the one of the layer,
+`moduleHalfLengthEta` of @ref Acts::Experimental::GbtsLayerDescription, which
+@ref Acts::Experimental::makeGbtsLayerDescriptions takes from the surfaces. The
+table has to be made with the same lengths. Wide clusters in the pixel endcap are dropped entirely
 (`maxEndcapClusterWidth`).
 
 > [!note]
@@ -361,7 +364,7 @@ cuts of @ref gbts-cluster-width "cluster-width acceptance":
 | --- | --- |
 | `enabled` | switches the cuts on |
 | `tauLookupTable`, `tauLutBinWidth` | cluster-width based @f$\tau@f$ windows |
-| `maxEndcapClusterWidth`, `moduleHalfLengthY`, `moduleEdgeTolerance` | cluster-width acceptance and module-edge handling |
+| `maxEndcapClusterWidth`, `moduleEdgeTolerance` | cluster-width acceptance and module-edge handling |
 
 `useStripConnections`, which takes the strip bin connections from the
 connector file instead of the pixel ones, is read where the file is loaded and

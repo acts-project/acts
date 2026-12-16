@@ -59,7 +59,7 @@ void applyTauCuts(const GbtsClusterWidthConfig& config,
   // close to the edge the cluster may be shortened, which the lookup table
   // covers with a separate pair of bounds
   const float dist2border =
-      config.moduleHalfLengthY - std::abs(sp.localPositionY);
+      layer.moduleHalfLengthEta - std::abs(sp.localPositionEta);
   const bool nearEdge = dist2border <= config.moduleEdgeTolerance;
 
   params.minTau = nearEdge ? bounds.minTauNearEdge : bounds.minTau;
