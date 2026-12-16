@@ -35,19 +35,23 @@ void bindTrackProxyCommon(Cls& cls) {
       .def_property_readonly("hasReferenceSurface", &Proxy::hasReferenceSurface)
       .def_property_readonly("particleHypothesis", &Proxy::particleHypothesis)
       .def_property_readonly("nTrackStates", &Proxy::nTrackStates)
-      .def_property_readonly("isForwardLinked", &Proxy::isForwardLinked)
-      .def_property_readonly("loc0", &Proxy::loc0)
-      .def_property_readonly("loc1", &Proxy::loc1)
-      .def_property_readonly("phi", &Proxy::phi)
-      .def_property_readonly("theta", &Proxy::theta)
-      .def_property_readonly("time", &Proxy::time)
-      .def_property_readonly("qOverP", &Proxy::qOverP)
-      .def_property_readonly("charge", &Proxy::charge)
-      .def_property_readonly("absoluteMomentum", &Proxy::absoluteMomentum)
-      .def_property_readonly("transverseMomentum", &Proxy::transverseMomentum)
-      .def_property_readonly("direction", &Proxy::direction)
-      .def_property_readonly("momentum", &Proxy::momentum)
-      .def_property_readonly("fourMomentum", &Proxy::fourMomentum)
+      .def_property_readonly("isForwardLinked",
+                             &Proxy::template isForwardLinked<Proxy>)
+      .def_property_readonly("loc0", &Proxy::template loc0<Proxy>)
+      .def_property_readonly("loc1", &Proxy::template loc1<Proxy>)
+      .def_property_readonly("phi", &Proxy::template phi<Proxy>)
+      .def_property_readonly("theta", &Proxy::template theta<Proxy>)
+      .def_property_readonly("time", &Proxy::template time<Proxy>)
+      .def_property_readonly("qOverP", &Proxy::template qOverP<Proxy>)
+      .def_property_readonly("charge", &Proxy::template charge<Proxy>)
+      .def_property_readonly("absoluteMomentum",
+                             &Proxy::template absoluteMomentum<Proxy>)
+      .def_property_readonly("transverseMomentum",
+                             &Proxy::template transverseMomentum<Proxy>)
+      .def_property_readonly("direction", &Proxy::template direction<Proxy>)
+      .def_property_readonly("momentum", &Proxy::template momentum<Proxy>)
+      .def_property_readonly("fourMomentum",
+                             &Proxy::template fourMomentum<Proxy>)
       .def(
           "hasColumn",
           [](const Proxy& self, const std::string& key) {
@@ -77,9 +81,6 @@ void bindTrackProxyCommon(Cls& cls) {
         return self.outermostTrackState();
       });
 
-  // tipIndex/stemIndex/nMeasurements/nHoles/nOutliers/nSharedHits/nSplitHits/
-  // chi2/nDoF are overloaded on const (by value) vs. mutable (by reference);
-  // the accessor lambdas below select the overload via self's constness.
   bindScalar(cls, "tipIndex",
              [](auto& self) -> decltype(auto) { return self.tipIndex(); });
   bindScalar(cls, "stemIndex",

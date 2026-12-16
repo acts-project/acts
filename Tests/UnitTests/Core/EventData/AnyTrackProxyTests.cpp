@@ -23,7 +23,9 @@
 #include "Acts/Utilities/Holders.hpp"
 
 #include <array>
+#include <concepts>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -33,6 +35,19 @@ using namespace Acts;
 using namespace Acts::HashedStringLiteral;
 
 const auto gctx = GeometryContext::dangerouslyDefaultConstruct();
+
+template <typename Mutable, typename ReadOnly>
+concept ScalarAccess =
+    requires(Mutable track, const Mutable constTrack, ReadOnly readOnly) {
+      { track.nMeasurements() } -> std::same_as<unsigned int&>;
+      { std::move(track).nMeasurements() } -> std::same_as<unsigned int&>;
+      { constTrack.nMeasurements() } -> std::same_as<unsigned int>;
+      { readOnly.nMeasurements() } -> std::same_as<unsigned int>;
+    };
+
+using Tracks = TrackContainer<VectorTrackContainer, VectorMultiTrajectory>;
+static_assert(ScalarAccess<Tracks::TrackProxy, Tracks::ConstTrackProxy>);
+static_assert(ScalarAccess<AnyMutableTrackProxy, AnyConstTrackProxy>);
 
 // Helper to create a test track with some data
 template <typename track_container_t>
