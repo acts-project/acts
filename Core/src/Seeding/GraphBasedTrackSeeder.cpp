@@ -210,30 +210,24 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 
   std::ranges::sort(vArgSort);
 
-  // hit to track associations, indexed by graph node index
-  std::vector<std::uint32_t> h2t(nodeStorage.numberOfNodes() + 1, 0);
+  // number of better candidates holding each node, rejected ones included
+  std::vector<std::uint32_t> nHolders(nodeStorage.numberOfNodes(), 0);
 
-  std::uint32_t trackId = 0;
-
-  for (const auto& args : vArgSort) {
-    const auto& seed = vSeedCandidates[args.second];
-    ++trackId;
-
-    // loop over space points indices
-    for (const SpacePointIndex node : seed.nodes) {
-      const std::uint32_t hitId = node + 1;
-
-      const std::uint32_t tid = h2t[hitId];
-
-      // unused hit or used by a lesser track
-      if (tid == 0 || tid > trackId) {
-        // overwrite
-        h2t[hitId] = trackId;
+  // profiling: the best candidate holding each node, as its track id (one past
+  // its position in vArgSort), zero for none
+  std::vector<std::uint32_t> h2t;
+  if (profile != nullptr) {
+    h2t.assign(nodeStorage.numberOfNodes(), 0);
+    std::uint32_t trackId = 0;
+    for (const auto& args : vArgSort) {
+      ++trackId;
+      for (const SpacePointIndex node : vSeedCandidates[args.second].nodes) {
+        if (h2t[node] == 0) {
+          h2t[node] = trackId;
+        }
       }
     }
   }
-
-  std::uint32_t trackIdx = 0;
 
   // profiling: per candidate, the space points better ones own, its outer
   // hits, and the track id of the candidate owning most of the former, zero
@@ -258,29 +252,26 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     std::uint32_t nOther = 0;
     [[maybe_unused]] std::uint32_t nOuterHits = 0;
 
-    trackId = trackIdx + 1;
-
-    ++trackIdx;
-
     if (profile != nullptr) {
       owners.clear();
     }
 
     for (const SpacePointIndex node : seed) {
-      const std::uint32_t hitId = node + 1;
-
-      const std::uint32_t tid = h2t[hitId];
+      // taken once enough better candidates hold it: one, or more for a
+      // merged cluster
+      const bool taken = nHolders[node]++ >= nodeStorage.maxSeeds(node);
 
       // a hit further out than any path's head counts twice; others count
-      // once where a better candidate took them
+      // once where better candidates took them
       if (outerHits[node] != 0) {
         nOther += 2;
         if (profile != nullptr) {
           ++nOuterHits;
         }
-      } else if (tid != trackId) {
+      } else if (taken) {
         nOther++;
         if (profile != nullptr) {
+          const std::uint32_t tid = h2t[node];
           auto it = std::ranges::find(owners, tid, &IdCount::first);
           if (it == owners.end()) {
             owners.emplace_back(tid, 1);

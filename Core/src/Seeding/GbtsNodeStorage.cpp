@@ -72,25 +72,28 @@ GbtsNodeStorage::GbtsNodeStorage(const Config& config,
 std::optional<std::uint32_t> GbtsNodeStorage::insert(
     const SpacePointIndex index, const float x, const float y, const float z,
     const GbtsLayerIndex layerIndex, const float clusterWidth,
-    const float localPositionY) {
+    const float localPositionY, const std::uint8_t particleCount) {
   const float r = fastHypot(x, y);
   const float phi = std::atan2(y, x);
   return insert(index, x, y, z, r, phi, layerIndex, clusterWidth,
-                localPositionY);
+                localPositionY, nullptr, particleCount);
 }
 
 std::optional<std::uint32_t> GbtsNodeStorage::insert(
     const SpacePointIndex index, const float x, const float y, const float z,
     const float r, const float phi, const GbtsLayerIndex layerIndex,
     const float clusterWidth, const float localPositionY,
-    const OuterStripSpacePointCalibrationDetails* strip) {
+    const OuterStripSpacePointCalibrationDetails* strip,
+    const std::uint8_t particleCount) {
   const GbtsLayerDescription& description =
       m_geometry->layerDescription(layerIndex);
+  const bool merged = particleCount > 1;
 
-  // wide pixel endcap clusters are dropped when the width cuts are on
+  // wide pixel endcap clusters are dropped when the width cuts are on, unless
+  // they are merged
   if (m_cfg.useClusterWidthCuts && description.type == GbtsLayerType::Endcap &&
       description.technology == GbtsLayerTechnology::Pixel &&
-      clusterWidth > m_cfg.maxEndcapClusterWidth) {
+      clusterWidth > m_cfg.maxEndcapClusterWidth && !merged) {
     return std::nullopt;
   }
 
@@ -109,8 +112,12 @@ std::optional<std::uint32_t> GbtsNodeStorage::insert(
         Acts::detail::deriveOuterStripSpacePointCalibrationDetails(*strip));
   }
 
+  m_hasMergedClusters |= merged;
+
+  const std::uint8_t nodeMaxSeeds = merged ? particleCount : 1;
   m_stagedPerBin.at(bin).emplace_back(index, x, y, z, r, phi, clusterWidth,
-                                      localPositionY, layerIndex, stripIndex);
+                                      localPositionY, layerIndex, stripIndex,
+                                      nodeMaxSeeds);
 
   return bin;
 }
@@ -148,6 +155,10 @@ void GbtsNodeStorage::finalize() {
   if (!m_strips.empty()) {
     m_stripIndex.assign(nNodes, detail::kNoStrip);
     strips.reserve(m_strips.size());
+  }
+
+  if (m_hasMergedClusters) {
+    m_maxSeeds.reserve(nNodes);
   }
 
   using Item = std::pair<float, std::uint32_t>;
@@ -193,10 +204,15 @@ void GbtsNodeStorage::finalize() {
         strips.push_back(m_strips[node.strip]);
       }
 
+      if (m_hasMergedClusters) {
+        m_maxSeeds.push_back(node.maxSeeds);
+      }
+
       // minTau and maxTau keep their "do not cut" defaults unless the lookup
-      // table narrows them
+      // table narrows them; the width of a merged cluster does not follow the
+      // angle of one track
       detail::GbtsNodeParams params{.phi = phi, .r = node.r, .z = node.z};
-      if (m_cfg.useClusterWidthCuts) {
+      if (m_cfg.useClusterWidthCuts && node.maxSeeds == 1) {
         applyTauCuts(node, params);
       }
       m_params.push_back(params);

@@ -55,11 +55,16 @@ class GbtsNodeStorage final {
   /// @param layerIndex Dense GBTS layer index
   /// @param clusterWidth Pixel cluster width
   /// @param localPositionY Local y cluster position
+  /// @param particleCount Estimated number of particles in the cluster, for a
+  ///        strip pair the smaller of its two. Above one the cluster is merged:
+  ///        up to that many seeds may share it, and the cluster width cuts are
+  ///        not applied to it
   /// @return The eta bin the node was placed in, or nullopt if it was rejected
   std::optional<std::uint32_t> insert(SpacePointIndex index, float x, float y,
                                       float z, GbtsLayerIndex layerIndex,
                                       float clusterWidth = 0.f,
-                                      float localPositionY = 0.f);
+                                      float localPositionY = 0.f,
+                                      std::uint8_t particleCount = 1);
   //! [gbts insert]
 
   /// Insert a space point for callers that already have r and phi.
@@ -73,12 +78,17 @@ class GbtsNodeStorage final {
   /// @param clusterWidth Pixel cluster width
   /// @param localPositionY Local y cluster position
   /// @param strip Stereo pair the point was formed from, null for a pixel one
+  /// @param particleCount Estimated number of particles in the cluster, for a
+  ///        strip pair the smaller of its two. Above one the cluster is merged:
+  ///        up to that many seeds may share it, and the cluster width cuts are
+  ///        not applied to it
   /// @return The eta bin the node was placed in, or nullopt if it was rejected
   std::optional<std::uint32_t> insert(
       SpacePointIndex index, float x, float y, float z, float r, float phi,
       GbtsLayerIndex layerIndex, float clusterWidth = 0.f,
       float localPositionY = 0.f,
-      const OuterStripSpacePointCalibrationDetails* strip = nullptr);
+      const OuterStripSpacePointCalibrationDetails* strip = nullptr,
+      std::uint8_t particleCount = 1);
 
   /// Insert a space point from an ACTS space point container.
   /// @param sp The space point to insert
@@ -166,6 +176,14 @@ class GbtsNodeStorage final {
   /// @return The configuration
   const Config& config() const { return m_cfg; }
 
+  /// Most seeds a node may belong to: the particle count of a merged
+  /// cluster, otherwise one.
+  /// @param node Node index
+  /// @return The number of seeds
+  std::uint32_t maxSeeds(SpacePointIndex node) const {
+    return m_maxSeeds.empty() ? 1u : m_maxSeeds[node];
+  }
+
   /// @param config Node loading configuration
   /// @param geometry Shared pointer to GBTS geometry
   /// @param tauLut Per-cluster-width tau bounds
@@ -232,6 +250,8 @@ class GbtsNodeStorage final {
     GbtsLayerIndex layer{};
     /// Index into the staged stereo pairs, `detail::kNoStrip` for a pixel node
     std::uint32_t strip{detail::kNoStrip};
+    /// Most seeds the node may belong to
+    std::uint8_t maxSeeds{1};
   };
 
   /// Narrow a node's tau window using the tau lookup table.
@@ -261,6 +281,11 @@ class GbtsNodeStorage final {
   std::vector<OuterStripSpacePointCalibrationDetailsDerived> m_strips;
   /// Index into `m_strips` per node, empty when nothing carries a pair.
   std::vector<std::uint32_t> m_stripIndex;
+
+  /// Whether a merged cluster was inserted
+  bool m_hasMergedClusters{false};
+  /// Most seeds per node, empty when no cluster is merged.
+  std::vector<std::uint8_t> m_maxSeeds;
 
   std::vector<detail::GbtsEtaBinInfo> m_etaBins;
 
