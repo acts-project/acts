@@ -85,11 +85,20 @@ class ResPlotTool {
             const SimParticleState& truthParticle,
             const Acts::BoundTrackParameters& fittedParamters);
 
+  /// Use the canonical global-spherical interpretation.
+  void fill(const Acts::BoundTrackParameters& truthParameters,
+            const Acts::BoundTrackParameters& fittedParameters) {
+    fill(Acts::BoundParametrization::globalSpherical(), truthParameters,
+         fittedParameters);
+  }
+
   /// Fill from truth parameters on the same surface as the fitted ones.
   ///
+  /// @param gctx the geometry context of the parameters
   /// @param truthParameters the truth bound parameters
   /// @param fittedParameters the fitted parameters
-  void fill(const Acts::BoundTrackParameters& truthParameters,
+  void fill(const Acts::GeometryContext& gctx,
+            const Acts::BoundTrackParameters& truthParameters,
             const Acts::BoundTrackParameters& fittedParameters);
 
   /// Fill the residual and pull of a subset of the bound parameters.
@@ -135,6 +144,10 @@ class ResPlotTool {
   }
 
  private:
+  void fill(const Acts::BoundParametrization& parametrization,
+            const Acts::BoundTrackParameters& truthParameters,
+            const Acts::BoundTrackParameters& fittedParameters);
+
   Config m_cfg;
 
   std::unique_ptr<const Acts::Logger> m_logger;

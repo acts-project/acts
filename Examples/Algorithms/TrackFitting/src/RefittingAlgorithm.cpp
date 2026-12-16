@@ -187,7 +187,8 @@ ProcessCode RefittingAlgorithm::execute(const AlgorithmContext& ctx) const {
 
     ACTS_VERBOSE("Initial parameters: "
                  << initialParams.fourPosition(ctx.recoGeoContext).transpose()
-                 << " -> " << initialParams.direction().transpose());
+                 << " -> "
+                 << initialParams.direction(ctx.recoGeoContext).transpose());
 
     ACTS_DEBUG("Invoke fitter for track " << itrack);
     auto result = (*m_cfg.fit)(trackSourceLinks, initialParams, options,

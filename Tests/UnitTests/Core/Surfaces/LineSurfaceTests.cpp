@@ -335,26 +335,18 @@ BOOST_AUTO_TEST_CASE(LineSurfaceIntersection) {
 
   Propagator propagator({});
 
-  BoundTrackParameters displacedParameters =
-      BoundTrackParameters::createCurvilinear(Vector4::Zero(), Vector3::Zero(),
-                                              1, std::nullopt,
-                                              ParticleHypothesis::pion());
-  {
-    PropagatorOptions options(tgContext, {});
-    options.direction = Acts::Direction::Backward();
-    options.pathLimit = pathLimit;
-
-    auto result = propagator.propagate(initialParams, options);
-    BOOST_CHECK(result.ok());
-    BOOST_CHECK(result.value().endParameters);
-
-    displacedParameters = result.value().endParameters.value();
-  }
+  PropagatorOptions backwardOptions(tgContext, {});
+  backwardOptions.direction = Acts::Direction::Backward();
+  backwardOptions.pathLimit = pathLimit;
+  auto backward = propagator.propagate(initialParams, backwardOptions);
+  BOOST_REQUIRE(backward.ok());
+  BOOST_REQUIRE(backward.value().endParameters);
+  const auto& displacedParameters = *backward.value().endParameters;
 
   Intersection3D intersection =
       surface
           ->intersect(tgContext, displacedParameters.position(tgContext),
-                      displacedParameters.direction())
+                      displacedParameters.direction(tgContext))
           .closest();
   CHECK_CLOSE_ABS(intersection.pathLength(), pathLimit, eps);
 

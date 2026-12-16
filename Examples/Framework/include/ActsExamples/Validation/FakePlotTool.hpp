@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Utilities/Histogram.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "ActsExamples/EventData/SimParticle.hpp"
@@ -56,9 +57,17 @@ class FakePlotTool {
 
   /// @brief fill fake ratio w.r.t. fitted track parameters
   ///
+  /// @param gctx the geometry context of the parameters
   /// @param fittedParameters fitted track parameters of this track
   /// @param status the reconstructed track is fake or not
-  void fill(const Acts::BoundTrackParameters& fittedParameters, bool status);
+  void fill(const Acts::GeometryContext& gctx,
+            const Acts::BoundTrackParameters& fittedParameters, bool status);
+
+  /// Use the canonical global-spherical interpretation.
+  void fill(const Acts::BoundTrackParameters& fittedParameters, bool status) {
+    fill(Acts::BoundParametrization::globalSpherical(), fittedParameters,
+         status);
+  }
 
   /// @brief fill number of reco/truth-matched/fake tracks for a truth particle
   ///
@@ -77,6 +86,9 @@ class FakePlotTool {
   }
 
  private:
+  void fill(const Acts::BoundParametrization& parametrization,
+            const Acts::BoundTrackParameters& fittedParameters, bool status);
+
   const Acts::Logger& logger() const { return *m_logger; }
 
   Config m_cfg;

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
 #include "ActsExamples/EventData/SimParticle.hpp"
@@ -26,6 +27,10 @@ std::uint32_t getNumberOfReconstructableVertices(
 std::uint32_t getNumberOfTruePriVertices(
     const SimParticleContainer& collection);
 
+double calcSumPt2(const Acts::GeometryContext& gctx, const Acts::Vertex& vtx,
+                  double minTrkWeight);
+
+/// Compute the sum using canonical global-spherical track parameters.
 double calcSumPt2(const Acts::Vertex& vtx, double minTrkWeight);
 
 double calculateTruthPrimaryVertexDensity(
