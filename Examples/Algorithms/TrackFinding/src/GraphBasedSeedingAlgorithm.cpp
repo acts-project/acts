@@ -14,7 +14,6 @@
 #include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsTauLookupTable.hpp"
-#include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "ActsExamples/EventData/IndexSourceLink.hpp"
 #include "ActsPlugins/Json/GbtsConfigJsonConverter.hpp"
 
@@ -61,7 +60,7 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
            Acts::Experimental::GbtsLayerTechnology>
       layerTechnology;
   for (const Acts::Experimental::GbtsLayerInfo &layerInfo : m_actsGbtsMap) {
-    layerTechnology.emplace(layerInfo.layerId, layerInfo.technology);
+    layerTechnology.emplace(layerInfo.id, layerInfo.technology);
   }
   const auto isSeededTechnology =
       [&](Acts::Experimental::GbtsExperimentLayerId id) {
@@ -71,13 +70,13 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
       };
   std::erase_if(connections,
                 [&](const Acts::Experimental::GbtsBinConnection &connection) {
-                  return !isSeededTechnology(connection.src.layer) ||
-                         !isSeededTechnology(connection.dst.layer);
+                  return !isSeededTechnology(connection.outer.layer) ||
+                         !isSeededTechnology(connection.inner.layer);
                 });
 
   // the cluster width cuts are the only user of the tau lookup table
-  if (m_cfg.seedFinderConfig.useClusterWidthCuts) {
-    m_cfg.seedFinderConfig.tauLookupTable =
+  if (m_cfg.seedFinderConfig.clusterWidth.enabled) {
+    m_cfg.seedFinderConfig.clusterWidth.tauLookupTable =
         Acts::Experimental::readGbtsTauLookupTable(m_cfg.lutInputFile);
   }
 
@@ -112,23 +111,8 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
         Acts::GeometryContext::dangerouslyDefaultConstruct());
   }
 
-  // ROI file:Defines what region in detector we are interested in, currently
-  // set to entire detector
-  // for pixel seeding, roi z bounds are used
-  m_internalRoi.emplace(-4.5, 4.5, m_cfg.collisionRegionMin,
-                        m_cfg.collisionRegionMax);
-
-  m_gbtsGraphBuilder.emplace(
-      m_cfg.graphConfig, m_geometry,
-      this->logger().cloneWithSuffix("GbtsGraphBuilder"));
-
-  m_finder.emplace(Acts::Experimental::GraphBasedTrackSeeder::DerivedConfig(
-                       m_cfg.seedFinderConfig),
-                   m_geometry, this->logger().cloneWithSuffix("GbtsFinder"));
-
-  m_filter = Acts::Experimental::GbtsTrackingFilter(
-      m_cfg.trackingFilterConfig, m_geometry, m_cfg.graphConfig.minPt,
-      this->logger().cloneWithSuffix("GbtsFilter"));
+  m_finder.emplace(m_cfg.seedFinderConfig, m_geometry,
+                   this->logger().cloneWithSuffix("GbtsFinder"));
 
   printConfig();
 }
@@ -174,8 +158,8 @@ ProcessCode GraphBasedSeedingAlgorithm::execute(
 
   std::vector<std::optional<Acts::Experimental::GbtsSeedFit>> fits;
   m_finder->createSeeds(
-      nodeStorage, m_internalRoi.value(), *m_gbtsGraphBuilder, *m_filter,
-      options, seeds, m_outputFreeParameters.isInitialized() ? &fits : nullptr);
+      nodeStorage, options, seeds,
+      m_outputFreeParameters.isInitialized() ? &fits : nullptr);
 
   // free track parameters from the fit of the tracking filter
   if (m_outputFreeParameters.isInitialized()) {
@@ -224,7 +208,7 @@ GraphBasedSeedingAlgorithm::gbtsLayerIndex(
     return std::nullopt;
   }
 
-  return m_geometry->layerIndex(find->layerId);
+  return m_geometry->layerIndex(find->id);
 }
 
 void GraphBasedSeedingAlgorithm::printConfig() const {
@@ -237,41 +221,39 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("useStripConnections: " << m_cfg.useStripConnections);
   ACTS_DEBUG("===== GraphBasedTrackSeeder =====");
   const auto &cfg1 = m_cfg.seedFinderConfig;
-  ACTS_DEBUG("nMaxPhiSlice: " << cfg1.nMaxPhiSlice);
-  ACTS_DEBUG("useClusterWidthCuts: " << cfg1.useClusterWidthCuts);
-  ACTS_DEBUG("hitShareThreshold: " << cfg1.hitShareThreshold);
-  ACTS_DEBUG("maxEndcapClusterWidth: " << cfg1.maxEndcapClusterWidth);
-  ACTS_DEBUG("maxChainLength: " << cfg1.maxChainLength);
-  ACTS_DEBUG("maxHeadsPerChain: " << cfg1.maxHeadsPerChain);
-  ACTS_DEBUG("headsFromOutside: " << cfg1.headsFromOutside);
-  ACTS_DEBUG("=====GbtsGraphBuilder=====");
-  const auto &cfg2 = m_cfg.graphConfig;
+  ACTS_DEBUG("minPt: " << cfg1.minPt);
+  ACTS_DEBUG("clusterWidth: " << cfg1.clusterWidth.enabled);
+  ACTS_DEBUG("hitShareThreshold: " << cfg1.extraction.hitShareThreshold);
+  ACTS_DEBUG(
+      "maxEndcapClusterWidth: " << cfg1.clusterWidth.maxEndcapClusterWidth);
+  ACTS_DEBUG("maxChainLength: " << cfg1.extraction.maxChainLength);
+  ACTS_DEBUG("maxHeadsPerChain: " << cfg1.extraction.maxHeadsPerChain);
+  ACTS_DEBUG("headsFromOutside: " << cfg1.extraction.headsFromOutside);
+  ACTS_DEBUG("===== GbtsGraphConfig =====");
+  const auto &cfg2 = cfg1.graph;
   ACTS_DEBUG("matchBeforeCreate: " << cfg2.matchBeforeCreate);
-  ACTS_DEBUG("tauRatioCut: " << cfg2.tauRatioCut);
+  ACTS_DEBUG("tripletTauRatioCut: " << cfg2.tripletTauRatioCut);
   ACTS_DEBUG("tauRatioPrecut: " << cfg2.tauRatioPrecut);
-  ACTS_DEBUG("minPt: " << cfg2.minPt);
-  ACTS_DEBUG("useEtaBinning: " << cfg2.useEtaBinning);
   ACTS_DEBUG("doubletFilterRZ: " << cfg2.doubletFilterRZ);
   ACTS_DEBUG("maxEdgesPerSP: " << cfg2.maxEdgesPerSP);
   ACTS_DEBUG("minDeltaRadius: " << cfg2.minDeltaRadius);
   ACTS_DEBUG("validateTriplets: " << cfg2.validateTriplets);
   ACTS_DEBUG("d0Max: " << cfg2.d0Max);
-  ACTS_DEBUG("cutDPhiMax: " << cfg2.cutDPhiMax);
-  ACTS_DEBUG("cutDCurvMax: " << cfg2.cutDCurvMax);
-  ACTS_DEBUG("maxOuterRadius: " << cfg2.maxOuterRadius);
+  ACTS_DEBUG("maxDeltaPhi: " << cfg2.maxDeltaPhi);
+  ACTS_DEBUG("maxDeltaCurvature: " << cfg2.maxDeltaCurvature);
   ACTS_DEBUG("useAdaptiveCuts: " << m_cfg.useAdaptiveCuts);
   ACTS_DEBUG("tauRatioCut: " << m_cfg.tauRatioCuts.tauRatioCut);
   ACTS_DEBUG("tauRatioCorr: " << m_cfg.tauRatioCuts.tauRatioCorr);
   ACTS_DEBUG("tauRatioCorrStrip: " << m_cfg.tauRatioCuts.tauRatioCorrStrip);
-  ACTS_DEBUG("===== GbtsTrackFilter =====");
-  const auto &cfg3 = m_cfg.trackingFilterConfig;
+  ACTS_DEBUG("===== GbtsFilterConfig =====");
+  const auto &cfg3 = cfg1.filter;
   ACTS_DEBUG("sigmaTransverse: " << cfg3.sigmaTransverse);
   ACTS_DEBUG("sigmaLongitudinal: " << cfg3.sigmaLongitudinal);
   ACTS_DEBUG("weightTransverse: " << cfg3.weightTransverse);
   ACTS_DEBUG("weightLongitudinal: " << cfg3.weightLongitudinal);
   ACTS_DEBUG("maxDChi2Transverse: " << cfg3.maxDChi2Transverse);
   ACTS_DEBUG("maxDChi2Longitudinal: " << cfg3.maxDChi2Longitudinal);
-  ACTS_DEBUG("addHit: " << cfg3.addHit);
+  ACTS_DEBUG("hitScore: " << cfg3.hitScore);
   ACTS_DEBUG("minPtFraction: " << cfg3.minPtFraction);
   ACTS_DEBUG("fillLinkFieldAndMaterial: " << m_cfg.fillLinkFieldAndMaterial);
   ACTS_DEBUG("link field: " << (m_cfg.magneticField != nullptr));

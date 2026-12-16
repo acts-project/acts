@@ -28,10 +28,6 @@
 
 namespace Acts::Experimental {
 
-class GbtsNodeStorage;
-class GbtsTrackingFilter;
-class GraphBasedTrackSeeder;
-
 /// The z0 window of the seeding: it fixes the bin table, the doublet cut and
 /// the tracking filter cut. Held by the geometry, so there is one.
 struct GbtsZ0Range final {
@@ -127,11 +123,6 @@ class GbtsGeometry final {
   std::vector<GbtsBinConnection> binConnections() const;
 
  private:
-  // The layer object is shared only with the classes that build the graph.
-  friend class GbtsNodeStorage;
-  friend class GbtsTrackingFilter;
-  friend class GraphBasedTrackSeeder;
-
   /// Get layer by ID
   /// @param id Layer ID
   /// @return Pointer to layer or nullptr

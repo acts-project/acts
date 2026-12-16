@@ -16,9 +16,7 @@
 #include "Acts/MagneticField/MagneticFieldProvider.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
-#include "Acts/Seeding/GbtsGraphBuilder.hpp"
 #include "Acts/Seeding/GbtsLayerDescriptions.hpp"
-#include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
 #include "ActsExamples/EventData/Cluster.hpp"
 #include "ActsExamples/EventData/Seed.hpp"
@@ -68,16 +66,8 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
     /// keeps or disregards strip layers during parsing
     bool useStripConnections = false;
 
-    /// contains all the options used to steer the algorithm
-    /// includes both user options available to change in the python script and
-    /// those seen just be the algorithm
+    /// cuts and options of the seeder
     Acts::Experimental::GraphBasedTrackSeeder::Config seedFinderConfig;
-
-    /// steers the chain-following filter of seed extraction
-    Acts::Experimental::GbtsTrackingFilter::Config trackingFilterConfig;
-
-    /// steers doublet creation, edge linking and chain selection
-    Acts::Experimental::GbtsGraphBuilder::Config graphConfig;
 
     /// the connection table (parsed from json file) used to make geoemetry cuts
     /// be GBTS
@@ -130,19 +120,9 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
   /// actual seed finder algorithm
   std::optional<Acts::Experimental::GraphBasedTrackSeeder> m_finder;
 
-  /// graph used in creating and extracting edges, edge connections
-  /// and valid chains
-  std::optional<Acts::Experimental::GbtsGraphBuilder> m_gbtsGraphBuilder;
-
-  /// filter used to extract seed candidates from graph
-  std::optional<Acts::Experimental::GbtsTrackingFilter> m_filter;
-
   /// conversion between ACTS labelling of volume, layer and modules to that
   /// used by GBTS
   Acts::Experimental::GbtsLayerMap m_actsGbtsMap;
-
-  /// used to define region of interest
-  std::optional<Acts::Experimental::GbtsRoiDescriptor> m_internalRoi;
 
   /// handle that points to the container of input space points
   ReadDataHandle<SpacePointContainer> m_inputSpacePoints{this,

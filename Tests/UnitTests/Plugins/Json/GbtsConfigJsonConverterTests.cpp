@@ -49,11 +49,11 @@ BOOST_AUTO_TEST_CASE(GbtsConnectionTableRoundTrip) {
       .etaBinWidth = 0.25f,
       .useLayerTilt = true,
       .connections = {
-          {.src = {.layer = 81000, .bin = 3},
-           .dst = {.layer = 80000},
-           .minSeedLevel = 2},
-          {.src = {.layer = 81000, .bin = 2},
-           .dst = {.layer = 80000, .bin = 1},
+          {.outer = {.layer = 81000, .bin = 3},
+           .inner = {.layer = 80000},
+           .minEdges = 2},
+          {.outer = {.layer = 81000, .bin = 2},
+           .inner = {.layer = 80000, .bin = 1},
            .magneticField = {static_cast<float>(1.9 * Acts::UnitConstants::T),
                              static_cast<float>(-0.1 * Acts::UnitConstants::T)},
            .radLen = 0.045f}}};
@@ -62,9 +62,11 @@ BOOST_AUTO_TEST_CASE(GbtsConnectionTableRoundTrip) {
   BOOST_CHECK_EQUAL(read.etaBinWidth, table.etaBinWidth);
   BOOST_CHECK_EQUAL(read.useLayerTilt, table.useLayerTilt);
   BOOST_REQUIRE_EQUAL(read.connections.size(), 2u);
-  BOOST_CHECK(read.connections.front().src == table.connections.front().src);
-  BOOST_CHECK(read.connections.front().dst == table.connections.front().dst);
-  BOOST_CHECK_EQUAL(read.connections.front().minSeedLevel, 2u);
+  BOOST_CHECK(read.connections.front().outer ==
+              table.connections.front().outer);
+  BOOST_CHECK(read.connections.front().inner ==
+              table.connections.front().inner);
+  BOOST_CHECK_EQUAL(read.connections.front().minEdges, 2u);
 
   // field and radiation lengths of a connection, the field written in tesla
   const auto& filled = read.connections.back();

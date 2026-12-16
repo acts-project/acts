@@ -393,9 +393,11 @@ if args.reco:
                 layerMappingConfigFile=oddGbtsLayerMap,
                 connectorInputConfigFile=oddGbtsConnectionTable,
                 gbtsConfigArg=GbtsConfigArg(
-                    graphConfig=acts.examples.GbtsGraphBuilderConfig(
+                    seederConfig=acts.examples.GraphBasedSeedingConfig(
                         minPt=0.9 * u.GeV,
-                        z0HistogramMaxBarrelOrder=-1,
+                        graph=acts.examples.GbtsGraphConfig(
+                            z0HistogramMaxBarrelOrder=-1,
+                        ),
                     ),
                     useAdaptiveCuts=False,
                 ),

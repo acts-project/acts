@@ -12,8 +12,8 @@
 #include "Acts/EventData/SpacePointContainer.hpp"
 #include "Acts/EventData/StripSpacePointCalibrationDetails.hpp"
 #include "Acts/EventData/Types.hpp"
+#include "Acts/Seeding/GbtsConfig.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
-#include "Acts/Seeding/GbtsTauLookupTable.hpp"
 #include "Acts/Seeding/detail/GbtsGraphTypes.hpp"
 
 #include <cassert>
@@ -27,7 +27,10 @@ namespace Acts::Experimental {
 
 class GraphBasedTrackSeeder;
 class GbtsGeometry;
+
+namespace detail {
 class GbtsGraphBuilder;
+}  // namespace detail
 
 /// Storage for the GBTS graph nodes.
 ///
@@ -138,40 +141,12 @@ class GbtsNodeStorage final {
  private:
   // Only the seeder builds one, and only it and the graph walk the nodes.
   friend class GraphBasedTrackSeeder;
-  friend class GbtsGraphBuilder;
+  friend class detail::GbtsGraphBuilder;
 
-  /// Configuration for node loading.
-  struct Config {
-    /// Enable the cluster width cuts: wide endcap rejection and tau narrowing.
-    bool useClusterWidthCuts = false;
-    /// Maximum endcap cluster width, applied to pixel endcap nodes when
-    /// the cluster width cuts are enabled.
-    float maxEndcapClusterWidth = 0.35f;
-    /// Half-length in local y of a pixel module, against which the distance of
-    /// a cluster to the module edge is measured.
-    float moduleHalfLengthY = 10.f;
-    /// Distance to the module edge below which a cluster may be shortened,
-    /// which switches to the tau lookup table's near-edge bounds.
-    float moduleEdgeTolerance = 0.3f;
-    /// Width of the phi slice used to build the phi indexing.
-    float phiSliceWidth = 0.f;
-    /// Multiples of `phiSliceWidth` duplicated either side of the wrap-around,
-    /// so a sliding window never has to wrap.
-    float phiIndexMargin = 1.5f;
-    /// Cluster width covered by one bin of the tau lookup table.
-    float tauLutBinWidth = 0.05f;
-  };
-
-  /// Access the node loading configuration.
-  /// @return The configuration
-  const Config& config() const { return m_cfg; }
-
-  /// @param config Node loading configuration
+  /// @param config Cuts on the width of the pixel clusters
   /// @param geometry Shared pointer to GBTS geometry
-  /// @param tauLut Per-cluster-width tau bounds
-  GbtsNodeStorage(const Config& config,
-                  std::shared_ptr<const GbtsGeometry> geometry,
-                  GbtsTauLookupTable tauLut);
+  GbtsNodeStorage(const GbtsClusterWidthConfig& config,
+                  std::shared_ptr<const GbtsGeometry> geometry);
 
   /// Get eta bin info by index
   /// @param idx Eta bin index
@@ -190,16 +165,6 @@ class GbtsNodeStorage final {
   /// @return Span over the node parameters
   std::span<const detail::GbtsNodeParams> nodeParams() const {
     return m_params;
-  }
-
-  /// Per-node graph bookkeeping, indexed by node index
-  /// @return Mutable span over the node edge info
-  std::span<detail::GbtsNodeEdgeInfo> nodeEdgeInfo() { return m_edgeInfo; }
-
-  /// Per-node graph bookkeeping, indexed by node index
-  /// @return Span over the node edge info
-  std::span<const detail::GbtsNodeEdgeInfo> nodeEdgeInfo() const {
-    return m_edgeInfo;
   }
 
   /// The stereo pair of a strip node, in the form the calibration reads.
@@ -240,18 +205,15 @@ class GbtsNodeStorage final {
   void applyTauCuts(const StagedNode& staged,
                     detail::GbtsNodeParams& params) const;
 
-  Config m_cfg;
+  GbtsClusterWidthConfig m_cfg;
 
   std::shared_ptr<const GbtsGeometry> m_geometry;
-
-  GbtsTauLookupTable m_tauLut;
 
   /// Per node, in node order, i.e. by (eta bin, phi): the packed (x, y, z, r)
   /// position, the caller's index and the derived data.
   std::vector<detail::GbtsNodePosition> m_positions;
   std::vector<SpacePointIndex> m_spacePointIndex;
   std::vector<detail::GbtsNodeParams> m_params;
-  std::vector<detail::GbtsNodeEdgeInfo> m_edgeInfo;
 
   /// Dense layer index per node, in node order.
   std::vector<GbtsLayerIndex> m_layers;
