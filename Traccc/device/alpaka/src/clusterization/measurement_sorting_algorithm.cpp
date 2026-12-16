@@ -87,9 +87,9 @@ void measurement_sorting_algorithm::sorting_kernel(
                       kernels::fill_measurement_sort_keys{},
                       payload.measurements, vecmem::get_data(payload.keys),
                       vecmem::get_data(payload.indices));
-  details::sort_by_key(queue(), mr(), payload.keys.ptr(),
-                       payload.keys.ptr() + n_measurements,
-                       payload.indices.ptr());
+  details::stable_sort_by_key(queue(), mr(), payload.keys.ptr(),
+                              payload.keys.ptr() + n_measurements,
+                              payload.indices.ptr());
 
   // Fill the output with the sorted measurements.
   ::alpaka::exec<Acc>(details::get_queue(queue()), workDiv,

@@ -106,11 +106,6 @@ clusterization_algorithm::execute_impl(
     }
   }
 
-  // Create the result object, overestimating the number of measurements.
-  edm::measurement_collection::buffer measurements{
-      num_cells, mr().main, vecmem::data::buffer_type::resizable};
-  copy().setup(vecmem::ignore_event, measurements);
-
   // Ensure that the chosen maximum cell count is compatible with the maximum
   // stack size.
   assert(m_config.max_cells_per_thread <=
@@ -151,29 +146,67 @@ clusterization_algorithm::execute_impl(
   assert(input_is_contiguous(sorted_cells_view));
   assert(input_is_sorted(sorted_cells_view));
 
+  // Create the buffers through which the CCL kernel passes the clusters on
+  // to the aggregation kernel.
+  vecmem::data::vector_buffer<device::details::index_t> cluster_linked_list{
+      num_cells, mr().main};
+  vecmem::data::vector_buffer<std::uint64_t> cluster_keys{
+      num_cells, mr().main, vecmem::data::buffer_type::resizable};
+  copy().setup(vecmem::ignore_event, cluster_linked_list);
+  copy().setup(vecmem::ignore_event, cluster_keys);
+
   // Launch the CCL kernel.
-  ccl_kernel({num_cells, m_config, sorted_cells_view, det_descr, det_cond,
-              measurements, m_f_backup, m_gf_backup, m_adjc_backup,
-              m_adjv_backup, m_backup_mutex.get(), disjoint_set,
-              cluster_sizes});
+  ccl_kernel(ccl_kernel_payload{.n_cells = num_cells,
+                                .config = m_config,
+                                .cells = sorted_cells_view,
+                                .det_cond = det_cond,
+                                .f_backup = m_f_backup,
+                                .gf_backup = m_gf_backup,
+                                .adjc_backup = m_adjc_backup,
+                                .adjv_backup = m_adjv_backup,
+                                .backup_mutex = m_backup_mutex.get(),
+                                .cluster_linked_list = cluster_linked_list,
+                                .cluster_keys = cluster_keys});
+
+  // Get the number of reconstructed measurements, in an asynchronous way
+  // if possible.
+  vecmem::data::vector_buffer<std::uint64_t>::size_type num_measurements = 0u;
+  if (mr().host) {
+    vecmem::async_size size = copy().get_size(cluster_keys, *(mr().host));
+    // Block or suspend execution until the size is available.
+    await(size);
+    num_measurements = size.unsafe_get();
+  } else {
+    num_measurements = copy().get_size(cluster_keys);
+  }
+
+  // Sort the cluster keys, to make the order of the measurements
+  // deterministic.
+  sort_clusters_kernel(num_measurements, cluster_keys);
+
+  // Create the result object.
+  edm::measurement_collection::buffer measurements{num_measurements, mr().main};
+  copy().setup(vecmem::ignore_event, measurements);
+
+  // Launch the aggregate cluster kernel.
+  aggregate_cluster_kernel(aggregate_cluster_kernel_payload{
+      .n_cells = num_cells,
+      .n_measurements = num_measurements,
+      .config = m_config,
+      .cells = sorted_cells_view,
+      .det_descr = det_descr,
+      .det_cond = det_cond,
+      .cluster_linked_list = cluster_linked_list,
+      .cluster_keys = cluster_keys,
+      .measurements = measurements,
+      .disjoint_set = disjoint_set,
+      .cluster_sizes = cluster_sizes});
 
   std::optional<edm::silicon_cluster_collection::buffer> cluster_data =
       std::nullopt;
 
   // Create the cluster data if requested.
   if (keep_disjoint_set) {
-    // Get the number of reconstructed measurements, in an asynchronous way
-    // if possible.
-    edm::measurement_collection::buffer::size_type num_measurements = 0u;
-    if (mr().host) {
-      vecmem::async_size size = copy().get_size(measurements, *(mr().host));
-      // Block or suspend execution until the size is available.
-      await(size);
-      num_measurements = size.unsafe_get();
-    } else {
-      num_measurements = copy().get_size(measurements);
-    }
-
     // This could be further optimized by only copying the number of
     // elements necessary. But since cluster making is mainly meant for
     // performance measurements, on first order this should be good enough.
@@ -194,9 +227,7 @@ clusterization_algorithm::execute_impl(
   }
 
   // Kernels must finish before the temporary buffers are released.
-  if (keep_disjoint_set || m_config.sort_cells) {
-    synchronize();
-  }
+  synchronize();
 
   // Return the reconstructed measurements.
   return {std::move(measurements), std::move(cluster_data)};

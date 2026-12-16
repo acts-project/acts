@@ -15,10 +15,12 @@
 #include "../utils/barrier.hpp"
 #include "../utils/calculate1DimNdRange.hpp"
 #include "../utils/get_queue.hpp"
+#include "../utils/oneDPL.hpp"
 #include "../utils/thread_id.hpp"
 #include "traccc/sycl/clusterization/clusterization_algorithm.hpp"
 
 // Project include(s)
+#include "traccc/clusterization/device/aggregate_cluster_kernel.hpp"
 #include "traccc/clusterization/device/ccl_kernel.hpp"
 #include "traccc/clusterization/device/reify_cluster_data.hpp"
 #include "traccc/utils/projections.hpp"
@@ -35,6 +37,9 @@ namespace kernels {
 
 /// Class identifying the kernel running @c traccc::device::ccl_kernel
 class ccl_kernel;
+/// Class identifying the kernel running
+/// @c traccc::device::aggregate_cluster_kernel
+class aggregate_cluster_kernel;
 /// Class identifying the kernel running @c traccc::device::reify_cluster_data
 class reify_cluster_data;
 
@@ -95,12 +100,12 @@ void clusterization_algorithm::ccl_kernel(
     h.parallel_for<kernels::ccl_kernel>(
         cclKernelRange,
         [shared_uint, shared_idx, cells = payload.cells,
-         det_descr = payload.det_descr, det_cond = payload.det_cond,
-         measurements = payload.measurements, f_backup = payload.f_backup,
+         det_cond = payload.det_cond, f_backup = payload.f_backup,
          gf_backup = payload.gf_backup, adjc_backup = payload.adjc_backup,
          adjv_backup = payload.adjv_backup, backup_mutex = payload.backup_mutex,
-         config = payload.config, disjoint_set = payload.disjoint_set,
-         cluster_sizes = payload.cluster_sizes](::sycl::nd_item<1> item) {
+         config = payload.config,
+         cluster_linked_list = payload.cluster_linked_list,
+         cluster_keys = payload.cluster_keys](::sycl::nd_item<1> item) {
           // Construct more readable variable names.
           using vector_size_t =
               vecmem::data::vector_view<device::details::index_t>::size_type;
@@ -121,11 +126,48 @@ void clusterization_algorithm::ccl_kernel(
           const details::thread_id thread_id{item};
 
           // Run the algorithm for this thread.
-          device::ccl_kernel(config, thread_id, cells, det_descr, det_cond,
+          device::ccl_kernel(config, thread_id, cells, det_cond,
                              partition_start, partition_end, f_view, gf_view,
                              f_backup, gf_backup, adjc_backup, adjv_backup,
-                             mutex, disjoint_set, cluster_sizes, barrier,
-                             measurements);
+                             mutex, barrier, cluster_linked_list, cluster_keys);
+        });
+  });
+}
+
+void clusterization_algorithm::sort_clusters_kernel(
+    const unsigned int num_clusters,
+    vecmem::data::vector_view<std::uint64_t>& cluster_keys) const {
+  // Sort the keys with oneDPL, on the same (in-order) queue as the CCL
+  // kernel.
+  auto policy =
+      oneapi::dpl::execution::device_policy{details::get_queue(queue())};
+  oneapi::dpl::sort(policy, cluster_keys.ptr(),
+                    cluster_keys.ptr() + num_clusters);
+}
+
+void clusterization_algorithm::aggregate_cluster_kernel(
+    const aggregate_cluster_kernel_payload& payload) const {
+  const ::sycl::nd_range range =
+      details::calculate1DimNdRange(payload.n_measurements, warp_size() * 8u);
+  details::get_queue(queue()).submit([&](::sycl::handler& h) {
+    h.parallel_for<kernels::aggregate_cluster_kernel>(
+        range,
+        [config = payload.config, n_measurements = payload.n_measurements,
+         cells = payload.cells, det_descr = payload.det_descr,
+         det_cond = payload.det_cond,
+         cluster_linked_list =
+             vecmem::data::vector_view<const device::details::index_t>(
+                 payload.cluster_linked_list),
+         cluster_keys = vecmem::data::vector_view<const std::uint64_t>(
+             payload.cluster_keys),
+         measurements = payload.measurements,
+         disjoint_set = payload.disjoint_set,
+         cluster_sizes = payload.cluster_sizes](::sycl::nd_item<1> item) {
+          const details::thread_id thread_id{item};
+          device::aggregate_cluster_kernel(
+              config, thread_id, n_measurements, cells, det_descr, det_cond,
+              cluster_linked_list, cluster_keys, disjoint_set, cluster_sizes,
+              measurements);
         });
   });
 }

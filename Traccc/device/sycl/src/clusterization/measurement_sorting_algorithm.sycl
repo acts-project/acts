@@ -62,9 +62,9 @@ void measurement_sorting_algorithm::sorting_kernel(
             });
       })
       .wait_and_throw();
-  oneapi::dpl::sort_by_key(policy, payload.keys.ptr(),
-                           payload.keys.ptr() + n_measurements,
-                           payload.indices.ptr());
+  oneapi::dpl::stable_sort_by_key(policy, payload.keys.ptr(),
+                                  payload.keys.ptr() + n_measurements,
+                                  payload.indices.ptr());
 
   // Fill the output with the sorted measurements.
   squeue.submit([&](::sycl::handler& h) {

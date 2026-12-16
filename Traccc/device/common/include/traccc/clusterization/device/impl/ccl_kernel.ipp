@@ -13,7 +13,6 @@
 #include <vecmem/memory/device_atomic_ref.hpp>
 
 #include "traccc/clusterization/clustering_config.hpp"
-#include "traccc/clusterization/device/aggregate_cluster.hpp"
 #include "traccc/clusterization/device/ccl_kernel_definitions.hpp"
 #include "traccc/clusterization/device/reduce_problem_cell.hpp"
 #include "traccc/device/concepts/barrier.hpp"
@@ -21,6 +20,7 @@
 #include "traccc/device/mutex.hpp"
 #include "traccc/device/unique_lock.hpp"
 #include "traccc/edm/silicon_cell_collection.hpp"
+#include "traccc/geometry/detector_conditions_description.hpp"
 
 namespace traccc::device {
 
@@ -145,16 +145,14 @@ TRACCC_HOST_DEVICE void fast_sv_1(const thread_id_t& thread_id,
 template <device::concepts::barrier barrier_t,
           device::concepts::thread_id1 thread_id_t, typename index_t>
 TRACCC_HOST_DEVICE inline void ccl_core(
-    const clustering_config& cfg, const thread_id_t& thread_id,
-    unsigned int& partition_start, unsigned int& partition_end,
-    vecmem::device_vector<index_t> f, vecmem::device_vector<index_t> gf,
-    index_t* adjv, unsigned char* adjc,
+    const thread_id_t& thread_id, const unsigned int partition_start,
+    const unsigned int partition_end, vecmem::device_vector<index_t> f,
+    vecmem::device_vector<index_t> gf, index_t* adjv, unsigned char* adjc,
     const edm::silicon_cell_collection::const_device& cells_device,
-    const detector_design_description::const_device& det_desc,
     const detector_conditions_description::const_device& det_cond,
-    edm::measurement_collection::device measurements_device,
-    const barrier_t& barrier, vecmem::device_vector<unsigned int>& disjoint_set,
-    vecmem::device_vector<unsigned int>& cluster_size) {
+    const barrier_t& barrier,
+    vecmem::device_vector<details::index_t>& cluster_linked_list,
+    vecmem::device_vector<std::uint64_t>& cluster_keys) {
   const unsigned int size = partition_end - partition_start;
 
   assert(size <= f.size());
@@ -198,9 +196,9 @@ TRACCC_HOST_DEVICE inline void ccl_core(
    * stored in array `gf`. The point of this linked list is that the ID of
    * each cell is either:
    *
-   * - An out-of-bounds value if there is no later cell in the same
-   *   cluster; or
-   * - An in-bounds index pointing to the next cell belonging to the same
+   * - The maximum value of the index type if there is no later cell in the
+   *   same cluster; or
+   * - The (partition-local) index of the next cell belonging to the same
    *   cluster.
    *
    * If, for example, f would look like this:
@@ -208,20 +206,26 @@ TRACCC_HOST_DEVICE inline void ccl_core(
    *        0  1  2  3  4  5  6  7  8
    * f  = [ 0, 0, 2, 0, 2, 5, 2, 5, 8]
    *
-   * We would compute:
+   * We would compute (writing M for the maximum value):
    *
-   * gf = [ 1, 3, 4, 9, 6, 7, 9, 9, 9]
+   * gf = [ 1, 3, 4, M, 6, 7, M, M, M]
+   *
+   * At the end of this function, the list is written to global memory with
+   * each index replaced by its distance to the current cell, so that the list
+   * can be followed without knowing the partition boundaries:
+   *
+   * ll = [ 1, 2, 2, M, 2, 2, M, M, M]
    *
    * This makes aggregating the clusters trivial.
    *
    * WARNING: After this point, the `gf` vector no longer contains the
    * grandparent information it held before. Do not use it as such!
    *
-   * First, we start out by setting out-of-bounds values for all cells...
+   * First, we start out by marking all cells as the end of their list...
    */
   for (unsigned int i = thread_id.getLocalThreadIdX(); i < size;
        i += thread_id.getBlockDimX()) {
-    gf.at(i) = static_cast<index_t>(partition_end - partition_start);
+    gf.at(i) = std::numeric_limits<index_t>::max();
   }
 
   barrier.blockBarrier();
@@ -254,21 +258,44 @@ TRACCC_HOST_DEVICE inline void ccl_core(
         tst * thread_id.getBlockDimX() + thread_id.getLocalThreadIdX();
 
     if (f.at(cid) == cid) {
-      // Add a new measurement to the output buffer. Remembering its
-      // position inside of the container.
-      const edm::measurement_collection::device::size_type meas_pos =
-          measurements_device.push_back_default();
-      // Set up the measurement under the appropriate index.
-      aggregate_cluster(
-          cfg, cells_device, det_desc, det_cond, gf, partition_start,
-          partition_end, cid, measurements_device.at(meas_pos), meas_pos,
-          disjoint_set,
-          (cluster_size.capacity()
-               ? std::optional<
-                     std::reference_wrapper<unsigned int>>{cluster_size.at(
-                     meas_pos)}
-               : std::nullopt));
+      const auto module_idx =
+          cells_device.module_index().at(cid + partition_start);
+      const auto surface_idx = det_cond.geometry_id().at(module_idx).index();
+      assert(static_cast<std::uint64_t>(surface_idx) <=
+             std::numeric_limits<std::uint32_t>::max());
+      cluster_keys.push_back(static_cast<std::uint64_t>(surface_idx) << 32 |
+                             static_cast<std::uint64_t>(cid + partition_start));
     }
+  }
+
+  barrier.blockBarrier();
+
+  /*
+   * We write, as our final output, the gf array to global memory; to fit in
+   * the same integer width we always store the delta in position rather than
+   * the position directly.
+   */
+  for (unsigned int i = thread_id.getLocalThreadIdX(); i < size;
+       i += thread_id.getBlockDimX()) {
+    const index_t local_val = gf.at(i);
+    details::index_t global_val;
+
+    if (local_val == std::numeric_limits<index_t>::max()) {
+      global_val = std::numeric_limits<details::index_t>::max();
+    } else {
+      assert(local_val > i);
+      /*
+       * The delta to the next cell of the same cluster is bounded by the
+       * module width in channel0. The delta must stay below the end-of-list
+       * sentinel, also on the fallback path, where index_t is wider than the
+       * stored type.
+       */
+      assert(local_val - i < static_cast<index_t>(
+                                 std::numeric_limits<details::index_t>::max()));
+      global_val = static_cast<details::index_t>(local_val - i);
+    }
+
+    cluster_linked_list.at(partition_start + i) = global_val;
   }
 }
 
@@ -277,7 +304,6 @@ template <device::concepts::barrier barrier_t,
 TRACCC_HOST_DEVICE inline void ccl_kernel(
     const clustering_config cfg, const thread_id_t& thread_id,
     const edm::silicon_cell_collection::const_view& cells_view,
-    const detector_design_description::const_view& det_desc_view,
     const detector_conditions_description::const_view& det_cond_view,
     unsigned int& partition_start, unsigned int& partition_end,
     vecmem::data::vector_view<details::index_t> f_view,
@@ -287,15 +313,12 @@ TRACCC_HOST_DEVICE inline void ccl_kernel(
     vecmem::data::vector_view<unsigned char> adjc_backup_view,
     vecmem::data::vector_view<details::fallback_index_t> adjv_backup_view,
     vecmem::device_atomic_ref<std::uint32_t> backup_mutex,
-    vecmem::data::vector_view<unsigned int> disjoint_set_view,
-    vecmem::data::vector_view<unsigned int> cluster_size_view,
     const barrier_t& barrier,
-    edm::measurement_collection::view measurements_view) {
+    vecmem::data::vector_view<details::index_t> cluster_linked_list_view,
+    vecmem::data::vector_view<std::uint64_t> cluster_keys_view) {
   // Construct device containers around the views.
   const edm::silicon_cell_collection::const_device cells_device(cells_view);
-  const detector_design_description::const_device det_desc(det_desc_view);
   const detector_conditions_description::const_device det_cond(det_cond_view);
-  edm::measurement_collection::device measurements_device(measurements_view);
   vecmem::device_vector<details::index_t> f_primary(f_view);
   vecmem::device_vector<details::index_t> gf_primary(gf_view);
   vecmem::device_vector<details::fallback_index_t> f_backup(f_backup_view);
@@ -303,8 +326,9 @@ TRACCC_HOST_DEVICE inline void ccl_kernel(
   vecmem::device_vector<unsigned char> adjc_backup(adjc_backup_view);
   vecmem::device_vector<details::fallback_index_t> adjv_backup(
       adjv_backup_view);
-  vecmem::device_vector<unsigned int> disjoint_set(disjoint_set_view);
-  vecmem::device_vector<unsigned int> cluster_size(cluster_size_view);
+  vecmem::device_vector<details::index_t> cluster_linked_list(
+      cluster_linked_list_view);
+  vecmem::device_vector<std::uint64_t> cluster_keys(cluster_keys_view);
 
   mutex<std::uint32_t> mutex(backup_mutex);
   unique_lock lock(mutex, std::defer_lock);
@@ -391,9 +415,10 @@ TRACCC_HOST_DEVICE inline void ccl_kernel(
         adjv_backup.data() +
         (thread_id.getLocalThreadIdX() * 4 * cfg.max_cells_per_thread *
          cfg.backup_size_multiplier);
-    ccl_core(cfg, thread_id, partition_start, partition_end, f_backup,
-             gf_backup, adjv, adjc, cells_device, det_desc, det_cond,
-             measurements_device, barrier, disjoint_set, cluster_size);
+    ccl_core(thread_id, partition_start, partition_end, f_backup, gf_backup,
+             adjv, adjc, cells_device, det_cond, barrier, cluster_linked_list,
+             cluster_keys);
+
   } else {
     /*
      * Vector of indices of the adjacent cells.
@@ -408,9 +433,9 @@ TRACCC_HOST_DEVICE inline void ccl_kernel(
      */
     unsigned char adjc[details::CELLS_PER_THREAD_STACK_LIMIT];
 
-    ccl_core(cfg, thread_id, partition_start, partition_end, f_primary,
-             gf_primary, adjv, adjc, cells_device, det_desc, det_cond,
-             measurements_device, barrier, disjoint_set, cluster_size);
+    ccl_core(thread_id, partition_start, partition_end, f_primary, gf_primary,
+             adjv, adjc, cells_device, det_cond, barrier, cluster_linked_list,
+             cluster_keys);
   }
 
   barrier.blockBarrier();

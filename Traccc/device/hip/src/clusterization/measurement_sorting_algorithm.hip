@@ -87,9 +87,9 @@ void measurement_sorting_algorithm::sorting_kernel(
                      num_threads, 0, str, payload.measurements, payload.keys,
                      payload.indices);
   TRACCC_HIP_ERROR_CHECK(hipGetLastError());
-  thrust::sort_by_key(policy, payload.keys.ptr(),
-                      payload.keys.ptr() + n_measurements,
-                      payload.indices.ptr());
+  thrust::stable_sort_by_key(policy, payload.keys.ptr(),
+                             payload.keys.ptr() + n_measurements,
+                             payload.indices.ptr());
 
   // Fill the output with the sorted measurements.
   hipLaunchKernelGGL(kernels::fill_sorted_measurements, num_blocks, num_threads,

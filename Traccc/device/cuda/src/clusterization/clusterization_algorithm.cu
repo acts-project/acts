@@ -12,6 +12,7 @@
 #include "../utils/barrier.hpp"
 #include "../utils/cuda_error_handling.hpp"
 #include "../utils/thread_id.hpp"
+#include "./kernels/aggregate_cluster_kernel.cuh"
 #include "./kernels/ccl_kernel.cuh"
 #include "./kernels/reify_cluster_data.cuh"
 #include "./kernels/sort_cells.cuh"
@@ -19,6 +20,7 @@
 #include "traccc/cuda/clusterization/clusterization_algorithm.hpp"
 #include "traccc/utils/projections.hpp"
 #include "traccc/utils/relations.hpp"
+#include "traccc/utils/stream_synchronizing_allocator.hpp"
 
 // System include(s).
 #include <cstring>
@@ -28,6 +30,10 @@
 #include <vecmem/containers/device_vector.hpp>
 #include <vecmem/utils/abstract_event.hpp>
 #include <vecmem/utils/copy.hpp>
+
+// Thrust include(s).
+#include <thrust/execution_policy.h>
+#include <thrust/sort.h>
 
 namespace traccc::cuda {
 
@@ -80,10 +86,35 @@ void clusterization_algorithm::ccl_kernel(
                         2 * payload.config.max_partition_size() *
                             sizeof(device::details::index_t),
                         details::get_stream(stream())>>>(
-      payload.config, payload.cells, payload.det_descr, payload.det_cond,
-      payload.measurements, payload.f_backup, payload.gf_backup,
-      payload.adjc_backup, payload.adjv_backup, payload.backup_mutex,
-      payload.disjoint_set, payload.cluster_sizes);
+      payload.config, payload.cells, payload.det_cond, payload.f_backup,
+      payload.gf_backup, payload.adjc_backup, payload.adjv_backup,
+      payload.backup_mutex, payload.cluster_linked_list, payload.cluster_keys);
+  TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
+}
+
+void clusterization_algorithm::sort_clusters_kernel(
+    const unsigned int num_clusters,
+    vecmem::data::vector_view<std::uint64_t>& cluster_keys) const {
+  // Get a convenience variable for the stream that we'll be using.
+  cudaStream_t str = details::get_stream(stream());
+  // Set up the Thrust execution policy.
+  auto policy = thrust::cuda::par_nosync(
+                    stream_synchronizing_allocator(mr().main, stream()))
+                    .on(str);
+  thrust::sort(policy, cluster_keys.ptr(), cluster_keys.ptr() + num_clusters);
+}
+
+void clusterization_algorithm::aggregate_cluster_kernel(
+    const aggregate_cluster_kernel_payload& payload) const {
+  const unsigned int num_threads = 256u;
+  const unsigned int num_blocks =
+      (payload.n_measurements + num_threads - 1) / num_threads;
+
+  kernels::aggregate_cluster_kernel<<<num_blocks, num_threads, 0,
+                                      details::get_stream(stream())>>>(
+      payload.config, payload.n_measurements, payload.cells, payload.det_descr,
+      payload.det_cond, payload.cluster_linked_list, payload.cluster_keys,
+      payload.measurements, payload.disjoint_set, payload.cluster_sizes);
   TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
 }
 
