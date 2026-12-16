@@ -22,14 +22,14 @@ traccc_add_test(core
    "particle.cpp"
    LINK_LIBRARIES GTest::gtest_main vecmem::core traccc_tests_common
    traccc::core traccc::io traccc::performance traccc::simulation
-   detray::core detray::io detray::test_common
+   detray::core detray::io detray::test_tools
    covfie::core
 )
 
 # The Kálmán filter test needs the Kálmán filter comparison, which is only
 # built if the detray validation tools are available. Otherwise the test skips.
-if(TARGET detray::validation_utils)
-    target_link_libraries(traccc_test_core PRIVATE detray::validation_utils)
+if(TARGET detray::validation)
+    target_link_libraries(traccc_test_core PRIVATE detray::validation)
     target_compile_definitions(
         traccc_test_core
         PRIVATE TRACCC_HAVE_KALMAN_FILTER_COMPARISON
