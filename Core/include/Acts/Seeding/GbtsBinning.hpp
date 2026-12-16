@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace Acts::Experimental {
@@ -39,11 +40,11 @@ struct GbtsBinLink final {
   float tauRatioCutInner{};
   /// GbtsBinConnection::tauRatioCutOuter of the pair this link came from.
   float tauRatioCutOuter{};
-  /// GbtsBinConnection::minSeedLevel of the pair this link came from.
-  std::uint8_t minSeedLevel{};
+  /// GbtsBinConnection::minEdges of the pair this link came from.
+  std::uint8_t minEdges{};
   /// GbtsBinConnection::magneticField of the pair this link came from, or the
-  /// field filled along the link.
-  std::array<float, 2> magneticField{};
+  /// field filled along the link; none if neither gives one.
+  std::optional<std::array<float, 2>> magneticField;
   /// GbtsBinConnection::radLen of the pair this link came from, or the
   /// radiation lengths filled along the link.
   float radLen{};

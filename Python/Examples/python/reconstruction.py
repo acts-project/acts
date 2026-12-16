@@ -259,8 +259,8 @@ HashingAlgorithmConfigArg = namedtuple(
 
 GbtsConfigArg = namedtuple(
     "GbtsConfig",
-    ["seederConfig", "graphConfig", "useAdaptiveCuts"],
-    defaults=[None] * 3,
+    ["seederConfig", "useAdaptiveCuts"],
+    defaults=[None] * 2,
 )
 
 
@@ -371,9 +371,9 @@ def addSeeding(
                                 Defaults specified in Examples/Algorithms/TrackFinding/include/ActsExamples/TrackFinding/HashingPrototypeSeedingAlgorithm.hpp
     hashingAlgorithmConfigArg : HashingAlgorithmConfigArg(bucketSize, zBins, phiBins)
                                 Defaults specified in Examples/Algorithms/TrackFinding/include/ActsExamples/TrackFinding/HashingPrototypeSeedingAlgorithm.hpp
-    gbtsConfigArg : GbtsConfigArg(seederConfig, graphConfig, useAdaptiveCuts)
-                                A given config is used as is, otherwise the default one, the graphConfig with minPt from seedFinderConfigArg.
-                                Defaults specified in Core/include/Acts/Seeding/GraphBasedTrackSeeder.hpp, GbtsGraphBuilder.hpp and
+    gbtsConfigArg : GbtsConfigArg(seederConfig, useAdaptiveCuts)
+                                A given config is used as is, otherwise the default one with minPt from seedFinderConfigArg.
+                                Defaults specified in Core/include/Acts/Seeding/GraphBasedTrackSeeder.hpp, GbtsConfig.hpp and
                                 Examples/Algorithms/TrackFinding/include/ActsExamples/TrackFinding/GraphBasedSeedingAlgorithm.hpp
     particleHypothesis : Optional[acts.ParticleHypothesis]
         The hypothesis used for track finding. Defaults to pion.
@@ -710,7 +710,7 @@ def addGbtsTraining(
     probThreshold: float = 1e-4,
     doSymmetrization: bool = False,
     useLayerTilt: bool = False,
-    minSeedLevel: Optional[int] = None,
+    minEdges: Optional[int] = None,
     logLevel: acts.logging.Level = None,
 ):
     logLevel = acts.examples.defaultLogging(s, logLevel)()
@@ -733,7 +733,7 @@ def addGbtsTraining(
         outputFileDir=str(outputConnectionTable),
         useLayerTilt=useLayerTilt,
         magneticField=magneticField,
-        **acts.examples.defaultKWArgs(minSeedLevel=minSeedLevel),
+        **acts.examples.defaultKWArgs(minEdges=minEdges),
     )
 
     s.addAlgorithm(alg)
@@ -1518,11 +1518,7 @@ def addGbtsSeeding(
     lutInputConfigFileStr = str(lutInputConfigFile)
     seedFinderConfig = gbtsConfigArg.seederConfig
     if seedFinderConfig is None:
-        seedFinderConfig = acts.examples.GraphBasedSeedingConfig()
-
-    graphConfig = gbtsConfigArg.graphConfig
-    if graphConfig is None:
-        graphConfig = acts.examples.GbtsGraphBuilderConfig(
+        seedFinderConfig = acts.examples.GraphBasedSeedingConfig(
             **acts.examples.defaultKWArgs(
                 minPt=seedFinderConfigArg.minPt,
             ),
@@ -1533,7 +1529,6 @@ def addGbtsSeeding(
         inputSpacePoints=spacePoints,
         outputSeeds=outputSeeds,
         seedFinderConfig=seedFinderConfig,
-        graphConfig=graphConfig,
         layerMappingFile=layerMappingFile,
         connectorInputFile=connectorInputFileStr,
         lutInputFile=lutInputConfigFileStr,

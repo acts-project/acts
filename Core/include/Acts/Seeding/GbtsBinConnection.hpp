@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "Acts/Definitions/Units.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 
 #include <array>
@@ -37,28 +36,28 @@ struct GbtsLayerBin {
 };
 
 /// A pair of eta bins the seeder may build a graph edge between. Edges are
-/// made outside-in, so a hit in @c src is the outer end of the doublet and a
-/// hit in @c dst the inner one.
+/// made outside-in.
 ///
 /// A triplet is cut at the larger of the tolerances its inner and outer pair
 /// carry for that role.
 struct GbtsBinConnection {
-  /// Smallest `minSeedLevel`: a seed has at least three space points
-  static constexpr std::uint8_t kSmallestMinSeedLevel = 2;
+  /// Smallest `minEdges`: a seed has at least three space points
+  static constexpr std::uint8_t kSmallestMinEdges = 2;
 
-  /// Outer bin.
-  GbtsLayerBin src{};
-  /// Inner bin.
-  GbtsLayerBin dst{};
+  /// Bin of the outer end of the doublet.
+  GbtsLayerBin outer{};
+  /// Bin of the inner end of the doublet.
+  GbtsLayerBin inner{};
   /// Largest |tau ratio| if this is the inner pair of a triplet.
   float tauRatioCutInner = 0.007f;
   /// Largest |tau ratio| if this is the outer pair of a triplet.
   float tauRatioCutOuter = 0.007f;
   /// Chain length, in edges, a seed candidate whose innermost edge joins this
   /// pair must reach: a triplet plus one confirmation by default.
-  std::uint8_t minSeedLevel = 3;
-  /// (Bz, Br) along the pair, for the tracking filter.
-  std::array<float, 2> magneticField = {2 * UnitConstants::T, 0.f};
+  std::uint8_t minEdges = 3;
+  /// (Bz, Br) along the pair, for the tracking filter. Without it the filter
+  /// bends with `GraphBasedTrackSeeder::Options::bFieldInZ`.
+  std::optional<std::array<float, 2>> magneticField;
   /// Radiation lengths crossed from the inner to the outer bin, the outer layer
   /// included, for the tracking filter.
   float radLen = 0.025f;

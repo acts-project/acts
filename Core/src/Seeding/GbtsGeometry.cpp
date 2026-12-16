@@ -17,6 +17,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -244,8 +245,8 @@ void assignAdaptiveTauRatioCuts(std::span<GbtsBinConnection> connections,
   };
 
   for (GbtsBinConnection& connection : connections) {
-    const GbtsLayerDescription* outer = find(connection.src.layer);
-    const GbtsLayerDescription* inner = find(connection.dst.layer);
+    const GbtsLayerDescription* outer = find(connection.outer.layer);
+    const GbtsLayerDescription* inner = find(connection.inner.layer);
 
     const bool outerInBarrel = outer->barrelOrder >= 0;
     const bool innerInBarrel = inner->barrelOrder >= 0;
@@ -295,20 +296,20 @@ GbtsGeometry::GbtsGeometry(
       throw std::invalid_argument(
           "GbtsGeometry: bin connection with a negative tau ratio cut");
     }
-    if (connection.minSeedLevel < GbtsBinConnection::kSmallestMinSeedLevel) {
+    if (connection.minEdges < GbtsBinConnection::kSmallestMinEdges) {
       throw std::invalid_argument(
-          "GbtsGeometry: bin connection with a minimum seed level below " +
-          std::to_string(GbtsBinConnection::kSmallestMinSeedLevel));
+          "GbtsGeometry: bin connection with minEdges below " +
+          std::to_string(GbtsBinConnection::kSmallestMinEdges));
     }
 
-    const detail::GbtsLayer* pL1 = layerById(connection.dst.layer);  // n1
-    const detail::GbtsLayer* pL2 = layerById(connection.src.layer);  // n2
+    const detail::GbtsLayer* pL1 = layerById(connection.inner.layer);  // n1
+    const detail::GbtsLayer* pL2 = layerById(connection.outer.layer);  // n2
     if (pL1 == nullptr) {
-      ACTS_WARNING("Skipping invalid dst layer " << connection.dst.layer);
+      ACTS_WARNING("Skipping invalid inner layer " << connection.inner.layer);
       continue;
     }
     if (pL2 == nullptr) {
-      ACTS_WARNING("Skipping invalid src layer " << connection.src.layer);
+      ACTS_WARNING("Skipping invalid outer layer " << connection.outer.layer);
       continue;
     }
 
@@ -321,13 +322,14 @@ GbtsGeometry::GbtsGeometry(
       }
       return {0, layer.binning().numBins};
     };
-    const auto [firstB1, endB1] = binRange(connection.dst.bin, *pL1);
-    const auto [firstB2, endB2] = binRange(connection.src.bin, *pL2);
+    const auto [firstB1, endB1] = binRange(connection.inner.bin, *pL1);
+    const auto [firstB2, endB2] = binRange(connection.outer.bin, *pL2);
     if (endB1 > pL1->binning().numBins || endB2 > pL2->binning().numBins) {
       ACTS_WARNING("Skipping connection of bin "
-                   << firstB2 << " of layer " << connection.src.layer
+                   << firstB2 << " of layer " << connection.outer.layer
                    << " to bin " << firstB1 << " of layer "
-                   << connection.dst.layer << ", which the layers do not have");
+                   << connection.inner.layer
+                   << ", which the layers do not have");
       continue;
     }
 
@@ -346,7 +348,7 @@ GbtsGeometry::GbtsGeometry(
         const GbtsBinLink link{.bin = bin2Idx,
                                .tauRatioCutInner = connection.tauRatioCutInner,
                                .tauRatioCutOuter = connection.tauRatioCutOuter,
-                               .minSeedLevel = connection.minSeedLevel,
+                               .minEdges = connection.minEdges,
                                .magneticField = connection.magneticField,
                                .radLen = connection.radLen};
 
@@ -361,7 +363,8 @@ GbtsGeometry::GbtsGeometry(
       }
     }
   }
-  // find stages of eta-bin pairs using the graph ablation algorithm
+  // Order the bins in stages from the inside out: a stage takes the bins that
+  // are the outer end of no pair left, and their pairs go with them.
 
   BinConnections binMap;
 
@@ -394,7 +397,6 @@ GbtsGeometry::GbtsGeometry(
   // defines the start and end of stage contents
   std::vector<std::size_t> stageOffsets;
 
-  stageOffsets.reserve(51);  // 50 stages -> offsets needs +1
   stageOffsets.push_back(0);
 
   std::vector<std::uint32_t> exitBins;
@@ -430,6 +432,20 @@ GbtsGeometry::GbtsGeometry(
       exitBins.push_back(bl.first);
     }
 
+    // every bin left waits for another one: the connections have a cycle
+    if (exitBins.empty()) {
+      std::set<GbtsExperimentLayerId> cycleLayers;
+      for (const auto& [bin, links] : binMap) {
+        cycleLayers.insert(binLayerMap[bin]->layerDescription().id);
+      }
+      std::string message =
+          "GbtsGeometry: the bin connections have a cycle, among layers";
+      for (const GbtsExperimentLayerId id : cycleLayers) {
+        message += " " + std::to_string(id);
+      }
+      throw std::invalid_argument(message);
+    }
+
     // order exit bins (important for graph building)
     std::sort(exitBins.begin(), exitBins.end());
 
@@ -438,7 +454,7 @@ GbtsGeometry::GbtsGeometry(
     stageData.insert(stageData.end(), exitBins.begin(), exitBins.end());
     stageOffsets.push_back(stageData.size());
 
-    // 2c. remove links : graph ablation
+    // 2c. remove the links of the exit bins
 
     for (const std::uint32_t& bin1Key : exitBins) {
       auto p1 = binMap.find(bin1Key);
@@ -551,13 +567,13 @@ std::vector<GbtsBinConnection> GbtsGeometry::binConnections() const {
     for (const GbtsBinLink& link : group.links) {
       const detail::GbtsLayer& outer = layerByBin(link.bin);
       connections.push_back(
-          {.src = {.layer = outer.layerDescription().id,
-                   .bin = link.bin - outer.binning().firstBin},
-           .dst = {.layer = inner.layerDescription().id,
-                   .bin = group.bin - inner.binning().firstBin},
+          {.outer = {.layer = outer.layerDescription().id,
+                     .bin = link.bin - outer.binning().firstBin},
+           .inner = {.layer = inner.layerDescription().id,
+                     .bin = group.bin - inner.binning().firstBin},
            .tauRatioCutInner = link.tauRatioCutInner,
            .tauRatioCutOuter = link.tauRatioCutOuter,
-           .minSeedLevel = link.minSeedLevel,
+           .minEdges = link.minEdges,
            .magneticField = link.magneticField,
            .radLen = link.radLen});
     }

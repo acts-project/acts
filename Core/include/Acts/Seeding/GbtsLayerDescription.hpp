@@ -53,6 +53,9 @@ struct GbtsLayerDescription final {
   /// -1 for every other layer. Derived from `refCoord` when left unset; set it
   /// on every pixel barrel layer or on none of them.
   std::int32_t barrelOrder{-1};
+  /// Half length of the layer's modules along eta, i.e. in the r-z plane. Only
+  /// the cluster width cuts read it, and need it on every pixel barrel layer.
+  float moduleHalfLengthEta{};
 };
 
 /// A GBTS layer and the detector surfaces it is made of

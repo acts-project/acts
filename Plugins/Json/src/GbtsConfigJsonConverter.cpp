@@ -37,21 +37,24 @@ void Acts::Experimental::from_json(const nlohmann::json& j, GbtsLayerBin& bin) {
 
 void Acts::Experimental::to_json(nlohmann::json& j,
                                  const GbtsBinConnection& connection) {
-  j["outer"] = connection.src;
-  j["inner"] = connection.dst;
-  j["minSeedLevel"] = connection.minSeedLevel;
+  j["outer"] = connection.outer;
+  j["inner"] = connection.inner;
+  // the key existing tables use
+  j["minSeedLevel"] = connection.minEdges;
   // in tesla
-  j["magneticField"] = {connection.magneticField[0] / Acts::UnitConstants::T,
-                        connection.magneticField[1] / Acts::UnitConstants::T};
+  if (connection.magneticField.has_value()) {
+    const auto& [bz, br] = *connection.magneticField;
+    j["magneticField"] = {bz / Acts::UnitConstants::T,
+                          br / Acts::UnitConstants::T};
+  }
   j["radLen"] = connection.radLen;
 }
 
 void Acts::Experimental::from_json(const nlohmann::json& j,
                                    GbtsBinConnection& connection) {
-  connection.src = j.at("outer").get<GbtsLayerBin>();
-  connection.dst = j.at("inner").get<GbtsLayerBin>();
-  connection.minSeedLevel =
-      j.value("minSeedLevel", GbtsBinConnection{}.minSeedLevel);
+  connection.outer = j.at("outer").get<GbtsLayerBin>();
+  connection.inner = j.at("inner").get<GbtsLayerBin>();
+  connection.minEdges = j.value("minSeedLevel", GbtsBinConnection{}.minEdges);
   if (j.contains("magneticField")) {
     const auto field = j.at("magneticField").get<std::array<float, 2>>();
     connection.magneticField = {

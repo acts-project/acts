@@ -28,10 +28,6 @@
 
 namespace Acts::Experimental {
 
-class GbtsNodeStorage;
-class GbtsTrackingFilter;
-class GraphBasedTrackSeeder;
-
 /// The z0 window of the seeding: it fixes the bin table, the doublet cut and
 /// the tracking filter cut. Held by the geometry, so there is one.
 struct GbtsZ0Range final {
@@ -45,11 +41,15 @@ struct GbtsZ0Range final {
 class GbtsGeometry final {
  public:
   /// Constructor
-  /// @param layerDescriptions Layer descriptions for the layers
-  /// @param binConnections Pairs of eta bins the seeder may connect
+  /// @param layerDescriptions Layer descriptions for the layers, each id once
+  /// @param binConnections Pairs of eta bins the seeder may connect, each pair
+  ///                       once: the seeder does the work of a repeated one
+  ///                       again
   /// @param etaBinWidth Width of the eta bins each layer is split into
   /// @param z0Range z0 range the bin table is built against
   /// @param logger Logging instance, only used during construction
+  /// @throws std::invalid_argument if the connections lead from a layer back to
+  ///         it through another one
   GbtsGeometry(std::span<const GbtsLayerDescription> layerDescriptions,
                std::span<const GbtsBinConnection> binConnections,
                float etaBinWidth, const GbtsZ0Range& z0Range = {},
@@ -71,7 +71,7 @@ class GbtsGeometry final {
   /// @return The window
   const GbtsZ0Range& z0Range() const { return m_z0Range; }
 
-  /// Resolve a layer id into the index GbtsNodeStorage::insert takes.
+  /// Resolve a layer id into the index GbtsSpacePoint::layer takes.
   /// @param id Layer id, as the layer descriptions carry it
   /// @return The layer's index, or nullopt if this geometry has no such layer
   std::optional<GbtsLayerIndex> layerIndex(GbtsExperimentLayerId id) const;
@@ -127,11 +127,6 @@ class GbtsGeometry final {
   std::vector<GbtsBinConnection> binConnections() const;
 
  private:
-  // The layer object is shared only with the classes that build the graph.
-  friend class GbtsNodeStorage;
-  friend class GbtsTrackingFilter;
-  friend class GraphBasedTrackSeeder;
-
   /// Get layer by ID
   /// @param id Layer ID
   /// @return Pointer to layer or nullptr

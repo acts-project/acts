@@ -6,231 +6,38 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-#include "Acts/Seeding/GbtsNodeStorage.hpp"
+#include "Acts/Seeding/detail/GbtsNodeStorage.hpp"
 
-#include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/SpacePointFormation/detail/StripSpacePointCalibrationImpl.hpp"
-#include "Acts/Utilities/MathHelpers.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <numbers>
+#include <numeric>
 #include <span>
 #include <tuple>
 #include <utility>
 
 #include "detail/SortByKey.hpp"
 
-namespace Acts::Experimental {
+namespace Acts::Experimental::detail {
 
 namespace {
 
-/// Fill a bin's phi index: its nodes in phi order, those within `dphi` of the
-/// wrap-around repeated shifted by 2pi, so the sliding window never wraps.
-void fillPhiNodes(detail::GbtsEtaBinInfo& binInfo,
-                  std::span<const std::pair<float, std::uint32_t>> phiOrder,
-                  const float dphi) {
-  constexpr float pi = std::numbers::pi_v<float>;
-  constexpr float twoPi = 2 * pi;
+/// Bin of a space point that is dropped.
+constexpr std::uint32_t kNoBin = std::numeric_limits<std::uint32_t>::max();
 
-  // nodes [0, head) lie within dphi above -pi, nodes [tail, n) within dphi
-  // below pi (the bin is in phi order)
-  const auto n = static_cast<std::uint32_t>(phiOrder.size());
-  std::uint32_t head = 0;
-  while (head < n && phiOrder[head].first < -pi + dphi) {
-    ++head;
-  }
-  std::uint32_t tail = n;
-  while (tail > 0 && phiOrder[tail - 1].first > pi - dphi) {
-    --tail;
-  }
-  const SpacePointIndex first = binInfo.nodes.first;
-  binInfo.phiNodes.reserve(n + head + (n - tail));
-  for (std::uint32_t k = tail; k < n; ++k) {
-    binInfo.phiNodes.emplace_back(phiOrder[k].first - twoPi, first + k);
-  }
-  for (std::uint32_t k = 0; k < n; ++k) {
-    binInfo.phiNodes.emplace_back(phiOrder[k].first, first + k);
-  }
-  for (std::uint32_t k = 0; k < head; ++k) {
-    binInfo.phiNodes.emplace_back(phiOrder[k].first + twoPi, first + k);
-  }
-}
-
-}  // namespace
-
-GbtsNodeStorage::GbtsNodeStorage(const Config& config,
-                                 std::shared_ptr<const GbtsGeometry> geometry,
-                                 GbtsTauLookupTable tauLut)
-    : m_cfg(config),
-      m_geometry(std::move(geometry)),
-      m_tauLut(std::move(tauLut)),
-      m_etaBins(m_geometry->numBins()),
-      m_stagedPerBin(m_geometry->numBins()) {}
-
-std::optional<std::uint32_t> GbtsNodeStorage::insert(
-    const SpacePointIndex index, const float x, const float y, const float z,
-    const GbtsLayerIndex layerIndex, const float clusterWidth,
-    const float localPositionY) {
-  const float r = fastHypot(x, y);
-  const float phi = std::atan2(y, x);
-  return insert(index, x, y, z, r, phi, layerIndex, clusterWidth,
-                localPositionY);
-}
-
-std::optional<std::uint32_t> GbtsNodeStorage::insert(
-    const SpacePointIndex index, const float x, const float y, const float z,
-    const float r, const float phi, const GbtsLayerIndex layerIndex,
-    const float clusterWidth, const float localPositionY,
-    const OuterStripSpacePointCalibrationDetails* strip) {
-  const detail::GbtsLayer& layer = m_geometry->layerByIndex(layerIndex);
-  const GbtsLayerDescription& description = layer.layerDescription();
-
-  // wide pixel endcap clusters are dropped when the width cuts are on
-  if (m_cfg.useClusterWidthCuts && description.type == GbtsLayerType::Endcap &&
-      description.technology == GbtsLayerTechnology::Pixel &&
-      clusterWidth > m_cfg.maxEndcapClusterWidth) {
-    return std::nullopt;
-  }
-
-  const std::uint32_t bin = layer.getEtaBin(z, r);
-
-  std::uint32_t stripIndex = detail::kNoStrip;
-  // A strip pair on a pixel layer is never read: the seeder takes the strip
-  // path per bin.
-  if (strip != nullptr &&
-      description.technology == GbtsLayerTechnology::Strip) {
-    stripIndex = static_cast<std::uint32_t>(m_strips.size());
-    // Derived once here rather than once per pair in the graph: it is six
-    // cross products and a node takes part in many pairs.
-    m_strips.push_back(
-        Acts::detail::deriveOuterStripSpacePointCalibrationDetails(*strip));
-  }
-
-  m_stagedPerBin.at(bin).emplace_back(index, x, y, z, r, phi, clusterWidth,
-                                      localPositionY, layerIndex, stripIndex);
-
-  return bin;
-}
-
-void GbtsNodeStorage::extend(
-    const SpacePointContainer& spacePoints,
-    const ConstSpacePointColumnProxy<GbtsLayerIndex>& layerColumn,
-    const ConstSpacePointColumnProxy<float>& clusterWidthColumn,
-    const ConstSpacePointColumnProxy<float>& localPositionYColumn) {
-  const bool strips =
-      spacePoints.hasColumns(SpacePointColumns::StripCalibrationDetails);
-  for (const auto& sp : spacePoints) {
-    insert(sp, layerColumn, clusterWidthColumn, localPositionYColumn, strips);
-  }
-}
-
-void GbtsNodeStorage::finalize() {
-  std::uint32_t nNodes = 0;
-  for (const std::vector<StagedNode>& staged : m_stagedPerBin) {
-    nNodes += static_cast<std::uint32_t>(staged.size());
-  }
-
-  m_positions.reserve(nNodes);
-  m_spacePointIndex.reserve(nNodes);
-  m_layers.reserve(nNodes);
-  m_params.reserve(nNodes);
-  // filled while the graph is built
-  m_edgeInfo.resize(nNodes);
-
-  const float dphi = m_cfg.phiIndexMargin * m_cfg.phiSliceWidth;
-
-  // Reordered into node order, so that the pairs a bin reads sit together;
-  // left empty when nothing carries one, which is what `hasStrips` reports.
-  std::vector<OuterStripSpacePointCalibrationDetailsDerived> strips;
-  if (!m_strips.empty()) {
-    m_stripIndex.assign(nNodes, detail::kNoStrip);
-    strips.reserve(m_strips.size());
-  }
-
-  using Item = std::pair<float, std::uint32_t>;
-  std::vector<Item> phiOrder;
-  std::vector<Item> scratch;
-  std::vector<std::uint32_t> buckets;
-  for (std::uint32_t bin = 0; bin < m_etaBins.size(); ++bin) {
-    detail::GbtsEtaBinInfo& binInfo = m_etaBins[bin];
-
-    binInfo.nodes = {numberOfNodes(), numberOfNodes()};
-
-    const std::vector<StagedNode>& staged = m_stagedPerBin[bin];
-    if (staged.empty()) {
-      continue;
-    }
-
-    phiOrder.clear();
-    for (std::uint32_t stagedIdx = 0; stagedIdx < staged.size(); ++stagedIdx) {
-      phiOrder.emplace_back(staged[stagedIdx].phi, stagedIdx);
-    }
-
-    // Sort by phi, then z and r. Identical positions keep insertion order.
-    const auto keyOf = [](const Item& item) { return item.first; };
-    const auto byPosition = [&staged](const Item& a, const Item& b) {
-      const StagedNode& nodeA = staged[a.second];
-      const StagedNode& nodeB = staged[b.second];
-      return std::tie(nodeA.z, nodeA.r) < std::tie(nodeB.z, nodeB.r);
-    };
-    Acts::detail::ensureSortByKeyBuffers(std::span(phiOrder), scratch, buckets);
-    Acts::detail::sortByKey(std::span(phiOrder), std::span(scratch),
-                            std::span(buckets), keyOf, byPosition);
-
-    for (const auto& [phi, stagedIdx] : phiOrder) {
-      const StagedNode& node = staged[stagedIdx];
-      const std::uint32_t nodeIdx = numberOfNodes();
-
-      m_positions.push_back({node.x, node.y, node.z, node.r});
-      m_spacePointIndex.push_back(node.spacePointIndex);
-      m_layers.push_back(node.layer);
-
-      if (node.strip != detail::kNoStrip) {
-        m_stripIndex[nodeIdx] = static_cast<std::uint32_t>(strips.size());
-        strips.push_back(m_strips[node.strip]);
-      }
-
-      // minTau and maxTau keep their "do not cut" defaults unless the lookup
-      // table narrows them
-      detail::GbtsNodeParams params{.phi = phi, .r = node.r, .z = node.z};
-      if (m_cfg.useClusterWidthCuts) {
-        applyTauCuts(node, params);
-      }
-      m_params.push_back(params);
-
-      binInfo.minRadius = std::min(binInfo.minRadius, node.r);
-      binInfo.maxRadius = std::max(binInfo.maxRadius, node.r);
-      binInfo.minZ = std::min(binInfo.minZ, node.z);
-      binInfo.maxZ = std::max(binInfo.maxZ, node.z);
-    }
-
-    binInfo.nodes.second = numberOfNodes();
-    // every node in a bin is on the same layer, so any of them will do
-    const GbtsLayerDescription& description =
-        m_geometry->layerDescription(staged.front().layer);
-    binInfo.barrelOrder = description.barrelOrder;
-    binInfo.type = description.type;
-    binInfo.technology = description.technology;
-
-    fillPhiNodes(binInfo, phiOrder, dphi);
-  }
-
-  m_strips = std::move(strips);
-
-  m_stagedPerBin.clear();
-  m_stagedPerBin.shrink_to_fit();
-}
-
-void GbtsNodeStorage::applyTauCuts(const StagedNode& staged,
-                                   detail::GbtsNodeParams& params) const {
-  const GbtsLayerDescription& description =
-      m_geometry->layerDescription(staged.layer);
-
+/// Narrow a node's tau window using the tau lookup table.
+/// @param config The cluster width cuts
+/// @param layer The layer of the space point
+/// @param sp The space point of the node
+/// @param params The node parameters to narrow
+void applyTauCuts(const GbtsClusterWidthConfig& config,
+                  const GbtsLayerDescription& layer, const GbtsSpacePoint& sp,
+                  GbtsNodeParams& params) {
   // the table is trained on pixel barrel clusters
-  if (description.technology != GbtsLayerTechnology::Pixel ||
-      description.type != GbtsLayerType::Barrel) {
+  if (layer.technology != GbtsLayerTechnology::Pixel ||
+      layer.type != GbtsLayerType::Barrel) {
     return;
   }
 
@@ -238,21 +45,22 @@ void GbtsNodeStorage::applyTauCuts(const StagedNode& staged,
   // is not, and the difference lands on the bin edges
   const auto lutBinIdx =
       static_cast<std::int32_t>(
-          std::floor(staged.clusterWidth * (1.0f / m_cfg.tauLutBinWidth))) -
+          std::floor(sp.clusterWidth * (1.0f / config.tauLutBinWidth))) -
       1;
 
   if (lutBinIdx < 0 ||
-      lutBinIdx >= static_cast<std::int32_t>(m_tauLut.size())) {
+      lutBinIdx >= static_cast<std::int32_t>(config.tauLookupTable.size())) {
     return;
   }
 
-  const GbtsTauBounds& bounds = m_tauLut[static_cast<std::size_t>(lutBinIdx)];
+  const GbtsTauBounds& bounds =
+      config.tauLookupTable[static_cast<std::size_t>(lutBinIdx)];
 
   // close to the edge the cluster may be shortened, which the lookup table
   // covers with a separate pair of bounds
   const float dist2border =
-      m_cfg.moduleHalfLengthY - std::abs(staged.localPositionY);
-  const bool nearEdge = dist2border <= m_cfg.moduleEdgeTolerance;
+      layer.moduleHalfLengthEta - std::abs(sp.localPositionEta);
+  const bool nearEdge = dist2border <= config.moduleEdgeTolerance;
 
   params.minTau = nearEdge ? bounds.minTauNearEdge : bounds.minTau;
   params.maxTau = nearEdge ? bounds.maxTauNearEdge : bounds.maxTau;
@@ -263,4 +71,121 @@ void GbtsNodeStorage::applyTauCuts(const StagedNode& staged,
   }
 }
 
-}  // namespace Acts::Experimental
+}  // namespace
+
+GbtsNodeStorage::GbtsNodeStorage(
+    const GbtsClusterWidthConfig& config, const GbtsGeometry& geometry,
+    const std::span<const GbtsSpacePoint> spacePoints)
+    : m_etaBins(geometry.numBins()) {
+  // the eta bin of every space point and where the nodes of each bin begin
+  std::vector<std::uint32_t> binOf(spacePoints.size(), kNoBin);
+  std::vector<std::uint32_t> binBegin(m_etaBins.size() + 1, 0);
+  std::size_t nStrips = 0;
+  for (std::size_t i = 0; i < spacePoints.size(); ++i) {
+    const GbtsSpacePoint& sp = spacePoints[i];
+    const GbtsLayerDescription& layer = geometry.layerDescription(sp.layer);
+
+    // wide pixel endcap clusters are dropped when the width cuts are on
+    if (config.enabled && layer.type == GbtsLayerType::Endcap &&
+        layer.technology == GbtsLayerTechnology::Pixel &&
+        sp.clusterWidth > config.maxEndcapClusterWidth) {
+      continue;
+    }
+
+    binOf[i] = geometry.layerBinning(sp.layer).firstBin +
+               geometry.etaBin(sp.layer, sp.z, sp.r);
+    ++binBegin.at(binOf[i] + 1);
+    nStrips += static_cast<std::size_t>(
+        sp.strip != nullptr && layer.technology == GbtsLayerTechnology::Strip);
+  }
+  std::partial_sum(binBegin.begin(), binBegin.end(), binBegin.begin());
+  const std::uint32_t nNodes = binBegin.back();
+
+  // (phi, index into the space points) by bin, in the order of the input
+  using Item = std::pair<float, std::uint32_t>;
+  std::vector<Item> order(nNodes);
+  {
+    std::vector<std::uint32_t> next(binBegin.begin(), binBegin.end() - 1);
+    for (std::uint32_t i = 0; i < spacePoints.size(); ++i) {
+      if (binOf[i] != kNoBin) {
+        order[next[binOf[i]]++] = {spacePoints[i].phi, i};
+      }
+    }
+  }
+
+  m_positions.reserve(nNodes);
+  m_spacePointIndex.reserve(nNodes);
+  m_layers.reserve(nNodes);
+  m_params.reserve(nNodes);
+  if (nStrips > 0) {
+    m_stripIndex.assign(nNodes, kNoStrip);
+    m_strips.reserve(nStrips);
+  }
+
+  std::vector<Item> scratch;
+  std::vector<std::uint32_t> buckets;
+  for (std::uint32_t bin = 0; bin < m_etaBins.size(); ++bin) {
+    GbtsEtaBinInfo& binInfo = m_etaBins[bin];
+    binInfo.nodes = {binBegin[bin], binBegin[bin + 1]};
+    if (binInfo.empty()) {
+      continue;
+    }
+
+    const std::span<Item> binOrder = std::span(order).subspan(
+        binBegin[bin], binBegin[bin + 1] - binBegin[bin]);
+
+    // Sort by phi, then z and r. Identical positions keep the input order.
+    const auto keyOf = [](const Item& item) { return item.first; };
+    const auto byPosition = [&spacePoints](const Item& a, const Item& b) {
+      const GbtsSpacePoint& spA = spacePoints[a.second];
+      const GbtsSpacePoint& spB = spacePoints[b.second];
+      return std::tie(spA.z, spA.r) < std::tie(spB.z, spB.r);
+    };
+    Acts::detail::ensureSortByKeyBuffers(binOrder, scratch, buckets);
+    Acts::detail::sortByKey(binOrder, std::span(scratch), std::span(buckets),
+                            keyOf, byPosition);
+
+    // every node in a bin is on the same layer, so any of them will do
+    const GbtsLayerDescription& layer =
+        geometry.layerDescription(spacePoints[binOrder.front().second].layer);
+    binInfo.barrelOrder = layer.barrelOrder;
+    binInfo.type = layer.type;
+    binInfo.technology = layer.technology;
+
+    for (const auto& [phi, i] : binOrder) {
+      const GbtsSpacePoint& sp = spacePoints[i];
+
+      // A strip pair on a pixel layer is never read: the graph builder takes
+      // the strip path per bin.
+      if (sp.strip != nullptr &&
+          layer.technology == GbtsLayerTechnology::Strip) {
+        m_stripIndex[numberOfNodes()] =
+            static_cast<std::uint32_t>(m_strips.size());
+        // Derived once here rather than once per pair in the graph: it is six
+        // cross products and a node takes part in many pairs.
+        m_strips.push_back(
+            Acts::detail::deriveOuterStripSpacePointCalibrationDetails(
+                *sp.strip));
+      }
+
+      m_positions.push_back({sp.x, sp.y, sp.z, sp.r});
+      m_spacePointIndex.push_back(sp.index);
+      m_layers.push_back(sp.layer);
+
+      // minTau and maxTau keep their "do not cut" defaults unless the lookup
+      // table narrows them
+      GbtsNodeParams params{.phi = phi, .r = sp.r, .z = sp.z};
+      if (config.enabled) {
+        applyTauCuts(config, layer, sp, params);
+      }
+      m_params.push_back(params);
+
+      binInfo.minRadius = std::min(binInfo.minRadius, sp.r);
+      binInfo.maxRadius = std::max(binInfo.maxRadius, sp.r);
+      binInfo.minZ = std::min(binInfo.minZ, sp.z);
+      binInfo.maxZ = std::max(binInfo.maxZ, sp.z);
+    }
+  }
+}
+
+}  // namespace Acts::Experimental::detail

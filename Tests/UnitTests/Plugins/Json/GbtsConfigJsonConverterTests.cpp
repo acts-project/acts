@@ -49,34 +49,38 @@ BOOST_AUTO_TEST_CASE(GbtsConnectionTableRoundTrip) {
       .etaBinWidth = 0.25f,
       .useLayerTilt = true,
       .connections = {
-          {.src = {.layer = 81000, .bin = 3},
-           .dst = {.layer = 80000},
-           .minSeedLevel = 2},
-          {.src = {.layer = 81000, .bin = 2},
-           .dst = {.layer = 80000, .bin = 1},
-           .magneticField = {static_cast<float>(1.9 * Acts::UnitConstants::T),
-                             static_cast<float>(-0.1 * Acts::UnitConstants::T)},
+          {.outer = {.layer = 81000, .bin = 3},
+           .inner = {.layer = 80000},
+           .minEdges = 2},
+          {.outer = {.layer = 81000, .bin = 2},
+           .inner = {.layer = 80000, .bin = 1},
+           .magneticField = {{static_cast<float>(1.9 * Acts::UnitConstants::T),
+                              static_cast<float>(-0.1 *
+                                                 Acts::UnitConstants::T)}},
            .radLen = 0.045f}}};
 
   const auto read = nlohmann::json(table).get<GbtsConnectionTable>();
   BOOST_CHECK_EQUAL(read.etaBinWidth, table.etaBinWidth);
   BOOST_CHECK_EQUAL(read.useLayerTilt, table.useLayerTilt);
   BOOST_REQUIRE_EQUAL(read.connections.size(), 2u);
-  BOOST_CHECK(read.connections.front().src == table.connections.front().src);
-  BOOST_CHECK(read.connections.front().dst == table.connections.front().dst);
-  BOOST_CHECK_EQUAL(read.connections.front().minSeedLevel, 2u);
+  BOOST_CHECK(read.connections.front().outer ==
+              table.connections.front().outer);
+  BOOST_CHECK(read.connections.front().inner ==
+              table.connections.front().inner);
+  BOOST_CHECK_EQUAL(read.connections.front().minEdges, 2u);
 
   // field and radiation lengths of a connection, the field written in tesla
   const auto& filled = read.connections.back();
-  BOOST_CHECK_CLOSE(filled.magneticField[0], 1.9 * Acts::UnitConstants::T,
+  BOOST_REQUIRE(filled.magneticField.has_value());
+  BOOST_CHECK_CLOSE((*filled.magneticField)[0], 1.9 * Acts::UnitConstants::T,
                     1e-4);
-  BOOST_CHECK_CLOSE(filled.magneticField[1], -0.1 * Acts::UnitConstants::T,
+  BOOST_CHECK_CLOSE((*filled.magneticField)[1], -0.1 * Acts::UnitConstants::T,
                     1e-4);
   BOOST_CHECK_CLOSE(filled.radLen, 0.045f, 1e-4);
 
-  // a table without them reads the defaults
+  // a table without them reads the defaults, and no field is written
   nlohmann::json withoutValues = table;
-  withoutValues["connections"][0].erase("magneticField");
+  BOOST_CHECK(!withoutValues["connections"][0].contains("magneticField"));
   withoutValues["connections"][0].erase("radLen");
   const GbtsBinConnection defaults{};
   const auto readDefaults =

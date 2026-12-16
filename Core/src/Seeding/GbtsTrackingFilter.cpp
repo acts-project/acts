@@ -6,10 +6,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-#include "Acts/Seeding/GbtsTrackingFilter.hpp"
+#include "Acts/Seeding/detail/GbtsTrackingFilter.hpp"
 
 #include "Acts/Seeding/GbtsGeometry.hpp"
-#include "Acts/Seeding/detail/GbtsProfiler.hpp"
 
 #include <cmath>
 #include <memory>
@@ -17,13 +16,14 @@
 #include <stdexcept>
 #include <utility>
 
-namespace Acts::Experimental {
+namespace Acts::Experimental::detail {
 
 GbtsTrackingFilter::GbtsTrackingFilter(
-    const Config& config, const std::shared_ptr<const GbtsGeometry>& geometry,
-    const float minPt, std::unique_ptr<const Logger> logger)
+    const GbtsFilterConfig& config, const float minPt,
+    std::shared_ptr<const GbtsGeometry> geometry,
+    std::unique_ptr<const Logger> logger)
     : m_cfg(config),
-      m_geometry(geometry),
+      m_geometry(std::move(geometry)),
       m_filter(
           {.sigmaTransverse = config.sigmaTransverse,
            .sigmaLongitudinal = config.sigmaLongitudinal,
@@ -37,9 +37,9 @@ namespace {
 
 /// Node as the space point Kalman filter reads it
 SpacePointKalmanFilterInput input(const GbtsGeometry& geometry,
-                                  const detail::GbtsNodeView& nodeView,
+                                  const GbtsNodeView& nodeView,
                                   const SpacePointIndex index) {
-  const detail::GbtsNodeProxy node = nodeView[index];
+  const GbtsNodeProxy node = nodeView[index];
   const GbtsLayerType layerType = geometry.layerDescription(node.layer()).type;
   if (layerType != GbtsLayerType::Barrel &&
       layerType != GbtsLayerType::Endcap) {
@@ -58,43 +58,43 @@ SpacePointKalmanFilterInput input(const GbtsGeometry& geometry,
 
 }  // namespace
 
-detail::GbtsEdgeState GbtsTrackingFilter::initialize(
-    const detail::GbtsNodeView& nodeView, const GbtsEdge& edge) const {
+GbtsEdgeState GbtsTrackingFilter::initialize(const GbtsNodeView& nodeView,
+                                             const GbtsEdge& edge) const {
   // from the outer node of the head edge, inwards
   return {.score = 0,
           .filter = m_filter.initialize(input(*m_geometry, nodeView, edge.n2),
                                         input(*m_geometry, nodeView, edge.n1))};
 }
 
-bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
-                                const GbtsEdge& edge,
-                                detail::GbtsEdgeState& state) const {
-  return updateImpl<false>(nodeView, edge, state, nullptr);
+bool GbtsTrackingFilter::update(const GbtsNodeView& nodeView,
+                                const GbtsEdge& edge, const float bFieldInZ,
+                                GbtsEdgeState& state) const {
+  return updateImpl<false>(nodeView, edge, bFieldInZ, state, nullptr);
 }
 
-bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
-                                const GbtsEdge& edge,
-                                detail::GbtsEdgeState& state,
-                                detail::GbtsCutFailure& failure) const {
-  return updateImpl<true>(nodeView, edge, state, &failure);
+bool GbtsTrackingFilter::update(const GbtsNodeView& nodeView,
+                                const GbtsEdge& edge, const float bFieldInZ,
+                                GbtsEdgeState& state,
+                                GbtsCutFailure& failure) const {
+  return updateImpl<true>(nodeView, edge, bFieldInZ, state, &failure);
 }
 
 template <bool doProfile>
-bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
-                                    const GbtsEdge& edge,
-                                    detail::GbtsEdgeState& state,
-                                    detail::GbtsCutFailure* failure) const {
+bool GbtsTrackingFilter::updateImpl(const GbtsNodeView& nodeView,
+                                    const GbtsEdge& edge, const float bFieldInZ,
+                                    GbtsEdgeState& state,
+                                    GbtsCutFailure* failure) const {
   // step to the inner node, chi2 cuts and score, Kalman update, then the q/pT
   // and z0 cuts
   const GbtsBinLink& link = m_geometry->binLink(edge.linkIndex);
+  const auto [bz, br] =
+      link.magneticField.value_or(std::array<float, 2>{bFieldInZ, 0.f});
   const auto prediction =
       m_filter.predict(state.filter, input(*m_geometry, nodeView, edge.n1),
-                       {.bz = link.magneticField[0],
-                        .br = link.magneticField[1],
-                        .radLen = link.radLen});
+                       {.bz = bz, .br = br, .radLen = link.radLen});
   if (!prediction.ok()) {
     if constexpr (doProfile) {
-      *failure = {detail::GbtsCut::Filter::TurnedPastHeadFrame,
+      *failure = {GbtsCut::Filter::TurnedPastHeadFrame,
                   std::abs(prediction.error().sinPhi), 1.f};
     }
     return false;
@@ -106,10 +106,10 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
         chi2Z <= m_cfg.maxDChi2Longitudinal)) {
     if constexpr (doProfile) {
       if (!(chi2Y <= m_cfg.maxDChi2Transverse)) {
-        *failure = {detail::GbtsCut::Filter::Chi2Transverse, chi2Y,
+        *failure = {GbtsCut::Filter::Chi2Transverse, chi2Y,
                     m_cfg.maxDChi2Transverse};
       } else {
-        *failure = {detail::GbtsCut::Filter::Chi2Longitudinal, chi2Z,
+        *failure = {GbtsCut::Filter::Chi2Longitudinal, chi2Z,
                     m_cfg.maxDChi2Longitudinal};
       }
     }
@@ -117,8 +117,8 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
   }
 
   // GraphBasedTrackSeeder::extractBestPathPerEdge assumes a hit adds at most
-  // addHit to the score
-  state.score += m_cfg.addHit - chi2Y * m_cfg.weightTransverse -
+  // hitScore to the score
+  state.score += m_cfg.hitScore - chi2Y * m_cfg.weightTransverse -
                  chi2Z * m_cfg.weightLongitudinal;
 
   SpacePointKalmanFilter::State& fs = state.filter;
@@ -128,11 +128,11 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
       std::abs(fs.transverse[2]) > maxQOverPt) {
     if constexpr (doProfile) {
       if (std::abs(fs.transverse[1]) >= 1) {
-        *failure = {detail::GbtsCut::Filter::TurnedPastHeadFrame,
+        *failure = {GbtsCut::Filter::TurnedPastHeadFrame,
                     std::abs(fs.transverse[1]), 1.f};
       } else {
-        *failure = {detail::GbtsCut::Filter::QOverPt,
-                    std::abs(fs.transverse[2]), maxQOverPt};
+        *failure = {GbtsCut::Filter::QOverPt, std::abs(fs.transverse[2]),
+                    maxQOverPt};
       }
     }
     return false;
@@ -143,7 +143,7 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
   const GbtsZ0Range& z0Range = m_geometry->z0Range();
   if (z0 < z0Range.min || z0 > z0Range.max) {
     if constexpr (doProfile) {
-      *failure = {detail::GbtsCut::Filter::Z0, z0,
+      *failure = {GbtsCut::Filter::Z0, z0,
                   z0 < z0Range.min ? z0Range.min : z0Range.max};
     }
     return false;
@@ -151,4 +151,4 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
   return true;
 }
 
-}  // namespace Acts::Experimental
+}  // namespace Acts::Experimental::detail

@@ -142,9 +142,11 @@ def run_ckf_tracking(label, seeding):
             layerMappingConfigFile=setup.gbtsLayerMap,  # only used by SeedingAlgorithm.Gbts
             connectorInputConfigFile=setup.gbtsConnectionTable,  # only used by SeedingAlgorithm.Gbts
             gbtsConfigArg=GbtsConfigArg(  # only used by SeedingAlgorithm.Gbts
-                graphConfig=acts.examples.GbtsGraphBuilderConfig(
+                seederConfig=acts.examples.GraphBasedSeedingConfig(
                     minPt=0.9 * u.GeV,
-                    z0HistogramMaxBarrelOrder=-1,
+                    graph=acts.examples.GbtsGraphConfig(
+                        z0HistogramMaxBarrelOrder=-1,
+                    ),
                 ),
                 useAdaptiveCuts=False,
             ),
