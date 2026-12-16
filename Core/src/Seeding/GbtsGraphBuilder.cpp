@@ -591,9 +591,8 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
       std::uint8_t maxLevel1 = 0;
 
-      bool isConnected = false;
-
-      std::array<std::uint8_t, kGbtsZ0HistogramBins> z0Histo = {};
+      // the z0 histogram bins of the edges that link further outwards
+      std::uint16_t z0BitMask = 0;
 
       const GbtsNodeParams& n1pars = params[n1Idx];
 
@@ -1092,14 +1091,12 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
                             : static_cast<std::uint8_t>(outerLevel + 1);
               }
 
-              isConnected = true;  // there is at least one good match
-
               // edge confirmed - update z0 histogram. Only doubletFilterRZ
               // holds z0 to the histogram range, and it is optional.
               if (const auto z0BinIndex =
                       static_cast<std::int32_t>(z0HistoCoeff * (z0 - minZ0));
                   z0BinIndex >= 0 && z0BinIndex < kGbtsZ0HistogramBins) {
-                ++z0Histo[static_cast<std::size_t>(z0BinIndex)];
+                z0BitMask |= static_cast<std::uint16_t>(1u << z0BinIndex);
               }
             }
 
@@ -1143,20 +1140,7 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
 
       edgeInfo[n1Idx].numEdges = numCreatedEdges;
       nodeLevel[n1Idx] = maxLevel1;
-      if (isConnected) {
-        std::uint16_t z0BitMask = 0x0;
-
-        for (std::int32_t bIdx = 0; bIdx < kGbtsZ0HistogramBins; ++bIdx) {
-          if (z0Histo[static_cast<std::size_t>(bIdx)] == 0) {
-            continue;
-          }
-
-          z0BitMask |= (1 << bIdx);
-        }
-
-        // non-zero mask indicates that there is at least one connected edge
-        edgeInfo[n1Idx].isConnected = z0BitMask;
-      }
+      edgeInfo[n1Idx].isConnected = z0BitMask;
 
     }  // loop over n1 (inner) nodes
   }  // loop over bin groups: a single n1 bin and multiple n2 bins

@@ -169,11 +169,14 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     ++seedCounter;
   }
 
-  // clone removal code goes below ...
+  // Clone removal, best candidate first: a space point belongs to the first
+  // candidate on it, and one that lost too many of its points is dropped. The
+  // dropped ones keep theirs: following the ranking strictly would give more
+  // seeds for next to no efficiency.
 
   std::ranges::sort(vArgSort);
 
-  // hit to track associations, indexed by graph node index
+  // the candidate each graph node belongs to, by its rank from one on
   std::vector<std::uint32_t> h2t(nodeStorage.numberOfNodes() + 1, 0);
 
   std::uint32_t trackId = 0;
@@ -186,11 +189,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     for (const SpacePointIndex node : seed.nodes) {
       const std::uint32_t hitId = node + 1;
 
-      const std::uint32_t tid = h2t[hitId];
-
-      // unused hit or used by a lesser track
-      if (tid == 0 || tid > trackId) {
-        // overwrite
+      if (h2t[hitId] == 0) {
         h2t[hitId] = trackId;
       }
     }

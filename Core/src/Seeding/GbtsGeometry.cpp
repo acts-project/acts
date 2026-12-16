@@ -363,7 +363,8 @@ GbtsGeometry::GbtsGeometry(
       }
     }
   }
-  // find stages of eta-bin pairs using the graph ablation algorithm
+  // Order the bins in stages from the inside out: a stage takes the bins that
+  // are the outer end of no pair left, and their pairs go with them.
 
   BinConnections binMap;
 
@@ -396,7 +397,6 @@ GbtsGeometry::GbtsGeometry(
   // defines the start and end of stage contents
   std::vector<std::size_t> stageOffsets;
 
-  stageOffsets.reserve(51);  // 50 stages -> offsets needs +1
   stageOffsets.push_back(0);
 
   std::vector<std::uint32_t> exitBins;
@@ -454,7 +454,7 @@ GbtsGeometry::GbtsGeometry(
     stageData.insert(stageData.end(), exitBins.begin(), exitBins.end());
     stageOffsets.push_back(stageData.size());
 
-    // 2c. remove links : graph ablation
+    // 2c. remove the links of the exit bins
 
     for (const std::uint32_t& bin1Key : exitBins) {
       auto p1 = binMap.find(bin1Key);
