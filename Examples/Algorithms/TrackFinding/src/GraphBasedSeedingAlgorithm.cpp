@@ -255,7 +255,7 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("validateTriplets: " << cfg2.validateTriplets);
   ACTS_DEBUG("d0Max: " << cfg2.d0Max);
   ACTS_DEBUG("cutDPhiMax: " << cfg2.cutDPhiMax);
-  ACTS_DEBUG("cutDCurvMax: " << cfg2.cutDCurvMax);
+  ACTS_DEBUG("maxDeltaCurvature: " << cfg2.maxDeltaCurvature);
   ACTS_DEBUG("maxOuterRadius: " << cfg2.maxOuterRadius);
   ACTS_DEBUG("useAdaptiveCuts: " << m_cfg.useAdaptiveCuts);
   ACTS_DEBUG("tauRatioCut: " << m_cfg.tauRatioCuts.tauRatioCut);
