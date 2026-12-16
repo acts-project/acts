@@ -107,6 +107,8 @@ class hough_transform_seeding_algorithm
     const vecmem::data::vector_view<const scalar>& edges_y;
     /// The output hough planes
     vecmem::data::vector_view<unsigned long long>& bins;
+    vecmem::data::vector_view<global_index_t>& wedge_hit_counts;
+    vecmem::data::vector_view<global_index_t>& wedge_hit_ids;
   };
 
   struct count_bits_kernel_payload {

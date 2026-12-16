@@ -47,7 +47,7 @@ void LayerCreator::setLogger(std::unique_ptr<const Logger> newLogger) {
 MutableLayerPtr LayerCreator::cylinderLayer(
     const GeometryContext& gctx,
     std::vector<std::shared_ptr<const Surface>> surfaces, std::size_t binsPhi,
-    std::size_t binsZ, std::optional<ProtoLayer> _protoLayer,
+    std::size_t binsZ, const std::optional<ProtoLayer>& _protoLayer,
     const Transform3& transform, std::unique_ptr<ApproachDescriptor> ad,
     SurfaceArray::NeighborWindow neighborWindow, std::uint8_t overfill) const {
   ProtoLayer protoLayer =
@@ -125,7 +125,7 @@ MutableLayerPtr LayerCreator::cylinderLayer(
 MutableLayerPtr LayerCreator::cylinderLayer(
     const GeometryContext& gctx,
     std::vector<std::shared_ptr<const Surface>> surfaces, BinningType bTypePhi,
-    BinningType bTypeZ, std::optional<ProtoLayer> _protoLayer,
+    BinningType bTypeZ, const std::optional<ProtoLayer>& _protoLayer,
     const Transform3& transform, std::unique_ptr<ApproachDescriptor> ad,
     SurfaceArray::NeighborWindow neighborWindow, std::uint8_t overfill) const {
   ProtoLayer protoLayer =
@@ -204,7 +204,7 @@ MutableLayerPtr LayerCreator::cylinderLayer(
 MutableLayerPtr LayerCreator::discLayer(
     const GeometryContext& gctx,
     std::vector<std::shared_ptr<const Surface>> surfaces, std::size_t binsR,
-    std::size_t binsPhi, std::optional<ProtoLayer> _protoLayer,
+    std::size_t binsPhi, const std::optional<ProtoLayer>& _protoLayer,
     const Transform3& transform, std::unique_ptr<ApproachDescriptor> ad,
     SurfaceArray::NeighborWindow neighborWindow, std::uint8_t overfill) const {
   ProtoLayer protoLayer =
@@ -275,7 +275,7 @@ MutableLayerPtr LayerCreator::discLayer(
 MutableLayerPtr LayerCreator::discLayer(
     const GeometryContext& gctx,
     std::vector<std::shared_ptr<const Surface>> surfaces, BinningType bTypeR,
-    BinningType bTypePhi, std::optional<ProtoLayer> _protoLayer,
+    BinningType bTypePhi, const std::optional<ProtoLayer>& _protoLayer,
     const Transform3& transform, std::unique_ptr<ApproachDescriptor> ad,
     SurfaceArray::NeighborWindow neighborWindow, std::uint8_t overfill) const {
   ProtoLayer protoLayer =
@@ -344,7 +344,7 @@ MutableLayerPtr LayerCreator::planeLayer(
     const GeometryContext& gctx,
     std::vector<std::shared_ptr<const Surface>> surfaces, std::size_t bins1,
     std::size_t bins2, AxisDirection aDir,
-    std::optional<ProtoLayer> _protoLayer, const Transform3& transform,
+    const std::optional<ProtoLayer>& _protoLayer, const Transform3& transform,
     std::unique_ptr<ApproachDescriptor> ad,
     SurfaceArray::NeighborWindow neighborWindow, std::uint8_t overfill) const {
   ProtoLayer protoLayer =

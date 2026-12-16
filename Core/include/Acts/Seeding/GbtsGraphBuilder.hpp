@@ -105,7 +105,8 @@ class GbtsGraphBuilder {
     /// connections.
     float cutDPhiMax = 0.012f;
 
-    /// Maximum allowed curvature tolerance for candidate edge connections.
+    /// Maximum difference between candidate edge connections in dphi/dr, which
+    /// is about 1 / (2 R), half the curvature.
     float cutDCurvMax = 0.001f;
 
     /// Reject a candidate edge connection whose tau ratio, phi and curvature
@@ -121,10 +122,12 @@ class GbtsGraphBuilder {
     /// `tuningPt / minPt`.
     float tuningPt = 0.9f * Acts::UnitConstants::GeV;
 
-    /// Maximum |curvature| above `curvatureSplitAbsTau`, before that scaling.
+    /// Maximum |dphi/dr| above `curvatureSplitAbsTau`, before that scaling. It
+    /// is about 1 / (2 R), half the curvature.
     float maxCurvatureHighEta = 4.75e-4f / Acts::UnitConstants::mm;
 
-    /// Maximum |curvature| below `curvatureSplitAbsTau`, before that scaling.
+    /// Maximum |dphi/dr| below `curvatureSplitAbsTau`, before that scaling. It
+    /// is about 1 / (2 R), half the curvature.
     float maxCurvatureLowEta = 3.75e-4f / Acts::UnitConstants::mm;
 
     /// |cot(theta)| separating the two curvature cuts, corresponding to |eta|

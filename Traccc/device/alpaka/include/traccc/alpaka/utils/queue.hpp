@@ -10,7 +10,6 @@
 
 // System include(s).
 #include <cstddef>
-#include <functional>
 #include <limits>
 #include <memory>
 
@@ -42,15 +41,10 @@ class queue {
   queue& operator=(queue&& rhs) noexcept;
 
   /// Access a typeless pointer to the managed @c ::alpaka::Queue object
-  void* alpakaQueue();
-  /// Access a typeless pointer to the managed @c ::alpaka::Queue object
-  const void* alpakaQueue() const;
+  void* alpakaQueue() const;
 
   /// Wait for all queued tasks from the stream to complete
   void synchronize();
-
-  /// Enqueue a host function to be executed on the queue
-  void enqueue_callback(std::function<void()> func) const;
 
  private:
   /// Type holing the implementation
