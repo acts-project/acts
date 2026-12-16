@@ -35,6 +35,6 @@ struct row {
 
   /// @brief Get the value at index I of this row.
   template <std::size_t I>
-  using value_at = std::tuple_element<I, std::tuple<value_ts...>>::type;
+  using value_at = std::tuple_element_t<I, std::tuple<value_ts...>>;
 };
 }  // namespace detray::algebra::ksm

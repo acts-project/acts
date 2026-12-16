@@ -47,14 +47,14 @@ struct substructure {
   // Grab the number of rows, then the number of columns from the first row
   // and assert that all rows are the same size.
   static constexpr std::size_t columns =
-      std::tuple_element<0, std::tuple<row_ts...>>::type::num_values;
+      std::tuple_element_t<0, std::tuple<row_ts...>>::num_values;
   static constexpr std::size_t rows = sizeof...(row_ts);
   static_assert(((row_ts::num_values == columns) && ...),
                 "Rows do not all have the same size!");
 
   /// @brief Helper to get a row at a certain index.
   template <std::size_t I>
-  using row_at = typename std::tuple_element<I, std::tuple<row_ts...>>::type;
+  using row_at = std::tuple_element_t<I, std::tuple<row_ts...>>;
 
   /// @brief Helper to get the value at a certain index pair.
   template <std::size_t I, std::size_t J>
