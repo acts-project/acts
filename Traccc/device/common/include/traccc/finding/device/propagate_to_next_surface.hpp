@@ -28,12 +28,12 @@ struct propagate_to_next_surface_payload {
   /**
    * @brief View object to the vector of track parameters
    */
-  bound_track_parameters_collection_types::view params_view;
+  bound_track_parameters_collection_types::const_view in_params_view;
 
   /**
    * @brief View object to the vector of track parameter liveness values
    */
-  vecmem::data::vector_view<unsigned int> params_liveness_view;
+  vecmem::data::vector_view<const unsigned int> in_params_liveness_view;
 
   /**
    * @brief View object to the access order of parameters so they are sorted
@@ -64,6 +64,16 @@ struct propagate_to_next_surface_payload {
    * @brief Total number of input track parameters
    */
   unsigned int n_in_params;
+
+  /**
+   * @brief View object to the vector of track parameters
+   */
+  bound_track_parameters_collection_types::view out_params_view;
+
+  /**
+   * @brief View object to the vector of track parameter liveness values
+   */
+  vecmem::data::vector_view<unsigned int> out_params_liveness_view;
 
   /**
    * @brief View object to the vector of tips
