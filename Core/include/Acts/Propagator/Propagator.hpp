@@ -296,7 +296,7 @@ class Propagator final
   ///
   /// Call after @ref initialize. Sets the path limit of the options, lowered
   /// by the loop protection. The caller may act on the start surface
-  /// afterwards and then calls @ref advance or @ref advanceToNextSurface.
+  /// afterwards and then calls @c advance or @c advanceToNextSurface.
   ///
   /// @tparam propagator_state_t Type of the propagator state, with the
   ///         @c DefaultActor as actor
@@ -354,7 +354,7 @@ class Propagator final
   ACTS_ALWAYS_INLINE inline Result<void> prepareStep(
       propagator_state_t& state) const;
 
-  /// @brief Perform one step towards the target of @ref prepareStep
+  /// @brief Perform one step towards the target of @c prepareStep
   ///
   /// Hands a reached surface to the navigator, which makes it the current
   /// surface.
