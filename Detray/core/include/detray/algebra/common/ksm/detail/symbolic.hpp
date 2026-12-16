@@ -44,11 +44,11 @@ template <typename symbolic_t, bool FromSameMatrix = false,
           bool CollapseToVariable = true>
 constexpr auto resolve_symbolic() {
   // Check whether we are performing a division by zero statically.
-  static_assert(!(symbolic_t::operation == SymbolicOp::DIV &&
+  static_assert(!(symbolic_t::operation == symbolic_op::e_div &&
                   std::same_as<typename symbolic_t::operandB, zero>));
 
   // This code now branches (statically) across all possible operation types.
-  if constexpr (symbolic_t::operation == SymbolicOp::ADD) {
+  if constexpr (symbolic_t::operation == symbolic_op::e_add) {
     // For addition, we want to model the following function, where o is an
     // arbitrary operand; if collapsing to a variable is turned on, the result
     // at the end between parentheses is returned, if different from the result
@@ -86,7 +86,7 @@ constexpr auto resolve_symbolic() {
         return symbolic_t{};
       }
     }
-  } else if constexpr (symbolic_t::operation == SymbolicOp::SUB) {
+  } else if constexpr (symbolic_t::operation == symbolic_op::e_sub) {
     // For subtraction, we model an almost identical function as addition:
     //
     // (-) (Variable i) o = Symbolic - (Variable i) o (= AnonVariable)
@@ -125,7 +125,7 @@ constexpr auto resolve_symbolic() {
         return symbolic_t{};
       }
     }
-  } else if constexpr (symbolic_t::operation == SymbolicOp::MUL) {
+  } else if constexpr (symbolic_t::operation == symbolic_op::e_mul) {
     // For multiplication we model the following:
     //
     // (*) o (Constant 0) = Constant 0
@@ -162,7 +162,7 @@ constexpr auto resolve_symbolic() {
         return symbolic_t{};
       }
     }
-  } else if constexpr (symbolic_t::operation == SymbolicOp::DIV) {
+  } else if constexpr (symbolic_t::operation == symbolic_op::e_div) {
     // For division we model the most complex function, but we simplify it
     // quite a bit:
     //
@@ -213,19 +213,19 @@ struct resolve_value<value_t, FromSameMatrix, CollapseToVariable> {
 /// @{
 template <typename A, typename B>
   requires(concepts::value<A> && concepts::value<B>)
-using value_addition = symbolic<SymbolicOp::ADD, A, B>;
+using value_addition = symbolic<symbolic_op::e_add, A, B>;
 
 template <typename A, typename B>
   requires(concepts::value<A> && concepts::value<B>)
-using value_subtraction = symbolic<SymbolicOp::SUB, A, B>;
+using value_subtraction = symbolic<symbolic_op::e_sub, A, B>;
 
 template <typename A, typename B>
   requires(concepts::value<A> && concepts::value<B>)
-using value_multiplication = symbolic<SymbolicOp::MUL, A, B>;
+using value_multiplication = symbolic<symbolic_op::e_mul, A, B>;
 
 template <typename A, typename B>
   requires(concepts::value<A> && concepts::value<B>)
-using value_division = symbolic<SymbolicOp::DIV, A, B>;
+using value_division = symbolic<symbolic_op::e_div, A, B>;
 
 template <typename value_t>
   requires(concepts::value<value_t>)

@@ -37,7 +37,7 @@ struct is_symbolic_helper {
   static constexpr bool value = false;
 };
 
-template <SymbolicOp op, typename A, typename B>
+template <symbolic_op op, typename A, typename B>
 struct is_symbolic_helper<symbolic<op, A, B>> {
   static constexpr bool value = true;
 };

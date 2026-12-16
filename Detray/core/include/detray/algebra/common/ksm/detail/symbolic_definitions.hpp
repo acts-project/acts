@@ -12,12 +12,12 @@
 namespace detray::algebra::ksm::detail {
 /// @brief Symbolic operators: addition, subtraction, multiplication, and
 /// division.
-enum class SymbolicOp { ADD, SUB, MUL, DIV };
+enum class symbolic_op { e_add, e_sub, e_mul, e_div };
 
 /// @brief Symbolic operator that models A OP B.
-template <SymbolicOp Op, typename A, typename B>
+template <symbolic_op Op, typename A, typename B>
 struct symbolic {
-  static constexpr SymbolicOp operation = Op;
+  static constexpr symbolic_op operation = Op;
   using operandA = A;
   using operandB = B;
 };
