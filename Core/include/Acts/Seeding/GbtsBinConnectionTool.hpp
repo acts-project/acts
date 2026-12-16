@@ -26,26 +26,9 @@ namespace Acts::Experimental {
 /// Builds the GBTS eta bin connection table from observed track hits.
 class GbtsBinConnectionTool {
  public:
-  /// Struct to hold r and z bounds for a given detector layer
-  struct LayerDescription {
-    /// Minimum radius
-    float minR{};
-    /// Maximum radius
-    float maxR{};
-    /// Minimum z coordinate
-    float minZ{};
-    /// Maximum z coordinate
-    float maxZ{};
-    /// layer ID
-    GbtsExperimentLayerId gbtsId{};
-  };
-
   /// Configuration for the bin connection tool
   struct Config {
-    /// List of detector layers
-    std::vector<LayerDescription> detectorGeometry{};
-
-    /// Symmeterize bin connection table
+    /// Add the z-mirrored connection of every connection found
     bool doSymmetrization = false;
     /// Minimum probability cut applied to bin transitions
     float probThreshold = 1e-4f;
@@ -73,17 +56,10 @@ class GbtsBinConnectionTool {
   /// returns the Acts logger
   const Logger& logger() const { return *m_logger; }
 
-  /// gets the index to the vector of detector layers via an GBTS id
-  /// @param gbtsId Gbts Id of layer
-  /// @return detector layer index
-  std::uint32_t getIndexByGbtsId(GbtsExperimentLayerId gbtsId) const;
-
-  /// finds the layer mirrored in z (z -> -z) of a symmetrical detector with a
-  /// given reference layer
-  /// @param layer the detector layer
-  /// @return the gbts id of the z-mirrored layer
-  std::optional<GbtsExperimentLayerId> mirroredLayer(
-      GbtsExperimentLayerId layer) const;
+  /// finds the layer mirrored in z (z -> -z) of a symmetrical detector
+  /// @param layer the layer to mirror
+  /// @return the z-mirrored layer, if there is one
+  std::optional<GbtsLayerIndex> mirroredLayer(GbtsLayerIndex layer) const;
 
   /// finds the bin mirrored in z (z -> -z) of a symmetrical detector: the bin
   /// of the z-mirrored layer with the mirrored index, as the bins run with

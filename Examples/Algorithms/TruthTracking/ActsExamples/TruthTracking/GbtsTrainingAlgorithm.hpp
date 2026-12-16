@@ -58,17 +58,15 @@ class GbtsTrainingAlgorithm final : public IAlgorithm {
     bool useLayerTilt = false;
     /// geometry file used for creating layers
     std::string geometryFileDir{};
-    /// detector the layers are made of, their r and z extent is taken from
-    /// the sensitive surfaces of each layer
+    /// detector the layers are made of
     std::shared_ptr<const Acts::TrackingGeometry> trackingGeometry;
     /// output directory for bin connection table
     std::string outputFileDir{};
     /// Field written for every trained connection, for the tracking filter
     std::shared_ptr<const Acts::MagneticFieldProvider> magneticField;
-    /// `Acts::Experimental::GbtsBinConnection::minSeedLevel` written for
+    /// `Acts::Experimental::GbtsBinConnection::minEdges` written for
     /// every trained connection
-    std::uint8_t minSeedLevel =
-        Acts::Experimental::GbtsBinConnection{}.minSeedLevel;
+    std::uint8_t minEdges = Acts::Experimental::GbtsBinConnection{}.minEdges;
   };
 
   /// Constructor for GBTS training algorithm

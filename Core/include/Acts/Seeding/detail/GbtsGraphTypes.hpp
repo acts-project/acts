@@ -16,8 +16,6 @@
 #include <cstdint>
 #include <limits>
 #include <span>
-#include <utility>
-#include <vector>
 
 namespace Acts::Experimental::detail {
 
@@ -69,12 +67,8 @@ struct GbtsEtaBinInfo final {
   /// Range of node indices belonging to this bin.
   SpacePointIndexRange nodes{0, 0};
 
-  /// (phi, node index) pairs covering this bin, with duplicated entries shifted
-  /// by +-2pi at the wrap-around so the phi sliding window never has to wrap.
-  std::vector<std::pair<float, SpacePointIndex>> phiNodes;
-
   /// Radial and z extent of the bin's nodes, empty until a node widens it.
-  /// Only the storage's finalize widens them; an empty bin's are never read.
+  /// Only the node storage widens them; an empty bin's are never read.
   float minRadius{std::numeric_limits<float>::max()};
   float maxRadius{std::numeric_limits<float>::lowest()};
   float minZ{std::numeric_limits<float>::max()};

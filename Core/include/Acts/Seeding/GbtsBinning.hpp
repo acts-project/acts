@@ -39,8 +39,8 @@ struct GbtsBinLink final {
   float tauRatioCutInner{};
   /// GbtsBinConnection::tauRatioCutOuter of the pair this link came from.
   float tauRatioCutOuter{};
-  /// GbtsBinConnection::minSeedLevel of the pair this link came from.
-  std::uint8_t minSeedLevel{};
+  /// GbtsBinConnection::minEdges of the pair this link came from.
+  std::uint8_t minEdges{};
   /// GbtsBinConnection::magneticField of the pair this link came from, or the
   /// field filled along the link.
   std::array<float, 2> magneticField{};

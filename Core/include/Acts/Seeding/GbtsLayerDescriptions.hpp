@@ -22,7 +22,7 @@ namespace Acts::Experimental {
 /// One module's entry in the layer mapping file.
 struct GbtsLayerInfo {
   /// GBTS layer id
-  GbtsExperimentLayerId layerId{};
+  GbtsExperimentLayerId id{};
   /// whether the layer is a barrel or an endcap layer
   GbtsLayerType type{};
   /// sensor technology of the layer
