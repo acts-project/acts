@@ -91,13 +91,17 @@ void addSeeding(py::module& mex) {
     patchKwargsConstructor(c);
   }
 
+  py::enum_<GbtsChainQuality>(mex, "GbtsChainQuality")
+      .value("Score", GbtsChainQuality::Score)
+      .value("Chi2Probability", GbtsChainQuality::Chi2Probability);
+
   ACTS_PYTHON_DECLARE_ALGORITHM(
       GraphBasedSeedingAlgorithm, mex, "GraphBasedSeedingAlgorithm",
       inputSpacePoints, outputSeeds, seedFinderConfig, graphConfig,
       useStripConnections, useAdaptiveCuts, layerMappingFile,
       connectorInputFile, lutInputFile, collisionRegionMin, collisionRegionMax,
       trackingGeometry, inputClusters, bFieldInZ, magneticField,
-      outputFreeParameters, fillLinkFieldAndMaterial);
+      outputFreeParameters, fillLinkFieldAndMaterial, chainQuality);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(
       HoughTransformSeeder, mex, "HoughTransformSeeder", inputSpacePoints,

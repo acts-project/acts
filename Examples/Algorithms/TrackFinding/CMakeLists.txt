@@ -10,6 +10,7 @@ acts_add_library(
     src/SeedParamsEstimator.cpp
     src/MuonHoughSeeder.cpp
     src/GraphBasedSeedingAlgorithm.cpp
+    src/GbtsChi2ProbabilityQuality.cpp
     src/TrackParamsLookupEstimation.cpp
     src/GridTripletSeedingAlgorithm.cpp
     src/OrthogonalTripletSeedingAlgorithm.cpp

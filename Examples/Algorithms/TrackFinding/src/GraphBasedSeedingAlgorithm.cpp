@@ -16,6 +16,7 @@
 #include "Acts/Seeding/GbtsTauLookupTable.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "ActsExamples/EventData/IndexSourceLink.hpp"
+#include "ActsExamples/TrackFinding/GbtsChi2ProbabilityQuality.hpp"
 #include "ActsPlugins/Json/GbtsConfigJsonConverter.hpp"
 
 #include <algorithm>
@@ -116,9 +117,17 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
       m_cfg.graphConfig, m_geometry,
       this->logger().cloneWithSuffix("GbtsGraphBuilder"));
 
-  m_finder.emplace(Acts::Experimental::GraphBasedTrackSeeder::DerivedConfig(
-                       m_cfg.seedFinderConfig),
-                   m_geometry, this->logger().cloneWithSuffix("GbtsFinder"));
+  if (m_cfg.chainQuality == GbtsChainQuality::Chi2Probability) {
+    m_finder.emplace(Acts::Experimental::GraphBasedTrackSeeder::DerivedConfig(
+                         m_cfg.seedFinderConfig),
+                     m_geometry,
+                     std::make_shared<const GbtsChi2ProbabilityQuality>(),
+                     this->logger().cloneWithSuffix("GbtsFinder"));
+  } else {
+    m_finder.emplace(Acts::Experimental::GraphBasedTrackSeeder::DerivedConfig(
+                         m_cfg.seedFinderConfig),
+                     m_geometry, this->logger().cloneWithSuffix("GbtsFinder"));
+  }
 
   m_filter = Acts::Experimental::GbtsTrackingFilter(
       m_cfg.trackingFilterConfig, m_geometry, m_cfg.graphConfig.minPt,

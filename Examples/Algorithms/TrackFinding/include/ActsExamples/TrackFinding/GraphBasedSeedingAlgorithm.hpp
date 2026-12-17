@@ -34,6 +34,14 @@
 
 namespace ActsExamples {
 
+/// Quality that ranks the GBTS chains.
+enum class GbtsChainQuality {
+  /// That of the `trackingFilterConfig`, the score by default
+  Score,
+  /// `GbtsChi2ProbabilityQuality`
+  Chi2Probability,
+};
+
 class GraphBasedSeedingAlgorithm final : public IAlgorithm {
  public:
   struct Config {
@@ -75,6 +83,9 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
 
     /// steers the chain-following filter of seed extraction
     Acts::Experimental::GbtsTrackingFilter::Config trackingFilterConfig;
+
+    /// the quality that ranks the chains
+    GbtsChainQuality chainQuality = GbtsChainQuality::Score;
 
     /// steers doublet creation, edge linking and chain selection
     Acts::Experimental::GbtsGraphBuilder::Config graphConfig;
