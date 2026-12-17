@@ -162,7 +162,8 @@ int throughput_mt(std::string_view description, int argc, char* argv[],
   const traccc::seedfilter_config seedfilter_config(seeding_opts);
   const traccc::spacepoint_grid_config spacepoint_grid_config(seeding_opts);
 
-  const traccc::gbts_seedfinder_config gbts_config(seeding_gbts_opts);
+  const traccc::gbts_seedfinder_config gbts_config =
+      seeding_gbts_opts.config(detector);
   const traccc::hough_seeding_config hough_config(seeding_hough_opts);
 
   const traccc::track_params_estimation_config track_params_estimation_config;

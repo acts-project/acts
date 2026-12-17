@@ -10,13 +10,21 @@
 
 // System include(s)
 #include <climits>
+#include <cstdint>
 #include <memory>
+#include <span>
+#include <utility>
+#include <vector>
 
 // Project include(s).
 #include "traccc/definitions/common.hpp"
 #include "traccc/definitions/primitives.hpp"
 #include "traccc/definitions/qualifiers.hpp"
 #include "traccc/utils/messaging.hpp"
+
+// Acts include(s).
+#include "Acts/Seeding/GbtsBinConnection.hpp"
+#include "Acts/Seeding/GbtsLayerDescription.hpp"
 
 // Detray include(s).
 #include <detray/geometry/identifier.hpp>
@@ -241,6 +249,28 @@ struct gbts_seedfinder_config {
           binTables,
       const device::gbts_layerInfo layerInfo,
       std::vector<std::pair<std::uint64_t, std::int16_t>>& detrayGeoIDBinning,
+      const float minPt, std::unique_ptr<const traccc::Logger> logger);
+
+  /// Set the linking scheme from ACTS GBTS layers and bin connections
+  ///
+  /// The layers are binned in eta and the bins linked as an ACTS GBTS
+  /// geometry does, against the z0 range of the graph making.
+  ///
+  /// @param layers The GBTS layers
+  /// @param connections The eta bin connections between the layers
+  /// @param etaBinWidth The eta bin width of the connections
+  /// @param detrayGeoIDLayers The detray identifier of every surface on a
+  ///                          GBTS layer and the id of its layer
+  /// @param minPt The minimum pT the cuts are scaled to [MeV]
+  /// @param logger Logger to use for output messages
+  /// @return Whether the linking scheme could be set
+  bool setGbtsGeometry(
+      std::span<const Acts::Experimental::GbtsLayerDescription> layers,
+      std::span<const Acts::Experimental::GbtsBinConnection> connections,
+      const float etaBinWidth,
+      std::span<const std::pair<std::uint64_t,
+                                Acts::Experimental::GbtsExperimentLayerId>>
+          detrayGeoIDLayers,
       const float minPt, std::unique_ptr<const traccc::Logger> logger);
 
   // layer linking and geometry

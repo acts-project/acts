@@ -8,10 +8,13 @@
 
 #include "traccc/gbts_seeding/gbts_seeding_config.hpp"
 
+#include "Acts/Seeding/GbtsGeometry.hpp"
+
 #include <algorithm>
 #include <climits>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <ranges>
 
 namespace traccc {
@@ -139,6 +142,70 @@ bool gbts_seedfinder_config::setLinkingScheme(
     return false;
   }
   return true;
+}
+
+bool gbts_seedfinder_config::setGbtsGeometry(
+    std::span<const Acts::Experimental::GbtsLayerDescription> layers,
+    std::span<const Acts::Experimental::GbtsBinConnection> connections,
+    const float etaBinWidth,
+    std::span<const std::pair<std::uint64_t,
+                              Acts::Experimental::GbtsExperimentLayerId>>
+        detrayGeoIDLayers,
+    const float minPt, std::unique_ptr<const traccc::Logger> callers_logger) {
+  TRACCC_LOCAL_LOGGER(std::move(callers_logger));
+
+  if (detrayGeoIDLayers.empty()) {
+    TRACCC_ERROR("no surfaces on the GBTS layers");
+    return false;
+  }
+
+  // the bins are linked against the z0 range of the graph making
+  const Acts::Experimental::GbtsGeometry geometry(
+      layers, connections, etaBinWidth,
+      {.min = gbts_make_graph_edges_params.min_z0,
+       .max = gbts_make_graph_edges_params.max_z0},
+      logger());
+
+  // the eta binning of every layer, in the order of the layer indices
+  device::gbts_layerInfo etaBinning;
+  etaBinning.reserve(static_cast<unsigned int>(geometry.numLayers()));
+  for (std::size_t i = 0; i < geometry.numLayers(); ++i) {
+    const auto index = static_cast<Acts::Experimental::GbtsLayerIndex>(i);
+    const Acts::Experimental::GbtsLayerBinning& binning =
+        geometry.layerBinning(index);
+    etaBinning.addLayer(
+        static_cast<char>(geometry.layerDescription(index).type),
+        binning.firstBin, binning.numBins, binning.minEta, binning.etaBinWidth);
+  }
+
+  // the outer bins linked to every inner bin
+  std::vector<std::pair<unsigned int, std::vector<unsigned int>>> linkedBins;
+  linkedBins.reserve(geometry.binGroups().size());
+  for (const Acts::Experimental::GbtsBinGroup& group : geometry.binGroups()) {
+    std::vector<unsigned int>& outerBins =
+        linkedBins.emplace_back(group.bin, std::vector<unsigned int>{}).second;
+    outerBins.reserve(group.links.size());
+    for (const Acts::Experimental::GbtsBinLink& link : group.links) {
+      outerBins.push_back(link.bin);
+    }
+  }
+
+  // the layer index of every surface
+  std::vector<std::pair<std::uint64_t, std::int16_t>> detrayGeoIDBinning;
+  detrayGeoIDBinning.reserve(detrayGeoIDLayers.size() + 1);
+  for (const auto& [geo_id, layer_id] : detrayGeoIDLayers) {
+    const std::optional<Acts::Experimental::GbtsLayerIndex> index =
+        geometry.layerIndex(layer_id);
+    if (!index.has_value() ||
+        *index > std::numeric_limits<std::int16_t>::max()) {
+      TRACCC_ERROR("no GBTS layer index for layer " << layer_id);
+      return false;
+    }
+    detrayGeoIDBinning.emplace_back(geo_id, static_cast<std::int16_t>(*index));
+  }
+
+  return setLinkingScheme(linkedBins, etaBinning, detrayGeoIDBinning, minPt,
+                          logger().clone());
 }
 
 }  // namespace traccc

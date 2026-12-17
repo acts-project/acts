@@ -10,28 +10,34 @@
 
 // Project include(s).
 #include "traccc/gbts_seeding/gbts_seeding_config.hpp"
-#include "traccc/options/details/config_provider.hpp"
+#include "traccc/geometry/host_detector.hpp"
 #include "traccc/options/details/interface.hpp"
 
 // System include(s).
 #include <cstddef>
+#include <string>
 
 namespace traccc::opts {
 
 /// Option(s) for multi-threaded code execution
-class track_gbts_seeding : public interface,
-                           public config_provider<gbts_seedfinder_config> {
+class track_gbts_seeding : public interface {
  public:
   /// @name Options
   /// @{
   bool useGBTS = false;
-  std::string config_dir = "DEFAULT";
+  std::string layer_map_file = "";
+  std::string connection_table_file = "";
 
   /// @}
   // algorithm config
   float min_pt = 900;
   gbts_seedfinder_config gbts_config;
-  explicit operator gbts_seedfinder_config() const override;
+
+  /// The configuration, with the linking scheme of @p detector if GBTS is used
+  ///
+  /// @param detector The detector the GBTS layers are made of
+  ///
+  gbts_seedfinder_config config(const host_detector& detector) const;
 
   /// Constructor
   track_gbts_seeding();

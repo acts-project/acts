@@ -122,7 +122,8 @@ int seq_run(const traccc::opts::track_seeding& seeding_opts,
       traccc::buffer_from_host_detector(host_det, mng_mr, copy);
 
   // GBTS seeding configuration
-  const traccc::gbts_seedfinder_config gbts_config(seeding_gbts_opts);
+  const traccc::gbts_seedfinder_config gbts_config =
+      seeding_gbts_opts.config(host_det);
 
   // Seeding algorithms
   const traccc::seedfinder_config seedfinder_config(seeding_opts);
