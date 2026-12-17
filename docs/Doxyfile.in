@@ -890,6 +890,8 @@ EXCLUDE_SYMBOLS        = Acts::*detail* \
                          Acts::make_error_code \
                          ActsFatras::*detail* \
                          ActsPlugins::*detail* \
+                         traccc::*detail* \
+                         detray::*detail* \
                          dfe \
                          nlohmann \
                          std \
