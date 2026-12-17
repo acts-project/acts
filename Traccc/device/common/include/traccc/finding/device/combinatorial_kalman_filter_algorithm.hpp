@@ -133,7 +133,7 @@ class combinatorial_kalman_filter_algorithm
 
   /// Track finding kernel launcher
   ///
-  /// @param n_seeds The number of input seeds (same as the number of threads)
+  /// @param n_threads The number of threads to launch, one per input seed
   /// @param config The track finding configuration
   /// @param det The detector object
   /// @param payload The payload for the kernel

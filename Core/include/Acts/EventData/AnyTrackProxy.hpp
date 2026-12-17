@@ -319,11 +319,7 @@ class TrackHandler<container_t,
 /// std::cout << "Chi2: " << AnyTrackProxy.chi2() << std::endl;
 /// @endcode
 template <bool read_only = true>
-class AnyTrackProxy : public TrackProxyCommon<AnyTrackProxy<read_only>,
-                                              TrackIndexType, read_only> {
-  using Base =
-      TrackProxyCommon<AnyTrackProxy<read_only>, TrackIndexType, read_only>;
-
+class AnyTrackProxy : public TrackProxyCommon {
  public:
   /// Indicates whether this track is read-only
   static constexpr bool ReadOnly = read_only;
@@ -492,17 +488,6 @@ class AnyTrackProxy : public TrackProxyCommon<AnyTrackProxy<read_only>,
     auto cov = covariance();
     return cov(i, j);
   }
-
-  using Base::absoluteMomentum;
-  using Base::charge;
-  using Base::fourMomentum;
-  using Base::loc0;
-  using Base::loc1;
-  using Base::phi;
-  using Base::qOverP;
-  using Base::theta;
-  using Base::time;
-  using Base::transverseMomentum;
 
   /// Get the number of track states
   /// @return The number of track states

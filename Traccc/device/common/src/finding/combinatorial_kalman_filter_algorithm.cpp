@@ -274,39 +274,44 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
       // Launch the track finding kernel.
       find_tracks_kernel(
           n_in_params, cfg, det,
-          {.measurements_view = measurements_view,
-           .in_params_view = in_params_view,
-           .in_params_liveness_view = in_params_liveness_view,
-           .n_in_params = n_in_params,
-           .measurement_ranges_view = meas_ranges_buffer,
-           .links_view = links_buffer,
-           .prev_links_idx = (step == 0 ? 0 : step_to_link_idx_map[step - 1]),
-           .step = step,
-           .out_params_per_in_param_view = out_params_per_in_param_view,
-           .tips_view = tips_buffer,
-           .tip_lengths_view = tip_length_buffer,
-           .n_tracks_per_seed_view = n_tracks_per_seed_buffer,
-           .tmp_params_view = tmp_params_view,
-           .tmp_links_view = tmp_links_view});
+          device::find_tracks_payload{
+              .measurements_view = measurements_view,
+              .in_params_view = in_params_view,
+              .in_params_liveness_view = in_params_liveness_view,
+              .n_in_params = n_in_params,
+              .measurement_ranges_view = meas_ranges_buffer,
+              .links_view = links_buffer,
+              .prev_links_idx =
+                  (step == 0 ? 0 : step_to_link_idx_map[step - 1]),
+              .step = step,
+              .out_params_per_in_param_view = out_params_per_in_param_view,
+              .tips_view = tips_buffer,
+              .tip_lengths_view = tip_length_buffer,
+              .n_tracks_per_seed_view = n_tracks_per_seed_buffer,
+              .tmp_params_view = tmp_params_view,
+              .tmp_links_view = tmp_links_view});
 
       // Launch the track condensing kernel.
       condense_tracks_kernel(
           n_in_params, out_params_per_in_param_view, out_params_index_view,
-          {.n_in_params = n_in_params,
-           .step = step,
-           .curr_links_idx = step_to_link_idx_map[step],
-           .max_num_branches_per_surface = cfg.max_num_branches_per_surface,
-           .min_track_candidates_per_track = cfg.min_track_candidates_per_track,
-           .max_track_candidates_per_track = cfg.max_track_candidates_per_track,
-           .links_view = links_buffer,
-           .in_tmp_params_view = tmp_params_view,
-           .in_tmp_links_view = tmp_links_view,
-           .in_params_index_view = out_params_index_view,
-           .out_params_view = updated_params_view,
-           .out_params_liveness_view = updated_params_liveness_view,
-           .tips_view = tips_buffer,
-           .tip_lengths_view = tip_length_buffer,
-           .link_filtered_parameter_view = link_filtered_parameter_buffer});
+          device::condense_tracks_payload{
+              .n_in_params = n_in_params,
+              .step = step,
+              .curr_links_idx = step_to_link_idx_map[step],
+              .max_num_branches_per_surface = cfg.max_num_branches_per_surface,
+              .min_track_candidates_per_track =
+                  cfg.min_track_candidates_per_track,
+              .max_track_candidates_per_track =
+                  cfg.max_track_candidates_per_track,
+              .links_view = links_buffer,
+              .in_tmp_params_view = tmp_params_view,
+              .in_tmp_links_view = tmp_links_view,
+              .in_params_index_view = out_params_index_view,
+              .out_params_view = updated_params_view,
+              .out_params_liveness_view = updated_params_liveness_view,
+              .tips_view = tips_buffer,
+              .tip_lengths_view = tip_length_buffer,
+              .link_filtered_parameter_view = link_filtered_parameter_buffer});
 
       std::swap(in_params_buffer, updated_params_buffer);
       std::swap(in_params_liveness_buffer, updated_params_liveness_buffer);
@@ -361,13 +366,14 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
        */
       fill_finding_duplicate_removal_sort_keys_kernel(
           n_candidates,
-          {.links_view = links_buffer,
-           .param_liveness_view = params_liveness_view,
-           .link_last_measurement_view = link_last_measurement_view,
-           .param_ids_view = param_ids_view,
-           .n_links = n_candidates,
-           .curr_links_idx = step_to_link_idx_map[step],
-           .n_measurements = n_measurements});
+          device::fill_finding_duplicate_removal_sort_keys_payload{
+              .links_view = links_buffer,
+              .param_liveness_view = params_liveness_view,
+              .link_last_measurement_view = link_last_measurement_view,
+              .param_ids_view = param_ids_view,
+              .n_links = n_candidates,
+              .curr_links_idx = step_to_link_idx_map[step],
+              .n_measurements = n_measurements});
 
       sort_param_ids_by_last_measurement(link_last_measurement_view,
                                          param_ids_view);
@@ -377,14 +383,15 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
        */
       remove_duplicates_kernel(
           n_candidates, cfg,
-          {.links_view = links_buffer,
-           .link_last_measurement_view = link_last_measurement_view,
-           .param_ids_view = param_ids_view,
-           .param_liveness_view = params_liveness_view,
-           .n_links = n_candidates,
-           .curr_links_idx = step_to_link_idx_map[step],
-           .n_measurements = n_measurements,
-           .step = step});
+          device::remove_duplicates_payload{
+              .links_view = links_buffer,
+              .link_last_measurement_view = link_last_measurement_view,
+              .param_ids_view = param_ids_view,
+              .param_liveness_view = params_liveness_view,
+              .n_links = n_candidates,
+              .curr_links_idx = step_to_link_idx_map[step],
+              .n_measurements = n_measurements,
+              .step = step});
     }
 
     // If no more CKF step is expected, the tips and links are
@@ -408,10 +415,11 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
         auto keys_view = get_sized_view(n_candidates, keys_buffer);
 
         fill_finding_propagation_sort_keys_kernel(
-            n_candidates, {.params_view = params_view,
-                           .param_liveness_view = params_liveness_view,
-                           .keys_view = keys_view,
-                           .ids_view = param_ids_view});
+            n_candidates, device::fill_finding_propagation_sort_keys_payload{
+                              .params_view = params_view,
+                              .param_liveness_view = params_liveness_view,
+                              .keys_view = keys_view,
+                              .ids_view = param_ids_view});
 
         // Sort the key and values
         sort_param_ids_by_keys(keys_view, param_ids_view);
@@ -422,17 +430,18 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
        *****************************************************************/
       propagate_to_next_surface_kernel(
           n_candidates, cfg, det, device_detector, bfield,
-          {.params_view = params_view,
-           .params_liveness_view = params_liveness_view,
-           .param_ids_view = param_ids_view,
-           .links_view = links_buffer,
-           .link_predicted_parameter_view = link_predicted_parameter_buffer,
-           .prev_links_idx = step_to_link_idx_map[step],
-           .step = step,
-           .n_in_params = n_candidates,
-           .tips_view = tips_buffer,
-           .tip_lengths_view = tip_length_buffer,
-           .jacobian_view = jacobian_buffer});
+          device::propagate_to_next_surface_payload{
+              .params_view = params_view,
+              .params_liveness_view = params_liveness_view,
+              .param_ids_view = param_ids_view,
+              .links_view = links_buffer,
+              .link_predicted_parameter_view = link_predicted_parameter_buffer,
+              .prev_links_idx = step_to_link_idx_map[step],
+              .step = step,
+              .n_in_params = n_candidates,
+              .tips_view = tips_buffer,
+              .tip_lengths_view = tip_length_buffer,
+              .jacobian_view = jacobian_buffer});
     }
 
     n_in_params = n_candidates;
@@ -527,11 +536,17 @@ auto combinatorial_kalman_filter_algorithm::build_tracks_from_pass(
       copy().setup(vecmem::ignore_event, best_tips_per_measurement_pval_buffer);
 
       gather_best_tips_per_measurement_kernel(
-          n_tips_total, {tips_buffer, links_buffer, measurements_view,
-                         best_tips_per_measurement_insertion_mutex_buffer,
-                         best_tips_per_measurement_index_buffer,
-                         best_tips_per_measurement_pval_buffer,
-                         cfg.max_num_tracks_per_measurement});
+          n_tips_total,
+          device::gather_best_tips_per_measurement_payload<default_algebra>{
+              .tips = tips_buffer,
+              .links = links_buffer,
+              .measurements = measurements_view,
+              .insertion_mutex =
+                  best_tips_per_measurement_insertion_mutex_buffer,
+              .tip_index = best_tips_per_measurement_index_buffer,
+              .tip_pval = best_tips_per_measurement_pval_buffer,
+              .max_num_tracks_per_measurement =
+                  cfg.max_num_tracks_per_measurement});
 
       // The gather kernel still accesses the local p-value buffer.
       synchronize();
@@ -544,10 +559,12 @@ auto combinatorial_kalman_filter_algorithm::build_tracks_from_pass(
 
     gather_measurement_votes_kernel(
         cfg.max_num_tracks_per_measurement * n_measurements,
-        {.insertion_mutex = best_tips_per_measurement_insertion_mutex_buffer,
-         .tip_index = best_tips_per_measurement_index_buffer,
-         .votes_per_tip = votes_per_tip_buffer,
-         .max_num_tracks_per_measurement = cfg.max_num_tracks_per_measurement});
+        device::gather_measurement_votes_payload{
+            .insertion_mutex = best_tips_per_measurement_insertion_mutex_buffer,
+            .tip_index = best_tips_per_measurement_index_buffer,
+            .votes_per_tip = votes_per_tip_buffer,
+            .max_num_tracks_per_measurement =
+                cfg.max_num_tracks_per_measurement});
 
     tip_to_output_map =
         vecmem::data::vector_buffer<unsigned int>(n_tips_total, mr().main);
@@ -557,13 +574,14 @@ auto combinatorial_kalman_filter_algorithm::build_tracks_from_pass(
         n_tips_total, mr().main, vecmem::data::buffer_type::resizable};
     copy().setup(vecmem::ignore_event, new_tip_length_buffer);
 
-    update_tip_length_buffer_kernel(n_tips_total,
-                                    {.old_tip_length = tip_length_buffer,
-                                     .new_tip_length = new_tip_length_buffer,
-                                     .measurement_votes = votes_per_tip_buffer,
-                                     .tip_to_output_map = tip_to_output_map,
-                                     .min_measurement_voting_fraction =
-                                         cfg.min_measurement_voting_fraction});
+    update_tip_length_buffer_kernel(
+        n_tips_total, device::update_tip_length_buffer_payload{
+                          .old_tip_length = tip_length_buffer,
+                          .new_tip_length = new_tip_length_buffer,
+                          .measurement_votes = votes_per_tip_buffer,
+                          .tip_to_output_map = tip_to_output_map,
+                          .min_measurement_voting_fraction =
+                              cfg.min_measurement_voting_fraction});
 
     // Finish reading the old lengths and the voting scratch buffers before
     // replacing the lengths and leaving this scope.
@@ -571,17 +589,42 @@ auto combinatorial_kalman_filter_algorithm::build_tracks_from_pass(
     tip_length_buffer = std::move(new_tip_length_buffer);
   }
 
-  vecmem::vector<unsigned int> tips_length_host(mr().host);
-  vecmem::copy::event_type ev = copy()(tip_length_buffer, tips_length_host);
-  // Block or suspend execution until the copy is complete.
-  await(*ev);
-  // The following is only necessary if filtering was not turned on. Since
-  // with filtering on, the buffer is resizable, so the host vector would
-  // already have the correct size. Filtering is skipped when there are no
-  // tips though, in which case the original fixed-size buffer is still in
-  // use and its (uninitialised) contents must not be used as track sizes.
-  if (cfg.max_num_tracks_per_measurement == 0 || n_tips_total == 0) {
-    tips_length_host.resize(n_tips_total);
+  // In the following, we will copy the tip lengths back to the host. There
+  // are some considerations here, and they differ for workflows with
+  // ambiguity resolution turned on or off. What's more, both paths have an
+  // issue that arises when we copy directly into a vecmem vector.
+  //
+  // If the ambiguity resolution is turned on, then the tip lengths reside
+  // in a resizable vector; the size of the vector is exactly correct.
+  // However, copying a resizable buffer into a vector causes an unwanted
+  // copy into pageable memory, which we want to avoid.
+  //
+  // If it is turned off, then the tip lengths are in a non-resizable
+  // vector, which is (potentially significantly) oversized. In this case,
+  // a naive copy would copy much more data than necessary.
+  //
+  // In order to handle both cases, we first fetch the size...
+  unsigned int n_tip_lengths = n_tips_total;
+  if (cfg.max_num_tracks_per_measurement > 0 && n_tips_total > 0) {
+    if (mr().host) {
+      vecmem::async_size size =
+          copy().get_size(tip_length_buffer, *(mr().host));
+      await(size);
+      n_tip_lengths = size.unsafe_get();
+    } else {
+      n_tip_lengths = copy().get_size(tip_length_buffer);
+    }
+  }
+
+  // ...and then we use that size to pretend the buffer is a fixed-size
+  // buffer with the size we've now fetched. That gives us fully
+  // asynchronous and efficient copies.
+  vecmem::vector<unsigned int> tips_length_host(n_tip_lengths, mr().host);
+  if (n_tip_lengths > 0) {
+    vecmem::copy::event_type ev =
+        copy()(get_sized_view(n_tip_lengths, tip_length_buffer),
+               vecmem::get_data(tips_length_host));
+    await(*ev);
   }
 
   unsigned int n_states = 0u;
@@ -602,16 +645,18 @@ auto combinatorial_kalman_filter_algorithm::build_tracks_from_pass(
   // @Note: nBlocks can be zero in case there is no tip. This happens when
   // chi2_max cfg is set tightly and no tips are found
   if (n_tips_total > 0) {
-    build_tracks_kernel(n_tips_total, cfg.run_smoother == smoother_type::e_mbf,
-                        cfg.meas_calibration,
-                        {.seeds_view = seeds,
-                         .links_view = links_buffer,
-                         .tips_view = tips_buffer,
-                         .tracks_view = {track_candidates_buffer},
-                         .tip_to_output_map = tip_to_output_map,
-                         .jacobian_ptr = jacobians.ptr(),
-                         .link_predicted_parameter_view = link_predicted,
-                         .link_filtered_parameter_view = link_filtered_buffer});
+    build_tracks_kernel(
+        n_tips_total, cfg.run_smoother == smoother_type::e_mbf,
+        cfg.meas_calibration,
+        device::build_tracks_payload{
+            .seeds_view = seeds,
+            .links_view = links_buffer,
+            .tips_view = tips_buffer,
+            .tracks_view = {track_candidates_buffer},
+            .tip_to_output_map = tip_to_output_map,
+            .jacobian_ptr = jacobians.ptr(),
+            .link_predicted_parameter_view = link_predicted,
+            .link_filtered_parameter_view = link_filtered_buffer});
 
     // Track building reads the link, tip, and optional smoother buffers
     // of the pass.
@@ -702,7 +747,9 @@ auto combinatorial_kalman_filter_algorithm::operator()(
     kalman_fitting_algorithm::fit_payload tmp =
         m_kf_fitter->prepare_fit_payload(
             det, bfield, seqs_sizes,
-            {param_ids_view, param_liveness_view, track_candidates_buffer});
+            device::fit_payload{.track_indices = param_ids_view,
+                                .track_liveness = param_liveness_view,
+                                .tracks = track_candidates_buffer});
 
     // Save the (non-templated) host payload.
     smoothing_payload.payload = tmp.payload;
@@ -767,7 +814,7 @@ auto combinatorial_kalman_filter_algorithm::operator()(
 
     progressive_kalman_filter_kernel(
         n_seeds, cfg, det, bfield,
-        {
+        device::progressive_kalman_filter_payload{
             .seeds_view =
                 get_sized_view(in_params_buffer_size, in_params_buffer),
             .measurements_view = measurements_view,

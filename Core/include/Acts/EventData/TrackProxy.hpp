@@ -47,14 +47,7 @@ class AnyTrack;
 /// @tparam read_only true if this track container is not mutable
 template <typename track_container_t, typename trajectory_t,
           template <typename> class holder_t, bool read_only = true>
-class TrackProxy
-    : public TrackProxyCommon<
-          TrackProxy<track_container_t, trajectory_t, holder_t, read_only>,
-          typename track_container_t::IndexType, read_only> {
-  using Base = TrackProxyCommon<
-      TrackProxy<track_container_t, trajectory_t, holder_t, read_only>,
-      typename track_container_t::IndexType, read_only>;
-
+class TrackProxy : public TrackProxyCommon {
  public:
   /// Indicates whether this track proxy is read-only or if it can be
   /// modified
@@ -250,29 +243,6 @@ class TrackProxy
     m_container->container().setParticleHypothesis_impl(m_index,
                                                         particleHypothesis);
   }
-
-  using Base::absoluteMomentum;
-  using Base::charge;
-  using Base::chi2;
-  using Base::direction;
-  using Base::fourMomentum;
-  using Base::isForwardLinked;
-  using Base::loc0;
-  using Base::loc1;
-  using Base::momentum;
-  using Base::nDoF;
-  using Base::nHoles;
-  using Base::nMeasurements;
-  using Base::nOutliers;
-  using Base::nSharedHits;
-  using Base::nSplitHits;
-  using Base::phi;
-  using Base::qOverP;
-  using Base::stemIndex;
-  using Base::theta;
-  using Base::time;
-  using Base::tipIndex;
-  using Base::transverseMomentum;
 
   /// Return the number of track states associated to this track
   /// @note This is calculated by iterating over the track states which is

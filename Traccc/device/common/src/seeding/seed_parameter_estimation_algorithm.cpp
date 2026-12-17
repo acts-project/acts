@@ -70,8 +70,15 @@ auto seed_parameter_estimation_algorithm::execute(
   copy().setup(vecmem::ignore_event, result);
 
   // Launch the seed parameter estimation kernel.
-  estimate_seed_params_kernel({n_seeds, det, m_data->m_config, bfield,
-                               measurements, spacepoints, seeds, result});
+  estimate_seed_params_kernel(
+      estimate_seed_params_kernel_payload{.n_seeds = n_seeds,
+                                          .detector = det,
+                                          .config = m_data->m_config,
+                                          .bfield = bfield,
+                                          .measurements = measurements,
+                                          .spacepoints = spacepoints,
+                                          .seeds = seeds,
+                                          .params = result});
 
   // Return the result.
   return result;
