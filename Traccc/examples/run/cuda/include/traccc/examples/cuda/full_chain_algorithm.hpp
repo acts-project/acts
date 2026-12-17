@@ -152,7 +152,7 @@ class full_chain_algorithm
       const finding_algorithm::config_type& finding_config,
       const fitting_algorithm::config_type& fitting_config,
       const shared_data& data, std::unique_ptr<const traccc::Logger> logger,
-      bool useGBTS = false, bool useHough = false, bool run_pkf = false,
+      bool useGBTS = false, bool useHough = false, bool run_pkf = true,
       await_strategy = await_strategy::sync_event);
 
   /// Algorithm destructor

@@ -110,7 +110,7 @@ struct finding_config {
   float min_measurement_voting_fraction = 0.5f;
 
   /// The type of smoother to be run in track finding
-  smoother_type run_smoother = smoother_type::e_mbf;
+  smoother_type run_smoother = smoother_type::e_info_filter;
 
   /// @name Seed deduplication in the progressive Kalman filter algorithm
   /// A seed is not followed if a seed with a lower index has similar track

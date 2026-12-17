@@ -41,7 +41,7 @@ class track_finding : public interface, public config_provider<finding_config> {
 
   /// Run the progressive Kalman filter algorithm instead of the
   /// combinatorial Kalman filter algorithm
-  bool run_pkf = false;
+  bool run_pkf = true;
 
  private:
   /// The internal configuration

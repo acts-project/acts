@@ -302,7 +302,7 @@ void progressive_kalman_filter_algorithm::progressive_kalman_filter_kernel(
 
         // Buffers for the duplicate removal at the pauses
         const bool do_remove_duplicates{do_pause &&
-                                        config.pkf_remove_duplicates};
+                                        true};
         vecmem::data::vector_buffer<unsigned int> last_meas_buffer;
         vecmem::data::vector_buffer<unsigned int> thread_ids_buffer;
         if (do_remove_duplicates) {
