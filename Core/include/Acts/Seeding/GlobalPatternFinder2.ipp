@@ -83,6 +83,13 @@ GlobalPatternFinder<Bucket_t>::GlobalPatternFinder(
   if (m_cfg.maxPatternChi2 <= 0.) {
     throw std::invalid_argument("maxPatternChi2 must be positive");
   }
+  if (m_cfg.fieldRhoMin < 0. || m_cfg.fieldRhoMax <= m_cfg.fieldRhoMin ||
+      m_cfg.fieldZMin < 0. || m_cfg.fieldZMax <= m_cfg.fieldZMin) {
+    throw std::invalid_argument("The field region must not be empty");
+  }
+  if (m_cfg.outsideFieldCurvatureFraction < 0. || m_cfg.outsideFieldCurvatureFraction > 1.) {
+    throw std::invalid_argument("outsideFieldCurvatureFraction must be in [0, 1]");
+  }
 }
 
 template <CompositeSpacePointContainer Bucket_t>
@@ -913,6 +920,40 @@ auto GlobalPatternFinder<Bucket_t>::buildPatterns(
 }
 
 template <CompositeSpacePointContainer Bucket_t>
+auto GlobalPatternFinder<Bucket_t>::curvatureDeviation(
+  const Vector3& start,
+  const Vector3& end) const -> std::pair<double, double>
+{
+  /// The path in (rho, |z|), linear between its ends (one sector, one side)
+  const double path{(end - start).norm()};
+  const Vector2 a{start.head<2>().norm(), std::abs(start.z())};
+  const Vector2 d{Vector2{end.head<2>().norm(), std::abs(end.z())} - a};
+  /// Its piece [s1, s2] inside the box (rho, |z|) < hi: the length s2 - s1 and the
+  /// move of the end per unit curvature, (s2 - s1) (L - (s1 + s2) / 2)
+  auto inBox = [&](const Vector2& hi) {
+    double s1{0.};
+    double s2{path};
+    for (const int i : {0, 1}) {
+      /// A coordinate constant along the path: all or nothing, without dividing by zero
+      const double step{std::abs(d[i]) > s_epsilon ? d[i] : s_epsilon};
+      const double sa{-path * a[i] / step};
+      const double sb{path * (hi[i] - a[i]) / step};
+      s1 = std::max(s1, std::min(sa, sb));
+      s2 = std::min(s2, std::max(sa, sb));
+    }
+    s2 = std::max(s1, s2);
+    return Vector2{s2 - s1, (s2 - s1) * (path - 0.5 * (s1 + s2))};
+  };
+  /// The field region: the toroids' box without the inner detector and calorimeter;
+  /// the outside fraction of kappa over the whole path, the rest on the piece inside
+  const Vector2 inField{inBox(Vector2{m_cfg.fieldRhoMax, m_cfg.fieldZMax}) -
+                        inBox(Vector2{m_cfg.fieldRhoMin, m_cfg.fieldZMin})};
+  const double outside{m_cfg.outsideFieldCurvatureFraction};
+  return {m_cfg.curvatureTolerance * (outside * 0.5 * square(path) + (1. - outside) * inField[1]),
+          m_cfg.curvatureTolerance * (outside * path + (1. - outside) * inField[0])};
+}
+
+template <CompositeSpacePointContainer Bucket_t>
 auto GlobalPatternFinder<Bucket_t>::enterBucket(
   const LinearFit3D& line,
   const BucketInfo& from,
@@ -924,16 +965,23 @@ auto GlobalPatternFinder<Bucket_t>::enterBucket(
   if (!entered) {
     return std::nullopt;
   }
-  /// Over the path from the previous bucket the line may bend: its position by
-  /// kappa L^2 / 2 and its slope by kappa L, together, the slope's sign
-  /// following the direction of travel in depth
+  /// Over the path from the previous bucket the line may bend, its position and its
+  /// slope together (curvatureDeviation), the slope's sign following the direction of
+  /// travel in depth. The path up to the first layer the line crosses: the deviation then
+  /// grows through the bucket (referenced at the centre, it would cancel halfway along
+  /// the path, inside a deep bucket)
   const Vector3 fromCentre{toBucket * from.centre};
   const double depthStep{to.centre.z() - fromCentre.z()};
-  const double path{(to.centre - fromCentre).norm()};
-  entered->addDeviation(AxisDirection::AxisY,
-                        0.5 * m_cfg.curvatureTolerance * square(path),
-                        std::copysign(m_cfg.curvatureTolerance * path, depthStep),
-                        to.centre.z());
+  const double zEntry{to.layerHits(depthStep > 0. ? 0u : to.nLayers() - 1u)
+                        .front().sp->localPosition().z()};
+  const double entryStep{std::abs(zEntry - fromCentre.z())};
+  const double toEntry{entryStep < std::abs(depthStep) ? entryStep / std::abs(depthStep) : 1.};
+  const Vector3 start{from.localToGlobal * from.centre};
+  const Vector3 end{start + toEntry * (to.localToGlobal * to.centre - start)};
+  const auto [shift, turn]{curvatureDeviation(start, end)};
+  entered->addDeviation(AxisDirection::AxisY, 
+                        shift, std::copysign(turn, depthStep), 
+                        zEntry);
   /// The muon crosses the bucket: its x extent, uniform, at its centre
   entered->addPrior(to.centre, Vector3::UnitX(), 
                     priorVariance(to));
@@ -1044,9 +1092,13 @@ void GlobalPatternFinder<Bucket_t>::extendInBucket(
         return b.missedLayers > fewestMissed + m_cfg.nMissedLayers;
       });
     }
-    /// Keep only the best branches, to limit the combinatorics
+    /// Keep only the best branches, to limit the combinatorics; the branch not
+    /// started yet (no hits, sorted last) takes the place of the worst kept one
     if (next.size() > m_cfg.maxBucketBranches) {
       std::ranges::stable_sort(next, isBetter);
+      if (next.back().hits.empty()) {
+        std::swap(next[m_cfg.maxBucketBranches - 1u], next.back());
+      }
       next.resize(m_cfg.maxBucketBranches);
     }
     std::swap(branches, next);

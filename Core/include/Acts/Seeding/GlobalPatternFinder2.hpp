@@ -121,9 +121,18 @@ class GlobalPatternFinder {
     /// (non-bending, bending): compatible buckets
     Vector2 pathTolerance{0.05, 0.02};
     /// *************** Pattern building ***************
+    /// Region of the bending field (global frame): rho < fieldRhoMax, |z| < fieldZMax
+    /// without the inner detector and calorimeter, rho < fieldRhoMin, |z| < fieldZMin.
+    /// The curvature tolerance acts on the part of the path between buckets inside it
+    double fieldRhoMin{4.45 * UnitConstants::m};
+    double fieldRhoMax{10.35 * UnitConstants::m};
+    double fieldZMin{8.4 * UnitConstants::m};
+    double fieldZMax{12.3 * UnitConstants::m};
     /// Curvature uncertainty of the line carried between buckets: it moves by 
     /// kappa L^2 / 2 and turns by kappa L over a path L (pattern prior)
     double curvatureTolerance{2.5e-5 / UnitConstants::mm};
+    /// Fraction of the curvature tolerance outside the field region (fringe field, scattering)
+    double outsideFieldCurvatureFraction{0.1};
     /// A branch inside a bucket that missed more layers than the best branch by
     /// more than this amount is dropped
     std::uint8_t nMissedLayers{2u};
@@ -369,16 +378,22 @@ class GlobalPatternFinder {
     buildPatterns(Pattern&& seed,
                   std::span<const BucketInfo* const> targets,
                   const BeamspotOpt_t& beamSpot) const;
+  /// The largest deviation from a straight line of a muon going from start to end
+  /// (global): kappa on the path inside the field region, a fraction of it outside
+  ///  @param start: The start of the path
+  ///  @param end: The end of the path
+  ///  @return: The move of the end (kappa times the path's moment about it) and the turn
+  std::pair<double, double> curvatureDeviation(const Vector3& start, const Vector3& end) const;
   /// A line entering a bucket: in its frame, with the deviation over the path and the
   /// bucket prior, and the direction of travel in depth (the order of the layers)
   struct BucketEntry {
     LinearFit3D line{};
     bool upwards{true};
   };
-  /// The line moved into the frame of the next bucket: the deviation over the path from the
-  /// previous one (position: kappa L^2 / 2 and slope: kappa L, the slope's sign
-  /// following the direction of travel in depth) and the bucket prior (its x extent,
-  /// uniform: information, not a measurement)
+  /// The line moved into the frame of the next bucket: the deviation over the path from
+  /// the previous one (curvatureDeviation, the slope's sign following the direction of 
+  /// travel in depth) and the bucket prior (its x extent, uniform: information, not a
+  /// measurement)
   ///  @param line: The line, in the frame of @p from
   ///  @param from: The bucket of the line's frame
   ///  @param to: The bucket entered
