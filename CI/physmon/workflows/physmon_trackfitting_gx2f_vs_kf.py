@@ -39,7 +39,7 @@ digiConfigFile = setup.digiConfig
 with tempfile.TemporaryDirectory() as temp:
     s = acts.examples.Sequencer(
         events=100000,
-        numThreads=-1,
+        numThreads=setup.threads,
         logLevel=acts.logging.INFO,
         skip=0,
         trackFpes=False,
@@ -126,7 +126,9 @@ with tempfile.TemporaryDirectory() as temp:
             inputTracks="selected-tracks-gx2f",
             inputParticles="particles_selected",
             inputTrackParticleMatching="track_particle_matching",
-            filePath=str(outputDir / "performance_trackfitting_gx2f.root"),
+            filePath=str(
+                outputDir / f"{setup.prefix}performance_trackfitting_gx2f.root"
+            ),
         )
     )
 
@@ -154,7 +156,7 @@ with tempfile.TemporaryDirectory() as temp:
             inputTracks="selected-tracks-kf",
             inputParticles="particles_selected",
             inputTrackParticleMatching="track_particle_matching",
-            filePath=str(outputDir / "performance_trackfitting_kf.root"),
+            filePath=str(outputDir / f"{setup.prefix}performance_trackfitting_kf.root"),
         )
     )
 

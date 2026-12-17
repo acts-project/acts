@@ -19,7 +19,6 @@ Run it with `uv run --no-project CI/physmon/reference.py <command>`.
 """
 
 import concurrent.futures
-import csv
 import hashlib
 import json
 import os
@@ -615,31 +614,10 @@ def verify(
     console.print(f"[green]{len(entries)} reference file(s) match {manifest}[/green]")
 
 
-def read_results(path: Path) -> list[dict[str, str]]:
-    """Read histcmp_results.csv, tolerating the pre-manifest 3-column format."""
-    rows = []
-    with path.open() as f:
-        for row in csv.reader(f):
-            if not row:
-                continue
-            row = row + [""] * (5 - len(row))
-            title, html_path, ec, ref_path, monitored_path = row[:5]
-            rows.append(
-                {
-                    "title": title,
-                    "html_path": html_path,
-                    "ec": ec,
-                    "ref_path": ref_path,
-                    "monitored_path": monitored_path,
-                }
-            )
-    return rows
-
-
 @app.command()
 def candidate(
     results: Annotated[
-        Path, typer.Option("--results", help="histcmp_results.csv from the run")
+        Path, typer.Option("--results", help="results.json from the run")
     ],
     data_dir: Annotated[
         Path, typer.Option("--data-dir", help="Directory holding the run's outputs")
@@ -661,18 +639,20 @@ def candidate(
     """
     entries = read_manifest(manifest)
 
+    # One object per comparison: its "reference", the file of the same path in
+    # the reference and the data directory (null for a comparison between two
+    # outputs of the run), and whether it "failed".
     updated, skipped = [], []
-    for row in read_results(results):
-        if not row["ref_path"]:
-            continue  # comparison between two monitored outputs, no reference
-        if row["ec"] == "0" and not replace_all:
+    for comparison in json.loads(results.read_text()):
+        reference = comparison["reference"]
+        if reference is None or not (comparison["failed"] or replace_all):
             continue
-        source = data_dir / (row["monitored_path"] or row["ref_path"])
+        source = data_dir / reference
         if not source.exists():
-            skipped.append(f"{row['ref_path']} (no output at {source})")
+            skipped.append(f"{reference} (no output at {source})")
             continue
-        entries[row["ref_path"]] = sha256_file(source)
-        updated.append(row["ref_path"])
+        entries[reference] = sha256_file(source)
+        updated.append(reference)
 
     write_manifest(output, entries)
 

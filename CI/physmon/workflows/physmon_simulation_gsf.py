@@ -2,22 +2,16 @@
 
 from pathlib import Path
 import acts
-from acts.examples.simulation import (
-    addParticleGun,
-    ParticleConfig,
-    EtaConfig,
-    PhiConfig,
-    MomentumConfig,
-    addGeant4,
-)
+from acts.examples.simulation import addGeant4
 from physmon_common import makeSetup
+from physmon_samples import SAMPLES
 
 u = acts.UnitConstants
-setup = makeSetup()
+setup = makeSetup(samples=list(SAMPLES))
 
 # Create output directory for simulation files
 outputDir = setup.outdir / "simulation"
-outputDir.mkdir(exist_ok=True)
+outputDir.mkdir(parents=True, exist_ok=True)
 
 # Single-threaded sequencer (Geant4 requirement)
 s = acts.examples.Sequencer(
@@ -32,20 +26,7 @@ for d in setup.decorators:
 
 rnd = acts.examples.RandomNumbers(seed=42)
 
-# Particle gun: electrons, matching truth_tracking_gsf.py configuration
-addParticleGun(
-    s,
-    ParticleConfig(num=1, pdg=acts.PdgParticle.eElectron, randomizeCharge=True),
-    EtaConfig(-3.0, 3.0, uniform=True),
-    MomentumConfig(1.0 * u.GeV, 100.0 * u.GeV, transverse=True),
-    PhiConfig(0.0, 360.0 * u.degree),
-    vtxGen=acts.examples.GaussianVertexGenerator(
-        mean=acts.Vector4(0, 0, 0, 0),
-        stddev=acts.Vector4(0, 0, 0, 0),
-    ),
-    multiplicity=1,
-    rnd=rnd,
-)
+SAMPLES[setup.sample].generate(s, rnd, outputDir)
 
 # Geant4 simulation
 addGeant4(
