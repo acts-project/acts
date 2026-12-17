@@ -11,6 +11,7 @@
 #include "Acts/Definitions/Units.hpp"
 #include "Acts/EventData/SeedContainer.hpp"
 #include "Acts/EventData/SpacePointContainer.hpp"
+#include "Acts/Seeding/GbtsChainQuality.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
@@ -98,11 +99,25 @@ class GraphBasedTrackSeeder {
     float bFieldInZ{};
   };
 
+  /// Seeder that ranks the chains with `GbtsScoreQuality` in its default
+  /// configuration.
   /// @param config Configuration for the seed finder
   /// @param geometry GBTS geometry
   /// @param logger Logging instance
   GraphBasedTrackSeeder(const DerivedConfig& config,
                         std::shared_ptr<GbtsGeometry> geometry,
+                        std::unique_ptr<const Acts::Logger> logger =
+                            Acts::getDefaultLogger("Finder",
+                                                   Acts::Logging::Level::INFO));
+
+  /// Seeder that ranks the chains with the given quality.
+  /// @param config Configuration for the seed finder
+  /// @param geometry GBTS geometry
+  /// @param chainQuality Quality of the chains, not null
+  /// @param logger Logging instance
+  GraphBasedTrackSeeder(const DerivedConfig& config,
+                        std::shared_ptr<GbtsGeometry> geometry,
+                        std::shared_ptr<const IGbtsChainQuality> chainQuality,
                         std::unique_ptr<const Acts::Logger> logger =
                             Acts::getDefaultLogger("Finder",
                                                    Acts::Logging::Level::INFO));
@@ -184,6 +199,9 @@ class GraphBasedTrackSeeder {
   };
 
   DerivedConfig m_cfg;
+
+  /// Quality of the chains
+  std::shared_ptr<const IGbtsChainQuality> m_chainQuality;
 
   std::shared_ptr<const GbtsGeometry> m_geometry;
 

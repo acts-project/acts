@@ -15,6 +15,7 @@
 #include "Acts/MagneticField/ConstantBField.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/Seeding/GbtsBinConnection.hpp"
+#include "Acts/Seeding/GbtsChainQuality.hpp"
 #include "Acts/Seeding/GbtsEdge.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsGraphBuilder.hpp"
@@ -442,13 +443,16 @@ struct SeederSetup {
 /// @param linkField field filled into the bin links, nominal field without it
 /// @param sumRatioCutMax turns the sum of ratios linking cut on at this value
 /// @param postFitQOverPtFactor the seeder's post-fit q/pT factor
-SeederSetup makeSeeder(const ToyDetector& detector,
-                       const bool calibrateStrips = true,
-                       const bool quiet = false,
-                       const ConnectionLevels& levels = {},
-                       const MagneticFieldProvider* linkField = nullptr,
-                       const std::optional<float> sumRatioCutMax = std::nullopt,
-                       const float postFitQOverPtFactor = 0.f) {
+/// @param chainQuality the seeder's chain quality, the default constructor's
+///                     if null
+SeederSetup makeSeeder(
+    const ToyDetector& detector, const bool calibrateStrips = true,
+    const bool quiet = false, const ConnectionLevels& levels = {},
+    const MagneticFieldProvider* linkField = nullptr,
+    const std::optional<float> sumRatioCutMax = std::nullopt,
+    const float postFitQOverPtFactor = 0.f,
+    const std::shared_ptr<const Experimental::IGbtsChainQuality>& chainQuality =
+        nullptr) {
   auto geometry = makeGeometry(detector, levels);
   if (linkField != nullptr) {
     geometry->fillLinkFieldAndMaterial(
@@ -475,9 +479,14 @@ SeederSetup makeSeeder(const ToyDetector& detector,
   }
 
   return SeederSetup{
-      .seeder = Experimental::GraphBasedTrackSeeder(
-          Experimental::GraphBasedTrackSeeder::DerivedConfig(config), geometry,
-          makeLogger()),
+      .seeder =
+          chainQuality != nullptr
+              ? Experimental::GraphBasedTrackSeeder(
+                    Experimental::GraphBasedTrackSeeder::DerivedConfig(config),
+                    geometry, chainQuality, makeLogger())
+              : Experimental::GraphBasedTrackSeeder(
+                    Experimental::GraphBasedTrackSeeder::DerivedConfig(config),
+                    geometry, makeLogger()),
       .graphBuilder =
           Experimental::GbtsGraphBuilder(graphConfig, geometry, makeLogger()),
       .filter = Experimental::GbtsTrackingFilter(
@@ -1218,6 +1227,48 @@ BOOST_AUTO_TEST_CASE(SeedsFromDenseTracks) {
 
   // clone removal resolves the branching back to one complete seed per track
   checkOneSeedPerTrack(seeds, spacePoints, tracks);
+}
+
+/// The default quality without its bound.
+class UnboundScore final : public Experimental::IGbtsChainQuality {
+ public:
+  float quality(const Experimental::GbtsChainSummary& chain) const override {
+    return m_quality.quality(chain);
+  }
+
+ private:
+  Experimental::GbtsScoreQuality m_quality;
+};
+
+// The chain quality is the seeder's to choose, and its bound only skips chains
+// that cannot win.
+BOOST_AUTO_TEST_CASE(ChainQualityFunctionRanksTheChains) {
+  const ToyDetector detector = barrelDetector();
+  const SpacePointContainer spacePoints =
+      makeSpacePoints(detector, makeMixedLengthTracks());
+
+  const auto seedsWith =
+      [&](const std::shared_ptr<const Experimental::IGbtsChainQuality>&
+              chainQuality) {
+        const SeederSetup setup = makeSeeder(detector, true, false, {}, nullptr,
+                                             std::nullopt, 0.f, chainQuality);
+        SeedContainer seeds;
+        seeds.assignSpacePointContainer(spacePoints);
+        setup.seeder.createSeeds(spacePoints, setup.graphBuilder, setup.filter,
+                                 setup.options, seeds);
+        return seeds;
+      };
+
+  const std::string defaultSeeds = formatSeeds(seedsWith(nullptr));
+
+  // the default quality, given as an object
+  BOOST_CHECK_EQUAL(formatSeeds(seedsWith(
+                        std::make_shared<Experimental::GbtsScoreQuality>())),
+                    defaultSeeds);
+
+  // without its bound the search tries every chain and picks the same ones
+  BOOST_CHECK_EQUAL(formatSeeds(seedsWith(std::make_shared<UnboundScore>())),
+                    defaultSeeds);
 }
 
 // Guards the forward fixture: every track must reach the four layers a seed

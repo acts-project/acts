@@ -8,6 +8,7 @@
 
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
 
+#include "Acts/Seeding/GbtsChainQuality.hpp"
 #include "Acts/Seeding/GbtsGraphBuilder.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "Acts/Seeding/detail/GbtsProfiler.hpp"
@@ -20,6 +21,7 @@
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <stdexcept>
@@ -38,9 +40,21 @@ GraphBasedTrackSeeder::DerivedConfig::DerivedConfig(const Config& config)
 GraphBasedTrackSeeder::GraphBasedTrackSeeder(
     const DerivedConfig& config, std::shared_ptr<GbtsGeometry> geometry,
     std::unique_ptr<const Acts::Logger> logger)
+    : GraphBasedTrackSeeder(config, std::move(geometry),
+                            std::make_shared<const GbtsScoreQuality>(),
+                            std::move(logger)) {}
+
+GraphBasedTrackSeeder::GraphBasedTrackSeeder(
+    const DerivedConfig& config, std::shared_ptr<GbtsGeometry> geometry,
+    std::shared_ptr<const IGbtsChainQuality> chainQuality,
+    std::unique_ptr<const Acts::Logger> logger)
     : m_cfg(config),
+      m_chainQuality(std::move(chainQuality)),
       m_geometry(std::move(geometry)),
       m_logger(std::move(logger)) {
+  if (m_chainQuality == nullptr) {
+    throw std::invalid_argument("GraphBasedTrackSeeder: no chain quality");
+  }
   if (m_cfg.useClusterWidthCuts && m_cfg.tauLookupTable.empty()) {
     throw std::invalid_argument(
         "GraphBasedTrackSeeder: the cluster width cuts need a tau lookup "
@@ -183,9 +197,8 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
       vN.push_back(graph.edgeStorage[e].n2);
     }
 
-    const auto origSeedSize = static_cast<std::uint32_t>(vN.size());
-
-    const float origSeedQuality = -rs.score / origSeedSize;
+    const float origSeedQuality =
+        m_chainQuality->quality(GbtsTrackingFilter::summary(rs));
 
     vSeedCandidates.emplace_back(origSeedQuality, false, vN);
 
@@ -433,8 +446,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
   }
 
   // From every edge, search all paths inwards to a root, fitting on the way.
-  // The complete path with the best score per space point is the candidate
-  // of the edge.
+  // The complete path with the best quality is the candidate of the edge.
   std::vector<FittedPath> candidates;
   // the shortest chain any root completes, which bounds the search
   const std::uint32_t minLength = m_smallestMinSeedLevel;
@@ -443,6 +455,7 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
   float bestQuality = 0;
   detail::GbtsEdgeState bestState;
   const float maxQOverPt = filter.m_filter.config().maxQOverPt;
+  const IGbtsChainQuality& chainQuality = *m_chainQuality;
 
   // profiling: the head being searched from, and why an edge was rejected
   std::uint32_t currentHead = 0;
@@ -520,7 +533,6 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
 
     if (edgesToRoot[e] == 1) {
       // a root completes the chain
-      const float quality = -state.score / static_cast<float>(path.size() + 1);
       // |q/pT| * postFitQOverPtFactor > maxQOverPt
       const bool postFitQOverPtCut =
           m_cfg.postFitQOverPtFactor > 0 &&
@@ -543,21 +555,27 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
               maxQOverPt};
           rejectComplete(path);
         }
-      } else if (quality < bestQuality) {
-        if constexpr (doProfile) {
-          // the best path so far is not the candidate after all
-          if (!bestPath.empty()) {
-            failure = {detail::GbtsCut::Filter::WorseScore, bestQuality,
-                       quality};
-            rejectComplete(bestPath);
+      } else {
+        // only a chain that may be a seed is scored: a shorter one can lack the
+        // degrees of freedom of a fit
+        const float quality =
+            chainQuality.quality(GbtsTrackingFilter::summary(state));
+        if (quality < bestQuality) {
+          if constexpr (doProfile) {
+            // the best path so far is not the candidate after all
+            if (!bestPath.empty()) {
+              failure = {detail::GbtsCut::Filter::WorseScore, bestQuality,
+                         quality};
+              rejectComplete(bestPath);
+            }
           }
+          bestQuality = quality;
+          bestState = state;
+          bestPath = path;
+        } else if constexpr (doProfile) {
+          failure = {detail::GbtsCut::Filter::WorseScore, quality, bestQuality};
+          rejectComplete(path);
         }
-        bestQuality = quality;
-        bestState = state;
-        bestPath = path;
-      } else if constexpr (doProfile) {
-        failure = {detail::GbtsCut::Filter::WorseScore, quality, bestQuality};
-        rejectComplete(path);
       }
     } else {
       for (const std::uint32_t inner : graph.innerNeighbours(e)) {
@@ -573,22 +591,14 @@ GraphBasedTrackSeeder::extractBestPathPerEdgeImpl(
           }
           continue;
         }
-        // A hit adds at most `addHit` to the score and at most
-        // `edgesToRoot[inner]` hits are left, so no path through this edge can
-        // beat the best one found if even the longest cannot. A shorter one
-        // scores no better per point, as the best scores under `addHit` each.
+        // At most `edgesToRoot[inner]` hits are left, so no path through this
+        // edge can beat the best one found if the quality bound cannot.
         if (!bestPath.empty()) {
-          const float maxScore =
-              state.score +
-              static_cast<float>(edgesToRoot[inner]) * filter.m_cfg.addHit;
-          const float bestScore =
-              -bestQuality *
-              static_cast<float>(path.size() + edgesToRoot[inner] + 1);
-          if (maxScore <= bestScore) {
+          const std::optional<float> bound = chainQuality.bound(
+              GbtsTrackingFilter::summary(state), edgesToRoot[inner]);
+          if (bound.has_value() && *bound >= bestQuality) {
             if constexpr (doProfile) {
-              failure = {detail::GbtsCut::Filter::WorseScore,
-                         -maxScore / static_cast<float>(path.size() +
-                                                        edgesToRoot[inner] + 1),
+              failure = {detail::GbtsCut::Filter::WorseScore, *bound,
                          bestQuality};
               rejectEdge(inner, path);
             }
