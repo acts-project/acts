@@ -8,36 +8,11 @@
 
 #include "Acts/Vertexing/IVertexSeeder.hpp"
 
-#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
-
 namespace Acts {
 
 const Vertex& VertexSeedingOptions::referenceOrOrigin() const {
   static const Vertex origin;
   return reference != nullptr ? *reference : origin;
-}
-
-VertexSeedingOptions detail::seedingOptions(const VertexingOptions& options) {
-  return {options.geoContext, options.magFieldContext, &options.constraint};
-}
-
-Result<std::vector<Vertex>> IVertexSeeder::find(
-    const std::vector<InputTrack>& tracks, const VertexingOptions& options,
-    State& state) const {
-  return seed(tracks, detail::seedingOptions(options), state)
-      .transform(detail::seedVertices);
-}
-
-std::vector<Vertex> detail::seedVertices(const std::vector<VertexSeed>& seeds) {
-  std::vector<Vertex> vertices;
-  vertices.reserve(seeds.size());
-  for (const auto& seed : seeds) {
-    auto& vertex = vertices.emplace_back(seed.position);
-    if (seed.covariance) {
-      vertex.setFullCovariance(*seed.covariance);
-    }
-  }
-  return vertices;
 }
 
 }  // namespace Acts

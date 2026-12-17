@@ -16,7 +16,6 @@
 #include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/ImpactPointEstimator.hpp"
 #include "Acts/Vertexing/Vertex.hpp"
-#include "Acts/Vertexing/VertexingOptions.hpp"
 
 #include <unordered_map>
 
@@ -45,9 +44,7 @@ class ZScanVertexFinder final : public IVertexSeeder {
     FsmwMode1dFinder mode1dFinder;
 
     /// Use reference-relative track impact parameters when the reference has
-    /// nonzero x variance. Applies to seed(), including calls from AMVF and
-    /// IVF. Direct calls to the deprecated ZScan find() use the legacy per-call
-    /// flag.
+    /// nonzero x variance.
     bool useReferenceForImpactParameters = true;
     /// Flag to disable all weights, set all weights to 1
     bool disableAllWeights = false;
@@ -95,36 +92,20 @@ class ZScanVertexFinder final : public IVertexSeeder {
   Result<std::vector<VertexSeed>> seed(
       const std::vector<InputTrack>& trackVector,
       const VertexSeedingOptions& options,
-      IVertexFinder::State& state) const override;
+      IVertexSeeder::State& state) const override;
 
-  /// @brief Find a seed using the legacy per-call impact-parameter flag.
-  /// @param tracks Input track collection.
-  /// @param options Legacy vertexing options.
-  /// @param state State created by makeState().
-  /// @return Seed candidates represented as vertices, or a seeding error.
-  /// @deprecated Call seed() with VertexSeedingOptions.
-  [[deprecated("Call seed() with VertexSeedingOptions")]]
-  Result<std::vector<Vertex>> find(const std::vector<InputTrack>& tracks,
-                                   const VertexingOptions& options,
-                                   IVertexFinder::State& state) const override;
-
-  IVertexFinder::State makeState(
+  IVertexSeeder::State makeState(
       const Acts::MagneticFieldContext& /*mctx*/) const override {
-    return IVertexFinder::State{State{}};
+    return IVertexSeeder::State{State{}};
   }
 
   void setTracksToRemove(
-      IVertexFinder::State& /*state*/,
+      IVertexSeeder::State& /*state*/,
       const std::vector<InputTrack>& /*removedTracks*/) const override {
     // Nothing to do here
   }
 
  private:
-  Result<std::vector<VertexSeed>> seedImpl(
-      const std::vector<InputTrack>& trackVector,
-      const VertexSeedingOptions& options,
-      bool useReferenceForImpactParameters) const;
-
   Config m_cfg;
 
   /// Logging instance

@@ -18,7 +18,6 @@
 #include "Acts/Propagator/EigenStepper.hpp"
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Utilities/AnnealingUtility.hpp"
-#include "Acts/Utilities/Diagnostics.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/AdaptiveGridDensityVertexFinder.hpp"
 #include "Acts/Vertexing/AdaptiveMultiVertexFinder.hpp"
@@ -66,31 +65,28 @@ MagneticFieldContext magFieldContext = MagneticFieldContext();
 
 const std::string toolString = "AMVF";
 
-class FixedVertexSeedFinder final : public IVertexFinder {
+class FixedVertexSeedFinder final : public IVertexSeeder {
  public:
-  struct State {};
-
-  explicit FixedVertexSeedFinder(std::vector<Vertex> seeds)
+  explicit FixedVertexSeedFinder(std::vector<VertexSeed> seeds)
       : m_seeds(std::move(seeds)) {}
 
-  Result<std::vector<Vertex>> find(
-      const std::vector<InputTrack>& /*trackVector*/,
-      const VertexingOptions& /*vertexingOptions*/,
-      IVertexFinder::State& /*state*/) const override {
+  Result<std::vector<VertexSeed>> seed(
+      const std::vector<InputTrack>& /*tracks*/,
+      const VertexSeedingOptions& /*options*/,
+      State& /*state*/) const override {
     return m_seeds;
   }
 
-  IVertexFinder::State makeState(
-      const MagneticFieldContext& /*mctx*/) const override {
-    return IVertexFinder::State{State{}};
+  State makeState(const MagneticFieldContext& /*mctx*/) const override {
+    return {};
   }
 
   void setTracksToRemove(
-      IVertexFinder::State& /*state*/,
-      const std::vector<InputTrack>& /*removedTracks*/) const override {}
+      State& /*state*/,
+      const std::vector<InputTrack>& /*tracks*/) const override {}
 
  private:
-  std::vector<Vertex> m_seeds;
+  std::vector<VertexSeed> m_seeds;
 };
 
 BOOST_AUTO_TEST_SUITE(VertexingSuite)
@@ -230,7 +226,8 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_test) {
   }
 }
 
-// Exercise the same ZScan instance through AMVF with both legacy flag values.
+// Exercise the same ZScan instance through AMVF with both fit constraint
+// settings.
 BOOST_AUTO_TEST_CASE(amvf_zscan_reference_policy) {
   auto field = std::make_shared<ConstantBField>(Vector3(0., 0., 2_T));
   auto propagator = std::make_shared<Propagator>(EigenStepper<>(field));
@@ -786,18 +783,17 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_finder_removes_rejected_seed) {
   auto verticesInfo = std::get<VerticesData>(csvData);
   BOOST_REQUIRE_GE(verticesInfo.size(), 2u);
 
-  std::vector<Vertex> seeds;
-  seeds.emplace_back(verticesInfo[0].position);
-  seeds.back().setCovariance(verticesInfo[0].covariance);
-  seeds.emplace_back(verticesInfo[1].position);
-  seeds.back().setCovariance(verticesInfo[1].covariance);
+  std::vector<VertexSeed> seeds(2);
+  for (std::size_t i = 0; i < seeds.size(); ++i) {
+    seeds[i].position.head<3>() = verticesInfo[i].position;
+    seeds[i].covariance.emplace(SquareMatrix4::Zero()).topLeftCorner<3, 3>() =
+        verticesInfo[i].covariance;
+  }
 
   auto seedFinder = std::make_shared<FixedVertexSeedFinder>(std::move(seeds));
 
-  ACTS_PUSH_IGNORE_DEPRECATED()
   AdaptiveMultiVertexFinder::Config finderConfig(
       std::move(fitter), std::move(seedFinder), ipEst, bField);
-  ACTS_POP_IGNORE_DEPRECATED()
   finderConfig.extractParameters.connect<&InputTrack::extractParameters>();
   finderConfig.maxMergeVertexSignificance = 1e9;
   finderConfig.maxIterations = 1;

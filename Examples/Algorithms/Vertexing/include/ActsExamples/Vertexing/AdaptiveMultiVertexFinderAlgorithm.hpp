@@ -126,7 +126,6 @@ class AdaptiveMultiVertexFinderAlgorithm final : public IAlgorithm {
   std::shared_ptr<const Acts::BasePropagator> m_propagator;
   Acts::ImpactPointEstimator m_ipEstimator;
   Linearizer m_linearizer;
-  std::shared_ptr<Acts::IVertexSeeder> m_vertexSeeder;
   Acts::AdaptiveMultiVertexFinder m_vertexFinder;
 
   ReadDataHandle<TrackParametersContainer> m_inputTrackParameters{

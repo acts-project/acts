@@ -14,11 +14,10 @@
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/AdaptiveMultiVertexFitter.hpp"
+#include "Acts/Vertexing/IVertexFinder.hpp"
 #include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/ImpactPointEstimator.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
-
-#include <concepts>
 
 namespace Acts {
 
@@ -35,25 +34,7 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
     /// @param sfinder The seed finder
     /// @param ipEst ImpactPointEstimator
     /// @param bIn Input magnetic field
-    Config(
-        VertexFitter fitter,
-        std::convertible_to<std::shared_ptr<const IVertexSeeder>> auto sfinder,
-        ImpactPointEstimator ipEst,
-        std::shared_ptr<const MagneticFieldProvider> bIn) noexcept
-        : vertexFitter(std::move(fitter)),
-          seedFinder(std::shared_ptr<const IVertexSeeder>(std::move(sfinder))),
-          ipEstimator(std::move(ipEst)),
-          bField{std::move(bIn)} {}
-
-    /// @brief Config constructor
-    ///
-    /// @param fitter The vertex fitter
-    /// @param sfinder The seed finder
-    /// @param ipEst ImpactPointEstimator
-    /// @param bIn Input magnetic field
-    /// @deprecated Pass an IVertexSeeder to the config constructor.
-    [[deprecated("Pass an IVertexSeeder to the config constructor")]]
-    Config(VertexFitter fitter, std::shared_ptr<const IVertexFinder> sfinder,
+    Config(VertexFitter fitter, std::shared_ptr<const IVertexSeeder> sfinder,
            ImpactPointEstimator ipEst,
            std::shared_ptr<const MagneticFieldProvider> bIn) noexcept
         : vertexFitter(std::move(fitter)),
@@ -69,7 +50,7 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
     VertexFitter vertexFitter;
 
     /// Vertex seed finder
-    std::shared_ptr<const IVertexFinder> seedFinder;
+    std::shared_ptr<const IVertexSeeder> seedFinder;
 
     /// ImpactPointEstimator
     ImpactPointEstimator ipEstimator;
@@ -181,7 +162,7 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
     std::reference_wrapper<const MagneticFieldContext> magContext;
 
     /// State object for the seed vertex finder
-    IVertexFinder::State seedFinderState;
+    IVertexSeeder::State seedFinderState;
   };
 
   /// @brief Constructor for user-defined InputTrack_t type !=
@@ -192,10 +173,7 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
   explicit AdaptiveMultiVertexFinder(
       Config cfg, std::unique_ptr<const Logger> logger = getDefaultLogger(
                       "AdaptiveMultiVertexFinder", Logging::INFO))
-      : m_cfg(std::move(cfg)),
-        m_seeder(
-            std::dynamic_pointer_cast<const IVertexSeeder>(m_cfg.seedFinder)),
-        m_logger(std::move(logger)) {
+      : m_cfg(std::move(cfg)), m_logger(std::move(logger)) {
     if (!m_cfg.extractParameters.connected()) {
       throw std::invalid_argument(
           "AdaptiveMultiVertexFinder: "
@@ -206,7 +184,7 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
     if (!m_cfg.seedFinder) {
       throw std::invalid_argument(
           "AdaptiveMultiVertexFinder: "
-          "No vertex fitter provided.");
+          "No vertex seeder provided.");
     }
   }
 
@@ -225,8 +203,7 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
 
   IVertexFinder::State makeState(
       const Acts::MagneticFieldContext& mctx) const override {
-    return IVertexFinder::State{
-        State{mctx, IVertexFinder::State{m_cfg.seedFinder->makeState(mctx)}}};
+    return IVertexFinder::State{State{mctx, m_cfg.seedFinder->makeState(mctx)}};
   }
 
   void setTracksToRemove(
@@ -238,9 +215,6 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
  private:
   /// Configuration object
   Config m_cfg;
-
-  /// Native seeder, or null for a legacy finder-only implementation.
-  std::shared_ptr<const IVertexSeeder> m_seeder;
 
   /// Logging instance
   std::unique_ptr<const Logger> m_logger;
@@ -262,7 +236,7 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
   Result<std::vector<Vertex>> doSeeding(
       const std::vector<InputTrack>& trackVector, Vertex& currentConstraint,
       const VertexingOptions& vertexingOptions,
-      IVertexFinder::State& seedFinderState,
+      IVertexSeeder::State& seedFinderState,
       const std::vector<InputTrack>& removedSeedTracks) const;
 
   /// @brief Sets constraint vertex after seeding

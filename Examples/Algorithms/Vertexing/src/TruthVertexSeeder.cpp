@@ -8,8 +8,6 @@
 
 #include "TruthVertexSeeder.hpp"
 
-#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
-
 namespace ActsExamples {
 
 TruthVertexSeeder::TruthVertexSeeder(const Config &cfg) : m_cfg(cfg) {}
@@ -17,7 +15,7 @@ TruthVertexSeeder::TruthVertexSeeder(const Config &cfg) : m_cfg(cfg) {}
 Acts::Result<std::vector<Acts::VertexSeed>> TruthVertexSeeder::seed(
     const std::vector<Acts::InputTrack> & /*trackVector*/,
     const Acts::VertexSeedingOptions &options,
-    Acts::IVertexFinder::State &anyState) const {
+    Acts::IVertexSeeder::State &anyState) const {
   auto &state = anyState.template as<State>();
 
   if (state.nextVertexIndex >= state.truthVertices.size()) {
@@ -53,28 +51,13 @@ Acts::Result<std::vector<Acts::VertexSeed>> TruthVertexSeeder::seed(
   return seeds;
 }
 
-Acts::Result<VertexContainer> TruthVertexSeeder::find(
-    const std::vector<Acts::InputTrack> &tracks,
-    const Acts::VertexingOptions &options, IVertexFinder::State &state) const {
-  // The legacy truth seeder populated the position of a default vertex,
-  // leaving its separately stored seed position at the origin.
-  auto result = seed(tracks, Acts::detail::seedingOptions(options), state)
-                    .transform(Acts::detail::seedVertices);
-  if (result.ok()) {
-    for (auto &vertex : *result) {
-      vertex.fullSeedPosition().setZero();
-    }
-  }
-  return result;
-}
-
-Acts::IVertexFinder::State TruthVertexSeeder::makeState(
+Acts::IVertexSeeder::State TruthVertexSeeder::makeState(
     const Acts::MagneticFieldContext & /*mctx*/) const {
-  return Acts::IVertexFinder::State{State{}};
+  return Acts::IVertexSeeder::State{State{}};
 }
 
 void TruthVertexSeeder::setTracksToRemove(
-    Acts::IVertexFinder::State & /*anyState*/,
+    Acts::IVertexSeeder::State & /*anyState*/,
     const std::vector<Acts::InputTrack> & /*removedTracks*/) const {
   // nothing to do
 }

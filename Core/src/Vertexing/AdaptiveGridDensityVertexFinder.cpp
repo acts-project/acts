@@ -11,7 +11,7 @@
 Acts::Result<std::vector<Acts::VertexSeed>>
 Acts::AdaptiveGridDensityVertexFinder::seed(
     const std::vector<InputTrack>& trackVector,
-    const VertexSeedingOptions& options, IVertexFinder::State& anyState) const {
+    const VertexSeedingOptions& options, IVertexSeeder::State& anyState) const {
   auto& state = anyState.as<State>();
   // Remove density contributions from tracks removed from track collection
   if (m_cfg.cacheGridStateForTrackRemoval && state.isInitialized &&

@@ -68,8 +68,7 @@ AdaptiveMultiVertexFinderAlgorithm::AdaptiveMultiVertexFinderAlgorithm(
         return Linearizer(
             ltConfig, this->logger().cloneWithSuffix("HelicalTrackLinearizer"));
       }()},
-      m_vertexSeeder{makeVertexSeeder()},
-      m_vertexFinder{makeVertexFinder(m_vertexSeeder)} {
+      m_vertexFinder{makeVertexFinder(makeVertexSeeder())} {
   if (m_cfg.inputTrackParameters.empty()) {
     throw std::invalid_argument("Missing input track parameter collection");
   }

@@ -12,7 +12,7 @@ namespace Acts {
 
 auto GridDensityVertexFinder::seed(const std::vector<InputTrack>& trackVector,
                                    const VertexSeedingOptions& options,
-                                   IVertexFinder::State& anyState) const
+                                   IVertexSeeder::State& anyState) const
     -> Result<std::vector<VertexSeed>> {
   auto& state = anyState.as<State>();
   // Remove density contributions from tracks removed from track collection

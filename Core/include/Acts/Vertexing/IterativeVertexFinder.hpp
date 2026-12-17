@@ -15,6 +15,7 @@
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "Acts/Vertexing/FullBilloirVertexFitter.hpp"
+#include "Acts/Vertexing/IVertexFinder.hpp"
 #include "Acts/Vertexing/IVertexFitter.hpp"
 #include "Acts/Vertexing/IVertexSeeder.hpp"
 #include "Acts/Vertexing/ImpactPointEstimator.hpp"
@@ -22,7 +23,6 @@
 #include "Acts/Vertexing/Vertex.hpp"
 #include "Acts/Vertexing/VertexingOptions.hpp"
 
-#include <concepts>
 #include <functional>
 #include <memory>
 
@@ -66,21 +66,8 @@ class IterativeVertexFinder final : public IVertexFinder {
     /// @param sfinder The seed finder
     /// @param est ImpactPointEstimator
     Config(std::shared_ptr<const IVertexFitter> fitter,
-           std::convertible_to<std::shared_ptr<IVertexSeeder>> auto sfinder,
+           std::shared_ptr<const IVertexSeeder> sfinder,
            ImpactPointEstimator est)
-        : vertexFitter(std::move(fitter)),
-          seedFinder(std::shared_ptr<IVertexSeeder>(std::move(sfinder))),
-          ipEst(std::move(est)) {}
-
-    /// @brief Config constructor
-    ///
-    /// @param fitter Vertex fitter
-    /// @param sfinder The seed finder
-    /// @param est ImpactPointEstimator
-    /// @deprecated Pass an IVertexSeeder to the config constructor.
-    [[deprecated("Pass an IVertexSeeder to the config constructor")]]
-    Config(std::shared_ptr<const IVertexFitter> fitter,
-           std::shared_ptr<IVertexFinder> sfinder, ImpactPointEstimator est)
         : vertexFitter(std::move(fitter)),
           seedFinder(std::move(sfinder)),
           ipEst(std::move(est)) {}
@@ -92,7 +79,8 @@ class IterativeVertexFinder final : public IVertexFinder {
     /// @deprecated Pass a shared_ptr<const IVertexFitter> instead.
     [[deprecated("Pass a shared_ptr<const IVertexFitter> instead")]]
     Config(FullBilloirVertexFitter fitter,
-           std::shared_ptr<IVertexFinder> sfinder, ImpactPointEstimator est);
+           std::shared_ptr<const IVertexSeeder> sfinder,
+           ImpactPointEstimator est);
 
     /// Shared ownership of the single-vertex fitter; must not be null.
     std::shared_ptr<const IVertexFitter> vertexFitter;
@@ -101,7 +89,7 @@ class IterativeVertexFinder final : public IVertexFinder {
     TrackLinearizer trackLinearizer;
 
     /// Vertex seed finder
-    std::shared_ptr<IVertexFinder> seedFinder;
+    std::shared_ptr<const IVertexSeeder> seedFinder;
 
     /// ImpactPointEstimator
     ImpactPointEstimator ipEst;
@@ -200,9 +188,6 @@ class IterativeVertexFinder final : public IVertexFinder {
  private:
   /// Configuration object
   const Config m_cfg;
-
-  /// Native seeder, or null for a legacy finder-only implementation.
-  std::shared_ptr<const IVertexSeeder> m_seeder;
 
   /// Logging instance
   std::unique_ptr<const Logger> m_logger;

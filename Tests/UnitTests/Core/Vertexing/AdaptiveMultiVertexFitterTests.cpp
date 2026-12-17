@@ -649,7 +649,6 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_fitter_test_athena) {
   };
 
   // Preserve the historical scratch initialization through the legacy adapter.
-  ACTS_PUSH_IGNORE_DEPRECATED()
   AdaptiveMultiVertexFitter::State state(*bField, magFieldContext);
 
   // The constraint vertex position covariance
@@ -721,7 +720,9 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_fitter_test_athena) {
   state.addVertexToMultiMap(vtx2);
 
   // Fit vertices
+  ACTS_PUSH_IGNORE_DEPRECATED()
   auto fitRes = fitter.fit(state, vertexingOptions);
+  ACTS_POP_IGNORE_DEPRECATED()
   BOOST_CHECK(fitRes.ok());
 
   auto vtx1Fitted = state.vertexCollection.at(0);
@@ -807,7 +808,6 @@ BOOST_AUTO_TEST_CASE(adaptive_multi_vertex_fitter_test_athena) {
   }
   CHECK_CLOSE_ABS(vtx2FQ.first, expVtx2chi2, 0.001);
   CHECK_CLOSE_ABS(vtx2FQ.second, expVtx2ndf, 0.001);
-  ACTS_POP_IGNORE_DEPRECATED()
 }
 
 /// @brief Unit test comparing the deprecated State based interface against the
@@ -895,7 +895,6 @@ BOOST_AUTO_TEST_CASE(deprecated_state_interface) {
   VertexFitProblem problem;
   AdaptiveMultiVertexFitter::Cache cache(*bField, magFieldContext);
 
-  ACTS_PUSH_IGNORE_DEPRECATED()
   AdaptiveMultiVertexFitter::State state(*bField, magFieldContext);
 
   for (unsigned int iTrack = 0; iTrack < allTracks.size(); iTrack++) {
@@ -936,8 +935,10 @@ BOOST_AUTO_TEST_CASE(deprecated_state_interface) {
                     .ok());
 
     std::vector<Vertex*> newVerticesOld = {&vtxListOld.at(vtxIdx)};
+    ACTS_PUSH_IGNORE_DEPRECATED()
     BOOST_CHECK(
         fitter.addVtxToFit(state, newVerticesOld, vertexingOptions).ok());
+    ACTS_POP_IGNORE_DEPRECATED()
   }
 
   // The fitted vertices have to agree, and so has the fit bookkeeping the
@@ -977,7 +978,6 @@ BOOST_AUTO_TEST_CASE(deprecated_state_interface) {
   BOOST_CHECK_EQUAL(problem.vertices.size(), state.vertexCollection.size());
   BOOST_CHECK_EQUAL(problem.trackToVertices.size(),
                     state.trackToVerticesMultiMap.size());
-  ACTS_POP_IGNORE_DEPRECATED()
 }
 
 BOOST_AUTO_TEST_SUITE_END()
