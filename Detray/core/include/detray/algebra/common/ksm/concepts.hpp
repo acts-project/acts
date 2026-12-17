@@ -115,7 +115,7 @@ struct is_symmetric_helper {
 template <typename substructure_t>
 struct is_symmetric_helper<substructure_t, true> {
   template <std::size_t... Ks>
-  static constexpr bool all_mirrored(std::index_sequence<Ks...>) {
+  static constexpr bool all_mirrored(std::index_sequence<Ks...> /*seq*/) {
     constexpr std::size_t C = substructure_t::columns;
     return (std::same_as<
                 typename substructure_t::template value_at<Ks / C, Ks % C>,
@@ -136,7 +136,8 @@ struct is_diagonal_helper {
 template <typename substructure_t>
 struct is_diagonal_helper<substructure_t, true> {
   template <std::size_t... Ks>
-  static constexpr bool all_off_diagonal_zero(std::index_sequence<Ks...>) {
+  static constexpr bool all_off_diagonal_zero(
+      std::index_sequence<Ks...> /*seq*/) {
     constexpr std::size_t C = substructure_t::columns;
     return ((Ks / C == Ks % C ||
              std::same_as<
@@ -158,7 +159,7 @@ struct is_upper_triangular_helper {
 template <typename substructure_t>
 struct is_upper_triangular_helper<substructure_t, true> {
   template <std::size_t... Ks>
-  static constexpr bool all_lower_zero(std::index_sequence<Ks...>) {
+  static constexpr bool all_lower_zero(std::index_sequence<Ks...> /*seq*/) {
     constexpr std::size_t C = substructure_t::columns;
     return ((Ks / C <= Ks % C ||
              std::same_as<
@@ -221,18 +222,18 @@ struct can_represent_identity_helper {
       substructure_t::rows * substructure_t::columns;
 
   template <std::size_t... Ks>
-  static constexpr bool all_constants_ok(std::index_sequence<Ks...>) {
+  static constexpr bool all_constants_ok(std::index_sequence<Ks...> /*seq*/) {
     constexpr std::size_t C = substructure_t::columns;
     return (identity_constant_ok<substructure_t, Ks / C, Ks % C>::value && ...);
   }
 
   template <std::size_t A, std::size_t... Bs>
-  static constexpr bool one_against_all(std::index_sequence<Bs...>) {
+  static constexpr bool one_against_all(std::index_sequence<Bs...> /*seq*/) {
     return (identity_sharing_ok<substructure_t, A, Bs>::value && ...);
   }
 
   template <std::size_t... As>
-  static constexpr bool all_sharing_ok(std::index_sequence<As...>) {
+  static constexpr bool all_sharing_ok(std::index_sequence<As...> /*seq*/) {
     return (one_against_all<As>(std::make_index_sequence<cells>{}) && ...);
   }
 
@@ -244,7 +245,7 @@ struct can_represent_identity_helper {
 template <typename substructure_t>
 struct is_unit_upper_triangular_helper<substructure_t, true> {
   template <std::size_t... Ks>
-  static constexpr bool all_unit_diagonal(std::index_sequence<Ks...>) {
+  static constexpr bool all_unit_diagonal(std::index_sequence<Ks...> /*seq*/) {
     constexpr std::size_t C = substructure_t::columns;
     return ((Ks / C != Ks % C ||
              std::same_as<

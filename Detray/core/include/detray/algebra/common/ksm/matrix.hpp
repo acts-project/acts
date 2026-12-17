@@ -420,8 +420,8 @@ struct matrix {
  private:
   /// @brief Write every cell, structural ones included, into a dense matrix.
   template <typename algebra_t, typename dense_t, std::size_t... Ks>
-  DETRAY_HOST_DEVICE void to_dense_cells(dense_t &rv,
-                                         std::index_sequence<Ks...>) const {
+  DETRAY_HOST_DEVICE void to_dense_cells(
+      dense_t &rv, std::index_sequence<Ks...> /*seq*/) const {
     ((getter::element<Ks / columns, Ks % columns>(rv) =
           static_cast<dscalar<algebra_t>>(
               this->template at<Ks / columns, Ks % columns>())),
@@ -450,8 +450,8 @@ struct matrix {
   }
 
   template <typename dense_t, std::size_t... Ks>
-  DETRAY_HOST_DEVICE void check_dense_cells(const dense_t &m,
-                                            std::index_sequence<Ks...>) const {
+  DETRAY_HOST_DEVICE void check_dense_cells(
+      const dense_t &m, std::index_sequence<Ks...> /*seq*/) const {
     (check_dense_cell<Ks / columns, Ks % columns>(m), ...);
   }
   /// @}
@@ -482,7 +482,7 @@ struct matrix {
   template <std::size_t I, std::size_t J, typename other_substructure_t,
             std::size_t... Ks>
   DETRAY_HOST_DEVICE static constexpr long dot_constant_offset(
-      std::index_sequence<Ks...>) {
+      std::index_sequence<Ks...> /*seq*/) {
     // Unlike everything we do at runtime on floating point numbers, we can
     // add a zero at the front of this fold expression without any cost, as
     // the compiler can elide that without risk.
@@ -500,7 +500,7 @@ struct matrix {
             std::size_t K, std::size_t... Ks>
   DETRAY_HOST_DEVICE auto product_dot_vars(
       const matrix<other_substructure_t, scalar_t> &o,
-      std::index_sequence<K, Ks...>) const {
+      std::index_sequence<K, Ks...> /*seq*/) const {
     using A_val = typename canonical_substructure_type::template value_at<I, K>;
     using B_val =
         typename other_substructure_t::canonical_type::template value_at<K, J>;
@@ -659,7 +659,7 @@ struct matrix {
   /// them into (I, J) pairs.
   template <typename result_t, typename callable_t, std::size_t... Ks>
   DETRAY_HOST_DEVICE static void fill_all(result_t &rv, callable_t &&f,
-                                          std::index_sequence<Ks...>) {
+                                          std::index_sequence<Ks...> /*seq*/) {
     constexpr std::size_t C = result_t::canonical_substructure_type::columns;
     (fill_cell<Ks / C, Ks % C>(rv, f), ...);
   }

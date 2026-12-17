@@ -68,7 +68,7 @@ struct index_table_t {
 /// [A, B, D, E, F, H]
 template <typename substructure_t, std::size_t... Ks>
   requires(concepts::canonical_substructure<substructure_t>)
-constexpr auto make_index_table(std::index_sequence<Ks...>) {
+constexpr auto make_index_table(std::index_sequence<Ks...> /*seq*/) {
   constexpr std::size_t C = substructure_t::columns;
   constexpr std::array<bool, sizeof...(Ks)> is_indexvar = {
       (concepts::named_variable<

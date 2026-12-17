@@ -32,7 +32,7 @@ namespace detray::algebra::ksm::detail {
 /// the first row-major flat index in substructure_t that matches value_t.
 template <typename substructure_t, typename value_t, std::size_t... Ks>
 constexpr std::size_t first_equal_flat_index_helper(
-    std::index_sequence<Ks...>) {
+    std::index_sequence<Ks...> /*seq*/) {
   constexpr std::size_t C = substructure_t::columns;
   constexpr std::array<bool, sizeof...(Ks)> eq = {
       std::same_as<typename substructure_t::template value_at<Ks / C, Ks % C>,

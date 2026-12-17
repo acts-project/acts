@@ -32,7 +32,8 @@ struct counted {
   op_counts ops{};
   counted() = default;
   counted(const counted &) = default;
-  counted(T x) : v(x) {}
+  // Implicit on purpose: counted<T> must stand in for a plain T.
+  counted(T x) : v(x) {}  // NOLINT(google-explicit-constructor)
   counted(T x, op_counts o) : v(x), ops(o) {}
   counted &operator=(const counted &o) {
     // Realize this store's cost once.

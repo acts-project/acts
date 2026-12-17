@@ -77,8 +77,9 @@ constexpr std::size_t symmetric_index(std::size_t i, std::size_t j) {
     j = t;
   }
   std::size_t idx = 0;
-  for (std::size_t r = 0; r < i; ++r)
+  for (std::size_t r = 0; r < i; ++r) {
     idx += (N - r);
+  }
   return idx + (j - i);
 }
 
