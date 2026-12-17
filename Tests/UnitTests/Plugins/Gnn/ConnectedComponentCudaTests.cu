@@ -230,7 +230,8 @@ BOOST_AUTO_TEST_CASE(test_random_graph) {
   checkLabeling(src, tgt);
 }
 
-void testFullConnectedComponents(const Vi &src, const Vi &tgt) {
+void testFullConnectedComponentsImpl(const Vi &src, const Vi &tgt,
+                                     bool useOneCudaBlock) {
   const auto nNodes = std::max(*std::max_element(src.begin(), src.end()),
                                *std::max_element(tgt.begin(), tgt.end())) +
                       1;
@@ -275,8 +276,9 @@ void testFullConnectedComponents(const Vi &src, const Vi &tgt) {
       cudaMallocAsync(&cudaLabels, nNodes * sizeof(int), stream), cudaSuccess);
 
   // run connected components
-  int cudaNumLabels = connectedComponentsCuda(
-      src.size(), cudaSrc, cudaTgt, nNodes, cudaLabels, mr, copy, stream);
+  int cudaNumLabels =
+      connectedComponentsCuda(src.size(), cudaSrc, cudaTgt, nNodes, cudaLabels,
+                              mr, copy, stream, useOneCudaBlock);
   BOOST_REQUIRE_EQUAL(cudaStreamSynchronize(stream), cudaSuccess);
 
   // print message from last cuda error code
@@ -322,6 +324,15 @@ void testFullConnectedComponents(const Vi &src, const Vi &tgt) {
   BOOST_CHECK_EQUAL(cudaNumLabels, cpuNumLabels);
   BOOST_CHECK_EQUAL_COLLECTIONS(labelsFromCuda.begin(), labelsFromCuda.end(),
                                 cpuLabels.begin(), cpuLabels.end());
+}
+
+// Both implementations: FastSV in one CUDA block and union-find on the whole
+// device
+void testFullConnectedComponents(const Vi &src, const Vi &tgt) {
+  for (bool useOneCudaBlock : {true, false}) {
+    std::cout << "useOneCudaBlock = " << useOneCudaBlock << std::endl;
+    testFullConnectedComponentsImpl(src, tgt, useOneCudaBlock);
+  }
 }
 
 BOOST_AUTO_TEST_CASE(full_test_tiny_graph) {
