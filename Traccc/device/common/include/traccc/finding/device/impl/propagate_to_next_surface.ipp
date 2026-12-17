@@ -44,6 +44,8 @@ TRACCC_HOST_DEVICE inline void propagate_to_next_surface(
 
   // Links
   vecmem::device_vector<const candidate_link> links(payload.links_view);
+  bound_track_parameters_collection_types::device link_predicted_parameters(
+      payload.link_predicted_parameter_view);
 
   const unsigned int link_idx = payload.prev_links_idx + param_id;
   const candidate_link link = links.at(link_idx);
@@ -100,13 +102,10 @@ TRACCC_HOST_DEVICE inline void propagate_to_next_surface(
    * is set to the multiplicative identity.
    */
   if (cfg.run_smoother == smoother_type::e_mbf) {
-    assert(payload.tmp_jacobian_view.ptr() != nullptr);
-
-    vecmem::device_vector<bound_matrix<default_algebra>> tmp_jacobian(
-        payload.tmp_jacobian_view);
-    tmp_jacobian.at(param_id) =
-        matrix::identity<bound_matrix<default_algebra>>();
-    updater_state.set_full_jacobian(&(tmp_jacobian.at(param_id)));
+    vecmem::device_vector<bound_matrix<default_algebra>> jacobians(
+        payload.jacobian_view);
+    jacobians.at(link_idx) = matrix::identity<bound_matrix<default_algebra>>();
+    updater_state.set_full_jacobian(&(jacobians.at(link_idx)));
   }
 
   // Notify the KF and material interaction only at the first propagation
@@ -123,36 +122,42 @@ TRACCC_HOST_DEVICE inline void propagate_to_next_surface(
       propagation, detray::tie(aborter_state, updater_state, interactor_state,
                                momentum_aborter_state, ckf_aborter_state));
 
+  unsigned int new_liveness = 1u;
+
   // If a surface found, add the parameter for the next step
   if (ckf_aborter_state.success) {
+    const auto& new_parameters = updater_state.bound_params();
     assert(propagation.navigation().is_on_sensitive());
     assert(!updater_state.bound_params().is_invalid());
 
-    params[param_id] = updater_state.bound_params();
-    params_liveness[param_id] = 1u;
+    params[param_id] = new_parameters;
+    if (link_predicted_parameters.capacity() > 0) {
+      link_predicted_parameters.at(link_idx) = updater_state.bound_params();
+    }
 
-    const scalar theta = params[param_id].theta();
+    const scalar theta = new_parameters.theta();
     if (theta <= 0.f || theta >= 2.f * constant<traccc::scalar>::pi) {
       TRACCC_ERROR_DEVICE("Theta is zero after propagation");
-      params_liveness[param_id] = 0u;
+      new_liveness = 0u;
     }
 
-    if (!std::isfinite(params[param_id].phi())) {
+    if (!std::isfinite(new_parameters.phi())) {
       TRACCC_ERROR_DEVICE(
           "Phi is infinite after propagation (Matrix inversion)");
-      params_liveness[param_id] = 0u;
+      new_liveness = 0u;
     }
 
-    if (math::fabs(params[param_id].qop()) == 0.f) {
+    if (math::fabs(new_parameters.qop()) == 0.f) {
       TRACCC_ERROR_DEVICE("q/p is zero after propagation");
-      params_liveness[param_id] = 0u;
+      new_liveness = 0u;
     }
   } else {
-    params_liveness[param_id] = 0u;
+    new_liveness = 0u;
   }
 
-  if (params_liveness[param_id] == 0 &&
-      n_cands >= cfg.min_track_candidates_per_track) {
+  params_liveness[param_id] = new_liveness;
+
+  if (new_liveness == 0 && n_cands >= cfg.min_track_candidates_per_track) {
     TRACCC_VERBOSE_DEVICE("Create tip: No next sensitive found");
     auto tip_pos = tips.push_back(link_idx);
     tip_lengths.at(tip_pos) = n_cands;

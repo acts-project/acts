@@ -84,8 +84,9 @@ __global__ void gbts_build_edge_work_list(
   const traccc::cuda::barrier barrier;
   device::gbts_build_edge_work_list(
       details::thread_id1{}, barrier, payload,
-      {vecmem::data::vector_view<unsigned int>(
-          device::gbts_build_edge_work_list_block_size, scratch)});
+      device::gbts_build_edge_work_list_shared_payload{
+          .scratch = vecmem::data::vector_view<unsigned int>(
+              device::gbts_build_edge_work_list_block_size, scratch)});
 }
 
 /// CUDA kernel for running @c traccc::device::gbts_count_graph_edges
@@ -329,10 +330,6 @@ void gbts_seeding_algorithm::gbts_convert_seeds_kernel(
   kernels::gbts_convert_seeds<<<n_blocks, n_threads, 0,
                                 details::get_stream(stream())>>>(payload);
   TRACCC_CUDA_ERROR_CHECK(cudaGetLastError());
-}
-
-void gbts_seeding_algorithm::synchronize() const {
-  stream().synchronize();
 }
 
 }  // namespace traccc::cuda

@@ -11,6 +11,8 @@
 #include "Acts/Geometry/GeometryIdentifier.hpp"
 #include "ActsExamples/EventData/IndexSourceLink.hpp"
 
+#include <algorithm>
+
 namespace ActsExamples {
 
 MeasurementContainer::MeasurementContainer() = default;
@@ -94,6 +96,18 @@ MeasurementContainer::const_iterator MeasurementContainer::cbegin() const {
 
 MeasurementContainer::const_iterator MeasurementContainer::cend() const {
   return const_iterator{*this, m_entries.size()};
+}
+
+bool haveSameSubspacePerSurface(
+    const MeasurementContainer& measurements,
+    const MeasurementContainer::OrderedIndices& orderedIndices) {
+  return std::ranges::adjacent_find(
+             orderedIndices, [&](const auto& a, const auto& b) {
+               return a.geometryId() == b.geometryId() &&
+                      !std::ranges::equal(
+                          measurements.at(a.index()).subspaceIndices(),
+                          measurements.at(b.index()).subspaceIndices());
+             }) == orderedIndices.end();
 }
 
 }  // namespace ActsExamples

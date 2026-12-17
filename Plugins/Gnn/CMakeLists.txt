@@ -12,6 +12,8 @@ acts_add_library(
 
 acts_compile_headers(PluginGnn GLOB include/**/*.hpp)
 
+target_link_libraries(ActsPluginGnn PUBLIC vecmem::core)
+
 if(ACTS_GNN_ENABLE_MODULEMAP)
     target_compile_definitions(ActsPluginGnn PUBLIC ACTS_GNN_WITH_MODULEMAP)
 
@@ -20,7 +22,18 @@ if(ACTS_GNN_ENABLE_MODULEMAP)
         PRIVATE ModuleMapGraph::CPU ModuleMapGraph::GPU
     )
     # EdgeLayerConnector.cu is included in ModuleMapGraph.cu because of ODR violations in ModuleMapGraph
-    target_sources(ActsPluginGnn PRIVATE src/ModuleMapCuda.cu)
+    target_sources(
+        ActsPluginGnn
+        PRIVATE src/ModuleMapCuda.cu src/ModuleMapCudaMixedPrecision.cu
+    )
+    # The single-precision cuts of ModuleMapCudaMixedPrecision need IEEE
+    # division and no flush-to-zero. nvcc defines no macro for
+    # --use_fast_math, so it cannot be detected in the code: force both here,
+    # they take precedence over --use_fast_math.
+    set_source_files_properties(
+        src/ModuleMapCudaMixedPrecision.cu
+        PROPERTIES COMPILE_OPTIONS "-prec-div=true;-ftz=false"
+    )
 endif()
 
 if(ACTS_GNN_ENABLE_ONNX)
@@ -33,6 +46,7 @@ if(ACTS_GNN_ENABLE_TORCH)
     target_sources(
         ActsPluginGnn
         PRIVATE
+            src/TorchDevice.cpp
             src/TorchEdgeClassifier.cpp
             src/TorchMetricLearning.cpp
             src/buildEdges.cpp
@@ -83,7 +97,10 @@ if(ACTS_ENABLE_CUDA)
         ActsPluginGnn
         PROPERTIES CUDA_SEPARABLE_COMPILATION OFF
     )
-    target_link_libraries(ActsPluginGnn PRIVATE CUDA::cudart CUDA::nvtx3)
+    target_link_libraries(
+        ActsPluginGnn
+        PRIVATE CUDA::cudart CUDA::nvtx3 vecmem::cuda
+    )
     target_sources(
         ActsPluginGnn
         PRIVATE
@@ -125,3 +142,5 @@ if(ACTS_GNN_ENABLE_TORCH)
         )
     endif()
 endif()
+
+add_component_dependencies(PluginGnn vecmem)

@@ -17,14 +17,7 @@
 
 namespace traccc::hip {
 
-/// Algorithm sorting the reconstructed measurements in their container
-///
-/// The track finding algorithm expects measurements belonging to a single
-/// detector module to be consecutive in memory. But
-/// @c traccc::sycl::clusterization_algorithm does not (currently) produce the
-/// measurements in such an ordered state. This is where this algorithm comes
-/// to the rescue.
-///
+/// @copydoc traccc::device::measurement_sorting_algorithm
 class measurement_sorting_algorithm
     : public device::measurement_sorting_algorithm,
       public hip::algorithm_base {
@@ -44,12 +37,9 @@ class measurement_sorting_algorithm
       await_function_type await_func = await_sync_event);
 
  private:
-  /// Run the measurement-sorting kernels on the HIP stream.
+  /// @copydoc traccc::device::measurement_sorting_algorithm::sorting_kernel
   void sorting_kernel(
       const measurement_sorting_kernel_payload& payload) const override;
-
-  /// Wait for outstanding work on the algorithm stream or queue.
-  void synchronize() const override;
 
 };  // class measurement_sorting_algorithm
 

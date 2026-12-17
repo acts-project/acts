@@ -2,6 +2,7 @@ acts_add_library(
     ExamplesGeant4
     src/AlgebraConverters.cpp
     src/Geant4Simulation.cpp
+    src/SimulationSession.cpp
     src/MagneticFieldWrapper.cpp
     src/MaterialPhysicsList.cpp
     src/MaterialSteppingAction.cpp
@@ -13,6 +14,7 @@ acts_add_library(
     src/ParticleKillAction.cpp
     src/PhysicsListFactory.cpp
     src/Geant4Manager.cpp
+    src/RunManager.cpp
 )
 
 target_compile_definitions(ActsExamplesGeant4 PUBLIC ${Geant4_DEFINITIONS})

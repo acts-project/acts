@@ -8,7 +8,16 @@
 
 #pragma once
 
+#include <cassert>
+#include <cmath>
+#include <numbers>
+#include <utility>
+
+#include "traccc/definitions/math.hpp"
+#include "traccc/definitions/primitives.hpp"
+#include "traccc/definitions/qualifiers.hpp"
 #include "traccc/device/global_index.hpp"
+#include "vecmem/containers/jagged_device_vector.hpp"
 #include "vecmem/memory/device_atomic_ref.hpp"
 
 namespace traccc::device {
@@ -72,6 +81,20 @@ inline scalar transform(const scalar qopt_value, const scalar r,
 }
 
 TRACCC_HOST_DEVICE
+inline bool contributes_to_peak(const scalar min_x, const scalar max_x,
+                                const scalar min_y, const scalar max_y,
+                                const scalar r, const scalar phi,
+                                const scalar bfield_z) {
+  scalar lo = transform(min_x, r, phi, bfield_z);
+  scalar hi = transform(max_x, r, phi, bfield_z);
+  if (lo > hi) {
+    std::swap(lo, hi);
+  }
+  // Keep the inclusive bin boundaries and the original unordered comparisons.
+  return !(lo > max_y || hi < min_y);
+}
+
+TRACCC_HOST_DEVICE
 inline bool is_local_maximum(const global_index_t globalIndex,
                              const global_index_t n_cols,
                              const global_index_t n_rows,
@@ -96,7 +119,10 @@ inline bool is_local_maximum(const global_index_t globalIndex,
       if (neighbor_index == globalIndex) {
         continue;
       }
-      if (plane[neighbor_index] > value) {
+
+      const unsigned int neighbor_value = plane[neighbor_index];
+      const bool strict = (dx == -1) || (dx == 0 && dy == 1);
+      if (neighbor_value > value || (strict && neighbor_value == value)) {
         return false;
       }
     }  // loop on dx

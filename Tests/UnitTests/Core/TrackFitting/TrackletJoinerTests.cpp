@@ -17,6 +17,7 @@
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Surfaces/PerigeeSurface.hpp"
 #include "Acts/TrackFitting/GainMatrixSmoother.hpp"
+#include "Acts/TrackFitting/KalmanFitterError.hpp"
 #include "Acts/TrackFitting/MbfSmoother.hpp"
 #include "Acts/TrackFitting/TrackletJoiner.hpp"
 #include "Acts/TrackFitting/detail/TrackletJoining.hpp"
@@ -51,9 +52,9 @@ struct Node {
 
 BoundMatrix makeJacobian(double scale) {
   BoundMatrix f = BoundMatrix::Identity();
-  f(eBoundLoc0, eBoundPhi) = 0.3 * scale;
-  f(eBoundLoc1, eBoundTheta) = 0.2 * scale;
-  f(eBoundPhi, eBoundQOverP) = 0.1 * scale;
+  f(eBoundLoc0, eBoundDir0) = 0.3 * scale;
+  f(eBoundLoc1, eBoundDir1) = 0.2 * scale;
+  f(eBoundDir0, eBoundQOverP) = 0.1 * scale;
   f(eBoundLoc0, eBoundQOverP) = 0.05 * scale;
   f(eBoundTime, eBoundLoc1) = 0.1 * scale;
   return f;
@@ -812,6 +813,42 @@ BOOST_AUTO_TEST_CASE(LinkOnlyJoinsUnsmoothedTracklets) {
     BOOST_CHECK_EQUAL_COLLECTIONS(forward.begin(), forward.end(),
                                   backward.begin(), backward.end());
   }
+}
+
+BOOST_AUTO_TEST_CASE(RejectOverflowInTrackletUpdates) {
+  Container tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  auto t = buildTracklets(tc, makeModel(Variant::Base), Variant::Base);
+  const BoundMatrix identity = BoundMatrix::Identity();
+  t.shared.predictedCovariance() = identity;
+  t.shared.smoothedCovariance() = identity;
+  t.shared.jacobian() = identity;
+  BoundVector large = BoundVector::Zero();
+  large[eBoundLoc0] = std::numeric_limits<double>::max();
+  t.shared.smoothed() = large;
+  t.shared.predicted() = -large;
+  const AnyConstTrackStateProxy shared{t.shared};
+  const auto checkFailed = [](const auto& result) {
+    BOOST_REQUIRE(!result.ok());
+    BOOST_CHECK(result.error() == KalmanFitterError::SmoothFailed);
+  };
+  checkFailed(detail::smoothPriorNode(shared, BoundVector::Zero(), identity,
+                                      getDummyLogger()));
+  checkFailed(detail::makeSharedStateCondition(shared, -large, identity,
+                                               getDummyLogger()));
+
+  // Now the residual is finite, but adding the correction overflows.
+  t.shared.predicted().setZero();
+  checkFailed(
+      detail::smoothPriorNode(shared, large, identity, getDummyLogger()));
+  detail::SharedStateCondition condition;
+  condition.u = large;
+  BoundMatrix psi = BoundMatrix::Zero();
+  checkFailed(detail::conditionTrackState(AnyMutableTrackStateProxy{t.shared},
+                                          identity, identity, psi, condition,
+                                          getDummyLogger()));
+  BOOST_CHECK_EQUAL(t.shared.smoothed(), large);
+  BOOST_CHECK_EQUAL(t.shared.smoothedCovariance(), identity);
+  BOOST_CHECK(psi.isZero());
 }
 
 BOOST_AUTO_TEST_CASE(RejectInvalidCovariances) {

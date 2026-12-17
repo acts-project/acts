@@ -397,9 +397,9 @@ void updateTrackWithVertexImpl(TrackAtVertex& track, const Vertex& vtx) {
   // Get phi and theta and correct for possible periodicity changes
   const auto correctedPhiTheta =
       Acts::detail::normalizePhiTheta(newTrkMomentum(0), newTrkMomentum(1));
-  newTrkParams(BoundIndices::eBoundPhi) = correctedPhiTheta.first;     // phi
-  newTrkParams(BoundIndices::eBoundTheta) = correctedPhiTheta.second;  // theta
-  newTrkParams(BoundIndices::eBoundQOverP) = newTrkMomentum(2);        // qOverP
+  newTrkParams(BoundIndices::eBoundDir0) = correctedPhiTheta.first;   // phi
+  newTrkParams(BoundIndices::eBoundDir1) = correctedPhiTheta.second;  // theta
+  newTrkParams(BoundIndices::eBoundQOverP) = newTrkMomentum(2);       // qOverP
 
   // E_k^n
   const Matrix<nDimVertex, 3> crossCovVP =
@@ -428,7 +428,7 @@ void updateTrackWithVertexImpl(TrackAtVertex& track, const Vertex& vtx) {
       Surface::makeShared<PerigeeSurface>(vtxPos.template head<3>());
 
   BoundTrackParameters refittedPerigee =
-      BoundTrackParameters(perigeeSurface, newTrkParams, std::move(newTrackCov),
+      BoundTrackParameters(perigeeSurface, newTrkParams, newTrackCov,
                            track.fittedParams.particleHypothesis());
 
   // Set new properties

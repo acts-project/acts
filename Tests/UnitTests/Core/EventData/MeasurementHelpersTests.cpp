@@ -11,6 +11,8 @@
 #include "Acts/Definitions/TrackParametrization.hpp"
 #include "Acts/EventData/MeasurementHelpers.hpp"
 
+#include <cstddef>
+
 using namespace Acts;
 
 namespace ActsTests {
@@ -41,6 +43,21 @@ BOOST_AUTO_TEST_CASE(visit_measurement_test) {
                         BOOST_CHECK_EQUAL(cov,
                                           covFullConst.topLeftCorner(dim, dim));
                       });
+  }
+}
+
+/// The lambda gets the dimension as a template argument or as a parameter
+BOOST_AUTO_TEST_CASE(visit_measurement_dimension) {
+  for (std::size_t dim = 1; dim <= eBoundSize; ++dim) {
+    BOOST_CHECK_EQUAL(visit_measurement(dim, []<std::size_t N>() { return N; }),
+                      dim);
+    BOOST_CHECK_EQUAL(
+        visit_measurement(dim, [](auto N) { return decltype(N)::value; }), dim);
+    BOOST_CHECK_EQUAL(
+        visit_measurement(
+            dim, []<std::size_t N>(std::size_t offset) { return N + offset; },
+            10u),
+        dim + 10u);
   }
 }
 

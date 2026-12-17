@@ -266,7 +266,7 @@ class RiddersStepper final {
   /// @param surface the surface on which the bound parameters are defined
   void initialize(State& state, const BoundVector& boundVector,
                   const std::optional<BoundMatrix>& covariance,
-                  ParticleHypothesis particleHypothesis,
+                  const ParticleHypothesis& particleHypothesis,
                   const Surface& surface) const {
     state.variationMap.clear();
     state.secondaryStepperStates.clear();
@@ -649,9 +649,9 @@ class RiddersStepper final {
 
       const auto diff = [&]() {
         BoundVector d = nudgedVector - referenceVector;
-        d[eBoundPhi] = detail::difference_periodic(nudgedVector[eBoundPhi],
-                                                   referenceVector[eBoundPhi],
-                                                   2 * std::numbers::pi);
+        d[eBoundDir0] = detail::difference_periodic(nudgedVector[eBoundDir0],
+                                                    referenceVector[eBoundDir0],
+                                                    2 * std::numbers::pi);
         return d;
       };
 

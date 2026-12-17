@@ -39,13 +39,11 @@ measurement_sorting_algorithm::operator()(
   }
 
   // Create and resize the output buffer.
-  output_type result{n_measurements, mr().main,
-                     vecmem::data::buffer_type::resizable};
+  output_type result{n_measurements, mr().main};
   copy().setup(vecmem::ignore_event, result);
   if (n_measurements == 0) {
     return result;
   }
-  copy()(vecmem::ignore_event, measurements.size(), result.size());
 
   // Sorting keys and index sequence.
   vecmem::data::vector_buffer<measurement_sort_key_t> keys(n_measurements,
@@ -54,8 +52,12 @@ measurement_sorting_algorithm::operator()(
   copy().setup(vecmem::ignore_event, keys);
   copy().setup(vecmem::ignore_event, indices);
 
-  sorting_kernel({static_cast<unsigned int>(n_measurements), measurements,
-                  result, keys, indices});
+  sorting_kernel(measurement_sorting_kernel_payload{
+      .n_measurements = static_cast<unsigned int>(n_measurements),
+      .measurements = measurements,
+      .output = result,
+      .keys = keys,
+      .indices = indices});
 
   // Complete measurement sorting before releasing its intermediate buffers.
   synchronize();

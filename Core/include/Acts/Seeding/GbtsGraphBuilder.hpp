@@ -9,11 +9,12 @@
 #pragma once
 
 #include "Acts/Definitions/Units.hpp"
+#include "Acts/Seeding/GbtsEdge.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
 #include "Acts/Seeding/GbtsRoiDescriptor.hpp"
-#include "Acts/Seeding/detail/GbtsGraphTypes.hpp"
+#include "Acts/Seeding/detail/GbtsProfiler.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
 #include <cstdint>
@@ -27,7 +28,7 @@ namespace Acts::Experimental {
 /// The doublet graph of the GBTS workflow, as built by `GbtsGraphBuilder`.
 struct GbtsGraph {
   /// The graph edges, i.e. the doublets.
-  std::vector<detail::GbtsEdge> edgeStorage;
+  std::vector<GbtsEdge> edgeStorage;
 
   /// The inner neighbours of edge `e` are `neighbours[neighbourOffsets[e]]` up
   /// to, not including, `neighbours[neighbourOffsets[e + 1]]`, in the order
@@ -59,18 +60,12 @@ class GbtsGraphBuilder {
  public:
   /// Config for the prompt graph
   struct Config {
-    /// Match seeds before creating them.
-    bool matchBeforeCreate = false;
-
     /// Optional validation for barrel triplets.
     bool validateTriplets = true;
 
     /// Tau ratio scale of the `validateTriplets` high-pT check. The linking cut
-    /// comes from the layer pairs, see `GbtsLayerConnection`.
+    /// comes from the bin pairs, see `GbtsBinConnection`.
     float tauRatioCut = 0.007f;
-
-    /// Tau ratio precut threshold.
-    float tauRatioPrecut = 0.009f;
 
     /// Minimum transverse momentum.
     float minPt = 1.0f * Acts::UnitConstants::GeV;
@@ -90,13 +85,6 @@ class GbtsGraphBuilder {
     /// Maximum number of GBTS edges/doublets per space point.
     float maxEdgesPerSP = 30.0f;
 
-    /// Leave out edges whose chain cannot grow beyond the edge itself, too
-    /// short for a seed. An edge of an inner bin that no connection leads into
-    /// is never extended inwards, so it is kept only if it links to an outer
-    /// edge, and outer nodes without edges are not tried for it. The seeds are
-    /// unchanged unless the edge array reaches `maxEdgesPerSP`.
-    bool dropDeadEnds = true;
-
     /// Minimum delta radius between layers.
     float minDeltaRadius = 2.0f * Acts::UnitConstants::mm;
 
@@ -111,8 +99,9 @@ class GbtsGraphBuilder {
     /// connections.
     float cutDPhiMax = 0.012f;
 
-    /// Maximum allowed curvature tolerance for candidate edge connections.
-    float cutDCurvMax = 0.001f;
+    /// Maximum difference in curvature, 1 / R, between candidate edge
+    /// connections.
+    float maxDeltaCurvature = 2e-3f / Acts::UnitConstants::mm;
 
     /// Reject a candidate edge connection whose tau ratio, phi and curvature
     /// differences, each divided by its own cut, add up to more than
@@ -127,11 +116,13 @@ class GbtsGraphBuilder {
     /// `tuningPt / minPt`.
     float tuningPt = 0.9f * Acts::UnitConstants::GeV;
 
-    /// Maximum |curvature| above `curvatureSplitAbsTau`, before that scaling.
-    float maxCurvatureHighEta = 4.75e-4f / Acts::UnitConstants::mm;
+    /// Maximum |curvature|, 1 / R, above `curvatureSplitAbsTau`, before that
+    /// scaling.
+    float maxCurvatureHighEta = 9.5e-4f / Acts::UnitConstants::mm;
 
-    /// Maximum |curvature| below `curvatureSplitAbsTau`, before that scaling.
-    float maxCurvatureLowEta = 3.75e-4f / Acts::UnitConstants::mm;
+    /// Maximum |curvature|, 1 / R, below `curvatureSplitAbsTau`, before that
+    /// scaling.
+    float maxCurvatureLowEta = 7.5e-4f / Acts::UnitConstants::mm;
 
     /// |cot(theta)| separating the two curvature cuts, corresponding to |eta|
     /// of about 2.1.
@@ -155,22 +146,10 @@ class GbtsGraphBuilder {
     /// `tuningPt / minPt`.
     float phiWindowFarSlope = 2.2e-4f / Acts::UnitConstants::mm;
 
-    /// Incoming edge count below which a node is accepted without a tau match.
-    std::uint32_t matchBeforeCreateMaxEdges = 2;
-
     /// Highest pixel barrel layer, counted inside out, whose nodes are cut
     /// against the z0 histogram of their outer neighbourhood and whose isolated
     /// nodes are skipped. A negative value disables the cut.
     std::int32_t z0HistogramMaxBarrelOrder = 0;
-
-    /// Highest pixel barrel layer, counted inside out, to which
-    /// `matchBeforeCreate` applies when it is enabled. A negative value
-    /// disables it.
-    std::int32_t matchBeforeCreateMaxBarrelOrder = 1;
-
-    /// Leave out edges and outer nodes that cannot be on a chain long enough
-    /// for a seed, see `buildTheGraph`.
-    bool pruneShortChains = false;
 
     /// Half-width of the z0 window against which a node is matched in the
     /// histogram.
@@ -207,24 +186,28 @@ class GbtsGraphBuilder {
   /// @param roi Region of interest descriptor
   /// @param nodeStorage Data storage containing nodes
   /// @param bFieldInZ Magnetic field in z, in GeV/(e*mm)
-  /// @param minEdgeLevel The level a chain needs to be a seed, for
-  ///        `pruneShortChains`; 0 for no pruning
+  /// @param profile Records the doublets and triplets accepted and rejected,
+  ///                if not null
   /// @return The graph, with its edges and the links between them
-  GbtsGraph buildTheGraph(const GbtsRoiDescriptor& roi,
-                          GbtsNodeStorage& nodeStorage, float bFieldInZ,
-                          std::uint32_t minEdgeLevel = 0) const;
+  GbtsGraph buildTheGraph(
+      const GbtsRoiDescriptor& roi, GbtsNodeStorage& nodeStorage,
+      float bFieldInZ, detail::GbtsProfiler::Record* profile = nullptr) const;
 
  private:
+  /// `buildTheGraph`, compiled with and without the profiling so that the
+  /// graph costs nothing extra without a profiler.
+  template <bool doProfile>
+  GbtsGraph buildTheGraphImpl(const GbtsRoiDescriptor& roi,
+                              GbtsNodeStorage& nodeStorage, float bFieldInZ,
+                              detail::GbtsProfiler::Record* profile) const;
+
   Config m_cfg;
 
   std::shared_ptr<const GbtsGeometry> m_geometry;
 
-  /// Per eta bin, whether a connection leads into it from an inner bin.
-  std::vector<bool> m_binHasInnerLink;
-
-  /// Per eta bin, the most connection steps a chain can still go further in,
-  /// saturated.
-  std::vector<std::uint32_t> m_binInnerSteps;
+  /// Per eta bin, the lowest level an edge whose inner node is in it needs to
+  /// be on a chain long enough for a seed.
+  std::vector<std::uint32_t> m_binMinEdgeLevel;
 
   std::unique_ptr<const Acts::Logger> m_logger;
 

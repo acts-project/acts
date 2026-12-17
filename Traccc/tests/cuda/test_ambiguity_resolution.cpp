@@ -30,11 +30,7 @@ using namespace traccc;
 
 void fill_measurements(edm::measurement_collection::host& measurements,
                        const measurement_id_type max_meas_id) {
-  measurements.reserve(max_meas_id + 1);
-  for (measurement_id_type i = 0; i <= max_meas_id; i++) {
-    measurements.push_back({});
-    measurements.at(measurements.size() - 1).identifier() = i;
-  }
+  measurements.resize(max_meas_id + 1);
 }
 
 void fill_pattern(edm::track_container<default_algebra>::host& track_candidates,
@@ -43,19 +39,9 @@ void fill_pattern(edm::track_container<default_algebra>::host& track_candidates,
   track_candidates.tracks.resize(track_candidates.tracks.size() + 1u);
   track_candidates.tracks.pval().back() = pval;
 
-  edm::measurement_collection::const_device measurements{
-      track_candidates.measurements};
-
-  for (const auto& meas_id : pattern) {
-    const auto meas_iter =
-        std::lower_bound(measurements.identifier().begin(),
-                         measurements.identifier().end(), meas_id);
-
-    const auto meas_idx =
-        std::distance(measurements.identifier().begin(), meas_iter);
+  for (const auto& meas_idx : pattern) {
     track_candidates.tracks.constituent_links().back().push_back(
-        {edm::track_constituent_link::measurement,
-         static_cast<measurement_id_type>(meas_idx)});
+        {edm::track_constituent_link::measurement, meas_idx});
   }
 }
 
@@ -68,7 +54,7 @@ bool find_pattern(
     for (const auto& [type, meas_idx] :
          tracks.tracks.constituent_links().at(i)) {
       assert(type == edm::track_constituent_link::measurement);
-      ids.push_back(tracks.measurements.at(meas_idx).identifier());
+      ids.push_back(meas_idx);
     }
     if (pattern == ids) {
       return true;

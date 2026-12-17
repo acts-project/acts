@@ -48,7 +48,7 @@ OUTPUT_DIRECTORY       = $(DOXY_OUT)
 
 # Parse shared GPU declarations without requiring CUDA/HIP compilers.
 # Do not define compiler/backend macros: this is the shared host API view.
-PREDEFINED += DOXYGEN \
+PREDEFINED += DOXYGEN ACTS_ALWAYS_INLINE:= \
               DETRAY_HOST:= \
               DETRAY_DEVICE:= \
               DETRAY_HOST_DEVICE:= \

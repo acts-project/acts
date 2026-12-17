@@ -11,19 +11,19 @@
 #include "Acts/Utilities/Helpers.hpp"
 #include "ActsPlugins/Gnn/detail/NvtxUtils.hpp"
 
+#include <optional>
+#include <stdexcept>
+
 #ifdef ACTS_GNN_WITH_CUDA
 #include "ActsPlugins/Gnn/detail/CudaUtils.hpp"
+#include "ActsPlugins/Gnn/detail/async_device_memory_resource.hpp"
 
-namespace {
-struct CudaStreamGuard {
-  cudaStream_t stream{};
-  CudaStreamGuard() { ACTS_CUDA_CHECK(cudaStreamCreate(&stream)); }
-  ~CudaStreamGuard() {
-    ACTS_CUDA_CHECK(cudaStreamSynchronize(stream));
-    ACTS_CUDA_CHECK(cudaStreamDestroy(stream));
-  }
-};
-}  // namespace
+#include <cstdint>
+#include <limits>
+
+#include <cuda_runtime_api.h>
+#include <vecmem/utils/cuda/async_copy.hpp>
+#include <vecmem/utils/cuda/stream_wrapper.hpp>
 #endif
 
 using namespace Acts;
@@ -34,12 +34,13 @@ GnnPipeline::GnnPipeline(
     std::shared_ptr<GraphConstructionBase> graphConstructor,
     std::vector<std::shared_ptr<EdgeClassificationBase>> edgeClassifiers,
     std::shared_ptr<TrackBuildingBase> trackBuilder,
-    std::unique_ptr<const Logger> logger, bool shrinkNodes)
+    std::unique_ptr<const Logger> logger, bool shrinkNodes, bool retainMemPool)
     : m_logger(std::move(logger)),
       m_graphConstructor(std::move(graphConstructor)),
       m_edgeClassifiers(std::move(edgeClassifiers)),
       m_trackBuilder(std::move(trackBuilder)),
-      m_shrinkNodes(shrinkNodes) {
+      m_shrinkNodes(shrinkNodes),
+      m_retainMemPool(retainMemPool) {
   if (!m_graphConstructor) {
     throw std::invalid_argument("Missing graph construction module");
   }
@@ -56,13 +57,38 @@ std::vector<std::vector<int>> GnnPipeline::run(
     std::vector<float> &features, const std::vector<std::uint64_t> &moduleIds,
     std::vector<int> &spacePointIds, Device device, const GnnHook &hook,
     GnnTiming *timing) const {
+  if (device.isMps()) {
+    throw std::invalid_argument(
+        "MPS cannot be the pipeline device: the pipeline tensors have to be on "
+        "CPU or CUDA. Configure it as the model device of a stage instead");
+  }
+
   ExecutionContext ctx;
   ctx.device = device;
 #ifdef ACTS_GNN_WITH_CUDA
-  std::optional<CudaStreamGuard> streamGuard;
+  // A new stream, memory resource and copy object for every run, so that runs
+  // on several threads stay independent
+  std::optional<vecmem::cuda::stream_wrapper> stream;
+  std::optional<detail::async_device_memory_resource> deviceMr;
+  std::optional<vecmem::cuda::async_copy> copy;
   if (ctx.device.type == Device::Type::eCUDA) {
-    streamGuard.emplace();
-    ctx.stream = streamGuard->stream;
+    if (m_retainMemPool) {
+      // By default the stream-ordered memory pool returns all free memory to
+      // the system at every synchronization, so each cudaMallocAsync after a
+      // sync becomes a real allocation. Keep the memory in the pool instead.
+      cudaMemPool_t memPool{};
+      ACTS_CUDA_CHECK(cudaDeviceGetDefaultMemPool(
+          &memPool, static_cast<int>(ctx.device.index)));
+      std::uint64_t threshold = std::numeric_limits<std::uint64_t>::max();
+      ACTS_CUDA_CHECK(cudaMemPoolSetAttribute(
+          memPool, cudaMemPoolAttrReleaseThreshold, &threshold));
+    }
+    stream.emplace();
+    deviceMr.emplace(*stream);
+    copy.emplace(*stream);
+    ctx.stream = &*stream;
+    ctx.memoryResource = &*deviceMr;
+    ctx.copy = &*copy;
   }
 #endif
 

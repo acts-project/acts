@@ -12,6 +12,8 @@
 #include "Acts/EventData/SourceLink.hpp"
 #include "Acts/Utilities/CalibrationContext.hpp"
 
+#include <cstddef>
+
 namespace ActsExamples {
 
 void RefittingCalibrator::calibrate(const Acts::GeometryContext& /*gctx*/,
@@ -25,9 +27,8 @@ void RefittingCalibrator::calibrate(const Acts::GeometryContext& /*gctx*/,
 
   // Here we construct a measurement by extracting the information available
   // in the state
-  Acts::visit_measurement(sl.state.calibratedSize(), [&](auto N) {
+  Acts::visit_measurement(sl.state.calibratedSize(), [&]<std::size_t Size>() {
     using namespace Acts;
-    constexpr int Size = decltype(N)::value;
 
     trackState.allocateCalibrated(
         sl.state.template calibrated<Size>().eval(),

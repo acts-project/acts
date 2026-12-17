@@ -187,8 +187,10 @@ void gbts_seeding_algorithm::gbts_build_edge_work_list_kernel(
           const details::barrier<1> barrier{item};
           device::gbts_build_edge_work_list(
               details::thread_id<1>{item}, barrier, payload,
-              {vecmem::data::vector_view<unsigned int>(
-                  device::gbts_build_edge_work_list_block_size, &scratch[0])});
+              device::gbts_build_edge_work_list_shared_payload{
+                  .scratch = vecmem::data::vector_view<unsigned int>(
+                      device::gbts_build_edge_work_list_block_size,
+                      &scratch[0])});
         });
   });
 }
@@ -366,10 +368,6 @@ void gbts_seeding_algorithm::gbts_convert_seeds_kernel(
           device::gbts_convert_seeds(details::thread_id<1>{item}, payload);
         });
   });
-}
-
-void gbts_seeding_algorithm::synchronize() const {
-  details::get_queue(queue()).wait_and_throw();
 }
 
 }  // namespace traccc::sycl

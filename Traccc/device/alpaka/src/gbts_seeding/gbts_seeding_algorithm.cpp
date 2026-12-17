@@ -92,8 +92,9 @@ struct gbts_build_edge_work_list {
     const alpaka::barrier<TAcc> barrier(&acc);
     device::gbts_build_edge_work_list(
         details::thread_id1{acc}, barrier, payload,
-        {vecmem::data::vector_view<unsigned int>(
-            device::gbts_build_edge_work_list_block_size, &scratch[0])});
+        device::gbts_build_edge_work_list_shared_payload{
+            .scratch = vecmem::data::vector_view<unsigned int>(
+                device::gbts_build_edge_work_list_block_size, &scratch[0])});
   }
 };
 
@@ -361,10 +362,6 @@ void gbts_seeding_algorithm::gbts_convert_seeds_kernel(
   ::alpaka::exec<Acc>(details::get_queue(queue()),
                       makeWorkDiv<Acc>(n_blocks, n_threads),
                       kernels::gbts_convert_seeds{}, payload);
-}
-
-void gbts_seeding_algorithm::synchronize() const {
-  queue().synchronize();
 }
 
 }  // namespace traccc::alpaka

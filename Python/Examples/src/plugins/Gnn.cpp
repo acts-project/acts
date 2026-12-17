@@ -82,11 +82,11 @@ PYBIND11_MODULE(ActsExamplesPythonBindingsGnn, gnn) {
       inputSpacePoints, inputClusters, inputTruthGraph, outputProtoTracks,
       outputGraph, graphConstructor, edgeClassifiers, trackBuilder,
       nodeFeatures, featureScales, minMeasurementsPerTrack, geometryIdMap,
-      device, shrinkNodes);
+      device, shrinkNodes, retainMemPool);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(
       TrackFindingFromProtoTracksAlgorithm, gnn,
       "TrackFindingFromProtoTracksAlgorithm", inputProtoTracks,
       inputMeasurements, inputInitialTrackParameters, outputTracks,
-      measurementSelectorCfg, trackingGeometry, magneticField, findTracks, tag);
+      trackStateCreatorCfg, trackingGeometry, magneticField, findTracks, tag);
 }

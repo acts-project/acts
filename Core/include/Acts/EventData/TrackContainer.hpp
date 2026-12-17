@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "Acts/EventData/DynamicColumnInfo.hpp"
 #include "Acts/EventData/MultiTrajectory.hpp"
 #include "Acts/EventData/MultiTrajectoryBackendConcept.hpp"
 #include "Acts/EventData/TrackContainerBackendConcept.hpp"
@@ -71,8 +72,9 @@ class TrackContainer {
 
   static_assert(ConstTrackProxyConcept<ConstTrackProxy>,
                 "ConstTrackProxy must fulfill the TrackProxyConcept");
-  static_assert(ReadOnly || MutableTrackProxyConcept<TrackProxy>,
-                "TrackProxy must fulfill the TrackProxyConcept");
+  static_assert(
+      requires { requires ReadOnly || MutableTrackProxyConcept<TrackProxy>; },
+      "TrackProxy must fulfill the TrackProxyConcept");
 
   /// Type alias for track container backend type
   using TrackContainerBackend = track_container_t;
@@ -273,6 +275,17 @@ class TrackContainer {
   /// @return true if the column exists
   constexpr bool hasColumn(HashedString key) const {
     return m_container->hasColumn_impl(key);
+  }
+
+  /// Iterate over dynamic track columns in unspecified order.
+  /// @return An input range of DynamicColumnInfo. Keep the backend alive and
+  /// its column schema unchanged while using the range or its borrowed names.
+  detail::DynamicColumnInfoRange auto dynamicColumns() const
+    requires requires(const track_container_t& backend) {
+      { backend.dynamicColumns_impl() } -> detail::DynamicColumnInfoRange;
+    }
+  {
+    return container().dynamicColumns_impl();
   }
 
   /// Helper function to make this track container match the dynamic columns of

@@ -24,6 +24,7 @@ from acts.examples.reconstruction import (
 from acts.examples.simulation import ParticleSelectorConfig, addDigiParticleSelection
 from acts.gnn import (
     ModuleMapCuda,
+    ModuleMapCudaMixedPrecision,
     CudaTrackBuilding,
     DWalkTrackBuilding,
     EdgeLayerConnector,
@@ -163,7 +164,12 @@ def runGNN4ITk(
         "gpuDevice": 0,
         "gpuBlocks": 512,
     }
-    graphConstructor = ModuleMapCuda(**moduleMapConfig)
+    if pixelOnly:
+        # Pixel seeding: mixed-precision graph construction kernels
+        graphConstructor = ModuleMapCudaMixedPrecision(**moduleMapConfig)
+    else:
+        # Full scan: ModuleMapGraph graph construction kernels
+        graphConstructor = ModuleMapCuda(**moduleMapConfig)
 
     if useEdgeLayerConnector:
         trackBuilder = "edgelayerconnector"
@@ -260,6 +266,10 @@ def runGNN4ITk(
         inputClusters="clusters",
         outputDirRoot=str(outputDir),
         geometryIdMap=geometryIdMap,
+        # Pixel seeding: keeping freed memory in the CUDA memory pool avoids
+        # reallocating it every event, but affects all users of the default
+        # pool on the device
+        retainMemPool=pixelOnly,
         logLevel=logLevel,
     )
 
@@ -297,9 +307,12 @@ def runGNN4ITk(
             "inputMeasurements": "measurements",
             "inputInitialTrackParameters": parametersAlg.config.outputParameters,
             "outputTracks": "ckf-tracks",
-            # chi2 cut 20, one measurement per surface
-            "measurementSelectorCfg": acts.MeasurementSelector.Config(
-                [(acts.GeometryIdentifier(), ([], [20.0], [], [1]))]
+            # chi2 cut 20, no outlier cut, one measurement per surface
+            "trackStateCreatorCfg": acts.examples.CkfTrackStateCreatorConfig(
+                chi2CutOffMeasurement=20.0,
+                chi2CutOffOutlier=float("inf"),
+                maxBranchesPerSurface=1,
+                chi2CutPerDimension=False,
             ),
             "trackingGeometry": trackingGeometry,
             "magneticField": field,

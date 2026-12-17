@@ -85,8 +85,8 @@ TRACCC_HOST_DEVICE inline void build_tracks(
        it != track.constituent_links().rend(); it++) {
     while (L.meas_idx >= n_meas && L.step != 0u) {
       if (run_mbf) {
-        accumulated_jacobian =
-            accumulated_jacobian * payload.jacobian_ptr[link_idx];
+        accumulated_jacobian = accumulated_jacobian *
+                               payload.jacobian_ptr[L.previous_candidate_idx];
       }
 
       link_idx = L.previous_candidate_idx;
@@ -109,7 +109,8 @@ TRACCC_HOST_DEVICE inline void build_tracks(
       track_state.backward_chi2() = L.chi2;
 
       const bound_track_parameters<>& predicted_params =
-          link_predicted_params.at(link_idx);
+          L.step == 0 ? seeds.at(L.seed_idx)
+                      : link_predicted_params.at(L.previous_candidate_idx);
       const bound_track_parameters<>& filtered_params =
           link_filtered_params.at(link_idx);
 
@@ -117,6 +118,10 @@ TRACCC_HOST_DEVICE inline void build_tracks(
           predicted_params.vector();
       const bound_track_parameters<>::covariance_type& predicted_covariance =
           predicted_params.covariance();
+      const bound_track_parameters<>::vector_type& filtered_vec =
+          filtered_params.vector();
+      const bound_track_parameters<>::covariance_type& filtered_covariance =
+          filtered_params.covariance();
 
       bound_vector<default_algebra> small_lambda_hat;
       bound_matrix<default_algebra> big_lambda_hat;
@@ -130,6 +135,12 @@ TRACCC_HOST_DEVICE inline void build_tracks(
             matrix::transpose(accumulated_jacobian) * small_lambda_tilde;
         big_lambda_hat = matrix::transpose(accumulated_jacobian) *
                          big_lambda_tilde * accumulated_jacobian;
+
+        // HACK: Temporarily symmetrize the \hat{\Lambda} matrix until the
+        // known-substructure matrix library is merged and we can capture this
+        // symmetry structurally.
+        big_lambda_hat =
+            0.5f * (big_lambda_hat + matrix::transpose(big_lambda_hat));
       }
 
       const edm::measurement meas = measurements.at(L.meas_idx);
@@ -166,15 +177,21 @@ TRACCC_HOST_DEVICE inline void build_tracks(
       big_lambda_tilde = matrix::transpose(H) * S_inv * H +
                          matrix::transpose(C_hat) * big_lambda_hat * C_hat;
 
+      // HACK: Temporarily symmetrize the \tilde{\Lambda} matrix until the
+      // known-substructure matrix library is merged and we can capture this
+      // symmetry structurally.
+      big_lambda_tilde =
+          0.5f * (big_lambda_tilde + matrix::transpose(big_lambda_tilde));
+
       track_state.smoothed_params().vector() =
-          predicted_vec - predicted_covariance * small_lambda_tilde;
+          filtered_vec - filtered_covariance * small_lambda_hat;
       track_state.smoothed_params().covariance() =
-          predicted_covariance -
-          (predicted_covariance * big_lambda_tilde * predicted_covariance);
+          filtered_covariance -
+          (filtered_covariance * big_lambda_hat * filtered_covariance);
 
       track_state.filtered_params() = filtered_params;
 
-      accumulated_jacobian = payload.jacobian_ptr[link_idx];
+      accumulated_jacobian = payload.jacobian_ptr[L.previous_candidate_idx];
 
       *it = {edm::track_constituent_link::track_state, track_state_index};
     } else {

@@ -139,11 +139,7 @@ Result<const TrackingVolume*> CompositePortalLink::resolveVolume(
   // In this overload, we have to go back to global, because the children have
   // their own local coordinate systems
   Vector3 global = m_surface->localToGlobal(gctx, position);
-  auto res = resolveVolume(gctx, global, tolerance);
-  if (!res.ok()) {
-    return Result<const TrackingVolume*>::failure(res.error());
-  }
-  return Result<const TrackingVolume*>::success(*res);
+  return resolveVolume(gctx, global, tolerance);
 }
 
 Result<const TrackingVolume*> CompositePortalLink::resolveVolume(

@@ -7,6 +7,7 @@ target_sources(
         KalmanVertexUpdaterImpl4.cpp
         FsmwMode1dFinder.cpp
         VertexingError.cpp
+        IVertexSeeder.cpp
         IterativeVertexFinder.cpp
         AdaptiveMultiVertexFitter.cpp
         AdaptiveGridDensityVertexFinder.cpp

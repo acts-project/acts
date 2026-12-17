@@ -122,7 +122,8 @@ class SurfaceArrayCreator {
   SurfaceArray surfaceArrayOnCylinder(
       const GeometryContext& gctx,
       std::vector<std::shared_ptr<const Surface>> surfaces, std::size_t binsPhi,
-      std::size_t binsZ, std::optional<ProtoLayer> protoLayerOpt = std::nullopt,
+      std::size_t binsZ,
+      const std::optional<ProtoLayer>& protoLayerOpt = std::nullopt,
       const Transform3& transform = Transform3::Identity(),
       SurfaceArray::NeighborWindow neighborWindow = {{0, 0}, {1, 2}},
       std::uint8_t overfill = 0) const;
@@ -151,7 +152,7 @@ class SurfaceArrayCreator {
       const GeometryContext& gctx,
       std::vector<std::shared_ptr<const Surface>> surfaces,
       BinningType bTypePhi = equidistant, BinningType bTypeZ = equidistant,
-      std::optional<ProtoLayer> protoLayerOpt = std::nullopt,
+      const std::optional<ProtoLayer>& protoLayerOpt = std::nullopt,
       const Transform3& transform = Transform3::Identity(),
       SurfaceArray::NeighborWindow neighborWindow = {{0, 0}, {1, 2}},
       std::uint8_t overfill = 0) const;
@@ -179,7 +180,7 @@ class SurfaceArrayCreator {
       const GeometryContext& gctx,
       std::vector<std::shared_ptr<const Surface>> surfaces, std::size_t binsR,
       std::size_t binsPhi,
-      std::optional<ProtoLayer> protoLayerOpt = std::nullopt,
+      const std::optional<ProtoLayer>& protoLayerOpt = std::nullopt,
       const Transform3& transform = Transform3::Identity(),
       SurfaceArray::NeighborWindow neighborWindow = {{0, 0}, {2, 1}},
       std::uint8_t overfill = 0) const;
@@ -212,7 +213,7 @@ class SurfaceArrayCreator {
       const GeometryContext& gctx,
       std::vector<std::shared_ptr<const Surface>> surfaces, BinningType bTypeR,
       BinningType bTypePhi,
-      std::optional<ProtoLayer> protoLayerOpt = std::nullopt,
+      const std::optional<ProtoLayer>& protoLayerOpt = std::nullopt,
       const Transform3& transform = Transform3::Identity(),
       SurfaceArray::NeighborWindow neighborWindow = {{0, 0}, {2, 1}},
       std::uint8_t overfill = 0) const;
@@ -243,7 +244,7 @@ class SurfaceArrayCreator {
       const GeometryContext& gctx,
       std::vector<std::shared_ptr<const Surface>> surfaces, std::size_t bins1,
       std::size_t bins2, AxisDirection aDir,
-      std::optional<ProtoLayer> protoLayerOpt = std::nullopt,
+      const std::optional<ProtoLayer>& protoLayerOpt = std::nullopt,
       const Transform3& transform = Transform3::Identity(),
       SurfaceArray::NeighborWindow neighborWindow = {{0, 0}, {2, 2}},
       std::uint8_t overfill = 0) const;

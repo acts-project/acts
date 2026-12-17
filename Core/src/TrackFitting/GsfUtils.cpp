@@ -24,8 +24,7 @@ double detail::Gsf::calculateDeterminant(
     const double *fullCalibratedCovariance,
     TrackStateTraits<kMeasurementSizeMax, true>::Covariance predictedCovariance,
     BoundSubspaceIndices projector, unsigned int calibratedSize) {
-  return visit_measurement(calibratedSize, [&](auto N) {
-    constexpr std::size_t kMeasurementSize = decltype(N)::value;
+  return visit_measurement(calibratedSize, [&]<std::size_t kMeasurementSize>() {
     std::span<const std::uint8_t, kMeasurementSize> validSubspaceIndices(
         projector.begin(), projector.begin() + kMeasurementSize);
     FixedBoundSubspaceHelper<kMeasurementSize> subspaceHelper(

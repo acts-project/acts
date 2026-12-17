@@ -12,6 +12,7 @@
 #include "ActsPlugins/Gnn/EdgeLayerConnector.hpp"
 #include "ActsPlugins/Gnn/GnnPipeline.hpp"
 #include "ActsPlugins/Gnn/ModuleMapCuda.hpp"
+#include "ActsPlugins/Gnn/ModuleMapCudaMixedPrecision.hpp"
 #include "ActsPlugins/Gnn/OnnxEdgeClassifier.hpp"
 #include "ActsPlugins/Gnn/TensorRTEdgeClassifier.hpp"
 #include "ActsPlugins/Gnn/TorchEdgeClassifier.hpp"
@@ -70,11 +71,12 @@ PYBIND11_MODULE(ActsPluginsPythonBindingsGnn, gnn) {
 #ifdef ACTS_GNN_TORCH_BACKEND
   ACTS_PYTHON_DECLARE_GNN_STAGE(TorchMetricLearning, GraphConstructionBase, gnn,
                                 modelPath, selectedFeatures, embeddingDim, rVal,
-                                knnVal, device);
+                                knnVal, device, modelDevice);
 
   ACTS_PYTHON_DECLARE_GNN_STAGE(TorchEdgeClassifier, EdgeClassificationBase,
                                 gnn, modelPath, selectedFeatures, cut, nChunks,
-                                undirected, device, useEdgeFeatures);
+                                undirected, device, modelDevice,
+                                useEdgeFeatures);
 #endif
 
 #ifdef ACTS_GNN_WITH_TENSORRT
@@ -102,6 +104,11 @@ PYBIND11_MODULE(ActsPluginsPythonBindingsGnn, gnn) {
                                 moduleMapPath, rScale, phiScale, zScale,
                                 etaScale, gpuDevice, gpuBlocks, epsilon);
 
+  ACTS_PYTHON_DECLARE_GNN_STAGE(ModuleMapCudaMixedPrecision,
+                                GraphConstructionBase, gnn, moduleMapPath,
+                                rScale, phiScale, zScale, etaScale, gpuDevice,
+                                gpuBlocks, epsilon, syncForStepTimings);
+
   ACTS_PYTHON_DECLARE_GNN_STAGE(EdgeLayerConnector, TrackBuildingBase, gnn,
                                 blockSize, maxHitsPerTrack, minHits,
                                 weightsCut);
@@ -127,7 +134,8 @@ PYBIND11_MODULE(ActsPluginsPythonBindingsGnn, gnn) {
   {
     auto cls = py::class_<Device>(gnn, "Device")
                    .def_static("Cpu", &Device::Cpu)
-                   .def_static("Cuda", &Device::Cuda, py::arg("index") = 0);
+                   .def_static("Cuda", &Device::Cuda, py::arg("index") = 0)
+                   .def_static("Mps", &Device::Mps);
   }
 
   {
@@ -135,18 +143,20 @@ PYBIND11_MODULE(ActsPluginsPythonBindingsGnn, gnn) {
 
     auto cls =
         py::class_<Class, std::shared_ptr<Class>>(gnn, "GnnPipeline")
-            .def(py::init(
-                     [](std::shared_ptr<GraphConstructionBase> g,
-                        std::vector<std::shared_ptr<EdgeClassificationBase>> e,
-                        std::shared_ptr<TrackBuildingBase> t,
-                        Logging::Level lvl, bool shrinkNodes) {
-                       return std::make_shared<Class>(
-                           g, e, t, getDefaultLogger("MetricLearning", lvl),
-                           shrinkNodes);
-                     }),
-                 py::arg("graphConstructor"), py::arg("edgeClassifiers"),
-                 py::arg("trackBuilder"), py::arg("level"),
-                 py::arg("shrinkNodes") = false)
+            .def(
+                py::init(
+                    [](std::shared_ptr<GraphConstructionBase> g,
+                       std::vector<std::shared_ptr<EdgeClassificationBase>> e,
+                       std::shared_ptr<TrackBuildingBase> t, Logging::Level lvl,
+                       bool shrinkNodes, bool retainMemPool) {
+                      return std::make_shared<Class>(
+                          g, e, t, getDefaultLogger("MetricLearning", lvl),
+                          shrinkNodes, retainMemPool);
+                    }),
+                py::arg("graphConstructor"), py::arg("edgeClassifiers"),
+                py::arg("trackBuilder"), py::arg("level"),
+                py::arg("shrinkNodes") = false,
+                py::arg("retainMemPool") = false)
             .def("run", &GnnPipeline::run, py::arg("features"),
                  py::arg("moduleIds"), py::arg("spacepoints"),
                  py::arg("device") = Device::Cuda(0),

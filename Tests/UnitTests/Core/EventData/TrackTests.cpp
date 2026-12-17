@@ -340,13 +340,14 @@ BOOST_AUTO_TEST_CASE(BuildFromConstRef) {
   t = mutTc.makeTrack();
   t.appendTrackState();
   std::cout << "New track with l0: " << t.loc0() << ", l1: " << t.loc1()
-            << ", phi: " << t.phi() << ", theta: " << t.theta()
+            << ", phi: " << t.phi(gctx) << ", theta: " << t.theta(gctx)
             << ", q/p: " << t.qOverP() << ", q: " << t.charge()
             << ", P: " << t.absoluteMomentum()
-            << ", pT: " << t.transverseMomentum()
-            << ", direction: " << t.direction().transpose()
-            << ", mom: " << t.momentum().transpose()
-            << ", p4: " << t.fourMomentum() << ", nStates: " << t.nTrackStates()
+            << ", pT: " << t.transverseMomentum(gctx)
+            << ", direction: " << t.direction(gctx).transpose()
+            << ", mom: " << t.momentum(gctx).transpose()
+            << ", p4: " << t.fourMomentum(gctx)
+            << ", nStates: " << t.nTrackStates()
             << ", nMeasurements: " << t.nMeasurements()
             << ", nHoles: " << t.nHoles() << ", nOutlier: " << t.nOutliers()
             << ", nShared: " << t.nSharedHits() << ", chi2: " << t.chi2()
@@ -425,7 +426,18 @@ BOOST_AUTO_TEST_CASE(EnsureDynamicColumns) {
   BOOST_CHECK(!tc2.hasColumn("counter"));
   BOOST_CHECK(!tc2.hasColumn("odd"));
 
+  BOOST_CHECK_EQUAL(std::ranges::distance(tc2.dynamicColumns()), 0);
   tc2.ensureDynamicColumns(tc);
+  BOOST_CHECK_EQUAL(std::ranges::distance(tc2.dynamicColumns()), 2);
+  for (const auto column : tc2.dynamicColumns()) {
+    BOOST_CHECK_EQUAL(column.key, hashStringDynamic(column.name));
+    if (column.name == "odd") {
+      BOOST_CHECK(column.type == typeid(bool));
+    } else {
+      BOOST_CHECK_EQUAL(column.name, "counter");
+      BOOST_CHECK(column.type == typeid(std::size_t));
+    }
+  }
 
   BOOST_CHECK(tc2.hasColumn("counter"));
   BOOST_CHECK(tc2.hasColumn("odd"));

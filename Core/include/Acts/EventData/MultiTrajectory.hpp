@@ -10,6 +10,7 @@
 
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Definitions/TrackParametrization.hpp"
+#include "Acts/EventData/DynamicColumnInfo.hpp"
 #include "Acts/EventData/MeasurementHelpers.hpp"
 #include "Acts/EventData/SourceLink.hpp"
 #include "Acts/EventData/TrackStatePropMask.hpp"
@@ -398,6 +399,17 @@ class MultiTrajectory {
     self().template addColumn_impl<T>(key);
   }
 
+  /// Iterate over dynamic track-state columns in unspecified order.
+  /// @return An input range of DynamicColumnInfo. Keep the backend alive and
+  /// its column schema unchanged while using the range or its borrowed names.
+  detail::DynamicColumnInfoRange auto dynamicColumns() const
+    requires requires(const Derived& backend) {
+      { backend.dynamicColumns_impl() } -> detail::DynamicColumnInfoRange;
+    }
+  {
+    return self().dynamicColumns_impl();
+  }
+
   /// Check if a column with a key @p key exists.
   /// @param key Key to check for a column with
   /// @return True if the column exists, false if not.
@@ -693,8 +705,7 @@ class MultiTrajectory {
     throw_assert(measdim > 0 && measdim <= eBoundSize,
                  "Invalid measurement dimension detected");
 
-    visit_measurement(measdim, [this, istate]<std::size_t DIM>(
-                                   std::integral_constant<std::size_t, DIM>) {
+    visit_measurement(measdim, [this, istate]<std::size_t DIM>() {
       self().allocateCalibrated_impl(
           istate, Vector<DIM>{Vector<DIM>::Zero()},
           SquareMatrix<DIM>{SquareMatrix<DIM>::Zero()});
