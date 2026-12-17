@@ -7,6 +7,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "ActsPlugins/Gnn/BoostTrackBuilding.hpp"
+#include "ActsPlugins/Gnn/CudaInteractionGnnEdgeClassifier.hpp"
 #include "ActsPlugins/Gnn/CudaTrackBuilding.hpp"
 #include "ActsPlugins/Gnn/DWalkTrackBuilding.hpp"
 #include "ActsPlugins/Gnn/EdgeLayerConnector.hpp"
@@ -86,6 +87,9 @@ PYBIND11_MODULE(ActsPluginsPythonBindingsGnn, gnn) {
 #endif
 
 #ifdef ACTS_GNN_WITH_CUDA
+  ACTS_PYTHON_DECLARE_GNN_STAGE(CudaInteractionGnnEdgeClassifier,
+                                EdgeClassificationBase, gnn, weightsPath, cut,
+                                deviceId, memPoolReleaseThreshold);
   ACTS_PYTHON_DECLARE_GNN_STAGE(CudaTrackBuilding, TrackBuildingBase, gnn,
                                 useOneBlockImplementation, doJunctionRemoval,
                                 minCandidateSize);

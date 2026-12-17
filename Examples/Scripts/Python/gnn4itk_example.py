@@ -62,7 +62,9 @@ def runGNN4ITk(
         inputRootDump: Path to input ROOT file (ATLAS Athena dump format)
         moduleMapPath: Path prefix for module map files
                       (will load .doublets.root and .triplets.root)
-        gnnModel: Path to trained model (.pt, .onnx, or .engine)
+        gnnModel: Path to trained model (.pt, .onnx, or .engine), or an
+                  InteractionGNN weight file (.ignnw) for
+                  CudaInteractionGnnEdgeClassifier
         outputDir: Output directory for performance files
         events: Number of events to process
         useEdgeLayerConnector: Use EdgeLayerConnector instead of CudaTrackBuilding
@@ -199,6 +201,16 @@ def runGNN4ITk(
         from acts.gnn import OnnxEdgeClassifier
 
         edgeClassifiers = [OnnxEdgeClassifier(**edgeClassifierConfig)]
+    elif gnnModel.suffix == ".ignnw":
+        from acts.gnn import CudaInteractionGnnEdgeClassifier
+
+        edgeClassifiers = [
+            CudaInteractionGnnEdgeClassifier(
+                level=logLevel,
+                weightsPath=str(gnnModel),
+                cut=resolvedEdgeClassifierCut,
+            )
+        ]
     elif gnnModel.suffix == ".engine":
         from acts.gnn import TensorRTEdgeClassifier
 
@@ -376,7 +388,8 @@ if __name__ == "__main__":
         "--gnnModel",
         type=Path,
         required=True,
-        help="Path to the GNN model file (.pt, .onnx, or .engine)",
+        help="Path to the GNN model file (.pt, .onnx, or .engine), or an "
+        "InteractionGNN weight file (.ignnw) for CudaInteractionGnnEdgeClassifier",
     )
     argparser.add_argument(
         "--outputDir",
