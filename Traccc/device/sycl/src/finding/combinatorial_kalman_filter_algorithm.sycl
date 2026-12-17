@@ -30,6 +30,7 @@
 #include "traccc/finding/device/fill_finding_duplicate_removal_sort_keys.hpp"
 #include "traccc/finding/device/fill_finding_propagation_sort_keys.hpp"
 #include "traccc/finding/device/find_tracks.hpp"
+#include "traccc/finding/device/find_tracks_noncombinatorial.hpp"
 #include "traccc/finding/device/gather_best_tips_per_measurement.hpp"
 #include "traccc/finding/device/gather_measurement_votes.hpp"
 #include "traccc/finding/device/geo_id_surface_comparator.hpp"
@@ -55,6 +56,12 @@ namespace kernels {
 
 template <detray::concepts::detector detector_t>
 struct find_tracks {};
+
+/// SYCL kernel name for @c traccc::device::find_tracks_noncombinatorial.
+///
+/// @tparam detector_tag_t Tag identifying the detector specialization
+template <typename detector_tag_t>
+struct find_tracks_noncombinatorial {};
 
 struct condense_tracks {};
 
@@ -207,6 +214,18 @@ void combinatorial_kalman_filter_algorithm::find_tracks_kernel(
 
     // Submit the kernel to the queue.
     squeue.submit([&](::sycl::handler& h) {
+      if (config.max_num_branches_per_surface == 1u) {
+        h.parallel_for<kernels::find_tracks_noncombinatorial<
+            detector_tag_selector_t<detector_t>>>(
+            details::calculate1DimNdRange(n_threads, deviceThreads),
+            [config, det = device_det.ptr(), payload](::sycl::nd_item<1> item) {
+              device::find_tracks_noncombinatorial<
+                  detray::detector_device_t<detector_t>>(
+                  details::thread_id{item}, config, *det, payload);
+            });
+        return;
+      }
+
       // Allocate shared memory for the kernel.
       vecmem::sycl::local_accessor<unsigned long long int>
           shared_insertion_mutex(deviceThreads, h);
