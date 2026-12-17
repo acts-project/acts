@@ -85,9 +85,6 @@ TRACCC_HOST_DEVICE inline void propagate_to_next_surface(
   typename propagator_t::state propagation(in_par, field_data, *det_data_ptr);
   propagation.set_particle(
       traccc::detail::correct_particle_hypothesis(cfg.ptc_hypothesis, in_par));
-  propagation.stepping()
-      .template set_constraint<detray::step::constraint::e_accuracy>(
-          cfg.propagation.stepping.step_constraint);
 
   // Actor states
   // Pathlimit aborter
@@ -104,12 +101,12 @@ TRACCC_HOST_DEVICE inline void propagate_to_next_surface(
   typename ckf_aborter::state ckf_aborter_state{};
 
   /*
-   * If we are running the MBF smoother, we need to accumulate the Jacobians
-   * between the two sensitives multiplicatively. To this end, we ask the
-   * parameter transporter to multiply the Jacobians into this matrix, which
-   * is set to the multiplicative identity.
+   * If we are running the MBF or the information smoother, we need to
+   * accumulate the Jacobians between the two sensitives multiplicatively. To
+   * this end, we ask the parameter transporter to multiply the Jacobians into
+   * this matrix, which is set to the multiplicative identity.
    */
-  if (cfg.run_smoother == smoother_type::e_mbf) {
+  if (needs_transport(cfg.run_smoother)) {
     vecmem::device_vector<bound_matrix<default_algebra>> jacobians(
         payload.jacobian_view);
     jacobians.at(link_idx) = matrix::identity<bound_matrix<default_algebra>>();

@@ -9,6 +9,7 @@
 #pragma once
 
 // Project include(s).
+#include "traccc/edm/measurement_collection.hpp"
 #include "traccc/edm/silicon_cell_collection.hpp"
 #include "traccc/edm/track_parameters.hpp"
 #include "traccc/gbts_seeding/gbts_seeding_config.hpp"
@@ -125,7 +126,7 @@ class full_chain_algorithm
       const finding_algorithm::config_type& finding_config,
       const fitting_algorithm::config_type& fitting_config,
       const shared_data& data, std::unique_ptr<const traccc::Logger> logger,
-      bool useGBTS = false,
+      bool useGBTS = false, bool run_pkf = false,
       await_strategy await_mode = await_strategy::sync_event);
 
   /// Algorithm destructor
@@ -146,6 +147,16 @@ class full_chain_algorithm
   ///
   bound_track_parameters_collection_types::host seeding(
       const edm::silicon_cell_collection::host& cells) const;
+
+  /// Run only the track finding, from the given measurements and seeds
+  ///
+  /// @param measurements The (sorted) measurements of the event
+  /// @param seeds The seed track parameters (e.g. truth seeds)
+  /// @return The track candidates found
+  ///
+  output_type finding(
+      const edm::measurement_collection::host& measurements,
+      const bound_track_parameters_collection_types::host& seeds) const;
 
  private:
   /// Private data object
@@ -192,8 +203,8 @@ class full_chain_algorithm
   gbts_seeding_algorithm m_gbts_seeding;
   /// Track parameter estimation algorithm
   seed_parameter_estimation_algorithm m_track_parameter_estimation;
-  /// Track finding algorithm
-  finding_algorithm m_finding;
+  /// Track finding algorithm (combinatorial or progressive Kalman filter)
+  std::unique_ptr<device::track_finding_algorithm> m_finding;
   /// Track fitting algorithm
   fitting_algorithm m_fitting;
 

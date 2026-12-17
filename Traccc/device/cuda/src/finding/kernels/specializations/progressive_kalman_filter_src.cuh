@@ -29,10 +29,13 @@ __global__ __launch_bounds__(128) void progressive_kalman_filter(
     const __grid_constant__ vecmem::data::jagged_vector_view<
         typename propagator_t::detector_type::surface_type>
         surfaces_view,
+    const __grid_constant__
+        vecmem::data::vector_view<device::pkf_resume_state_t<propagator_t>>
+            resume_states_view,
     const __grid_constant__ device::progressive_kalman_filter_payload payload) {
-  device::progressive_kalman_filter<propagator_t>(details::global_index1(), cfg,
-                                                  det_data, field_data,
-                                                  surfaces_view, payload);
+  device::progressive_kalman_filter<propagator_t>(
+      details::global_index1(), cfg, det_data, field_data, surfaces_view,
+      resume_states_view, payload);
 }
 
 }  // namespace kernels
@@ -45,9 +48,12 @@ void progressive_kalman_filter(
     const typename propagator_t::stepper_type::magnetic_field_type& field_data,
     const vecmem::data::jagged_vector_view<
         typename propagator_t::detector_type::surface_type>& surfaces_view,
+    const vecmem::data::vector_view<device::pkf_resume_state_t<propagator_t>>&
+        resume_states_view,
     const device::progressive_kalman_filter_payload& payload) {
   kernels::progressive_kalman_filter<propagator_t>
       <<<grid_size, block_size, shared_mem_size, stream>>>(
-          cfg, det_data, field_data, surfaces_view, payload);
+          cfg, det_data, field_data, surfaces_view, resume_states_view,
+          payload);
 }
 }  // namespace traccc::cuda

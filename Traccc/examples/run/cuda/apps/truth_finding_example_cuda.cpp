@@ -8,6 +8,7 @@
 
 // Project include(s).
 #include "traccc/cuda/finding/combinatorial_kalman_filter_algorithm.hpp"
+#include "traccc/cuda/finding/progressive_kalman_filter_algorithm.hpp"
 #include "traccc/cuda/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/cuda/utils/make_magnetic_field.hpp"
 #include "traccc/cuda/utils/stream_wrapper.hpp"
@@ -136,8 +137,17 @@ int seq_run(const traccc::opts::track_finding& finding_opts,
   cfg.propagation = propagation_config;
 
   // Finding algorithm object
-  traccc::cuda::combinatorial_kalman_filter_algorithm device_finding(
-      cfg, mr, async_copy, stream, logger().clone("CudaFindingAlg"));
+  // Track finding algorithm: combinatorial or progressive Kalman filter
+  std::unique_ptr<traccc::device::track_finding_algorithm> device_finding;
+  if (finding_opts.run_pkf) {
+    device_finding =
+        std::make_unique<traccc::cuda::progressive_kalman_filter_algorithm>(
+            cfg, mr, async_copy, stream, logger().clone("CudaFindingAlg"));
+  } else {
+    device_finding =
+        std::make_unique<traccc::cuda::combinatorial_kalman_filter_algorithm>(
+            cfg, mr, async_copy, stream, logger().clone("CudaFindingAlg"));
+  }
 
   // Fitting algorithm object
   traccc::fitting_config fit_cfg(fitting_opts);
@@ -191,10 +201,11 @@ int seq_run(const traccc::opts::track_finding& finding_opts,
 
     // Read measurements
     traccc::edm::measurement_collection::host measurements_per_event{host_mr};
+    static constexpr bool SORT_MEASUREMENTS = true;
     traccc::io::read_measurements(
         measurements_per_event, event, input_opts.directory,
         (input_opts.use_acts_geom_source ? &polymorphic_detector : nullptr),
-        nullptr, nullptr, input_opts.format);
+        nullptr, nullptr, SORT_MEASUREMENTS, input_opts.format);
 
     traccc::edm::measurement_collection::buffer measurements_cuda_buffer(
         static_cast<unsigned int>(measurements_per_event.size()), mr.main);
@@ -212,8 +223,8 @@ int seq_run(const traccc::opts::track_finding& finding_opts,
 
       // Run finding
       track_candidates_cuda_buffer =
-          device_finding(detector_buffer, device_field,
-                         measurements_cuda_buffer, seeds_buffer);
+          (*device_finding)(detector_buffer, device_field,
+                            measurements_cuda_buffer, seeds_buffer);
     }
 
     traccc::edm::track_container<traccc::default_algebra>::host
@@ -222,30 +233,44 @@ int seq_run(const traccc::opts::track_finding& finding_opts,
     async_copy(track_candidates_cuda_buffer.tracks,
                track_candidates_cuda.tracks, vecmem::copy::type::device_to_host)
         ->wait();
+    // With a smoother, the track constituents link to (smoothed) track states
+    async_copy(track_candidates_cuda_buffer.states,
+               track_candidates_cuda.states, vecmem::copy::type::device_to_host)
+        ->wait();
 
     // Instantiate cuda containers/collections
     traccc::edm::track_container<traccc::default_algebra>::buffer
         track_states_cuda_buffer;
-
-    {
-      traccc::performance::timer t("Track fitting  (cuda)", elapsedTimes);
-
-      // Run fitting
-      track_states_cuda_buffer = device_fitting(detector_buffer, device_field,
-                                                track_candidates_cuda_buffer);
-    }
     traccc::edm::track_container<traccc::default_algebra>::host
         track_states_cuda{host_mr};
-    async_copy(track_states_cuda_buffer.tracks, track_states_cuda.tracks,
-               vecmem::copy::type::device_to_host)
-        ->wait();
-    async_copy(track_states_cuda_buffer.states, track_states_cuda.states,
-               vecmem::copy::type::device_to_host)
-        ->wait();
+
+    // With a smoother, the track finding already fits and smooths the
+    // tracks. The fitter only runs on the unsmoothed track candidates, as it
+    // expects measurement links
+    const bool run_fitting{cfg.run_smoother == smoother_type::e_none};
+    if (run_fitting) {
+      {
+        traccc::performance::timer t("Track fitting  (cuda)", elapsedTimes);
+
+        // Run fitting
+        track_states_cuda_buffer = device_fitting(detector_buffer, device_field,
+                                                  track_candidates_cuda_buffer);
+      }
+      async_copy(track_states_cuda_buffer.tracks, track_states_cuda.tracks,
+                 vecmem::copy::type::device_to_host)
+          ->wait();
+      async_copy(track_states_cuda_buffer.states, track_states_cuda.states,
+                 vecmem::copy::type::device_to_host)
+          ->wait();
+    }
+    // The fitted (and smoothed) tracks
+    traccc::edm::track_container<traccc::default_algebra>::host&
+        fitted_tracks_cuda =
+            run_fitting ? track_states_cuda : track_candidates_cuda;
 
     /// Statistics
     n_found_tracks_cuda += track_candidates_cuda.tracks.size();
-    n_fitted_tracks_cuda += track_states_cuda.tracks.size();
+    n_fitted_tracks_cuda += fitted_tracks_cuda.tracks.size();
 
     if (performance_opts.run) {
       find_performance_writer.write(
@@ -254,12 +279,12 @@ int seq_run(const traccc::opts::track_finding& finding_opts,
 
           evt_data);
 
-      for (unsigned int i = 0; i < track_states_cuda.tracks.size(); i++) {
+      for (unsigned int i = 0; i < fitted_tracks_cuda.tracks.size(); i++) {
         host_detector_visitor<detector_type_list>(
             polymorphic_detector,
             [&]<detray::concepts::detector detector_t>(const detector_t& det) {
               fit_performance_writer.write(
-                  track_states_cuda.tracks.at(i), track_states_cuda.states,
+                  fitted_tracks_cuda.tracks.at(i), fitted_tracks_cuda.states,
                   measurements_per_event, det, evt_data);
             });
       }

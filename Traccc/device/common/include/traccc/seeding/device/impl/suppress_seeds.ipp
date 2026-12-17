@@ -45,7 +45,7 @@ TRACCC_HOST_DEVICE inline void suppress_seeds(
     const global_index_t globalIndex,
     const edm::seed_collection::const_view& seeds_view,
     const vecmem::data::vector_view<const unsigned int>& best_weight_view,
-    edm::seed_collection::view out_view) {
+    const float weight_margin, edm::seed_collection::view out_view) {
   const edm::seed_collection::const_device seeds(seeds_view);
   if (globalIndex >= seeds.size()) {
     return;
@@ -54,7 +54,10 @@ TRACCC_HOST_DEVICE inline void suppress_seeds(
   edm::seed_collection::device out(out_view);
 
   const auto seed = seeds.at(globalIndex);
-  const unsigned int weight = encode_seed_weight(seed.quality());
+  // Drop the seed if every spacepoint belongs to a seed with a weight that is
+  // higher by more than the margin
+  const unsigned int weight =
+      encode_seed_weight(seed.quality() + weight_margin);
   if (weight < best_weight.at(seed.bottom_index()) &&
       weight < best_weight.at(seed.middle_index()) &&
       weight < best_weight.at(seed.top_index())) {

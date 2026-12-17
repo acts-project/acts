@@ -431,6 +431,87 @@ class base_state : public detray::ranges::view_interface<
                               vector3_t{0.f, 0.f, 0.f}, "Paused by actor: ");
   }
 
+  /// Compact copy of a navigation stream that is paused on a non-portal
+  /// surface, from which the navigation can be resumed with identical
+  /// results.
+  ///
+  /// Only the target intersection is kept in full: All other candidates are
+  /// intersected again before they are used, so only their surfaces are kept
+  /// (in cache order). The navigation direction is not kept.
+  struct snapshot {
+    /// The next candidate (target), if the cache is not exhausted
+    candidate_t target{};
+    /// Surface index of the current surface, followed by the surface indices
+    /// of the candidates after the target
+    darray<dindex, k_cache_capacity - 1u> surfaces{};
+    /// Number of cached candidates, including the current surface
+    dist_t n_candidates{0};
+    /// Navigation trust level
+    navigation::trust_level trust_level{navigation::trust_level::e_no_trust};
+    /// External mask tolerance
+    scalar_t external_mask_tol{0.f};
+  };
+
+  /// @returns a compact copy of the navigation stream on the current surface
+  /// @pre The navigation is on a surface that is not a portal
+  DETRAY_HOST_DEVICE constexpr snapshot take_snapshot() const {
+    assert(m_status == navigation::status::e_on_object);
+    assert(m_next >= 1 && m_next <= m_last + 1);
+
+    const dist_t first{static_cast<dist_t>(m_next - 1)};
+
+    snapshot s{};
+    s.n_candidates = static_cast<dist_t>(m_last - first + 1);
+    s.surfaces[0] =
+        m_candidates[static_cast<std::size_t>(first)].surface().index();
+    if (s.n_candidates > 1) {
+      s.target = m_candidates[static_cast<std::size_t>(m_next)];
+    }
+    for (dist_t i = 2; i < s.n_candidates; ++i) {
+      s.surfaces[static_cast<std::size_t>(i - 1)] =
+          m_candidates[static_cast<std::size_t>(first + i)].surface().index();
+    }
+    s.trust_level = m_trust_level;
+    s.external_mask_tol = m_external_mask_tol;
+
+    return s;
+  }
+
+  /// Restore a navigation stream on a surface from a compact copy
+  /// @param s the compact copy of the navigation stream (see @c take_snapshot)
+  DETRAY_HOST_DEVICE constexpr void restore(const snapshot &s) {
+    assert(s.n_candidates >= 1);
+    assert(static_cast<std::size_t>(s.n_candidates) <= k_cache_capacity);
+
+    // Mark all cache entries as unreachable: The navigator finds the end of
+    // the valid candidate range by searching for the first unreachable entry
+    clear_cache();
+
+    // Current surface
+    const auto current_sf = m_detector->surface(s.surfaces[0]);
+    // The track is on the current surface: Keep it as reachable
+    m_candidates[0] = candidate_t{};
+    m_candidates[0].set_surface(current_sf);
+    m_candidates[0].set_path(0.f);
+
+    // Target and remaining candidates in the original order
+    if (s.n_candidates > 1) {
+      m_candidates[1] = s.target;
+    }
+    for (dist_t i = 2; i < s.n_candidates; ++i) {
+      const auto j{static_cast<std::size_t>(i)};
+      m_candidates[j] = candidate_t{};
+      m_candidates[j].set_surface(m_detector->surface(s.surfaces[j - 1u]));
+    }
+
+    m_next = 1;
+    m_last = static_cast<dist_t>(s.n_candidates - 1);
+    m_status = navigation::status::e_on_object;
+    m_trust_level = s.trust_level;
+    m_external_mask_tol = s.external_mask_tol;
+    m_volume_index = static_cast<nav_link_t>(current_sf.volume());
+  }
+
   /// Navigation state that cannot be recovered from. Leave the other
   /// data for inspection.
   ///

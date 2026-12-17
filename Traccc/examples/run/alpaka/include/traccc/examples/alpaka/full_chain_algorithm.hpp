@@ -12,6 +12,7 @@
 #include "traccc/alpaka/clusterization/clusterization_algorithm.hpp"
 #include "traccc/alpaka/clusterization/measurement_sorting_algorithm.hpp"
 #include "traccc/alpaka/finding/combinatorial_kalman_filter_algorithm.hpp"
+#include "traccc/alpaka/finding/progressive_kalman_filter_algorithm.hpp"
 #include "traccc/alpaka/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/alpaka/gbts_seeding/gbts_seeding_algorithm.hpp"
 #include "traccc/alpaka/seeding/seed_parameter_estimation_algorithm.hpp"
@@ -21,6 +22,7 @@
 #include "traccc/alpaka/utils/vecmem_objects.hpp"
 #include "traccc/bfield/magnetic_field.hpp"
 #include "traccc/clusterization/clustering_config.hpp"
+#include "traccc/edm/measurement_collection.hpp"
 #include "traccc/edm/silicon_cell_collection.hpp"
 #include "traccc/edm/track_collection.hpp"
 #include "traccc/edm/track_parameters.hpp"
@@ -69,6 +71,9 @@ class full_chain_algorithm
   /// Track finding algorithm type
   using finding_algorithm =
       traccc::alpaka::combinatorial_kalman_filter_algorithm;
+  /// Track finding algorithm type with the progressive Kalman filter
+  using pkf_finding_algorithm =
+      traccc::alpaka::progressive_kalman_filter_algorithm;
   /// Track fitting algorithm type
   using fitting_algorithm = traccc::alpaka::kalman_fitting_algorithm;
 
@@ -126,7 +131,7 @@ class full_chain_algorithm
       const finding_algorithm::config_type& finding_config,
       const fitting_algorithm::config_type& fitting_config,
       const shared_data& data, std::unique_ptr<const traccc::Logger> logger,
-      bool useGBTS = false, bool useHough = false,
+      bool useGBTS = false, bool useHough = false, bool run_pkf = false,
       await_strategy await_mode = await_strategy::sync_event);
 
   /// Algorithm destructor
@@ -147,6 +152,16 @@ class full_chain_algorithm
   ///
   bound_track_parameters_collection_types::host seeding(
       const edm::silicon_cell_collection::host& cells) const;
+
+  /// Run only the track finding, from the given measurements and seeds
+  ///
+  /// @param measurements The (sorted) measurements of the event
+  /// @param seeds The seed track parameters (e.g. truth seeds)
+  /// @return The track candidates found
+  ///
+  output_type finding(
+      const edm::measurement_collection::host& measurements,
+      const bound_track_parameters_collection_types::host& seeds) const;
 
  private:
   /// Alpaka Queue
@@ -193,8 +208,8 @@ class full_chain_algorithm
   /// Track parameter estimation algorithm
   seed_parameter_estimation_algorithm m_track_parameter_estimation;
 
-  /// Track finding algorithm
-  finding_algorithm m_finding;
+  /// Track finding algorithm (combinatorial or progressive Kalman filter)
+  std::unique_ptr<device::track_finding_algorithm> m_finding;
   /// Track fitting algorithm
   fitting_algorithm m_fitting;
 

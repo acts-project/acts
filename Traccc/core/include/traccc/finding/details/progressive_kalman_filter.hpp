@@ -33,34 +33,55 @@
 
 namespace traccc::details {
 
-/// Templated implementation of a progressive Kalman Filter for track finding.
+/// Follow a track with the progressive Kalman filter, from the seed or from
+/// the surface where the propagation of the track paused before.
 ///
-/// Concrete track finding algorithms can use this function with the appropriate
-/// specializations, to find tracks on top of a specific detector type, magnetic
-/// field type, and track finding configuration.
+/// Concrete track finding algorithms can use this function with the
+/// appropriate specializations, to find tracks on top of a specific detector
+/// type, magnetic field type, and track finding configuration. Check the
+/// track statistics with @c check_pkf_track_stats when the track is finished.
 ///
 /// @tparam detector_t The (host) detector type to use
 /// @tparam bfield_t   The magnetic field type to use
 ///
-/// @param det               The detector object
-/// @param field             The magnetic field object
-/// @param measurements_view All measurements in an event
-/// @param config            The track finding configuration
+/// @param det                       The detector object
+/// @param field                     The magnetic field object
+/// @param measurements_view         All measurements in an event
+/// @param measurement_ranges_view   Measurement index ranges per surface
+/// @param seed                      The seed track parameters
+/// @param seed_idx                  The index of the seed
+/// @param track_state_candidate_ptr The track state candidates of the seed,
+///                                  starting at the track state with index
+///                                  @p first_cand_idx
+/// @param first_cand_idx            Index of the first track state in
+///                                  @p track_state_candidate_ptr: zero, or
+///                                  the number of track states found before
+///                                  the propagation paused
+/// @param pause_n_track_states      Pause the propagation after this number
+///                                  of new track states (zero: no pause, see
+///                                  @c finding_config::pkf_pause_interval)
+/// @param surfaces_view             Surface sequences for the Kalman smoother
+/// @param cfg                       The track finding configuration
+/// @param[in,out] resume            The data to resume the propagation: Input
+///                                  if @p is_resumed, output if paused. The
+///                                  track statistics are always written
+///                                  (empty, if the seed is not followed)
+/// @param is_resumed                Resume a paused propagation
 ///
-/// @return A struct that contains information about the found track
-///
+/// @return true if the propagation paused (see
+/// @c finding_config::pkf_pause_n_track_states)
 template <detray::concepts::detector detector_t, typename bfield_t>
-TRACCC_HOST_DEVICE inline track_stats<typename detector_t::scalar_type>
-progressive_kalman_filter(
+TRACCC_HOST_DEVICE inline bool progressive_kalman_filter_segment(
     const detector_t& det, const bfield_t& field,
     const typename edm::measurement_collection::const_view& measurements_view,
     const vecmem::data::vector_view<unsigned int> measurement_ranges_view,
     const bound_track_parameters<typename detector_t::algebra_type>& seed,
-    [[maybe_unused]] const unsigned int seed_idx,
-    void* track_state_candidate_ptr,
+    const unsigned int seed_idx, void* track_state_candidate_ptr,
+    const unsigned int first_cand_idx, const unsigned int pause_n_track_states,
     vecmem::data::jagged_vector_view<typename detector_t::surface_type>
         surfaces_view,
-    const finding_config& cfg) {
+    const finding_config& cfg, pkf_resume_state<detector_t>& resume,
+    const bool is_resumed) {
   using algebra_t = typename detector_t::algebra_type;
   using scalar_t = detray::dscalar<algebra_t>;
 
@@ -71,33 +92,43 @@ progressive_kalman_filter(
   typename edm::measurement_collection::const_device measurements{
       measurements_view};
 
-  // Create detray propagator
-  propagator_t propagator(cfg.propagation);
-
-  TRACCC_INFO_HOST("Seed: " << seed_idx);
-  // Add the information also to the clog stream
-  TRACCC_VERBOSE_HOST_DEVICE("Seed: %d", seed_idx);
-
-  const auto ptc_hypothesis{
-      detail::correct_particle_hypothesis(cfg.ptc_hypothesis, seed)};
-
   // Check if the seed should be forwarded to the KF
-  const scalar_t q{ptc_hypothesis.charge()};
-  if (seed.pT(q) <= static_cast<scalar_t>(cfg.min_pT) / 10.f) {
-    TRACCC_WARNING_HOST_DEVICE(
-        "Seed below min. transverse momentum: |pT| = %f MeV", seed.pT(q));
-    return {};
+  if (!is_resumed) {
+    TRACCC_INFO_HOST("Seed: " << seed_idx);
+    TRACCC_VERBOSE_HOST_DEVICE("Seed: %d", seed_idx);
+    TRACCC_DEBUG_HOST("Seed params:\n" << seed);
+
+    const scalar_t q{
+        detail::correct_particle_hypothesis(cfg.ptc_hypothesis, seed).charge()};
+    if (seed.pT(q) <= static_cast<scalar_t>(cfg.min_pT) / 10.f) {
+      TRACCC_WARNING_HOST_DEVICE(
+          "Seed below min. transverse momentum: |pT| = %f MeV", seed.pT(q));
+      resume.stats = {};
+      return false;
+    }
+    if (seed.p(q) <= static_cast<scalar_t>(cfg.min_p) / 10.f) {
+      TRACCC_WARNING_HOST_DEVICE("Seed below min. momentum: |p| = %f MeV",
+                                 seed.p(q));
+      resume.stats = {};
+      return false;
+    }
   }
-  if (seed.p(q) <= static_cast<scalar_t>(cfg.min_p) / 10.f) {
-    TRACCC_WARNING_HOST_DEVICE("Seed below min. momentum: |p| = %f MeV",
-                               seed.p(q));
-    return {};
-  }
+
+  // Create detray propagator. It pauses after each volume switch to
+  // synchronize the tracks (threads) before the actors run
+  detray::propagation::config prop_cfg{cfg.propagation};
+  prop_cfg.pause_on_portal = true;
+  propagator_t propagator(prop_cfg);
+
+  // Start from the seed or from the filtered parameters of the surface where
+  // the propagation paused
+  const bound_track_parameters<algebra_t>& start_params{
+      is_resumed ? resume.params : seed};
 
   // Construct propagation state
-  typename propagator_t::state propagation(seed, field, det);
+  typename propagator_t::state propagation(start_params, field, det);
   propagation.set_particle(
-      detail::correct_particle_hypothesis(cfg.ptc_hypothesis, seed));
+      detail::correct_particle_hypothesis(cfg.ptc_hypothesis, start_params));
 
   // Pathlimit aborter
   typename detray::actor::pathlimit_aborter<scalar_t>::state path_aborter_state;
@@ -105,8 +136,8 @@ progressive_kalman_filter(
   typename detray::actor::momentum_aborter<scalar_t>::state
       momentum_aborter_state{};
   // Track parameter transporter
-  typename detray::actor::parameter_updater_state<algebra_t> updater_state{
-      cfg.propagation, seed};
+  typename detray::actor::parameter_updater_mbf_state<algebra_t> updater_state{
+      cfg.propagation, start_params};
   // Material interactor
   typename detray::actor::pointwise_material_interactor<algebra_t>::state
       interactor_state;
@@ -114,12 +145,16 @@ progressive_kalman_filter(
   typename traccc::measurement_updater<algebra_t>::state meas_updater_state{
       measurements, measurement_ranges_view, track_state_candidate_ptr,
       cfg.run_smoother};
-  // Collect the surface geometry identifiers for the Kalman smoother
-  typename detray::actor::surface_sequencer<
-      typename detector_t::surface_type>::state sequencer_state{
-      vecmem::device_vector<typename detector_t::surface_type>(
-          *(surfaces_view.ptr() +
-            (cfg.run_smoother == smoother_type::e_kalman ? seed_idx : 0u)))};
+  meas_updater_state.m_first_cand_idx = first_cand_idx;
+  // Collect the surface geometry identifiers for the Kalman smoother. Without
+  // the Kalman smoother, no sequence buffer is allocated: use an empty
+  // sequence, which the sequencer skips
+  using surface_t = typename detector_t::surface_type;
+  typename detray::actor::surface_sequencer<surface_t>::state sequencer_state{
+      vecmem::device_vector<surface_t>(
+          cfg.run_smoother == smoother_type::e_kalman
+              ? *(surfaces_view.ptr() + seed_idx)
+              : vecmem::data::vector_view<surface_t>{})};
 
   path_aborter_state.set_path_limit(cfg.propagation.stepping.path_limit);
   momentum_aborter_state.min_pT(static_cast<scalar_t>(cfg.min_pT));
@@ -133,48 +168,91 @@ progressive_kalman_filter(
   meas_updater_state.max_n_consecutive_holes =
       static_cast<std::uint_least16_t>(cfg.max_num_consecutive_skipped);
   meas_updater_state.m_calib_cfg = cfg.meas_calibration;
+  // The surface sequence of the Kalman smoother cannot be resumed
+  meas_updater_state.pause_n_track_states =
+      cfg.run_smoother == smoother_type::e_kalman
+          ? 0u
+          : static_cast<std::uint_least16_t>(pause_n_track_states);
+
+  if (is_resumed) {
+    meas_updater_state.m_stats = resume.stats;
+    propagation.stepping().set_path_lengths(resume.path_length,
+                                            resume.abs_path_length);
+    propagation.navigation().restore(resume.navigation);
+  }
+
+  // MBF and information smoother: accumulate the full Jacobian between two
+  // measurements in the track state candidate of the next measurement (the
+  // propagation pauses on the surface of the last measurement)
+  if (needs_transport(cfg.run_smoother)) {
+    auto& next_cand = meas_updater_state.full_candidate(
+        meas_updater_state.m_stats.n_track_states);
+    next_cand.jacobian = matrix::identity<bound_matrix<algebra_t>>();
+    updater_state.set_full_jacobian(&next_cand.jacobian);
+    meas_updater_state.m_jacobian_state = &updater_state;
+  }
 
   auto actor_states =
       detray::tie(path_aborter_state, sequencer_state, updater_state,
                   interactor_state, meas_updater_state, momentum_aborter_state);
 
-  assert(meas_updater_state.m_stats.n_holes < cfg.max_num_skipping_per_cand);
-  assert(meas_updater_state.m_stats.n_consecutive_holes <
+  // A resumed track can have the maximum number of holes
+  assert(meas_updater_state.m_stats.n_holes <= cfg.max_num_skipping_per_cand);
+  assert(meas_updater_state.m_stats.n_consecutive_holes <=
          cfg.max_num_consecutive_skipped);
 
-  // Do not rerun measurement selection when resuming
-  updater_state.notify_on_initial(true);
-  propagator.propagate(propagation, actor_states);
+  // Run the measurement selection on the seed surface, but do not rerun it
+  // when resuming
+  updater_state.notify_on_initial(!is_resumed);
 
-  bool good_track = propagator.finished(propagation);
+  // Resume after each pause on a portal: All threads that paused come
+  // together here and run the actors on their surface together (one call
+  // site, to avoid a second copy of the propagation loop)
+  do {
+    propagator.propagate(propagation, actor_states);
+  } while (propagation.is_alive());
 
-  // Check if the track should be continued
-  const auto& free_param = propagation.stepping()();
-  const scalar_t q_new{propagation.stepping().particle_hypothesis().charge()};
-  if (good_track && free_param.pT(q_new) <= static_cast<scalar_t>(cfg.min_pT)) {
-    TRACCC_WARNING_HOST_DEVICE(
-        "Track below min. transverse momentum: |pT| = %f MeV",
-        free_param.pT(q_new));
-    return {};
+  resume.stats = meas_updater_state.m_stats;
+
+  // Only resume, if the measurement updater paused the propagation (and no
+  // other actor stopped it afterwards)
+  if (meas_updater_state.m_is_paused && propagator.is_paused(propagation)) {
+    resume.params = updater_state.bound_params();
+    resume.navigation = propagation.navigation().take_snapshot();
+    resume.path_length = propagation.stepping().path_length();
+    resume.abs_path_length = propagation.stepping().abs_path_length();
+
+    return true;
   }
-  if (good_track && free_param.p(q_new) <= static_cast<scalar_t>(cfg.min_p)) {
-    TRACCC_WARNING_HOST_DEVICE("Track below min. momentum: |p| = %f MeV",
-                               free_param.p(q_new));
-    return {};
-  }
 
+  // Make the recorded surface sequence visible to the Kalman smoother
+  sequencer_state.finalize();
+
+  return false;
+}
+
+/// Check the statistics of a track that the progressive Kalman filter found
+///
+/// @param trk_stats The track statistics
+/// @param seed_idx  The index of the seed
+/// @param cfg       The track finding configuration
+///
+/// @return the track statistics, or empty statistics for a bad track
+template <detray::concepts::scalar scalar_t>
+TRACCC_HOST_DEVICE inline track_stats<scalar_t> check_pkf_track_stats(
+    const track_stats<scalar_t>& trk_stats,
+    [[maybe_unused]] const unsigned int seed_idx, const finding_config& cfg) {
   TRACCC_VERBOSE_HOST_DEVICE("Track following finished. Building track...");
 
-  const traccc::track_stats<scalar_t>& trk_stats = meas_updater_state.m_stats;
   const unsigned int n_track_states{trk_stats.n_track_states};
 
-  TRACCC_DEBUG_HOST("Seed params:\n" << seed);
   TRACCC_VERBOSE_HOST_DEVICE(
       "Found track for seed %d: (%d track states, %d holes)", seed_idx,
       n_track_states, trk_stats.n_holes);
 
   assert(n_track_states <= cfg.max_track_candidates_per_track);
-  if (good_track && n_track_states < cfg.min_track_candidates_per_track) {
+  bool good_track{true};
+  if (n_track_states < cfg.min_track_candidates_per_track) {
     TRACCC_WARNING_HOST_DEVICE("Short track (%d track states): discarding",
                                n_track_states);
     good_track = false;

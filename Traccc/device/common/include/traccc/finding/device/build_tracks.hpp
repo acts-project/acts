@@ -61,12 +61,16 @@ struct build_tracks_payload {
 /// Since every link holds an information of the link from the previous step,
 /// we can build a full track by iterating from a tip link backwardly.
 ///
-/// @param[in] globalIndex         The index of the current thread
-/// @param[in] cfg                    Track finding config object
-/// @param[in,out] payload      The function call payload
+/// The MBF smoother and the Kalman smoother in information form run on the
+/// stored link Jacobians and parameters during the backward iteration.
+///
+/// @param[in] globalIndex  The index of the current thread
+/// @param[in] smoother     The type of smoother to run on the tracks
+/// @param[in] calib_cfg    The measurement calibration configuration
+/// @param[in,out] payload  The function call payload
 ///
 TRACCC_HOST_DEVICE inline void build_tracks(
-    global_index_t globalIndex, bool run_mbf,
+    global_index_t globalIndex, smoother_type smoother,
     const measurement_selector::config calib_cfg,
     const build_tracks_payload& payload);
 

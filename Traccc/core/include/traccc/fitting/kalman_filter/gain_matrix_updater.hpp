@@ -14,7 +14,6 @@
 #include "traccc/definitions/track_parametrization.hpp"
 #include "traccc/edm/measurement_helpers.hpp"
 #include "traccc/finding/measurement_selector.hpp"
-#include "traccc/fitting/details/regularize_covariance.hpp"
 #include "traccc/fitting/status_codes.hpp"
 #include "traccc/utils/logging.hpp"
 #include "traccc/utils/matrix_helpers.hpp"
@@ -147,28 +146,35 @@ struct gain_matrix_updater {
       return kalman_fitter_status::ERROR_THETA_POLE;
     }
 
-    // Some identity matrices
-    // @TODO: Make constexpr work
-    const auto I66 = matrix::identity<bound_matrix_type>();
-
-    const matrix_type<6, 6> i_minus_kh = I66 - K * H;
-    matrix_type<6, 6> filtered_cov =
-        i_minus_kh * predicted_cov * matrix::transpose(i_minus_kh) +
-        K * V * matrix::transpose(K);
+    // Filtered covariance in information form: F = (P^-1 + H^T V^-1 H)^-1.
+    // The information adds up, which avoids the cancellation P - K H P of
+    // the gain form, if the measurement constrains the parameters much more
+    // than the prediction (e.g. after a wide seed covariance). Use the
+    // Joseph form, if one of the inversions fails
+    matrix_type<6, 6> filtered_cov;
+    matrix_type<6, 6> predicted_cov_inv;
+    if (!cholesky_inverse<algebra_t, e_bound_size>(predicted_cov,
+                                                   predicted_cov_inv) ||
+        !cholesky_inverse<algebra_t, e_bound_size>(
+            predicted_cov_inv +
+                matrix::transpose(H) * masked_inverse<algebra_t>(V, dim) * H,
+            filtered_cov)) {
+      const matrix_type<6, 6> i_minus_kh =
+          matrix::identity<bound_matrix_type>() - K * H;
+      filtered_cov =
+          i_minus_kh * predicted_cov * matrix::transpose(i_minus_kh) +
+          K * V * matrix::transpose(K);
+      // Remove the asymmetry from rounding (the Cholesky inverse is
+      // symmetric). The validity of the covariance is checked once at the
+      // end of the fit
+      symmetrize<algebra_t, e_bound_size>(filtered_cov);
+    }
 
     // HACK: Symmetrize the new covariance matrix until we can structurally
     // capture this symmetry.
     filtered_cov = 0.5f * (filtered_cov + matrix::transpose(filtered_cov));
 
     TRACCC_DEBUG_HOST("-> Filtered cov:\n" << filtered_cov);
-
-    // Check the covariance for consistency
-    // @TODO: Need to understand why negative variance happens
-    if (constexpr traccc::scalar min_var{-0.01f};
-        !details::regularize_covariance<algebra_t>(filtered_cov, min_var)) {
-      TRACCC_ERROR_HOST_DEVICE("Negative variance after filtering");
-      return kalman_fitter_status::ERROR_UPDATER_INVALID_COVARIANCE;
-    }
 
     // Set the chi2 for this track and measurement
     filtered_params.set_vector(filtered_vec);

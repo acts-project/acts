@@ -53,14 +53,6 @@ class combinatorial_kalman_filter_algorithm
       const edm::measurement_collection::const_view& measurements)
       const override;
 
-  /// @copydoc traccc::device::combinatorial_kalman_filter_algorithm::progressive_kalman_filter_kernel
-  void progressive_kalman_filter_kernel(
-      unsigned int n_threads, const finding_config& config,
-      const detector_buffer& det, const magnetic_field& bfield,
-      const device::progressive_kalman_filter_payload& payload,
-      const device::kalman_fitting_algorithm::fit_payload& smoothing_payload)
-      const override;
-
   /// @copydoc traccc::device::combinatorial_kalman_filter_algorithm::find_tracks_kernel
   void find_tracks_kernel(
       unsigned int n_threads, const finding_config& config,
@@ -127,7 +119,7 @@ class combinatorial_kalman_filter_algorithm
 
   /// @copydoc traccc::device::combinatorial_kalman_filter_algorithm::build_tracks_kernel
   void build_tracks_kernel(
-      unsigned int n_threads, bool run_mbf_smoother,
+      unsigned int n_threads, smoother_type smoother,
       const measurement_selector::config& calib_cfg,
       const device::build_tracks_payload& payload) const override;
 

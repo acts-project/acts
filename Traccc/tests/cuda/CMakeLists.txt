@@ -34,6 +34,7 @@ traccc_add_test(
     test_barrier.cu
     test_cca.cpp
     test_ckf_combinatorics_telescope.cpp
+    test_ckf_smoothers.cpp
     test_ckf_toy_detector.cpp
     test_copy.cu
     test_kalman_fitter_telescope.cpp

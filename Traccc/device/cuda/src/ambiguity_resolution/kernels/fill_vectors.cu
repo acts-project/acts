@@ -44,9 +44,14 @@ __global__ void fill_vectors(const ambiguity_resolution_config cfg,
   if (track.constituent_links().size() < cfg.min_meas_per_track) {
     status.at(globalIndex) = 0;
   } else {
-    for (const auto& [type, meas_idx] :
+    for (const auto& [type, idx] :
          track_candidates.tracks.constituent_links().at(globalIndex)) {
-      assert(type == edm::track_constituent_link::measurement);
+      // With a smoother, the links point to track states instead of
+      // measurements
+      const measurement_id_type meas_idx =
+          (type == edm::track_constituent_link::track_state)
+              ? track_candidates.states.at(idx).measurement_index()
+              : idx;
       meas_ids.at(globalIndex).push_back(meas_idx);
       flat_meas_ids.push_back(meas_idx);
     }

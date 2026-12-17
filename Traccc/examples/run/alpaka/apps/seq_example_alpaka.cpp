@@ -10,6 +10,7 @@
 #include "traccc/alpaka/clusterization/clusterization_algorithm.hpp"
 #include "traccc/alpaka/clusterization/measurement_sorting_algorithm.hpp"
 #include "traccc/alpaka/finding/combinatorial_kalman_filter_algorithm.hpp"
+#include "traccc/alpaka/finding/progressive_kalman_filter_algorithm.hpp"
 #include "traccc/alpaka/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/alpaka/gbts_seeding/gbts_seeding_algorithm.hpp"
 #include "traccc/alpaka/seeding/seed_parameter_estimation_algorithm.hpp"
@@ -125,9 +126,6 @@ int seq_run(const traccc::opts::detector& detector_opts,
   using device_spacepoint_formation_algorithm =
       traccc::alpaka::silicon_pixel_spacepoint_formation_algorithm;
 
-  using device_finding_algorithm =
-      traccc::alpaka::combinatorial_kalman_filter_algorithm;
-
   using device_fitting_algorithm = traccc::alpaka::kalman_fitting_algorithm;
 
   // Algorithm configuration(s).
@@ -164,8 +162,17 @@ int seq_run(const traccc::opts::detector& detector_opts,
   traccc::alpaka::seed_parameter_estimation_algorithm tp_alpaka(
       track_params_estimation_config, mr, copy, queue,
       logger().clone("AlpakaTrackParEstAlg"));
-  device_finding_algorithm finding_alg_alpaka(
-      finding_cfg, mr, copy, queue, logger().clone("AlpakaFindingAlg"));
+  // Track finding algorithm: combinatorial or progressive Kalman filter
+  std::unique_ptr<traccc::device::track_finding_algorithm> finding_alg_alpaka;
+  if (finding_opts.run_pkf) {
+    finding_alg_alpaka =
+        std::make_unique<traccc::alpaka::progressive_kalman_filter_algorithm>(
+            finding_cfg, mr, copy, queue, logger().clone("AlpakaFindingAlg"));
+  } else {
+    finding_alg_alpaka =
+        std::make_unique<traccc::alpaka::combinatorial_kalman_filter_algorithm>(
+            finding_cfg, mr, copy, queue, logger().clone("AlpakaFindingAlg"));
+  }
   device_fitting_algorithm fitting_alg_alpaka(
       fitting_cfg, mr, copy, queue, logger().clone("AlpakaFittingAlg"));
 
@@ -260,9 +267,9 @@ int seq_run(const traccc::opts::detector& detector_opts,
       {
         traccc::performance::timer timer{"Track finding (alpaka)",
                                          elapsedTimes};
-        track_candidates_buffer = finding_alg_alpaka(detector_buffer, field,
-                                                     measurements_alpaka_buffer,
-                                                     params_alpaka_buffer);
+        track_candidates_buffer = (*finding_alg_alpaka)(
+            detector_buffer, field, measurements_alpaka_buffer,
+            params_alpaka_buffer);
       }
 
       // Alpaka

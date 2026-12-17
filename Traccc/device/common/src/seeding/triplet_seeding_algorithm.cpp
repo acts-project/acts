@@ -330,12 +330,12 @@ auto triplet_seeding_algorithm::execute(
   // Complete seed selection before releasing its intermediate buffers.
   synchronize();
 
-  if (!m_data->m_filter_config.seedConfirmation) {
+  if (!m_data->m_filter_config.seedConfirmation &&
+      !m_data->m_filter_config.seedSuppression) {
     return seed_buffer;
   }
 
-  // With seed confirmation, drop the seeds whose spacepoints all belong to
-  // seeds of a higher weight.
+  // Drop the seeds whose spacepoints all belong to seeds of a higher weight.
   edm::seed_collection::buffer::size_type n_seeds = 0u;
   if (mr().host) {
     vecmem::async_size size = copy().get_size(seed_buffer, *(mr().host));
@@ -361,11 +361,15 @@ auto triplet_seeding_algorithm::execute(
   edm::seed_collection::buffer selected_seed_buffer(
       n_seeds, mr().main, vecmem::data::buffer_type::resizable);
   copy().setup(vecmem::ignore_event, selected_seed_buffer);
-  suppress_seeds_kernel(
-      suppress_seeds_kernel_payload{.n_seeds = n_seeds,
-                                    .seeds = seed_buffer,
-                                    .best_weights = best_weight_buffer,
-                                    .out = selected_seed_buffer});
+  suppress_seeds_kernel(suppress_seeds_kernel_payload{
+      .n_seeds = n_seeds,
+      .seeds = seed_buffer,
+      .best_weights = best_weight_buffer,
+      .weight_margin = m_data->m_filter_config.seedSuppressionWeightMargin,
+      .out = selected_seed_buffer});
+
+  // Complete the seed suppression before releasing its intermediate buffers.
+  synchronize();
 
   return selected_seed_buffer;
 }

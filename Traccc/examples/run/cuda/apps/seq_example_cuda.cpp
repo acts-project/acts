@@ -11,6 +11,7 @@
 #include "traccc/cuda/clusterization/clusterization_algorithm.hpp"
 #include "traccc/cuda/clusterization/measurement_sorting_algorithm.hpp"
 #include "traccc/cuda/finding/combinatorial_kalman_filter_algorithm.hpp"
+#include "traccc/cuda/finding/progressive_kalman_filter_algorithm.hpp"
 #include "traccc/cuda/fitting/kalman_fitting_algorithm.hpp"
 #include "traccc/cuda/gbts_seeding/gbts_seeding_algorithm.hpp"
 #include "traccc/cuda/seeding/seed_parameter_estimation_algorithm.hpp"
@@ -143,9 +144,6 @@ int seq_run(const traccc::opts::detector& detector_opts,
   using device_spacepoint_formation_algorithm =
       traccc::cuda::silicon_pixel_spacepoint_formation_algorithm;
 
-  using device_finding_algorithm =
-      traccc::cuda::combinatorial_kalman_filter_algorithm;
-
   using device_fitting_algorithm = traccc::cuda::kalman_fitting_algorithm;
 
   // Algorithm configuration(s).
@@ -191,8 +189,17 @@ int seq_run(const traccc::opts::detector& detector_opts,
   traccc::cuda::seed_parameter_estimation_algorithm tp_cuda(
       track_params_estimation_config, mr, copy, stream,
       logger().clone("CudaTrackParEstAlg"));
-  device_finding_algorithm finding_alg_cuda(finding_cfg, mr, copy, stream,
-                                            logger().clone("CudaFindingAlg"));
+  // Track finding algorithm: combinatorial or progressive Kalman filter
+  std::unique_ptr<traccc::device::track_finding_algorithm> finding_alg_cuda;
+  if (finding_opts.run_pkf) {
+    finding_alg_cuda =
+        std::make_unique<traccc::cuda::progressive_kalman_filter_algorithm>(
+            finding_cfg, mr, copy, stream, logger().clone("CudaFindingAlg"));
+  } else {
+    finding_alg_cuda =
+        std::make_unique<traccc::cuda::combinatorial_kalman_filter_algorithm>(
+            finding_cfg, mr, copy, stream, logger().clone("CudaFindingAlg"));
+  }
   traccc::cuda::greedy_ambiguity_resolution_algorithm resolution_alg_cuda(
       resolution_config, mr, copy, stream,
       logger().clone("CudaAmbiguityResolutionAlg"));
@@ -291,8 +298,8 @@ int seq_run(const traccc::opts::detector& detector_opts,
       {
         traccc::performance::timer timer{"Track finding (cuda)", elapsedTimes};
         track_candidates_buffer =
-            finding_alg_cuda(device_detector, device_field,
-                             measurements_cuda_buffer, params_cuda_buffer);
+            (*finding_alg_cuda)(device_detector, device_field,
+                                measurements_cuda_buffer, params_cuda_buffer);
       }
 
       // CUDA

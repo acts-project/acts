@@ -75,7 +75,8 @@ TEST_P(KalmanFittingTelescopeTests, Run) {
   vecmem::cuda::managed_memory_resource mng_mr;
 
   // Read back detector file
-  const std::string path = name + "/";
+  const std::string path =
+      (std::filesystem::current_path() / name).native() + "/";
   detray::io::detector_reader_config reader_cfg{};
   reader_cfg.add_files(path + "telescope_detector_geometry.json",
                        path + "telescope_detector_homogeneous_material.json");
@@ -117,13 +118,12 @@ TEST_P(KalmanFittingTelescopeTests, Run) {
   seed_cfg.initial_sigmas = stddevs;
 
   // Run simulator
-  const std::string full_path = io::data_directory() + path;
-  std::filesystem::create_directories(full_path);
+  std::filesystem::create_directories(path);
   auto sim = traccc::simulator<host_detector_type, b_field_t, generator_type,
                                writer_type>(
       ptc, n_events, polymorphic_detector.as<host_detector_type>(),
       field.as_field<traccc::const_bfield_backend_t<traccc::scalar>>(),
-      std::move(generator), std::move(smearer_writer_cfg), full_path);
+      std::move(generator), std::move(smearer_writer_cfg), path);
   sim.run();
 
   /***************

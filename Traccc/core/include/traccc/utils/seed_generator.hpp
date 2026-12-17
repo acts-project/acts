@@ -204,7 +204,7 @@ struct seed_generator {
 
       const double sigma_qop = math::sqrt(
           math::pow(m_cfg.sigma_pT_rel * qop, 2) +
-          math::pow(m_cfg.sigma_theta * (qop * math::tan(theta)), 2));
+          math::pow(m_cfg.sigma_theta * (qop / math::tan(theta)), 2));
 
       return {sigma_loc_0,       sigma_loc_1, m_cfg.sigma_phi,
               m_cfg.sigma_theta, sigma_qop,   m_cfg.sigma_time};

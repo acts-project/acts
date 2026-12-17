@@ -333,8 +333,13 @@ struct propagator {
     DETRAY_VERBOSE_HOST("Starting propagation for track:\n" << track);
 
     bool is_init = false;
-    if (this->is_paused(propagation)) {
+    if (propagation.is_alive()) {
+      // The propagation paused on a surface with a heartbeat (see
+      // @c propagation::config::pause_on_portal): continue with the actors
+      DETRAY_VERBOSE_HOST("Continuing propagation on surface...");
+    } else if (this->is_paused(propagation)) {
       DETRAY_VERBOSE_HOST("Resuming propagation...");
+      this->resume(propagation);
     } else {
       // Initialize the navigation
       DETRAY_VERBOSE_HOST("Initialize navigation...");
@@ -358,11 +363,16 @@ struct propagator {
     // ANSNANSNANSNANSNANSNANS...
     scalar_type path_length{0.f};
     unsigned int stall_counter{0u};
+    // The actors ran on a surface: an actor can change the navigation status
+    // (e.g. a trust level update after a Kalman update), so remember it
+    bool actors_on_surface{false};
     for (unsigned int i = 0; i % 2 == 0 || propagation.is_alive(); ++i) {
       if (i % 2 == 0) {
         DETRAY_VERBOSE_HOST_DEVICE("Propagation step: %d", i / 2);
         DETRAY_VERBOSE_HOST_DEVICE("-> Path length: %f mm",
                                    stepping.path_length());
+
+        actors_on_surface = navigation.is_on_surface();
 
         // Run all registered actors/aborters
         run_actors(actor_state_refs, propagation);
@@ -386,7 +396,8 @@ struct propagator {
         // Break automatic step size scaling by the stepper when a
         // surface was reached and whenever the navigation is
         // (re-)initialized
-        const bool reset_stepsize{navigation.is_on_surface() || is_init};
+        const bool reset_stepsize{navigation.is_on_surface() ||
+                                  actors_on_surface || is_init};
 
         // Take the step
         DETRAY_VERBOSE_HOST("Calling stepper...");
@@ -451,6 +462,18 @@ struct propagator {
 
       propagation.heartbeat(propagation.heartbeat() && navigation.is_alive());
 
+      // Pause after a step reached a portal (after the volume switch): leave
+      // the loop directly, with a heartbeat, and run the actors when the
+      // propagation continues. Only pause after a step that made progress:
+      // the stall counter is reset when the propagation continues, so a
+      // stalled propagation would never be aborted
+      if (i % 2 == 1 && stall_counter == 0u && propagation.is_alive() &&
+          m_cfg.pause_on_portal && navigation.is_on_portal()) {
+        DETRAY_VERBOSE_HOST_DEVICE("Pause on surface");
+        navigation.pause();
+        break;
+      }
+
       if (i % 2 == 0 && i > 0 && propagation.debug()) {
         DETRAY_VERBOSE_HOST(print(propagation));
       }
@@ -462,11 +485,14 @@ struct propagator {
       DETRAY_VERBOSE_HOST_DEVICE("Status: SUCCESS");
     } else if (is_paused(propagation)) {
       DETRAY_VERBOSE_HOST_DEVICE("Status: PAUSED");
+    } else if (propagation.is_alive()) {
+      DETRAY_VERBOSE_HOST_DEVICE("Status: PAUSED ON SURFACE");
     } else {
       DETRAY_VERBOSE_HOST_DEVICE("Status: ABORT");
     }
 
-    return finished(propagation) || is_paused(propagation);
+    return finished(propagation) || is_paused(propagation) ||
+           propagation.is_alive();
   }
 
   /// Overload for empty actor chain
