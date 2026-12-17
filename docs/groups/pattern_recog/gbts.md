@@ -186,7 +186,7 @@ A candidate pair @f$(n_1, n_2)@f$ becomes an edge if it survives, in order:
 | Cut | Meaning |
 | --- | --- |
 | @f$\Delta r > @f$ `minDeltaRadius` | the two hits are radially separated enough for @f$\tau@f$ to be meaningful |
-| @f$\lvert\tau\rvert < @f$ `maxAbsTau` | within the detector's angular acceptance |
+| @f$\lvert\tau\rvert < \sinh@f$(`maxAbsEta`) | within the detector's angular acceptance, given as @f$\lvert\eta\rvert@f$ |
 | @f$\tau@f$ inside both nodes' windows | per-node acceptance from the cluster-width lookup table |
 | @f$z_0@f$ inside the geometry's `GbtsZ0Range`, and @f$z@f$ at the outer radius inside the ROI | the pair points back to the luminous region |
 | @f$\lvert\kappa\rvert@f$ below an @f$\eta@f$-dependent bound | consistent with the @f$p_T@f$ threshold |
@@ -333,7 +333,7 @@ The cuts that build and link the doublets live on
 | --- | --- | --- |
 | `useStripConnections` | @ref gbts-geometry | take the strip bin connections from the connector file instead of the pixel ones |
 | `minPt` | @ref gbts-graph | drives the curvature and @f$\phi@f$-window bounds |
-| `minDeltaRadius`, `maxAbsTau` | @ref gbts-graph | doublet acceptance |
+| `minDeltaRadius`, `maxAbsEta` | @ref gbts-graph | doublet acceptance |
 | `doubletFilterRZ` | @ref gbts-graph | luminous-region cuts on the doublet, against the geometry's `GbtsZ0Range` |
 | `cutDPhiMax`, `maxDeltaCurvature` | @ref gbts-graph | edge-to-edge linking tolerances |
 | `useSumRatioCut`, `sumRatioCutMax` | @ref gbts-graph | bound on the summed linking tolerances, against pairs marginal in all three |
