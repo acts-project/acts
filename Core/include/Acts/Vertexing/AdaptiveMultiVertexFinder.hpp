@@ -29,6 +29,9 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
  public:
   /// Configuration struct
   struct Config {
+    // GCC diagnoses implicit initialization of the deprecated
+    // useSeedConstraint.
+    ACTS_PUSH_IGNORE_DEPRECATED()
     /// @brief Config constructor
     ///
     /// @param fitter The vertex fitter
@@ -44,7 +47,9 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
           seedFinder(std::shared_ptr<const IVertexSeeder>(std::move(sfinder))),
           ipEstimator(std::move(ipEst)),
           bField{std::move(bIn)} {}
+    ACTS_POP_IGNORE_DEPRECATED()
 
+    ACTS_PUSH_IGNORE_DEPRECATED()
     /// @brief Config constructor
     ///
     /// @param fitter The vertex fitter
@@ -60,10 +65,13 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
           seedFinder(std::move(sfinder)),
           ipEstimator(std::move(ipEst)),
           bField{std::move(bIn)} {}
+    ACTS_POP_IGNORE_DEPRECATED()
 
+    ACTS_PUSH_IGNORE_DEPRECATED()
     /// Move constructor
     /// @param other is the other adaptive multi vertex finder
     Config(Config&& other) noexcept = default;
+    ACTS_POP_IGNORE_DEPRECATED()
 
     /// Vertex fitter
     VertexFitter vertexFitter;
@@ -144,8 +152,18 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
     /// Maximum vertex contamination value
     double maximumVertexContamination = 0.5;
 
-    /// Use seed vertex as a constraint for the fit
+    /// Use the seed as the prior when @ref VertexingOptions::useConstraintInFit is
+    /// enabled. This mode cannot be combined with an explicit @ref VertexingOptions::fitConstraint.
+    /// @deprecated Use @ref useSeedPrior to enable a seed-derived fit prior.
+    [[deprecated(
+        "Set AdaptiveMultiVertexFinder::Config::useSeedPrior for a "
+        "seed-derived prior")]]
     bool useSeedConstraint = true;
+
+    /// Use each seed's position and covariance as its fit prior. The covariance
+    /// must be invertible in the fitted dimensions. Mutually exclusive with
+    /// an external prior supplied via @ref VertexingOptions::fitConstraint.
+    bool useSeedPrior = false;
 
     /// Variances of the 4D vertex position before the vertex fit if no beamspot
     /// constraint is provided
@@ -248,11 +266,11 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
   /// Private access to logging instance
   const Logger& logger() const { return *m_logger; }
 
-  /// @brief Calls the seed finder and sets constraints on the found seed
-  /// vertex if desired
+  bool usesLegacySeedPrior(const VertexingOptions& options) const;
+
+  /// @brief Calls the seed finder
   ///
   /// @param trackVector All tracks to be used for seeding
-  /// @param currentConstraint Vertex constraint
   /// @param vertexingOptions Vertexing options
   /// @param seedFinderState The seed finder state
   /// @param removedSeedTracks Seed track that have been removed
@@ -260,7 +278,7 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
   ///
   /// @return The seed vertex
   Result<std::vector<Vertex>> doSeeding(
-      const std::vector<InputTrack>& trackVector, Vertex& currentConstraint,
+      const std::vector<InputTrack>& trackVector,
       const VertexingOptions& vertexingOptions,
       IVertexFinder::State& seedFinderState,
       const std::vector<InputTrack>& removedSeedTracks) const;
@@ -268,11 +286,11 @@ class AdaptiveMultiVertexFinder final : public IVertexFinder {
   /// @brief Sets constraint vertex after seeding
   ///
   /// @param currentConstraint Vertex constraint
-  /// @param useVertexConstraintInFit Indicates whether constraint is used during vertex fit
+  /// @param seedPrior Whether the seed supplies the fit prior
+  /// @param externalPrior Whether an external prior was supplied
   /// @param seedVertex Seed vertex
-  void setConstraintAfterSeeding(Vertex& currentConstraint,
-                                 bool useVertexConstraintInFit,
-                                 Vertex& seedVertex) const;
+  void setConstraintAfterSeeding(Vertex& currentConstraint, bool seedPrior,
+                                 bool externalPrior, Vertex& seedVertex) const;
 
   /// @brief Calculates the IP significance of a track to a given vertex
   ///

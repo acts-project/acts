@@ -13,8 +13,13 @@
 namespace Acts::detail {
 
 /// @param options Legacy finder options which outlive the returned view.
-/// @return Seeding contexts and the legacy reference.
+/// @return Seeding contexts and the selected reference.
 VertexSeedingOptions seedingOptions(const VertexingOptions& options);
+
+/// @param options Finder inputs for the current call.
+/// @return Options for a finder-only seeder, with the reference in the legacy
+/// field and explicit fit priors removed.
+VertexingOptions legacySeedingOptions(const VertexingOptions& options);
 
 /// @param seeds Candidates returned by a native seeder.
 /// @return Full vertices for the legacy finder entry point, in candidate order.

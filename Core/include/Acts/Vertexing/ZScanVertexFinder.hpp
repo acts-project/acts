@@ -26,9 +26,13 @@ namespace Acts {
 ///
 /// @brief Implements a vertex finder based on the mode of z0 values:
 /// 1. Determines the mode value of all input track z0 values
-/// 2. If no constraint is given, returns (0,0, z0_mode) as vertex position
-/// 3. If vertex constraint is given with x=x_constr and y=y_constr,
-///    the returned vertex position will be (x_constr, y_constr, z0_mode).
+/// 2. If no seed reference is given, returns (0,0, z0_mode) as vertex position
+/// 3. If a seed reference is given, takes the returned x, y and time from it.
+///
+/// @ref Config::useReferenceForImpactParameters controls whether the supplied
+/// reference is also used to calculate track z positions and impact-parameter
+/// weights. This is independent of fitting: this seed finder rejects a
+/// @ref VertexingOptions::fitConstraint.
 class ZScanVertexFinder final : public IVertexSeeder {
  public:
   /// Configuration struct
@@ -45,9 +49,10 @@ class ZScanVertexFinder final : public IVertexSeeder {
     FsmwMode1dFinder mode1dFinder;
 
     /// Use reference-relative track impact parameters when the reference has
-    /// nonzero x variance. Applies to seed(), including calls from AMVF and
-    /// IVF. Direct calls to the deprecated ZScan find() use the legacy per-call
-    /// flag.
+    /// nonzero x variance. Applies to @ref ZScanVertexFinder::seed(), including calls from
+    /// @ref AdaptiveMultiVertexFinder and @ref IterativeVertexFinder. Direct calls to
+    /// @ref ZScanVertexFinder::find() use @ref VertexingOptions::useConstraintInFit
+    /// when only the legacy constraint is supplied.
     bool useReferenceForImpactParameters = true;
     /// Flag to disable all weights, set all weights to 1
     bool disableAllWeights = false;
@@ -102,8 +107,11 @@ class ZScanVertexFinder final : public IVertexSeeder {
   /// @param options Legacy vertexing options.
   /// @param state State created by makeState().
   /// @return Seed candidates represented as vertices, or a seeding error.
-  /// @deprecated Call seed() with VertexSeedingOptions.
-  [[deprecated("Call seed() with VertexSeedingOptions")]]
+  /// @deprecated Call @ref seed() with @ref VertexSeedingOptions.
+  [[deprecated(
+      "Call seed() with VertexSeedingOptions. When migrating a legacy "
+      "constraint, set useReferenceForImpactParameters to the old "
+      "useConstraintInFit value")]]
   Result<std::vector<Vertex>> find(const std::vector<InputTrack>& tracks,
                                    const VertexingOptions& options,
                                    IVertexFinder::State& state) const override;

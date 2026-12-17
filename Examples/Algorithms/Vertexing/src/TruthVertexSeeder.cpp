@@ -8,7 +8,7 @@
 
 #include "TruthVertexSeeder.hpp"
 
-#include "Acts/Vertexing/detail/VertexSeederCompatibility.hpp"
+#include "Acts/Utilities/Diagnostics.hpp"
 
 namespace ActsExamples {
 
@@ -58,8 +58,9 @@ Acts::Result<VertexContainer> TruthVertexSeeder::find(
     const Acts::VertexingOptions &options, IVertexFinder::State &state) const {
   // The legacy truth seeder populated the position of a default vertex,
   // leaving its separately stored seed position at the origin.
-  auto result = seed(tracks, Acts::detail::seedingOptions(options), state)
-                    .transform(Acts::detail::seedVertices);
+  ACTS_PUSH_IGNORE_DEPRECATED()
+  auto result = IVertexSeeder::find(tracks, options, state);
+  ACTS_POP_IGNORE_DEPRECATED()
   if (result.ok()) {
     for (auto &vertex : *result) {
       vertex.fullSeedPosition().setZero();
