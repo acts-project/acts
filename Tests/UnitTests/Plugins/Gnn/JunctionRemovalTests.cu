@@ -205,3 +205,15 @@ BOOST_AUTO_TEST_CASE(test_two_junctions) {
   testJunctionRemoval(srcNodes, dstNodes, scores, expectedSrcNodes,
                       expectedDstNodes);
 }
+
+BOOST_AUTO_TEST_CASE(test_junction_tie) {
+  // Two incoming edges of node 2 with the same score: the one with the
+  // smaller edge index is kept
+  Vi srcNodes = {1, 0};
+  Vi dstNodes = {2, 2};
+  Vf scores = {0.7f, 0.7f};
+  Vi expectedSrcNodes = {1};
+  Vi expectedDstNodes = {2};
+  testJunctionRemoval(srcNodes, dstNodes, scores, expectedSrcNodes,
+                      expectedDstNodes);
+}
