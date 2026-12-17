@@ -181,6 +181,14 @@ they are, the more a low-@f$p_T@f$ track can bend between them. It then loops
 over the inner nodes, and for each one scans only the outer nodes inside the
 window.
 
+The half-width is `phiWindowNearOffset + phiWindowNearSlope` @f$\cdot\,s\,\Delta r@f$
+for @f$\Delta r <@f$ `phiWindowSplitDeltaRadius`, and the same with the `Far`
+pair above, where @f$s =@f$ `tuningPt / minPt`. For a fixed window, set both
+slopes to zero and both offsets to the half-width; @f$\pi/@f$`nMaxPhiSlice`
+reproduces the former `useEtaBinning = false`. The half-width must stay below
+`phiIndexMargin` @f$\cdot@f$ `phiSliceWidth`, or pairs across
+@f$\phi = \pm\pi@f$ are lost.
+
 A candidate pair @f$(n_1, n_2)@f$ becomes an edge if it survives, in order:
 
 | Cut | Meaning |
