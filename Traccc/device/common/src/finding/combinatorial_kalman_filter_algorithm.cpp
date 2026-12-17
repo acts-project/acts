@@ -18,6 +18,11 @@
 namespace {
 template <typename T>
 auto get_sized_view(unsigned int size, vecmem::data::vector_buffer<T>& buff) {
+  if (size > buff.capacity()) {
+    throw std::logic_error(
+        "Attempted to create a sized view of size greater than buffer "
+        "capacity!");
+  }
   return vecmem::data::vector_view<T>(size, buff.ptr());
 }
 }  // namespace
@@ -86,7 +91,6 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
   vecmem::data::vector_buffer<unsigned int> out_params_index_buffer;
   unsigned int find_tracks_tmp_links_buffer_size = 0;
   vecmem::data::vector_buffer<candidate_link> tmp_links_buffer;
-  bound_track_parameters_collection_types::buffer tmp_params_buffer;
   unsigned int param_ids_buffer_size = 0;
   vecmem::data::vector_buffer<unsigned int> param_ids_buffer;
   unsigned int link_last_measurement_buffer_size = 0;
@@ -170,6 +174,9 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
     // Allocate new memory for the updated buffers only if the existing
     // buffers are not large enough.
     if (n_max_candidates > updated_params_buffer_size) {
+      if (updated_params_buffer_size != 0u) {
+        synchronize();
+      }
       updated_params_buffer_size = n_max_candidates;
       updated_params_buffer = bound_track_parameters_collection_types::buffer{
           updated_params_buffer_size, mr().main};
@@ -251,24 +258,14 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
         tmp_links_buffer = vecmem::data::vector_buffer<candidate_link>{
             find_tracks_tmp_links_buffer_size, mr().main};
         copy().setup(vecmem::ignore_event, tmp_links_buffer);
-        tmp_params_buffer = bound_track_parameters_collection_types::buffer{
-            find_tracks_tmp_links_buffer_size, mr().main};
-        copy().setup(vecmem::ignore_event, tmp_params_buffer);
       }
 
-      auto in_params_view = get_sized_view(n_in_params, in_params_buffer);
-      auto in_params_liveness_view =
-          get_sized_view(n_in_params, in_params_liveness_buffer);
       auto updated_params_view =
           get_sized_view(n_max_candidates, updated_params_buffer);
-      auto updated_params_liveness_view =
-          get_sized_view(n_max_candidates, updated_params_liveness_buffer);
       auto out_params_per_in_param_view =
           get_sized_view(n_in_params, out_params_per_in_param_buffer);
       auto out_params_index_view =
           get_sized_view(n_in_params, out_params_index_buffer);
-      auto tmp_params_view =
-          get_sized_view(n_max_candidates, tmp_params_buffer);
       auto tmp_links_view = get_sized_view(n_max_candidates, tmp_links_buffer);
 
       // Launch the track finding kernel.
@@ -276,8 +273,9 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
           n_in_params, cfg, det,
           device::find_tracks_payload{
               .measurements_view = measurements_view,
-              .in_params_view = in_params_view,
-              .in_params_liveness_view = in_params_liveness_view,
+              .in_params_view = get_sized_view(n_in_params, in_params_buffer),
+              .in_params_liveness_view =
+                  get_sized_view(n_in_params, in_params_liveness_buffer),
               .n_in_params = n_in_params,
               .measurement_ranges_view = meas_ranges_buffer,
               .links_view = links_buffer,
@@ -288,8 +286,19 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
               .tips_view = tips_buffer,
               .tip_lengths_view = tip_length_buffer,
               .n_tracks_per_seed_view = n_tracks_per_seed_buffer,
-              .tmp_params_view = tmp_params_view,
+              .tmp_params_view = updated_params_view,
               .tmp_links_view = tmp_links_view});
+
+      if (n_max_candidates > in_params_buffer_size) {
+        synchronize();
+        in_params_buffer_size = n_max_candidates;
+        in_params_buffer = bound_track_parameters_collection_types::buffer{
+            in_params_buffer_size, mr().main};
+        copy().setup(vecmem::ignore_event, in_params_buffer);
+        in_params_liveness_buffer = vecmem::data::vector_buffer<unsigned int>{
+            in_params_buffer_size, mr().main};
+        copy().setup(vecmem::ignore_event, in_params_liveness_buffer);
+      }
 
       // Launch the track condensing kernel.
       condense_tracks_kernel(
@@ -304,18 +313,16 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
               .max_track_candidates_per_track =
                   cfg.max_track_candidates_per_track,
               .links_view = links_buffer,
-              .in_tmp_params_view = tmp_params_view,
+              .in_tmp_params_view = updated_params_view,
               .in_tmp_links_view = tmp_links_view,
               .in_params_index_view = out_params_index_view,
-              .out_params_view = updated_params_view,
-              .out_params_liveness_view = updated_params_liveness_view,
+              .out_params_view =
+                  get_sized_view(n_max_candidates, in_params_buffer),
+              .out_params_liveness_view =
+                  get_sized_view(n_max_candidates, in_params_liveness_buffer),
               .tips_view = tips_buffer,
               .tip_lengths_view = tip_length_buffer,
               .link_filtered_parameter_view = link_filtered_parameter_buffer});
-
-      std::swap(in_params_buffer, updated_params_buffer);
-      std::swap(in_params_liveness_buffer, updated_params_liveness_buffer);
-      std::swap(in_params_buffer_size, updated_params_buffer_size);
 
       if (mr().host) {
         vecmem::async_size size = copy().get_size(links_buffer, *(mr().host));
@@ -328,10 +335,6 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
       n_candidates =
           step_to_link_idx_map[step + 1] - step_to_link_idx_map[step];
     }
-
-    auto params_view = get_sized_view(n_candidates, in_params_buffer);
-    auto params_liveness_view =
-        get_sized_view(n_candidates, in_params_liveness_buffer);
 
     // Set up the buffer used in the next few steps
     if (n_candidates > param_ids_buffer_size) {
@@ -368,7 +371,8 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
           n_candidates,
           device::fill_finding_duplicate_removal_sort_keys_payload{
               .links_view = links_buffer,
-              .param_liveness_view = params_liveness_view,
+              .param_liveness_view =
+                  get_sized_view(n_candidates, in_params_liveness_buffer),
               .link_last_measurement_view = link_last_measurement_view,
               .param_ids_view = param_ids_view,
               .n_links = n_candidates,
@@ -387,7 +391,8 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
               .links_view = links_buffer,
               .link_last_measurement_view = link_last_measurement_view,
               .param_ids_view = param_ids_view,
-              .param_liveness_view = params_liveness_view,
+              .param_liveness_view =
+                  get_sized_view(n_candidates, in_params_liveness_buffer),
               .n_links = n_candidates,
               .curr_links_idx = step_to_link_idx_map[step],
               .n_measurements = n_measurements,
@@ -415,11 +420,13 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
         auto keys_view = get_sized_view(n_candidates, keys_buffer);
 
         fill_finding_propagation_sort_keys_kernel(
-            n_candidates, device::fill_finding_propagation_sort_keys_payload{
-                              .params_view = params_view,
-                              .param_liveness_view = params_liveness_view,
-                              .keys_view = keys_view,
-                              .ids_view = param_ids_view});
+            n_candidates,
+            device::fill_finding_propagation_sort_keys_payload{
+                .params_view = get_sized_view(n_candidates, in_params_buffer),
+                .param_liveness_view =
+                    get_sized_view(n_candidates, in_params_liveness_buffer),
+                .keys_view = keys_view,
+                .ids_view = param_ids_view});
 
         // Sort the key and values
         sort_param_ids_by_keys(keys_view, param_ids_view);
@@ -431,17 +438,26 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
       propagate_to_next_surface_kernel(
           n_candidates, cfg, det, device_detector, bfield,
           device::propagate_to_next_surface_payload{
-              .params_view = params_view,
-              .params_liveness_view = params_liveness_view,
+              .in_params_view = get_sized_view(n_candidates, in_params_buffer),
+              .in_params_liveness_view =
+                  get_sized_view(n_candidates, in_params_liveness_buffer),
               .param_ids_view = param_ids_view,
               .links_view = links_buffer,
               .link_predicted_parameter_view = link_predicted_parameter_buffer,
               .prev_links_idx = step_to_link_idx_map[step],
               .step = step,
               .n_in_params = n_candidates,
+              .out_params_view =
+                  get_sized_view(n_candidates, updated_params_buffer),
+              .out_params_liveness_view =
+                  get_sized_view(n_candidates, updated_params_liveness_buffer),
               .tips_view = tips_buffer,
               .tip_lengths_view = tip_length_buffer,
               .jacobian_view = jacobian_buffer});
+
+      std::swap(in_params_buffer, updated_params_buffer);
+      std::swap(in_params_liveness_buffer, updated_params_liveness_buffer);
+      std::swap(in_params_buffer_size, updated_params_buffer_size);
     }
 
     n_in_params = n_candidates;
@@ -461,7 +477,6 @@ auto combinatorial_kalman_filter_algorithm::run_ckf_pass(
   out_params_per_in_param_buffer = {};
   out_params_index_buffer = {};
   tmp_links_buffer = {};
-  tmp_params_buffer = {};
   param_ids_buffer = {};
   link_last_measurement_buffer = {};
   keys_buffer = {};
