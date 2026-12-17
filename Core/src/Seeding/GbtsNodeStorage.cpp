@@ -84,8 +84,8 @@ std::optional<std::uint32_t> GbtsNodeStorage::insert(
     const float r, const float phi, const GbtsLayerIndex layerIndex,
     const float clusterWidth, const float localPositionY,
     const OuterStripSpacePointCalibrationDetails* strip) {
-  const detail::GbtsLayer& layer = m_geometry->layerByIndex(layerIndex);
-  const GbtsLayerDescription& description = layer.layerDescription();
+  const GbtsLayerDescription& description =
+      m_geometry->layerDescription(layerIndex);
 
   // wide pixel endcap clusters are dropped when the width cuts are on
   if (m_cfg.useClusterWidthCuts && description.type == GbtsLayerType::Endcap &&
@@ -94,7 +94,8 @@ std::optional<std::uint32_t> GbtsNodeStorage::insert(
     return std::nullopt;
   }
 
-  const std::uint32_t bin = layer.getEtaBin(z, r);
+  const std::uint32_t bin = m_geometry->layerBinning(layerIndex).firstBin +
+                            m_geometry->etaBin(layerIndex, z, r);
 
   std::uint32_t stripIndex = detail::kNoStrip;
   // A strip pair on a pixel layer is never read: the seeder takes the strip

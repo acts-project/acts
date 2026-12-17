@@ -112,12 +112,6 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
         Acts::GeometryContext::dangerouslyDefaultConstruct());
   }
 
-  // ROI file:Defines what region in detector we are interested in, currently
-  // set to entire detector
-  // for pixel seeding, roi z bounds are used
-  m_internalRoi.emplace(-4.5, 4.5, m_cfg.collisionRegionMin,
-                        m_cfg.collisionRegionMax);
-
   m_gbtsGraphBuilder.emplace(
       m_cfg.graphConfig, m_geometry,
       this->logger().cloneWithSuffix("GbtsGraphBuilder"));
@@ -174,8 +168,8 @@ ProcessCode GraphBasedSeedingAlgorithm::execute(
 
   std::vector<std::optional<Acts::Experimental::GbtsSeedFit>> fits;
   m_finder->createSeeds(
-      nodeStorage, m_internalRoi.value(), *m_gbtsGraphBuilder, *m_filter,
-      options, seeds, m_outputFreeParameters.isInitialized() ? &fits : nullptr);
+      nodeStorage, *m_gbtsGraphBuilder, *m_filter, options, seeds,
+      m_outputFreeParameters.isInitialized() ? &fits : nullptr);
 
   // free track parameters from the fit of the tracking filter
   if (m_outputFreeParameters.isInitialized()) {
@@ -248,7 +242,6 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   const auto &cfg2 = m_cfg.graphConfig;
   ACTS_DEBUG("tauRatioCut: " << cfg2.tauRatioCut);
   ACTS_DEBUG("minPt: " << cfg2.minPt);
-  ACTS_DEBUG("useEtaBinning: " << cfg2.useEtaBinning);
   ACTS_DEBUG("doubletFilterRZ: " << cfg2.doubletFilterRZ);
   ACTS_DEBUG("maxEdgesPerSP: " << cfg2.maxEdgesPerSP);
   ACTS_DEBUG("minDeltaRadius: " << cfg2.minDeltaRadius);
@@ -256,7 +249,6 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("d0Max: " << cfg2.d0Max);
   ACTS_DEBUG("cutDPhiMax: " << cfg2.cutDPhiMax);
   ACTS_DEBUG("maxDeltaCurvature: " << cfg2.maxDeltaCurvature);
-  ACTS_DEBUG("maxOuterRadius: " << cfg2.maxOuterRadius);
   ACTS_DEBUG("useAdaptiveCuts: " << m_cfg.useAdaptiveCuts);
   ACTS_DEBUG("tauRatioCut: " << m_cfg.tauRatioCuts.tauRatioCut);
   ACTS_DEBUG("tauRatioCorr: " << m_cfg.tauRatioCuts.tauRatioCorr);

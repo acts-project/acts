@@ -181,6 +181,14 @@ they are, the more a low-@f$p_T@f$ track can bend between them. It then loops
 over the inner nodes, and for each one scans only the outer nodes inside the
 window.
 
+The half-width is `phiWindowNearOffset + phiWindowNearSlope` @f$\cdot\,s\,\Delta r@f$
+for @f$\Delta r <@f$ `phiWindowSplitDeltaRadius`, and the same with the `Far`
+pair above, where @f$s =@f$ `tuningPt / minPt`. For a fixed window, set both
+slopes to zero and both offsets to the half-width; @f$\pi/@f$`nMaxPhiSlice`
+reproduces the former `useEtaBinning = false`. The half-width must stay below
+`phiIndexMargin` @f$\cdot@f$ `phiSliceWidth`, or pairs across
+@f$\phi = \pm\pi@f$ are lost.
+
 A candidate pair @f$(n_1, n_2)@f$ becomes an edge if it survives, in order:
 
 | Cut | Meaning |
@@ -188,7 +196,7 @@ A candidate pair @f$(n_1, n_2)@f$ becomes an edge if it survives, in order:
 | @f$\Delta r > @f$ `minDeltaRadius` | the two hits are radially separated enough for @f$\tau@f$ to be meaningful |
 | @f$\lvert\tau\rvert < @f$ `maxAbsTau` | within the detector's angular acceptance |
 | @f$\tau@f$ inside both nodes' windows | per-node acceptance from the cluster-width lookup table |
-| @f$z_0@f$ inside the geometry's `GbtsZ0Range`, and @f$z@f$ at the outer radius inside the ROI | the pair points back to the luminous region |
+| @f$z_0@f$ inside the geometry's `GbtsZ0Range` | the pair points back to the luminous region |
 | @f$\lvert\kappa\rvert@f$ below an @f$\eta@f$-dependent bound | consistent with the @f$p_T@f$ threshold |
 
 with @f$\tau = \Delta z/\Delta r@f$, @f$z_0 = z_1 - r_1\tau@f$ and the curvature
@@ -345,7 +353,7 @@ The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackS
 
 | Option | Stage | Effect |
 | --- | --- | --- |
-| `nMaxPhiSlice` | @ref gbts-nodes | sets the @f$\phi@f$ slice width, and with it the base sliding-window width the graph uses |
+| `nMaxPhiSlice` | @ref gbts-nodes | sets the @f$\phi@f$ slice width, and with it how far the @f$\phi@f$ index repeats itself past the wrap-around |
 | `maxChainLength` | @ref gbts-levels | longest chain of edges taken into account |
 | `maxHeadsPerChain`, `headsFromOutside` | @ref gbts-extraction | how many edges of a chain a seed is searched from, and from which end; no limit by default |
 | `postFitQOverPtFactor` | @ref gbts-extraction | tighter @f$\lvert q/p_T\rvert@f$ bound on the fitted chain: rejects it if the fitted @f$\lvert q/p_T\rvert@f$ times this factor exceeds the filter's largest @f$\lvert q/p_T\rvert@f$; values below 1 do nothing |
@@ -395,7 +403,6 @@ connections, and space points the node storage rejects, for which
   `Acts/Seeding/GbtsBinning.hpp`, and the internal `GbtsLayer`.
 - Chain following: @ref Acts::Experimental::GbtsTrackingFilter and its internal
   `GbtsEdgeState`, on @ref Acts::Experimental::SpacePointKalmanFilter.
-- Region of interest: @ref Acts::Experimental::GbtsRoiDescriptor.
 - Connection-table training: @ref Acts::Experimental::GbtsBinConnectionTool.
 - Examples integration: `ActsExamples::GraphBasedSeedingAlgorithm`, driven from
   `Examples/Scripts/Python/full_chain_itk_Gbts.py`.

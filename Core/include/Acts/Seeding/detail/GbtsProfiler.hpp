@@ -64,8 +64,6 @@ struct GbtsCut::Doublet {
   static constexpr GbtsCut Z0Histogram{"Doublet::Z0Histogram"};
   /// z0 outside the geometry's z0 window.
   static constexpr GbtsCut Z0Range{"Doublet::Z0Range"};
-  /// z at `maxOuterRadius` outside the RoI.
-  static constexpr GbtsCut ZAtOuterRadius{"Doublet::ZAtOuterRadius"};
   /// |curvature| above the curvature cut.
   static constexpr GbtsCut Curvature{"Doublet::Curvature"};
   /// The edge storage was full.
@@ -78,8 +76,7 @@ struct GbtsCut::Doublet {
   static constexpr std::array all = {
       IsolatedOuterNode, ShortChainOuterNode, MinDeltaRadius, StripCrossing,
       MaxAbsTau,         InnerTauWindow,      OuterTauWindow, Z0Histogram,
-      Z0Range,           ZAtOuterRadius,      Curvature,      EdgeLimit,
-      ShortChain};
+      Z0Range,           Curvature,           EdgeLimit,      ShortChain};
 };
 
 /// Link cuts, applied by `GbtsGraphBuilder` to a new edge and an incoming

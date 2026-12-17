@@ -13,7 +13,6 @@
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
-#include "Acts/Seeding/GbtsRoiDescriptor.hpp"
 #include "Acts/Seeding/detail/GbtsProfiler.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
@@ -53,9 +52,6 @@ struct GbtsGraph {
 /// and whose links are the doublet pairs that a triplet cut accepted.
 /// `GraphBasedTrackSeeder` follows the best fitted path along those links
 /// from every edge to produce seeds.
-///
-/// The phi binning is the node storage's, so the sliding windows and the
-/// indexing they slide over cannot disagree.
 class GbtsGraphBuilder {
  public:
   /// Config for the prompt graph
@@ -75,9 +71,6 @@ class GbtsGraphBuilder {
     float tripletPtFraction = 0.8f;
 
     // Graph-building options
-
-    /// Use eta binning from geometry structure.
-    bool useEtaBinning = true;
 
     /// Apply RZ cuts on doublets.
     bool doubletFilterRZ = true;
@@ -155,9 +148,6 @@ class GbtsGraphBuilder {
     /// histogram.
     float z0Resolution = 2.5f * Acts::UnitConstants::mm;
 
-    /// Maximum radius of the pixel detector.
-    float maxOuterRadius = 550.0f;
-
     /// Resolve a doublet's strip endpoints against its own direction before
     /// cutting on them. Nothing is written back; the correction belongs to the
     /// pair.
@@ -183,22 +173,20 @@ class GbtsGraphBuilder {
   const Config& config() const { return m_cfg; }
 
   /// Build doublet graph from nodes.
-  /// @param roi Region of interest descriptor
   /// @param nodeStorage Data storage containing nodes
   /// @param bFieldInZ Magnetic field in z, in GeV/(e*mm)
   /// @param profile Records the doublets and triplets accepted and rejected,
   ///                if not null
   /// @return The graph, with its edges and the links between them
   GbtsGraph buildTheGraph(
-      const GbtsRoiDescriptor& roi, GbtsNodeStorage& nodeStorage,
-      float bFieldInZ, detail::GbtsProfiler::Record* profile = nullptr) const;
+      GbtsNodeStorage& nodeStorage, float bFieldInZ,
+      detail::GbtsProfiler::Record* profile = nullptr) const;
 
  private:
   /// `buildTheGraph`, compiled with and without the profiling so that the
   /// graph costs nothing extra without a profiler.
   template <bool doProfile>
-  GbtsGraph buildTheGraphImpl(const GbtsRoiDescriptor& roi,
-                              GbtsNodeStorage& nodeStorage, float bFieldInZ,
+  GbtsGraph buildTheGraphImpl(GbtsNodeStorage& nodeStorage, float bFieldInZ,
                               detail::GbtsProfiler::Record* profile) const;
 
   Config m_cfg;
