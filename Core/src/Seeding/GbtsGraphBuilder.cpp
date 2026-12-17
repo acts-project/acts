@@ -599,8 +599,8 @@ GbtsGraph GbtsGraphBuilder::buildTheGraphImpl(
               const float tau, const float dPhiDr) {
             const float ftau = std::abs(tau);
             if (ftau > maxAbsTau) {
-              rejectDoublet(n1Idx, n2Idx, DoubletCut::MaxAbsTau, ftau,
-                            maxAbsTau);
+              rejectDoublet(n1Idx, n2Idx, DoubletCut::MaxAbsEta,
+                            std::asinh(ftau), m_cfg.maxAbsEta);
               return;
             }
             if (ftau < n1pars.minTau || ftau > n1pars.maxTau) {

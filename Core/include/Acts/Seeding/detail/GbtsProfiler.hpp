@@ -54,8 +54,9 @@ struct GbtsCut::Doublet {
   static constexpr GbtsCut MinDeltaRadius{"Doublet::MinDeltaRadius"};
   /// The pair's direction does not cross one of its strips.
   static constexpr GbtsCut StripCrossing{"Doublet::StripCrossing"};
-  /// |cot(theta)| above sinh(`maxAbsEta`).
-  static constexpr GbtsCut MaxAbsTau{"Doublet::MaxAbsTau"};
+  /// |eta| above `maxAbsEta`: the value is |eta| = asinh(|cot(theta)|), the
+  /// threshold `maxAbsEta`.
+  static constexpr GbtsCut MaxAbsEta{"Doublet::MaxAbsEta"};
   /// Outside the inner node's cluster width tau window.
   static constexpr GbtsCut InnerTauWindow{"Doublet::InnerTauWindow"};
   /// Outside the outer node's cluster width tau window.
@@ -77,7 +78,7 @@ struct GbtsCut::Doublet {
   /// Every doublet cut.
   static constexpr std::array all = {
       IsolatedOuterNode, ShortChainOuterNode, MinDeltaRadius, StripCrossing,
-      MaxAbsTau,         InnerTauWindow,      OuterTauWindow, Z0Histogram,
+      MaxAbsEta,         InnerTauWindow,      OuterTauWindow, Z0Histogram,
       Z0Range,           ZAtOuterRadius,      Curvature,      EdgeLimit,
       ShortChain};
 };
