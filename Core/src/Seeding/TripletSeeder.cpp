@@ -8,12 +8,16 @@
 
 #include "Acts/Seeding/TripletSeeder.hpp"
 
+#include "Acts/Definitions/Units.hpp"
 #include "Acts/EventData/SpacePointContainer.hpp"
 #include "Acts/Seeding/DoubletSeedFinder.hpp"
 #include "Acts/Seeding/TripletSeedFinder.hpp"
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <limits>
 #include <span>
 #include <stdexcept>
 
@@ -93,6 +97,67 @@ void createSeedsFromGroupsImpl(
   }
 
   filter.filterTripletsMiddleFixed(spacePoints, outputSeeds);
+}
+
+/// The lines z = zAt0 + slope * r in the r-z plane between which a candidate
+/// must lie to pass the collision region cut with any of some middle space
+/// points.
+struct ReachInZ {
+  float zLowAt0 = std::numeric_limits<float>::lowest();
+  float zLowSlope = 0;
+  float zHighAt0 = std::numeric_limits<float>::max();
+  float zHighSlope = 0;
+};
+
+/// The outermost lines from the ends of the collision region through the
+/// corners of the middle space points' r-z box. On the candidates' side of the
+/// box they enclose the lines through each middle space point.
+ReachInZ reachInZ(const DoubletSeedFinder::DerivedConfig& config,
+                  const bool isBottom, const float zMin, const float zMax,
+                  const float rMin, const float rMax) {
+  // well above the rounding of the doublet finder's cut
+  constexpr float zMargin = 0.5 * UnitConstants::mm;
+  const float lowAt0 =
+      isBottom ? config.collisionRegionMin : config.collisionRegionMax;
+  const float highAt0 =
+      isBottom ? config.collisionRegionMax : config.collisionRegionMin;
+  ReachInZ reach;
+  if (!std::isfinite(lowAt0) || !std::isfinite(highAt0)) {
+    return reach;
+  }
+  reach.zLowAt0 = lowAt0 - zMargin;
+  reach.zLowSlope = std::min((zMin - lowAt0) / rMin, (zMin - lowAt0) / rMax);
+  reach.zHighAt0 = highAt0 + zMargin;
+  reach.zHighSlope = std::max((zMax - highAt0) / rMin, (zMax - highAt0) / rMax);
+  return reach;
+}
+
+/// Collects the indices of the groups' candidates within reach, in order.
+void collectSpsInReach(const SpacePointContainer& spacePoints,
+                       std::span<const SpacePointContainer::ConstRange> groups,
+                       const ReachInZ& reach,
+                       std::vector<SpacePointIndex>& spsInReach) {
+  std::size_t total = 0;
+  for (const auto& group : groups) {
+    total += group.size();
+  }
+  spsInReach.resize(total);
+  const auto zrColumn = spacePoints.zrColumn().data();
+  std::size_t n = 0;
+  for (const auto& group : groups) {
+    const auto [begin, end] = group.range();
+    for (SpacePointIndex i = begin; i < end; ++i) {
+      const float z = zrColumn[i][0];
+      const float r = zrColumn[i][1];
+      // `&`, not `&&`, and the index written either way, so the loop has no
+      // branch
+      const bool within = (z >= reach.zLowAt0 + r * reach.zLowSlope) &
+                          (z <= reach.zHighAt0 + r * reach.zHighSlope);
+      spsInReach[n] = i;
+      n += within ? 1 : 0;
+    }
+  }
+  spsInReach.resize(n);
 }
 
 }  // namespace
@@ -209,16 +274,48 @@ void TripletSeeder::createSeedsFromGroups(
           return rLast - sp.zr()[1] >= bottomDeltaRMin;
         });
 
-    for (const ConstSpacePointProxy spM : batch) {
+    // The batch's middle space points are split in parts by z. A candidate
+    // outside the lines from the ends of the collision region through a
+    // part's middle space points fails the collision region cut with each of
+    // them, so it is left out for the part once.
+    cache.middleSpsByZ.clear();
+    for (std::uint32_t i = 0; i < batch.size(); ++i) {
+      cache.middleSpsByZ.emplace_back(batch[i].zr()[0], i);
+    }
+    std::ranges::sort(cache.middleSpsByZ);
+    cache.zPartOfMiddleSp.resize(batch.size());
+    for (std::size_t part = 0; part < Cache::zParts; ++part) {
+      const std::size_t partBegin = part * batch.size() / Cache::zParts;
+      const std::size_t partEnd = (part + 1) * batch.size() / Cache::zParts;
+      if (partBegin == partEnd) {
+        continue;
+      }
+      float rMin = std::numeric_limits<float>::max();
+      float rMax = std::numeric_limits<float>::lowest();
+      for (std::size_t j = partBegin; j < partEnd; ++j) {
+        const std::uint32_t i = cache.middleSpsByZ[j].second;
+        rMin = std::min(rMin, radius(batch[i]));
+        rMax = std::max(rMax, radius(batch[i]));
+        cache.zPartOfMiddleSp[i] = static_cast<std::uint32_t>(part);
+      }
+      const float zMin = cache.middleSpsByZ[partBegin].first;
+      const float zMax = cache.middleSpsByZ[partEnd - 1].first;
+      collectSpsInReach(
+          spacePoints, cache.topCandidateSpGroups,
+          reachInZ(topFinder.config(), false, zMin, zMax, rMin, rMax),
+          cache.topSpsInReach[part]);
+      collectSpsInReach(
+          spacePoints, cache.bottomCandidateSpGroups,
+          reachInZ(bottomFinder.config(), true, zMin, zMax, rMin, rMax),
+          cache.bottomSpsInReach[part]);
+    }
+
+    for (std::uint32_t i = 0; i < batch.size(); ++i) {
+      const std::uint32_t part = cache.zPartOfMiddleSp[i];
       createSeedsFromGroupsImpl(
           *m_logger, cache, bottomFinder, topFinder, tripletFinder, filter,
-          spacePoints,
-          std::span<const SpacePointContainer::ConstRange>(
-              cache.bottomCandidateSpGroups),
-          spM,
-          std::span<const SpacePointContainer::ConstRange>(
-              cache.topCandidateSpGroups),
-          outputSeeds);
+          spacePoints, spacePoints.subset(cache.bottomSpsInReach[part]),
+          batch[i], spacePoints.subset(cache.topSpsInReach[part]), outputSeeds);
     }
   }
 }
