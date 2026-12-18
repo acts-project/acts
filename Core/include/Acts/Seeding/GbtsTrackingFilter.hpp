@@ -9,6 +9,7 @@
 #pragma once
 
 #include "Acts/Definitions/Units.hpp"
+#include "Acts/Seeding/GbtsChainQuality.hpp"
 #include "Acts/Seeding/GbtsEdge.hpp"
 #include "Acts/Seeding/SpacePointKalmanFilter.hpp"
 #include "Acts/Seeding/detail/GbtsFilterTypes.hpp"
@@ -29,7 +30,7 @@ class GraphBasedTrackSeeder;
 
 /// Follows a chain of the GBTS edge graph inwards, node by node, with a
 /// `SpacePointKalmanFilter` framed along the chain's head edge (edgeFrameY is
-/// its y'), and holds the chi2 gates, the score and the q/pT and z0 cuts.
+/// its y'), and holds the chi2 gates and the q/pT and z0 cuts.
 class GbtsTrackingFilter final {
  public:
   /// Configuration for the tracking filter.
@@ -42,18 +43,10 @@ class GbtsTrackingFilter final {
     /// Across the strips; along them it follows from the node's strip.
     float sigmaTransverseStrip = 0.03 * Acts::UnitConstants::mm;
 
-    /// Weight of the edgeFrameY chi2 in the score.
-    float weightTransverse = 0.5;
-    /// Weight of the z chi2 in the score.
-    float weightLongitudinal = 0.5;
-
     /// Maximum delta chi2 in edgeFrameY.
     float maxDChi2Transverse = 5.0;
     /// Maximum delta chi2 in z.
     float maxDChi2Longitudinal = 6.0;
-
-    /// Score a hit adds to a path before its weighted chi2 is subtracted.
-    float addHit = 14.0;
 
     /// Softest track kept, as a fraction of `GbtsGraphBuilder::Config::minPt`.
     float minPtFraction = 0.5f;
@@ -98,6 +91,16 @@ class GbtsTrackingFilter final {
   /// Access the logging instance
   /// @return Logger reference
   const Logger& logger() const { return *m_logger; }
+
+  /// The chain fitted up to a state.
+  /// @param state State at the innermost node of the chain
+  /// @return Summary of the chain
+  static GbtsChainSummary summary(const detail::GbtsEdgeState& state) {
+    return {.nSpacePoints = state.filter.nSpacePoints,
+            .ndf = state.filter.ndf(),
+            .chi2Transverse = state.filter.chi2Transverse,
+            .chi2Longitudinal = state.filter.chi2Longitudinal};
+  }
 
   /// State at the outer node of a head edge, fitting inwards.
   /// @param nodeView View of the node positions and layers

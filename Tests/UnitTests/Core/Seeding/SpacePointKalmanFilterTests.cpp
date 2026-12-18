@@ -157,6 +157,41 @@ BOOST_AUTO_TEST_CASE(OutlierChi2) {
   BOOST_CHECK_EQUAL(bad->chi2Transverse(), good->chi2Transverse());
 }
 
+// The state sums the chi2 and counts the space points of the applied ones only.
+BOOST_AUTO_TEST_CASE(Chi2SumsAndSpacePoints) {
+  const Helix h;
+  auto [nodes, s] = helixInputs(h, false);
+  // off the helix, so that every chi2 counts
+  nodes[2].z += static_cast<float>(0.1_mm);
+  nodes[2].y += static_cast<float>(0.1_mm);
+  const SpacePointKalmanFilter filter({});
+  const SpacePointKalmanFilterStep step{.bz = kBz, .radLen = kRadLen};
+
+  SpacePointKalmanFilter::State state = filter.initialize(nodes[0], nodes[1]);
+  BOOST_CHECK_EQUAL(state.chi2Transverse, 0.f);
+  BOOST_CHECK_EQUAL(state.chi2Longitudinal, 0.f);
+  BOOST_CHECK_EQUAL(state.nSpacePoints, 1u);
+  float chi2Transverse = 0;
+  float chi2Longitudinal = 0;
+  for (std::size_t k = 1; k < nodes.size(); ++k) {
+    const auto p = filter.predict(state, nodes[k], step);
+    BOOST_REQUIRE(p.ok());
+    // a prediction alone does not count
+    BOOST_CHECK_EQUAL(state.chi2Transverse, chi2Transverse);
+    BOOST_CHECK_EQUAL(state.chi2Longitudinal, chi2Longitudinal);
+    BOOST_CHECK_EQUAL(p->state.nSpacePoints, k);
+    chi2Transverse += p->chi2Transverse();
+    chi2Longitudinal += p->chi2Longitudinal();
+    state = filter.apply(*p);
+    BOOST_CHECK_EQUAL(state.chi2Transverse, chi2Transverse);
+    BOOST_CHECK_EQUAL(state.chi2Longitudinal, chi2Longitudinal);
+    BOOST_CHECK_EQUAL(state.nSpacePoints, k + 1);
+    BOOST_CHECK_EQUAL(state.ndf(), 2 * static_cast<int>(k + 1) - 5);
+  }
+  BOOST_CHECK_GT(state.chi2Transverse, 0.f);
+  BOOST_CHECK_GT(state.chi2Longitudinal, 0.f);
+}
+
 // A track turning past 90 degrees to the frame has no prediction.
 BOOST_AUTO_TEST_CASE(TurnPastFrame) {
   SpacePointKalmanFilterInput outer;

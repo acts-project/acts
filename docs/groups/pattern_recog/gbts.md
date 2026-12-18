@@ -301,6 +301,17 @@ circle and the @f$z@f$ versus arc length line. Of the complete paths from an
 edge, the one with the best score per space point wins, and a path that fails
 the filter is dropped.
 
+The score per space point is the default quality of a chain,
+@ref Acts::Experimental::GbtsScoreQuality, whose own configuration holds
+`addHit`, `weightTransverse` and `weightLongitudinal`, the reward and the two
+@f$\chi^2@f$ weights in the score. Another one can be given to the seeder's
+constructor: any class with `quality(chain)`, see
+@ref Acts::Experimental::GbtsChainQualityConcept, which ranks a chain by its
+number of space points, its degrees of freedom and its two @f$\chi^2@f$ sums.
+With `bound(chain, nMoreSpacePoints)` as well the search skips the chains that
+cannot win. The search is compiled for the type of the quality, so the calls
+are direct.
+
 The result is a set of seed candidates, reduced by clone removal: candidates
 are ranked by quality, and each space point is assigned to the best candidate
 claiming it. A candidate that has lost more than `hitShareThreshold` of its hits
@@ -372,7 +383,6 @@ separately controls the chain-following filter of @ref gbts-extraction "seed ext
 | --- | --- |
 | `sigmaTransverse`, `sigmaLongitudinal` | measurement resolution across the head edge (edgeFrameY) and along @f$z@f$ (@f$r@f$ in an endcap) |
 | `maxDChi2Transverse`, `maxDChi2Longitudinal` | per-step @f$\chi^2@f$ ceilings; a branch exceeding either is dropped |
-| `addHit`, `weightTransverse`, `weightLongitudinal` | the reward and the two @f$\chi^2@f$ weights in the branch score |
 | `minPtFraction` | softest track kept, as a fraction of the graph builder's `minPt`: a state with larger @f$\lvert q/p_T\rvert@f$ is dropped after each update, with @f$z_0@f$ against the geometry's `GbtsZ0Range` |
 
 ## Profiling {#gbts-profiling}

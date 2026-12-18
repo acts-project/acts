@@ -11,6 +11,7 @@
 #include "Acts/Definitions/Units.hpp"
 #include "Acts/EventData/SeedContainer.hpp"
 #include "Acts/EventData/SpacePointContainer.hpp"
+#include "Acts/Seeding/GbtsChainQuality.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
 #include "Acts/Seeding/GbtsNodeStorage.hpp"
@@ -98,11 +99,27 @@ class GraphBasedTrackSeeder {
     float bFieldInZ{};
   };
 
+  /// Seeder that ranks the chains with `GbtsScoreQuality` in its default
+  /// configuration.
   /// @param config Configuration for the seed finder
   /// @param geometry GBTS geometry
   /// @param logger Logging instance
   GraphBasedTrackSeeder(const DerivedConfig& config,
                         std::shared_ptr<GbtsGeometry> geometry,
+                        std::unique_ptr<const Acts::Logger> logger =
+                            Acts::getDefaultLogger("Finder",
+                                                   Acts::Logging::Level::INFO));
+
+  /// Seeder that ranks the chains with the given quality. The chain search is
+  /// compiled for its type, so its calls there are direct.
+  /// @param config Configuration for the seed finder
+  /// @param geometry GBTS geometry
+  /// @param chainQuality Quality of the chains, not null
+  /// @param logger Logging instance
+  template <GbtsChainQualityConcept quality_t>
+  GraphBasedTrackSeeder(const DerivedConfig& config,
+                        std::shared_ptr<GbtsGeometry> geometry,
+                        std::shared_ptr<quality_t> chainQuality,
                         std::unique_ptr<const Acts::Logger> logger =
                             Acts::getDefaultLogger("Finder",
                                                    Acts::Logging::Level::INFO));
@@ -185,6 +202,10 @@ class GraphBasedTrackSeeder {
 
   DerivedConfig m_cfg;
 
+  /// Quality of the chains, of the type `m_extractBestPathPerEdge` was
+  /// compiled for
+  std::shared_ptr<const void> m_chainQuality;
+
   std::shared_ptr<const GbtsGeometry> m_geometry;
 
   /// Smallest minimum seed level over the geometry's bin links
@@ -210,12 +231,34 @@ class GraphBasedTrackSeeder {
                                 const GbtsTrackingFilter& filter, bool withFits,
                                 detail::GbtsProfiler::Record* profile) const;
 
-  /// A fitted path: the filter's state at its end, and its edges, the head
-  /// edge first.
+  /// A fitted path: the filter's state at its end, its edges, the head edge
+  /// first, and its quality.
   struct FittedPath {
     detail::GbtsEdgeState state;
     std::vector<std::uint32_t> edges;
+    float quality{};
   };
+
+  /// `extractBestPathPerEdge` compiled for the type of the chain quality
+  using ExtractBestPathPerEdge = std::vector<FittedPath> (
+      GraphBasedTrackSeeder::*)(const GbtsNodeStorage&, const GbtsGraph&,
+                                const GbtsTrackingFilter&,
+                                std::vector<std::uint8_t>&,
+                                detail::GbtsProfiler::Record*) const;
+
+  /// The search for the chain quality's type
+  ExtractBestPathPerEdge m_extractBestPathPerEdge = nullptr;
+
+  /// @param config Configuration for the seed finder
+  /// @param geometry GBTS geometry
+  /// @param chainQuality Quality of the chains
+  /// @param extractBestPathPerEdge The search for its type
+  /// @param logger Logging instance
+  GraphBasedTrackSeeder(const DerivedConfig& config,
+                        std::shared_ptr<GbtsGeometry> geometry,
+                        std::shared_ptr<const void> chainQuality,
+                        ExtractBestPathPerEdge extractBestPathPerEdge,
+                        std::unique_ptr<const Acts::Logger> logger);
 
   /// Extract the best fitted path from every edge inwards to a root edge.
   /// @param nodeStorage Storage containing the graph nodes
@@ -226,17 +269,21 @@ class GraphBasedTrackSeeder {
   /// @param profile Records the path heads and the filter rejections, if not
   ///                null
   /// @return The fitted paths
+  template <GbtsChainQualityConcept quality_t>
   std::vector<FittedPath> extractBestPathPerEdge(
       const GbtsNodeStorage& nodeStorage, const GbtsGraph& graph,
       const GbtsTrackingFilter& filter, std::vector<std::uint8_t>& outerHits,
       detail::GbtsProfiler::Record* profile) const;
 
   /// `extractBestPathPerEdge`, compiled with and without the profiling.
-  template <bool doProfile>
+  template <bool doProfile, GbtsChainQualityConcept quality_t>
   std::vector<FittedPath> extractBestPathPerEdgeImpl(
       const GbtsNodeStorage& nodeStorage, const GbtsGraph& graph,
       const GbtsTrackingFilter& filter, std::vector<std::uint8_t>& outerHits,
-      detail::GbtsProfiler::Record* profile) const;
+      detail::GbtsProfiler::Record* profile,
+      const quality_t& chainQuality) const;
 };
 
 }  // namespace Acts::Experimental
+
+#include "Acts/Seeding/GraphBasedTrackSeeder.ipp"
