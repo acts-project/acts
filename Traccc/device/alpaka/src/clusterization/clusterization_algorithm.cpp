@@ -11,21 +11,63 @@
 
 #include "../utils/barrier.hpp"
 #include "../utils/get_queue.hpp"
+#include "../utils/parallel_algorithms.hpp"
 #include "../utils/thread_id.hpp"
 #include "../utils/utils.hpp"
 
 // Project include(s)
 #include "traccc/clusterization/clustering_config.hpp"
 #include "traccc/clusterization/device/ccl_kernel.hpp"
+#include "traccc/clusterization/device/cell_sorting.hpp"
 #include "traccc/clusterization/device/reify_cluster_data.hpp"
 #include "traccc/utils/projections.hpp"
 #include "traccc/utils/relations.hpp"
 
-// System include(s).
-#include <stdexcept>
+// VecMem include(s).
+#include <vecmem/containers/data/vector_buffer.hpp>
 
 namespace traccc::alpaka {
 namespace kernels {
+
+/// Kernel wrapping @c traccc::device::fill_cell_sort_keys
+struct fill_cell_sort_keys {
+  /// @param[in]  acc          Alpaka accelerator object
+  /// @param[in]  num_cells    The number of cells to sort
+  /// @param[in]  cells_view   View of the unsorted cells
+  /// @param[out] keys_view    View of the sorting keys
+  /// @param[out] indices_view View of the cell indices
+  ///
+  template <typename TAcc>
+  ALPAKA_FN_ACC void operator()(
+      TAcc const& acc, const unsigned int num_cells,
+      const edm::silicon_cell_collection::const_view cells_view,
+      vecmem::data::vector_view<device::cell_sort_key_t> keys_view,
+      vecmem::data::vector_view<unsigned int> indices_view) const {
+    device::fill_cell_sort_keys(details::thread_id1{acc}.getGlobalThreadId(),
+                                num_cells, cells_view, keys_view, indices_view);
+  }
+};  // struct fill_cell_sort_keys
+
+/// Kernel wrapping @c traccc::device::fill_sorted_cells
+struct fill_sorted_cells {
+  /// @param[in]  acc                 Alpaka accelerator object
+  /// @param[in]  num_cells           The number of cells to sort
+  /// @param[in]  cells_view          View of the unsorted cells
+  /// @param[out] sorted_cells_view   View of the sorted cells
+  /// @param[in]  sorted_indices_view View of the sorted cell indices
+  ///
+  template <typename TAcc>
+  ALPAKA_FN_ACC void operator()(
+      TAcc const& acc, const unsigned int num_cells,
+      const edm::silicon_cell_collection::const_view cells_view,
+      edm::silicon_cell_collection::view sorted_cells_view,
+      const vecmem::data::vector_view<const unsigned int> sorted_indices_view)
+      const {
+    device::fill_sorted_cells(details::thread_id1{acc}.getGlobalThreadId(),
+                              num_cells, cells_view, sorted_cells_view,
+                              sorted_indices_view);
+  }
+};  // struct fill_sorted_cells
 
 /// Alpaka kernel for running @c traccc::device::ccl_kernel
 struct ccl_kernel {
@@ -110,11 +152,33 @@ bool clusterization_algorithm::input_is_sorted(
 }
 
 void clusterization_algorithm::sort_cells_kernel(
-    const unsigned int, const edm::silicon_cell_collection::const_view&,
-    edm::silicon_cell_collection::view&,
-    vecmem::data::vector_view<unsigned int>&, const bool) const {
-  throw std::runtime_error(
-      "Cell sorting is not yet implemented for the Alpaka backend.");
+    const unsigned int num_cells,
+    const edm::silicon_cell_collection::const_view& cells,
+    edm::silicon_cell_collection::view& new_cells,
+    vecmem::data::vector_view<unsigned int>& permutation_map_view,
+    const bool) const {
+  const unsigned int num_threads = warp_size() * 8;
+  const unsigned int num_blocks = (num_cells + num_threads - 1) / num_threads;
+  auto workDiv = makeWorkDiv<Acc>(num_blocks, num_threads);
+
+  // Sort the cell indices by the sorting keys, with a radix sort. The
+  // permutation map receives the sorted indices, so it is always filled.
+  vecmem::data::vector_buffer<device::cell_sort_key_t> keys(num_cells,
+                                                            mr().main);
+  copy().setup(vecmem::ignore_event, keys);
+  ::alpaka::exec<Acc>(details::get_queue(queue()), workDiv,
+                      kernels::fill_cell_sort_keys{}, num_cells, cells,
+                      vecmem::get_data(keys), permutation_map_view);
+  details::sort_by_key(queue(), mr(), keys.ptr(), keys.ptr() + num_cells,
+                       permutation_map_view.ptr());
+
+  // Fill the output with the sorted cells.
+  ::alpaka::exec<Acc>(details::get_queue(queue()), workDiv,
+                      kernels::fill_sorted_cells{}, num_cells, cells, new_cells,
+                      permutation_map_view);
+
+  // Complete the sorting before releasing the sorting keys.
+  synchronize();
 }
 
 void clusterization_algorithm::ccl_kernel(

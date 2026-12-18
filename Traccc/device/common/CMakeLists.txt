@@ -34,6 +34,7 @@ traccc_add_library( traccc_device_common device_common
    "include/traccc/clusterization/device/impl/reduce_problem_cell.ipp"
    "include/traccc/clusterization/device/aggregate_cluster.hpp"
    "include/traccc/clusterization/device/impl/aggregate_cluster.ipp"
+   "include/traccc/clusterization/device/cell_sorting.hpp"
    "include/traccc/clusterization/device/measurement_sorting.hpp"
    "include/traccc/clusterization/device/measurement_sorting_algorithm.hpp"
    "include/traccc/clusterization/device/ccl_kernel_definitions.hpp"
