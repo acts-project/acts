@@ -304,7 +304,11 @@ the filter is dropped.
 The result is a set of seed candidates, reduced by clone removal: candidates
 are ranked by quality, and each space point is assigned to the best candidate
 claiming it. A candidate that has lost more than `hitShareThreshold` of its hits
-to better candidates is dropped.
+to better candidates is dropped. Tracks in a jet core can share a merged
+cluster, so the caller can pass an estimated number of particles per cluster to
+`insert`, one by default. With a count above one the cluster is merged: its
+space point is lost only once that many better candidates claimed it, and the
+cluster width cuts are not applied to it.
 
 The surviving candidates are written to the output @ref Acts::SeedContainer, with
 node indices translated back to the caller's own space point indices.

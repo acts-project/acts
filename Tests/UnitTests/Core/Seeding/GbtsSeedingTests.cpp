@@ -778,6 +778,55 @@ BOOST_AUTO_TEST_CASE(SeedsFromCallerFilledNodeStorage) {
                     formatSeeds(runSeeding(detector, spacePoints)));
 }
 
+// Two tracks merge their clusters on the two inner layers, so the second
+// track's seed has half its space points on the first one's. Clone removal
+// drops it unless the caller gives the clusters a particle count of two.
+BOOST_AUTO_TEST_CASE(SeedsShareMergedClusters) {
+  const ToyDetector detector = barrelDetector();
+  const std::vector<Track> tracks = {{.phi = 0.f, .tau = 0.2f},
+                                     {.phi = 1e-3f, .tau = 0.202f}};
+  const SpacePointContainer spacePoints = makeSpacePoints(detector, tracks);
+  const SeederSetup setup = makeSeeder(detector);
+
+  auto layerColumn =
+      spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
+  auto trackColumn = spacePoints.column<std::uint32_t>("trackId");
+
+  const auto run = [&](const std::uint8_t innerCount) {
+    Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
+    for (const auto& sp : spacePoints) {
+      const bool inner = sp.extra(layerColumn) < 2;
+      if (inner && sp.extra(trackColumn) == 1) {
+        continue;  // merged into the first track's cluster
+      }
+      storage.insert(sp.index(), sp.x(), sp.y(), sp.z(), sp.r(), sp.phi(),
+                     sp.extra(layerColumn), 0.f, 0.f, nullptr,
+                     inner ? innerCount : 1);
+    }
+    storage.finalize();
+
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    setup.seeder.createSeeds(storage, setup.graphBuilder, setup.filter,
+                             setup.options, seeds);
+    return seeds;
+  };
+
+  const auto checkOneSeedPerTrack = [&](const SeedContainer& seeds) {
+    BOOST_REQUIRE_EQUAL(seeds.size(), 2u);
+    std::set<std::uint32_t> outerTracks;
+    for (const auto& seed : seeds) {
+      const auto indices = seed.spacePointIndices();
+      BOOST_CHECK_EQUAL(indices.size(), 4u);
+      outerTracks.insert(spacePoints.at(indices.back()).extra(trackColumn));
+    }
+    BOOST_CHECK_EQUAL(outerTracks.size(), 2u);
+  };
+
+  BOOST_CHECK_EQUAL(run(1).size(), 1u);
+  checkOneSeedPerTrack(run(2));
+}
+
 // Nodes with identical phi are ordered by position, so the node order does not
 // depend on the order in which the caller inserts them.
 BOOST_AUTO_TEST_CASE(NodeOrderIgnoresInsertionOrderAtEqualPhi) {
