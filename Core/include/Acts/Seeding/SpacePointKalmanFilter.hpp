@@ -83,19 +83,21 @@ class SpacePointKalmanFilter final {
   /// Configuration of the filter.
   struct Config {
     /// Pixel resolution in y'.
-    float sigmaTransverse = 0.08f * UnitConstants::mm;
+    float sigmaTransverse = 0.03f * UnitConstants::mm;
     /// Pixel resolution in z (cylinder) or r (disc).
-    float sigmaLongitudinal = 0.25f * UnitConstants::mm;
+    float sigmaLongitudinal = 0.1f * UnitConstants::mm;
     /// Strip resolution across the strips; along them it follows from the
     /// strip.
     float sigmaTransverseStrip = 0.03f * UnitConstants::mm;
     /// While var(q/pT) exceeds its square, scatter like a track of at least
     /// this |q/pT|.
     float maxQOverPt = std::numeric_limits<float>::infinity();
-    /// Initial variance of (y', sin(phi), q/pT).
-    std::array<float, 3> initialVarianceTransverse = {0.25f, 0.001f, 55.6f};
-    /// Initial variance of (z, cot(theta)).
-    std::array<float, 2> initialVarianceLongitudinal = {1.5f, 0.001f};
+    /// Initial variance of (y', sin(phi), q/pT); for y' a scale of the first
+    /// space point's measurement variance.
+    std::array<float, 3> initialVarianceTransverse = {1.0f, 0.04f, 55.6f};
+    /// Initial variance of (z, cot(theta)); for z a scale of the first space
+    /// point's measurement variance.
+    std::array<float, 2> initialVarianceLongitudinal = {100.0f, 1.0f};
   };
 
   /// State at the last space point.
@@ -182,14 +184,23 @@ class SpacePointKalmanFilter final {
     // over the chord, positive outwards
     state.longitudinal = {
         from.z, (to.z - from.z) / std::copysign(chord, to.r - from.r)};
-    state.transverseCov = {m_cfg.initialVarianceTransverse[0],
-                           0,
-                           0,
-                           m_cfg.initialVarianceTransverse[1],
-                           0,
-                           m_cfg.initialVarianceTransverse[2]};
-    state.longitudinalCov = {m_cfg.initialVarianceLongitudinal[0], 0,
-                             m_cfg.initialVarianceLongitudinal[1]};
+    // the measurement variances of `from`, as the residual variances of a
+    // prediction to `from` itself with no covariance
+    const Prediction measured = *predict(state, from, {});
+    float varZ = m_cfg.initialVarianceLongitudinal[0] /
+                 measured.invResidualVarLongitudinal;
+    // a disc space point moving across its radius does not measure z
+    if (!(varZ <= maxInitialVarianceZ)) {
+      varZ = maxInitialVarianceZ;
+    }
+    state.transverseCov = {
+        m_cfg.initialVarianceTransverse[0] / measured.invResidualVarTransverse,
+        0,
+        0,
+        m_cfg.initialVarianceTransverse[1],
+        0,
+        m_cfg.initialVarianceTransverse[2]};
+    state.longitudinalCov = {varZ, 0, m_cfg.initialVarianceLongitudinal[1]};
     return state;
   }
 
@@ -372,6 +383,10 @@ class SpacePointKalmanFilter final {
 
  private:
   Config m_cfg;
+
+  /// Largest initial variance of z
+  static constexpr float maxInitialVarianceZ =
+      UnitConstants::m * UnitConstants::m;
 
   /// @return (x', y') of a global (x, y)
   static std::array<float, 2> toFrame(const State& state, const float x,
