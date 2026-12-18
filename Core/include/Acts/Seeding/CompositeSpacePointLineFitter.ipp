@@ -147,10 +147,6 @@ CompositeSpacePointLineFitter::fastFit(
   const bool doNonPrecFit = std::ranges::any_of(
       parsToUse, [](const FitParIndex idx) { return idx == phi || idx == x0; });
   const Vector_t& preFitDir{initialGuess.direction()};
-  double tanAlpha = preFitDir.x() / preFitDir.z();
-  double tanBeta = preFitDir.y() / preFitDir.z();
-  double xInt = initialGuess.parameters()[toUnderlying(x0)];
-  double yInt = initialGuess.parameters()[toUnderlying(y0)];
 
   using precResult_t = FastFitDelegate_t<Cont_t, fitTime>::result_type;
   precResult_t precResult =
@@ -172,8 +168,6 @@ CompositeSpacePointLineFitter::fastFit(
     result.nIter = precResult->nIter;
     result.chi2 = precResult->chi2;
     result.converged = true;
-    tanBeta = precResult->tanTheta;
-    yInt = precResult->y0;
   }
   // Try to perform a fast fit in non-precision direction
   FastFitResult nonPrecResult{std::nullopt};
@@ -184,8 +178,6 @@ CompositeSpacePointLineFitter::fastFit(
     ACTS_DEBUG(__func__ << "() " << __LINE__ << " Non precision fit "
                         << (nonPrecResult ? "succeeded." : "failed."));
     if (nonPrecResult) {
-      tanAlpha = nonPrecResult->tanTheta;
-      xInt = nonPrecResult->y0;
       result.chi2 += nonPrecResult->chi2;
       result.nDoF += nonPrecResult->nDoF;
       result.nIter += nonPrecResult->nIter;
@@ -195,11 +187,21 @@ CompositeSpacePointLineFitter::fastFit(
       }
     }
   }
-  const Vector_t postFitDir = makeDirectionFromAxisTangents(tanAlpha, tanBeta);
-  result.parameters[toUnderlying(x0)] = xInt;
-  result.parameters[toUnderlying(y0)] = yInt;
-  result.parameters[toUnderlying(theta)] = VectorHelpers::theta(postFitDir);
-  result.parameters[toUnderlying(phi)] = VectorHelpers::phi(postFitDir);
+  using detail::FitPlane;
+  const FitPlane bending{
+      precResult ? static_cast<const FitPlane&>(*precResult)
+                 : FitPlane{.eY = Vector_t::UnitY(),
+                            .eZ = Vector_t::UnitZ(),
+                            .y0 = initialGuess.parameters()[toUnderlying(y0)],
+                            .theta = std::atan2(preFitDir.y(), preFitDir.z())}};
+  const FitPlane nonBending{
+      nonPrecResult ? static_cast<const FitPlane&>(*nonPrecResult)
+                    : FitPlane{.eY = Vector_t::UnitX(),
+                               .eZ = Vector_t::UnitZ(),
+                               .y0 = initialGuess.parameters()[toUnderlying(x0)],
+                               .theta = std::atan2(preFitDir.x(), preFitDir.z())}};
+  const auto [linePars, lineCov] = FitPlane::intersect(bending, nonBending);
+  std::ranges::copy(linePars, result.parameters.begin());
   for (const FitParIndex par : parsToUse) {
     if (par == t0 && !fitTime) {
       continue;
@@ -212,16 +214,7 @@ CompositeSpacePointLineFitter::fastFit(
     }
   }
   if (!m_cfg.fastPreFitter) {
-    if (precResult && nonPrecResult) {
-      fastFitCovariance(*precResult, *nonPrecResult, result.parameters,
-                        result.covariance);
-    } else if (precResult) {
-      fastFitCovariance(*precResult, FastFitter_t::ResidualIdx::bending,
-                        result.parameters, result.covariance);
-    } else if (nonPrecResult) {
-      fastFitCovariance(*nonPrecResult, FastFitter_t::ResidualIdx::nonBending,
-                        result.parameters, result.covariance);
-    }
+    result.covariance.topLeftCorner<Line_t::s_nPars, Line_t::s_nPars>() = lineCov;
   }
   return result;
 }

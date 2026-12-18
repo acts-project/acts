@@ -35,16 +35,6 @@ std::string printThetaStep(const double theta, const double thetaPrime,
       inDeg(theta), inDeg(thetaPrime), inDeg(thetaTwoPrime),
       inDeg(thetaPrime / thetaTwoPrime));
 }
-/// @brief Covariance of a fast fit in its (intercept, angle) parameters
-/// @param result: Fast fit result
-Acts::SquareMatrix<2> planeCov(
-    const Acts::Experimental::detail::FastStrawLineFitter::FitResult& result) {
-  Acts::SquareMatrix<2> cov = Acts::SquareMatrix<2>::Zero();
-  cov(0, 0) = Acts::square(result.dY0);
-  cov(1, 1) = Acts::square(result.dTanTheta);
-  cov(0, 1) = cov(1, 0) = result.covY0TanTheta;
-  return cov;
-}
 }  // namespace
 namespace Acts::Experimental::detail {
 
@@ -75,8 +65,7 @@ void FastStrawLineFitter::FitResult::print(std::ostream& ostr) const {
   ostr << "# iteration: " << nIter << ", nDoF: " << nDoF << ", chi2: " << chi2
        << ", chi2 / nDoF: " << (chi2 / std::max(1., static_cast<double>(nDoF)))
        << ",\n";
-  // theta is an angle during the fit and a slope after fit(): printed as is
-  ostr << std::format("theta: {:.5f} pm {:.5f}, ", tanTheta, dTanTheta)
+  ostr << std::format("theta: {:.5f} pm {:.5f}, ", inDeg(theta), inDeg(dTheta))
        << std::format("y0: {:.3f}  pm {:.3f}", y0, dY0);
 }
 void FastStrawLineFitter::FitResultT0::print(std::ostream& ostr) const {
@@ -117,54 +106,19 @@ double FastStrawLineFitter::calcTimeGrad(const TrigonomHelper& angles,
 
 void FastStrawLineFitter::completeResult(const FitAuxiliaries& fitPars,
                                          FitResult& result) const {
-  const double tanTheta = std::tan(result.tanTheta);
-  const double secTheta = 1. / std::cos(result.tanTheta);
+  const double tanTheta = std::tan(result.theta);
+  const double secTheta = 1. / std::cos(result.theta);
   result.y0 =
       fitPars.centerY - fitPars.centerZ * tanTheta + fitPars.fitY0 * secTheta;
 
   const double dY0dTheta = -fitPars.centerZ * Acts::square(secTheta) +
                            fitPars.fitY0 * secTheta * tanTheta;
-  result.dY0 = Acts::fastHypot(dY0dTheta * result.dTanTheta,
+  result.dY0 = Acts::fastHypot(dY0dTheta * result.dTheta,
                                std::sqrt(fitPars.covNorm) * secTheta);
-  result.covY0TanTheta = dY0dTheta * Acts::square(result.dTanTheta);
+  result.covY0Theta = dY0dTheta * Acts::square(result.dTheta);
+  result.eY = fitPars.eY;
+  result.eZ = fitPars.eZ;
   ACTS_DEBUG(__func__ << "() - " << __LINE__ << ": Fit succeeded " << result);
-}
-
-void FastStrawLineFitter::toCommonFrame(const FitAuxiliaries& fitPars,
-                                        const ResidualIdx projection,
-                                        FitResult& result) {
-  // Line of the fit: through y0' eY with direction sin(angle) eY + cos(angle)
-  // eZ.
-  const Vector& eY = fitPars.eY;
-  const Vector& eZ = fitPars.eZ;
-  const auto iCoord =
-      projection == ResidualIdx::nonBending ? Acts::eX : Acts::eY;
-  const double sinA = std::sin(result.tanTheta);
-  const double cosA = std::cos(result.tanTheta);
-  const double sign = copySign(1., sinA);
-  const Vector dir = sign * (sinA * eY + cosA * eZ);
-  // Derivative of the direction w.r.t. the angle, with the same sign as dir
-  const Vector dDir = sign * (cosA * eY - sinA * eZ);
-
-  // Oblique projector to the plane z = 0 along the direction dir
-  assert(std::abs(dir.z()) > std::numeric_limits<double>::epsilon());
-  const SquareMatrix<3> proj =
-      SquareMatrix<3>::Identity() - dir * Vector::UnitZ().transpose() / dir.z();
-  // Jacobian of (c, slope) w.r.t. (y0', angle): the position y0' eY and the
-  // direction vary through the projector
-  const double dIsectdY0 = (proj * eY)[iCoord];
-  const double dSlopedA = (proj * dDir)[iCoord] / dir.z();
-  SquareMatrix<2> jac = SquareMatrix<2>::Zero();
-  jac(0, 0) = dIsectdY0;                       // dc / dy0'
-  jac(0, 1) = -result.y0 * eY.z() * dSlopedA;  // dc / dangle
-  jac(1, 1) = dSlopedA;                        // dslope / dangle
-
-  result.y0 *= dIsectdY0;
-  result.tanTheta = dir[iCoord] / dir.z();
-  const SquareMatrix<2> cov = jac * planeCov(result) * jac.transpose();
-  result.dY0 = std::sqrt(cov(0, 0));
-  result.dTanTheta = std::sqrt(cov(1, 1));
-  result.covY0TanTheta = cov(0, 1);
 }
 
 std::optional<FastStrawLineFitter::FitResult> FastStrawLineFitter::fit(
@@ -181,14 +135,14 @@ std::optional<FastStrawLineFitter::FitResult> FastStrawLineFitter::fit(
                       << ": Start fast fit seed  theta: " << inDeg(thetaGuess));
   ////
   FitResult result{};
-  result.tanTheta = thetaGuess;
+  result.theta = thetaGuess;
   result.nDoF = fitPars.nDoF;
 
   double thetaPrime{0.};
   double thetaTwoPrime{0.};
   while (result.nIter <= m_cfg.maxIter) {
     ++result.nIter;
-    const TrigonomHelper angles{result.tanTheta};
+    const TrigonomHelper angles{result.theta};
     calcAngularDerivatives(angles, fitPars, thetaPrime, thetaTwoPrime);
     if (std::abs(thetaTwoPrime) < 2. * std::numeric_limits<double>::epsilon()) {
       ACTS_WARNING(__func__
@@ -196,7 +150,7 @@ std::optional<FastStrawLineFitter::FitResult> FastStrawLineFitter::fit(
                    << ": The fast straw fit encountered a singular "
                       "second derivative "
                    << fitPars << ", \n"
-                   << printThetaStep(result.tanTheta, thetaPrime, thetaTwoPrime)
+                   << printThetaStep(result.theta, thetaPrime, thetaTwoPrime)
                    << "\n"
                    << result);
       return std::nullopt;
@@ -205,20 +159,20 @@ std::optional<FastStrawLineFitter::FitResult> FastStrawLineFitter::fit(
     ACTS_VERBOSE(
         __func__ << "() - " << __LINE__ << ": Fit iteration #" << result.nIter
                  << " "
-                 << printThetaStep(result.tanTheta, thetaPrime, thetaTwoPrime));
+                 << printThetaStep(result.theta, thetaPrime, thetaTwoPrime));
 
     if (std::abs(update) < m_cfg.precCutOff) {
-      result.dTanTheta = std::sqrt(1. / Acts::abs(thetaTwoPrime));
+      result.dTheta = std::sqrt(1. / Acts::abs(thetaTwoPrime));
       completeResult(fitPars, result);
       return result;
     }
-    result.tanTheta -= update;
+    result.theta -= update;
   }
 
   ACTS_WARNING(
       __func__ << "() - " << __LINE__
                << ": The fast straw fit did not converge " << fitPars << ", \n"
-               << printThetaStep(result.tanTheta, thetaPrime, thetaTwoPrime)
+               << printThetaStep(result.theta, thetaPrime, thetaTwoPrime)
                << "\n"
                << result);
   return std::nullopt;
@@ -239,7 +193,7 @@ FastStrawLineFitter::UpdateStatus FastStrawLineFitter::updateIteration(
   SquareMatrix<2> hes{SquareMatrix<2>::Zero()};
   Vector2 grad{Vector2::Zero()};
 
-  const TrigonomHelper angles{fitResult.tanTheta};
+  const TrigonomHelper angles{fitResult.theta};
 
   calcAngularDerivatives(angles, fitPars, grad[0], hes(0, 0));
   grad[1] = calcTimeGrad(angles, fitPars);
@@ -300,14 +254,14 @@ FastStrawLineFitter::UpdateStatus FastStrawLineFitter::updateIteration(
   }
 
   if (retCode == UpdateStatus::Converged) {
-    fitResult.dTanTheta = std::sqrt(cov(0, 0));
+    fitResult.dTheta = std::sqrt(cov(0, 0));
     fitResult.dT0 = std::sqrt(cov(1, 1));
     completeResult(fitPars, fitResult);
     return retCode;
   }
 
   fitResult.t0 -= update[1];
-  fitResult.tanTheta -= update[0];
+  fitResult.theta -= update[0];
   return retCode;
 }
 }  // namespace Acts::Experimental::detail

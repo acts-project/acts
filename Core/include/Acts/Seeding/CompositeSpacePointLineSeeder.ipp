@@ -13,6 +13,7 @@
 #include "Acts/Definitions/Tolerance.hpp"
 #include "Acts/Surfaces/detail/LineHelper.hpp"
 #include "Acts/Utilities/Helpers.hpp"
+#include "Acts/Utilities/MathHelpers.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -32,24 +33,21 @@ CompositeSpacePointLineSeeder::constructTangentSeed(const Sp_t& topHit,
 
   const Vector& bottomPos{bottomHit.localPosition()};
   const Vector& topPos{topHit.localPosition()};
-  const Vector& eY{bottomHit.toNextSensor()};
-  const Vector& eZ{bottomHit.planeNormal()};
+  result.eY = bottomHit.toNextSensor();
+  result.eZ = bottomHit.planeNormal();
   const Vector D = topPos - bottomPos;
 
-  assert(Acts::abs(eY.dot(eZ)) < s_epsilon);
-  assert(Acts::abs(bottomHit.sensorDirection().dot(eY)) < s_epsilon);
-  assert(Acts::abs(bottomHit.sensorDirection().dot(eZ)) < s_epsilon);
+  assert(Acts::abs(result.eY.dot(result.eZ)) < s_epsilon);
+  assert(Acts::abs(bottomHit.sensorDirection().dot(result.eY)) < s_epsilon);
+  assert(Acts::abs(bottomHit.sensorDirection().dot(result.eZ)) < s_epsilon);
   assert(topHit.isStraw() && bottomHit.isStraw());
 
-  const double dY = D.dot(eY);
-  const double dZ = D.dot(eZ);
+  const double dY = D.dot(result.eY );
+  const double dZ = D.dot(result.eZ);
 
   const double thetaTubes = std::atan2(dY, dZ);
   const double distTubes = fastHypot(dY, dZ);
   assert(distTubes > 1._mm);
-  constexpr auto covIdx = toUnderlying(CovIdx::bending);
-  const double combDriftUncert{topHit.covariance()[covIdx] +
-                               bottomHit.covariance()[covIdx]};
   const double R =
       -signBot * bottomHit.driftRadius() + signTop * topHit.driftRadius();
   result.theta = thetaTubes - std::asin(std::clamp(R / distTubes, -1., 1.));
@@ -57,48 +55,35 @@ CompositeSpacePointLineSeeder::constructTangentSeed(const Sp_t& topHit,
   const double cosTheta = std::cos(result.theta);
   const double sinTheta = std::sin(result.theta);
 
-  result.y0 = bottomPos.dot(eY) * cosTheta - bottomPos.dot(eZ) * sinTheta -
+  result.y0 = bottomPos.dot(result.eY) * cosTheta - 
+              bottomPos.dot(result.eZ) * sinTheta -
               signBot * bottomHit.driftRadius();
-  assert(Acts::abs(topPos.dot(eY) * cosTheta - topPos.dot(eZ) * sinTheta -
+  assert(Acts::abs(topPos.dot(result.eY) * cosTheta - topPos.dot(result.eZ) * sinTheta -
                    signTop * topHit.driftRadius() - result.y0) <
          std::numeric_limits<float>::epsilon());
   result.y0 /= cosTheta;
-  const double denomSquare = 1. - Acts::pow(R / distTubes, 2);
+  const double denomSquare = 1. - square(R / distTubes);
   if (denomSquare < s_epsilon) {
     return result;
   }
-  result.dTheta = combDriftUncert / std::sqrt(denomSquare) / distTubes;
-  result.dY0 =
-      Acts::fastHypot(
-          bottomPos.dot(eY) * sinTheta + bottomPos.dot(eZ) * cosTheta, 1.) *
-      result.dTheta;
-
+  constexpr auto covIdx = toUnderlying(CovIdx::bending);
+  const double varTop{topHit.covariance()[covIdx]};
+  const double varBot{bottomHit.covariance()[covIdx]};
+  /// The drift radius uncertainties move the line across itself at the two
+  /// tangent points, which are length apart along the line
+  const double length = distTubes * std::sqrt(denomSquare);
+  result.dTheta = std::sqrt(varTop + varBot) / length;
+  /// Position of the point at z = 0 along the line, in units of length from
+  /// the bottom tangent point: the shift across the line there interpolates
+  /// the two, and moves the intercept by 1 / cos(theta)
+  const double u = (result.y0 * sinTheta - bottomPos.dot(result.eY) * sinTheta -
+                    bottomPos.dot(result.eZ) * cosTheta) /
+                   length;
+  result.dY0 = std::sqrt(varBot * square(1. - u) + varTop * square(u)) /
+               Acts::abs(cosTheta);
+  result.covY0Theta = (varTop * u - varBot * (1. - u)) / (length * cosTheta);
+  
   return result;
-}
-
-template <CompositeSpacePoint Sp_t>
-CompositeSpacePointLineSeeder::Line_t
-CompositeSpacePointLineSeeder::makeLineFromSeed(
-    const Sp_t& refHit, const TwoCircleTangentPars& seed) {
-  Vector dir = makeDirection(refHit, seed.theta);
-  const Vector& eY{refHit.toNextSensor()};
-  if (Acts::abs(eY.z()) > s_epsilon) {
-    using namespace Acts::detail::PlanarHelper;
-    auto isect = intersectPlane(seed.y0 * eY, dir, Vector3::UnitZ(), 0.);
-    assert(isect.isValid());
-    return std::make_pair(isect.position(), std::move(dir));
-  }
-  return std::make_pair(seed.y0 * Vector3::UnitY(), std::move(dir));
-}
-template <CompositeSpacePoint Sp_t>
-CompositeSpacePointLineSeeder::Vector
-CompositeSpacePointLineSeeder::makeDirection(const Sp_t& refHit,
-                                             const double tanAngle) {
-  const Vector& eY{refHit.toNextSensor()};
-  const Vector& eZ{refHit.planeNormal()};
-  const double cosTheta = std::cos(tanAngle);
-  const double sinTheta = std::sin(tanAngle);
-  return copySign<Vector, double>(sinTheta * eY + cosTheta * eZ, sinTheta);
 }
 
 template <CompositeSpacePointContainer Cont_t>
@@ -494,7 +479,7 @@ CompositeSpacePointLineSeeder::buildSeed(
     return std::nullopt;
   }
 
-  const Line_t tangentSeed{makeLineFromSeed(lowerHit, seedPars)};
+  const Line_t tangentSeed{detail::FitPlane::makeLine(seedPars)};
 
   const auto& [seedPos, seedDir] = tangentSeed;
 
