@@ -22,6 +22,7 @@ target_sources(
         GbtsGeometry.cpp
         GbtsSeedFit.cpp
         GbtsTrackingFilter.cpp
+        GbtsChainQuality.cpp
         GraphBasedTrackSeeder.cpp
         GbtsFieldAndMaterial.cpp
         GbtsBinConnectionTool.cpp

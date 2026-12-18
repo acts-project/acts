@@ -61,8 +61,7 @@ SpacePointKalmanFilterInput input(const GbtsGeometry& geometry,
 detail::GbtsEdgeState GbtsTrackingFilter::initialize(
     const detail::GbtsNodeView& nodeView, const GbtsEdge& edge) const {
   // from the outer node of the head edge, inwards
-  return {.score = 0,
-          .filter = m_filter.initialize(input(*m_geometry, nodeView, edge.n2),
+  return {.filter = m_filter.initialize(input(*m_geometry, nodeView, edge.n2),
                                         input(*m_geometry, nodeView, edge.n1))};
 }
 
@@ -84,8 +83,7 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
                                     const GbtsEdge& edge,
                                     detail::GbtsEdgeState& state,
                                     detail::GbtsCutFailure* failure) const {
-  // step to the inner node, chi2 cuts and score, Kalman update, then the q/pT
-  // and z0 cuts
+  // step to the inner node, chi2 cuts, Kalman update, then the q/pT and z0 cuts
   const GbtsBinLink& link = m_geometry->binLink(edge.linkIndex);
   const auto prediction =
       m_filter.predict(state.filter, input(*m_geometry, nodeView, edge.n1),
@@ -115,11 +113,6 @@ bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
     }
     return false;
   }
-
-  // GraphBasedTrackSeeder::extractBestPathPerEdge assumes a hit adds at most
-  // addHit to the score
-  state.score += m_cfg.addHit - chi2Y * m_cfg.weightTransverse -
-                 chi2Z * m_cfg.weightLongitudinal;
 
   SpacePointKalmanFilter::State& fs = state.filter;
   fs = m_filter.apply(*prediction);

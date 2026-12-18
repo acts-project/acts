@@ -259,8 +259,8 @@ HashingAlgorithmConfigArg = namedtuple(
 
 GbtsConfigArg = namedtuple(
     "GbtsConfig",
-    ["seederConfig", "graphConfig", "useAdaptiveCuts"],
-    defaults=[None] * 3,
+    ["seederConfig", "graphConfig", "useAdaptiveCuts", "chainQuality"],
+    defaults=[None] * 4,
 )
 
 
@@ -371,7 +371,7 @@ def addSeeding(
                                 Defaults specified in Examples/Algorithms/TrackFinding/include/ActsExamples/TrackFinding/HashingPrototypeSeedingAlgorithm.hpp
     hashingAlgorithmConfigArg : HashingAlgorithmConfigArg(bucketSize, zBins, phiBins)
                                 Defaults specified in Examples/Algorithms/TrackFinding/include/ActsExamples/TrackFinding/HashingPrototypeSeedingAlgorithm.hpp
-    gbtsConfigArg : GbtsConfigArg(seederConfig, graphConfig, useAdaptiveCuts)
+    gbtsConfigArg : GbtsConfigArg(seederConfig, graphConfig, useAdaptiveCuts, chainQuality)
                                 A given config is used as is, otherwise the default one, the graphConfig with minPt from seedFinderConfigArg.
                                 Defaults specified in Core/include/Acts/Seeding/GraphBasedTrackSeeder.hpp, GbtsGraphBuilder.hpp and
                                 Examples/Algorithms/TrackFinding/include/ActsExamples/TrackFinding/GraphBasedSeedingAlgorithm.hpp
@@ -1544,6 +1544,7 @@ def addGbtsSeeding(
             collisionRegionMin=seedFinderConfigArg.collisionRegion[0],
             collisionRegionMax=seedFinderConfigArg.collisionRegion[1],
             useAdaptiveCuts=gbtsConfigArg.useAdaptiveCuts,
+            chainQuality=gbtsConfigArg.chainQuality,
             outputFreeParameters=outputFreeParameters,
             magneticField=magneticField,
         ),

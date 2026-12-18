@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -80,6 +81,11 @@ struct SpacePointKalmanFilterParameters final {
 /// to the caller, which decides between `predict` and `apply`.
 class SpacePointKalmanFilter final {
  public:
+  /// Track parameters of the fit: (y', sin(phi), q/pT) and (z, cot(theta))
+  static constexpr int kTrackParameters = 5;
+  /// Measurements per space point: y' and z
+  static constexpr int kMeasurementsPerSpacePoint = 2;
+
   /// Configuration of the filter.
   struct Config {
     /// Pixel resolution in y'.
@@ -120,6 +126,18 @@ class SpacePointKalmanFilter final {
     float cosFrame{1};
     /// Sine of the frame against the global x axis
     float sinFrame{0};
+    /// Sum of the transverse chi2 of the applied space points
+    float chi2Transverse{};
+    /// Sum of the longitudinal chi2 of the applied space points
+    float chi2Longitudinal{};
+    /// Number of space points: the one the fit starts at and the applied ones
+    std::uint32_t nSpacePoints{};
+
+    /// @return Degrees of freedom of the fit
+    int ndf() const {
+      return kMeasurementsPerSpacePoint * static_cast<int>(nSpacePoints) -
+             kTrackParameters;
+    }
   };
 
   /// Prediction to a space point.
@@ -176,6 +194,7 @@ class SpacePointKalmanFilter final {
     state.x = from.x;
     state.y = from.y;
     state.radius = from.r;
+    state.nSpacePoints = 1;
     const auto [frameX, frameY] = toFrame(state, from.x, from.y);
     state.frameX = frameX;
     state.transverse = {frameY, 0, 0};
@@ -243,6 +262,9 @@ class SpacePointKalmanFilter final {
     State& out = p.state;
     out.cosFrame = state.cosFrame;
     out.sinFrame = state.sinFrame;
+    out.chi2Transverse = state.chi2Transverse;
+    out.chi2Longitudinal = state.chi2Longitudinal;
+    out.nSpacePoints = state.nSpacePoints;
     out.x = measured.x;
     out.y = measured.y;
     out.radius = measured.r;
@@ -326,6 +348,9 @@ class SpacePointKalmanFilter final {
     const std::array<float, 2> gainL = {dL * cl[0], dL * cl[1]};
 
     State state = pr;
+    state.chi2Transverse += prediction.chi2Transverse();
+    state.chi2Longitudinal += prediction.chi2Longitudinal();
+    ++state.nSpacePoints;
     for (std::size_t i = 0; i < 3; ++i) {
       state.transverse[i] =
           pr.transverse[i] + gainT[i] * prediction.residualTransverse;

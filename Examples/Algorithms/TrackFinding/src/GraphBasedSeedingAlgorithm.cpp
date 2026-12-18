@@ -16,6 +16,7 @@
 #include "Acts/Seeding/GbtsTauLookupTable.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "ActsExamples/EventData/IndexSourceLink.hpp"
+#include "ActsExamples/TrackFinding/GbtsChi2ProbabilityQuality.hpp"
 #include "ActsPlugins/Json/GbtsConfigJsonConverter.hpp"
 
 #include <algorithm>
@@ -116,9 +117,17 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
       m_cfg.graphConfig, m_geometry,
       this->logger().cloneWithSuffix("GbtsGraphBuilder"));
 
-  m_finder.emplace(Acts::Experimental::GraphBasedTrackSeeder::DerivedConfig(
-                       m_cfg.seedFinderConfig),
-                   m_geometry, this->logger().cloneWithSuffix("GbtsFinder"));
+  if (m_cfg.chainQuality == GbtsChainQuality::Chi2Probability) {
+    m_finder.emplace(Acts::Experimental::GraphBasedTrackSeeder::DerivedConfig(
+                         m_cfg.seedFinderConfig),
+                     m_geometry,
+                     std::make_shared<const GbtsChi2ProbabilityQuality>(),
+                     this->logger().cloneWithSuffix("GbtsFinder"));
+  } else {
+    m_finder.emplace(Acts::Experimental::GraphBasedTrackSeeder::DerivedConfig(
+                         m_cfg.seedFinderConfig),
+                     m_geometry, this->logger().cloneWithSuffix("GbtsFinder"));
+  }
 
   m_filter = Acts::Experimental::GbtsTrackingFilter(
       m_cfg.trackingFilterConfig, m_geometry, m_cfg.graphConfig.minPt,
@@ -257,11 +266,8 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   const auto &cfg3 = m_cfg.trackingFilterConfig;
   ACTS_DEBUG("sigmaTransverse: " << cfg3.sigmaTransverse);
   ACTS_DEBUG("sigmaLongitudinal: " << cfg3.sigmaLongitudinal);
-  ACTS_DEBUG("weightTransverse: " << cfg3.weightTransverse);
-  ACTS_DEBUG("weightLongitudinal: " << cfg3.weightLongitudinal);
   ACTS_DEBUG("maxDChi2Transverse: " << cfg3.maxDChi2Transverse);
   ACTS_DEBUG("maxDChi2Longitudinal: " << cfg3.maxDChi2Longitudinal);
-  ACTS_DEBUG("addHit: " << cfg3.addHit);
   ACTS_DEBUG("minPtFraction: " << cfg3.minPtFraction);
   ACTS_DEBUG("fillLinkFieldAndMaterial: " << m_cfg.fillLinkFieldAndMaterial);
   ACTS_DEBUG("link field: " << (m_cfg.magneticField != nullptr));

@@ -14,8 +14,6 @@ namespace Acts::Experimental::detail {
 
 /// State of the GBTS tracking filter at the current node of a chain.
 struct GbtsEdgeState final {
-  /// Score of the chain so far
-  float score{};
   /// State of the space point Kalman filter, framed along the head edge
   SpacePointKalmanFilter::State filter;
 };
