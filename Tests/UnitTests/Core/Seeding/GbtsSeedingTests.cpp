@@ -443,16 +443,16 @@ struct SeederSetup {
 /// @param linkField field filled into the bin links, nominal field without it
 /// @param sumRatioCutMax turns the sum of ratios linking cut on at this value
 /// @param postFitQOverPtFactor the seeder's post-fit q/pT factor
-/// @param chainQuality the seeder's chain quality, the default constructor's
-///                     if null
+/// @param chainQuality the seeder's chain quality
+template <Experimental::GbtsChainQualityConcept quality_t =
+              Experimental::GbtsScoreQuality>
 SeederSetup makeSeeder(
     const ToyDetector& detector, const bool calibrateStrips = true,
     const bool quiet = false, const ConnectionLevels& levels = {},
     const MagneticFieldProvider* linkField = nullptr,
     const std::optional<float> sumRatioCutMax = std::nullopt,
     const float postFitQOverPtFactor = 0.f,
-    const std::shared_ptr<const Experimental::IGbtsChainQuality>& chainQuality =
-        nullptr) {
+    std::shared_ptr<quality_t> chainQuality = std::make_shared<quality_t>()) {
   auto geometry = makeGeometry(detector, levels);
   if (linkField != nullptr) {
     geometry->fillLinkFieldAndMaterial(
@@ -479,14 +479,9 @@ SeederSetup makeSeeder(
   }
 
   return SeederSetup{
-      .seeder =
-          chainQuality != nullptr
-              ? Experimental::GraphBasedTrackSeeder(
-                    Experimental::GraphBasedTrackSeeder::DerivedConfig(config),
-                    geometry, chainQuality, makeLogger())
-              : Experimental::GraphBasedTrackSeeder(
-                    Experimental::GraphBasedTrackSeeder::DerivedConfig(config),
-                    geometry, makeLogger()),
+      .seeder = Experimental::GraphBasedTrackSeeder(
+          Experimental::GraphBasedTrackSeeder::DerivedConfig(config), geometry,
+          std::move(chainQuality), makeLogger()),
       .graphBuilder =
           Experimental::GbtsGraphBuilder(graphConfig, geometry, makeLogger()),
       .filter = Experimental::GbtsTrackingFilter(
@@ -1230,9 +1225,9 @@ BOOST_AUTO_TEST_CASE(SeedsFromDenseTracks) {
 }
 
 /// The default quality without its bound.
-class UnboundScore final : public Experimental::IGbtsChainQuality {
+class UnboundScore final {
  public:
-  float quality(const Experimental::GbtsChainSummary& chain) const override {
+  float quality(const Experimental::GbtsChainSummary& chain) const {
     return m_quality.quality(chain);
   }
 
@@ -1247,19 +1242,27 @@ BOOST_AUTO_TEST_CASE(ChainQualityFunctionRanksTheChains) {
   const SpacePointContainer spacePoints =
       makeSpacePoints(detector, makeMixedLengthTracks());
 
-  const auto seedsWith =
-      [&](const std::shared_ptr<const Experimental::IGbtsChainQuality>&
-              chainQuality) {
-        const SeederSetup setup = makeSeeder(detector, true, false, {}, nullptr,
-                                             std::nullopt, 0.f, chainQuality);
-        SeedContainer seeds;
-        seeds.assignSpacePointContainer(spacePoints);
-        setup.seeder.createSeeds(spacePoints, setup.graphBuilder, setup.filter,
-                                 setup.options, seeds);
-        return seeds;
-      };
+  const auto seedsWith = [&](const auto& chainQuality) {
+    const SeederSetup setup = makeSeeder(detector, true, false, {}, nullptr,
+                                         std::nullopt, 0.f, chainQuality);
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    setup.seeder.createSeeds(spacePoints, setup.graphBuilder, setup.filter,
+                             setup.options, seeds);
+    return seeds;
+  };
 
-  const std::string defaultSeeds = formatSeeds(seedsWith(nullptr));
+  static_assert(Experimental::GbtsBoundedChainQualityConcept<
+                Experimental::GbtsScoreQuality>);
+  static_assert(Experimental::GbtsChainQualityConcept<UnboundScore> &&
+                !Experimental::GbtsBoundedChainQualityConcept<UnboundScore>);
+
+  SeedContainer seeds;
+  seeds.assignSpacePointContainer(spacePoints);
+  const SeederSetup setup = makeSeeder(detector);
+  setup.seeder.createSeeds(spacePoints, setup.graphBuilder, setup.filter,
+                           setup.options, seeds);
+  const std::string defaultSeeds = formatSeeds(seeds);
 
   // the default quality, given as an object
   BOOST_CHECK_EQUAL(formatSeeds(seedsWith(

@@ -61,7 +61,7 @@ float GbtsChi2ProbabilityQuality::quality(
       logChi2Cdf(chain.chi2Transverse + chain.chi2Longitudinal, chain.ndf));
 }
 
-std::optional<float> GbtsChi2ProbabilityQuality::bound(
+float GbtsChi2ProbabilityQuality::bound(
     const Acts::Experimental::GbtsChainSummary& chain,
     const std::uint32_t nMoreSpacePoints) const {
   const int ndf = chain.ndf + 2 * static_cast<int>(nMoreSpacePoints);

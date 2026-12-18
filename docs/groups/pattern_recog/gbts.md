@@ -305,9 +305,12 @@ The score per space point is the default quality of a chain,
 @ref Acts::Experimental::GbtsScoreQuality, whose own configuration holds
 `addHit`, `weightTransverse` and `weightLongitudinal`, the reward and the two
 @f$\chi^2@f$ weights in the score. Another one can be given to the seeder's
-constructor as a @ref Acts::Experimental::IGbtsChainQuality, which ranks a chain
-by its number of space points, its degrees of freedom and its two @f$\chi^2@f$
-sums.
+constructor: any class with `quality(chain)`, see
+@ref Acts::Experimental::GbtsChainQualityConcept, which ranks a chain by its
+number of space points, its degrees of freedom and its two @f$\chi^2@f$ sums.
+With `bound(chain, nMoreSpacePoints)` as well the search skips the chains that
+cannot win. The search is compiled for the type of the quality, so the calls
+are direct.
 
 The result is a set of seed candidates, reduced by clone removal: candidates
 are ranked by quality, and each space point is assigned to the best candidate
