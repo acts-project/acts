@@ -61,7 +61,9 @@ TRACCC_HOST_DEVICE inline void gbts_fill_seeds_from_sorted_bids(
         d_output_edge_nodes[static_cast<unsigned int>(path.x)].y;
 
     const int node1 = seed.nodes[seed.size - 1 - (dropout_index == 0)];
-    const int node2 = seed.nodes[(seed.size - 1) / 2 + (dropout_index == 2)];
+    const int node2 =
+        seed.nodes[dropout_index == 2 ? details::gbts_first_order_middle(seed)
+                                      : (seed.size - 1) / 2];
     const int node3 = seed.nodes[0];
 
     auto out = seeds_device.at(prop_idx);

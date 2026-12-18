@@ -37,7 +37,7 @@ bool gbts_seedfinder_config::setLinkingScheme(
   for (std::pair<unsigned int, std::vector<unsigned int>> binPairs :
        input_binTables) {
     for (unsigned int bin2 : binPairs.second) {
-      binTables.push_back(std::make_pair(binPairs.first, bin2));
+      binTables.emplace_back(binPairs.first, gbts_bin_link{.bin = bin2});
     }
   }
 
@@ -178,15 +178,12 @@ bool gbts_seedfinder_config::setGbtsGeometry(
         binning.firstBin, binning.numBins, binning.minEta, binning.etaBinWidth);
   }
 
-  // the outer bins linked to every inner bin
-  std::vector<std::pair<unsigned int, std::vector<unsigned int>>> linkedBins;
-  linkedBins.reserve(geometry.binGroups().size());
+  // the linked inner and outer bins, with the values of their links
   for (const Acts::Experimental::GbtsBinGroup& group : geometry.binGroups()) {
-    std::vector<unsigned int>& outerBins =
-        linkedBins.emplace_back(group.bin, std::vector<unsigned int>{}).second;
-    outerBins.reserve(group.links.size());
     for (const Acts::Experimental::GbtsBinLink& link : group.links) {
-      outerBins.push_back(link.bin);
+      binTables.emplace_back(
+          group.bin,
+          gbts_bin_link{.bin = link.bin, .min_seed_level = link.minSeedLevel});
     }
   }
 
@@ -204,7 +201,8 @@ bool gbts_seedfinder_config::setGbtsGeometry(
     detrayGeoIDBinning.emplace_back(geo_id, static_cast<std::int16_t>(*index));
   }
 
-  return setLinkingScheme(linkedBins, etaBinning, detrayGeoIDBinning, minPt,
+  // the bin tables are filled already
+  return setLinkingScheme({}, etaBinning, detrayGeoIDBinning, minPt,
                           logger().clone());
 }
 

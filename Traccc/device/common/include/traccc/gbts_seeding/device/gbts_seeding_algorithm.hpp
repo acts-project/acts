@@ -247,6 +247,8 @@ class gbts_seeding_algorithm
     vecmem::data::vector_buffer<uint2> output_edge_nodes;
     /// Number of neighbours per compacted edge
     vecmem::data::vector_buffer<unsigned char> output_num_neighbours;
+    /// Bin pair (link) index per compacted edge
+    vecmem::data::vector_buffer<unsigned int> output_edge_link;
     /// Number of edges that survived re-indexing (0 == nothing to do)
     unsigned int nConnectedEdges = 0;
   };
@@ -272,6 +274,7 @@ class gbts_seeding_algorithm
       vecmem::data::vector_buffer<unsigned int>& output_graph,
       vecmem::data::vector_buffer<uint2>& output_edge_nodes,
       vecmem::data::vector_buffer<unsigned char>& output_num_neighbours,
+      vecmem::data::vector_buffer<unsigned int>& output_edge_link,
       vecmem::data::vector_buffer<float4>& reducedSP,
       const unsigned int nConnectedEdges, const unsigned int nSp,
       vecmem::vector<unsigned int>& h_counters) const;
@@ -290,6 +293,8 @@ class gbts_seeding_algorithm
   unsigned int m_maxPairsPerBin1 = 0;
   /// m_config.binTables as (bin1, bin2)
   vecmem::data::vector_buffer<uint2> m_bin_pairs_buffer;
+  /// m_config.binTables links, in the order of the bin pairs
+  vecmem::data::vector_buffer<gbts_bin_link> m_bin_links_buffer;
   /// Per bin pair: index of the first pair with the same bin1
   vecmem::data::vector_buffer<unsigned int> m_pair_group_begin_buffer;
 

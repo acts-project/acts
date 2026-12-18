@@ -33,6 +33,8 @@ struct gbts_compress_graph_payload {
   vecmem::data::vector_view<const unsigned int> orig_node_index;
   /// (src, dst) node indices per edge
   vecmem::data::vector_view<const uint2> edge_nodes;
+  /// Bin pair (link) index per edge
+  vecmem::data::vector_view<const unsigned int> edge_link;
   /// Number of accepted neighbours per edge
   vecmem::data::vector_view<const unsigned char> num_neighbours;
   /// Neighbour edge indices per edge (nMaxNei per edge, flat)
@@ -46,6 +48,8 @@ struct gbts_compress_graph_payload {
   vecmem::data::vector_view<uint2> output_edge_nodes;
   /// Output: number of neighbours per compacted edge
   vecmem::data::vector_view<unsigned char> output_num_neighbours;
+  /// Output: bin pair (link) index per compacted edge
+  vecmem::data::vector_view<unsigned int> output_edge_link;
 };
 
 /// @brief Pack kept edges into the compact "output graph" layout.

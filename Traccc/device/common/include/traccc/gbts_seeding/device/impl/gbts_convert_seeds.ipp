@@ -87,25 +87,25 @@ TRACCC_HOST_DEVICE inline void gbts_convert_seeds(
     if (best_for_hit < best_hit_frac * static_cast<float>(seed.size)) {
       continue;
     }
+    const int first_middle = details::gbts_first_order_middle(seed);
+    std::array<traccc::float4, 3> sps = {d_sp_params[seed.nodes[seed.size - 1]],
+                                         d_sp_params[seed.nodes[first_middle]],
+                                         d_sp_params[seed.nodes[0]]};
+    const traccc::float2 curv_cot_1 = details::gbts_estimate_seed_params(sps);
+    sps[1] = d_sp_params[seed.nodes[(seed.size - 1) / 2]];
+    const traccc::float2 curv_cot_2 = details::gbts_estimate_seed_params(sps);
+    sps[0] = d_sp_params[seed.nodes[seed.size - 2]];
+    const traccc::float2 curv_cot_3 = details::gbts_estimate_seed_params(sps);
+    if ((best_for_hit < seed.size - 1) &
+        (fabsf(curv_cot_1.y + curv_cot_2.y +
+               curv_cot_3.y) <  // Checking against the average
+                                // cot(theta) of the three tracklets
+         3.0f * tight_bid_cot_threshold) &
+        (seed.size < 5)) {  // Don't apply dropout to seeds of length 5
+                            // or more. To avoid dropping good seeds.
+      continue;
+    }
     if (use_dropout) {
-      std::array<traccc::float4, 3> sps = {
-          d_sp_params[seed.nodes[seed.size - 1]],
-          d_sp_params[seed.nodes[(seed.size - 1) / 2 + 1]],
-          d_sp_params[seed.nodes[0]]};
-      const traccc::float2 curv_cot_1 = details::gbts_estimate_seed_params(sps);
-      sps[1] = d_sp_params[seed.nodes[(seed.size - 1) / 2]];
-      const traccc::float2 curv_cot_2 = details::gbts_estimate_seed_params(sps);
-      sps[0] = d_sp_params[seed.nodes[seed.size - 2]];
-      const traccc::float2 curv_cot_3 = details::gbts_estimate_seed_params(sps);
-      if ((best_for_hit < seed.size - 1) &
-          (fabsf(curv_cot_1.y + curv_cot_2.y +
-                 curv_cot_3.y) <  // Checking against the average
-                                  // cot(theta) of the three tracklets
-           3.0f * tight_bid_cot_threshold) &
-          (seed.size < 5)) {  // Don't apply dropout to seeds of length 5
-                              // or more. To avoid dropping good seeds.
-        continue;
-      }
       std::array<float, 3> diff = {fabsf(curv_cot_1.x - curv_cot_2.x),
                                    fabsf(curv_cot_2.x - curv_cot_3.x),
                                    fabsf(curv_cot_1.x - curv_cot_3.x)};
@@ -135,8 +135,8 @@ TRACCC_HOST_DEVICE inline void gbts_convert_seeds(
         d_seed_bids.push_back(seed_bid + (dropout_index << 32));
       } else {
         seeds_device.push_back({seed.nodes[seed.size - 1],
-                                seed.nodes[(seed.size - 1) / 2 + 1],
-                                seed.nodes[0], quality});
+                                seed.nodes[first_middle], seed.nodes[0],
+                                quality});
       }
     }
     // include 2nd order if it consistent with 1 and 3 or only 1 and 3 are
@@ -152,9 +152,11 @@ TRACCC_HOST_DEVICE inline void gbts_convert_seeds(
       }
     }
     // include 3rd order if it is consistent with 1 and 2 or only 1 and 2
-    // are consistent or if only 2 and 3 are consistent
-    if ((diff_code == 2) | (diff_code == 3) | (diff_code == 4) |
-        force_dropout) {
+    // are consistent or if only 2 and 3 are consistent; it starts one node
+    // out, so a three-node path has no room for it
+    if (((diff_code == 2) | (diff_code == 3) | (diff_code == 4) |
+         force_dropout) &&
+        seed.size >= 4) {
       if (payload.gbts_convert_seeds_params.do_seed_sorting) {
         dropout_index = 0;
         d_seed_bids.push_back(seed_bid + (dropout_index << 32));
