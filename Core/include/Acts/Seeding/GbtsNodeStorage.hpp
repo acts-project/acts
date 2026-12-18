@@ -29,6 +29,19 @@ class GraphBasedTrackSeeder;
 class GbtsGeometry;
 class GbtsGraphBuilder;
 
+/// Source of the |cot(theta)| window a pixel node's cluster width narrows, if
+/// any.
+enum class GbtsClusterWidthCut : std::uint8_t {
+  /// No cluster width cuts
+  None,
+  /// Window per cluster width bin from the tau lookup table, pixel barrel
+  /// only
+  LookupTable,
+  /// Window around (width - pitch) / thickness: on |tau| in the pixel
+  /// barrel, on 1 / |tau| in the flat pixel endcap layers
+  SensorWindow,
+};
+
 /// Storage for the GBTS graph nodes.
 ///
 /// Nodes go in one at a time through `insert`, which takes plain scalars so
@@ -142,10 +155,11 @@ class GbtsNodeStorage final {
 
   /// Configuration for node loading.
   struct Config {
-    /// Enable the cluster width cuts: wide endcap rejection and tau narrowing.
-    bool useClusterWidthCuts = false;
-    /// Maximum endcap cluster width, applied to pixel endcap nodes when
-    /// the cluster width cuts are enabled.
+    /// Source of the cluster width cuts: tau narrowing of the pixel barrel
+    /// nodes and, unless None, wide endcap rejection.
+    GbtsClusterWidthCut clusterWidthCut = GbtsClusterWidthCut::None;
+    /// Maximum endcap cluster width, applied to pixel endcap nodes with the
+    /// LookupTable cut.
     float maxEndcapClusterWidth = 0.35f;
     /// Half-length in local y of a pixel module, against which the distance of
     /// a cluster to the module edge is measured, for a layer that leaves its
@@ -154,6 +168,16 @@ class GbtsNodeStorage final {
     /// Distance to the module edge below which a cluster may be shortened,
     /// which switches to the tau lookup table's near-edge bounds.
     float moduleEdgeTolerance = 0.3f;
+    /// How far below the SensorWindow centre the |tau| of an edge may lie.
+    float nodeTauBelow = 1.f;
+    /// How far above the SensorWindow centre the |tau| of an edge may lie.
+    float nodeTauAbove = 1.f;
+    /// How far below the SensorWindow centre the 1 / |tau| of an edge may
+    /// lie, in the pixel endcap.
+    float endcapNodeTauBelow = 1.f;
+    /// How far above the SensorWindow centre the 1 / |tau| of an edge may
+    /// lie, in the pixel endcap.
+    float endcapNodeTauAbove = 1.f;
     /// Width of the phi slice used to build the phi indexing.
     float phiSliceWidth = 0.f;
     /// Multiples of `phiSliceWidth` duplicated either side of the wrap-around,
@@ -235,11 +259,28 @@ class GbtsNodeStorage final {
     std::uint32_t strip{detail::kNoStrip};
   };
 
-  /// Narrow a node's tau window using the tau lookup table.
+  /// Narrow a node's tau window using the tau lookup table or the
+  /// SensorWindow.
   /// @param staged The staged node
   /// @param params The node parameters to narrow
   void applyTauCuts(const StagedNode& staged,
                     detail::GbtsNodeParams& params) const;
+
+  /// Narrow a pixel barrel node's tau window to the SensorWindow.
+  /// @param layer The node's layer
+  /// @param staged The staged node
+  /// @param params The node parameters to narrow
+  void applyBarrelSensorWindow(const GbtsLayerDescription& layer,
+                               const StagedNode& staged,
+                               detail::GbtsNodeParams& params) const;
+
+  /// Narrow a pixel endcap node's tau window to the SensorWindow.
+  /// @param layer The node's layer
+  /// @param staged The staged node
+  /// @param params The node parameters to narrow
+  void applyEndcapSensorWindow(const GbtsLayerDescription& layer,
+                               const StagedNode& staged,
+                               detail::GbtsNodeParams& params) const;
 
   /// The module half length of a layer, or the configured one where the
   /// layer leaves it zero.

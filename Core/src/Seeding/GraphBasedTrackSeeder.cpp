@@ -41,10 +41,11 @@ GraphBasedTrackSeeder::GraphBasedTrackSeeder(
     : m_cfg(config),
       m_geometry(std::move(geometry)),
       m_logger(std::move(logger)) {
-  if (m_cfg.useClusterWidthCuts && m_cfg.tauLookupTable.empty()) {
+  if (m_cfg.clusterWidthCut == GbtsClusterWidthCut::LookupTable &&
+      m_cfg.tauLookupTable.empty()) {
     throw std::invalid_argument(
-        "GraphBasedTrackSeeder: the cluster width cuts need a tau lookup "
-        "table");
+        "GraphBasedTrackSeeder: the LookupTable cluster width cut needs a tau "
+        "lookup table");
   }
 
   if (m_geometry->binGroups().empty()) {
@@ -67,10 +68,14 @@ GraphBasedTrackSeeder::GraphBasedTrackSeeder(
 
 GbtsNodeStorage GraphBasedTrackSeeder::makeNodeStorage() const {
   GbtsNodeStorage::Config config;
-  config.useClusterWidthCuts = m_cfg.useClusterWidthCuts;
+  config.clusterWidthCut = m_cfg.clusterWidthCut;
   config.maxEndcapClusterWidth = m_cfg.maxEndcapClusterWidth;
   config.moduleHalfLengthY = m_cfg.moduleHalfLengthY;
   config.moduleEdgeTolerance = m_cfg.moduleEdgeTolerance;
+  config.nodeTauBelow = m_cfg.nodeTauBelow;
+  config.nodeTauAbove = m_cfg.nodeTauAbove;
+  config.endcapNodeTauBelow = m_cfg.endcapNodeTauBelow;
+  config.endcapNodeTauAbove = m_cfg.endcapNodeTauAbove;
   config.phiSliceWidth = m_cfg.phiSliceWidth;
   config.phiIndexMargin = m_cfg.phiIndexMargin;
   config.tauLutBinWidth = m_cfg.tauLutBinWidth;

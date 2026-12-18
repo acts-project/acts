@@ -58,6 +58,10 @@ std::vector<GbtsLayerDescription> makeGbtsLayerDescriptions(
 struct GbtsPixelSensor {
   /// Module half length along local y
   float moduleHalfLengthY{};
+  /// Sensor thickness
+  float sensorThickness{};
+  /// Pitch along local y
+  float pitchY{};
 };
 
 /// Gives the pixel sensor of a module, none for a module without one.
@@ -66,7 +70,8 @@ using GbtsPixelSensorLookup =
 
 /// Fill the sensor fields of the pixel layers from the sensors of their
 /// modules; a layer with modules of several half lengths gets the shortest.
-/// A layer with no sensor keeps its values.
+/// A layer with no sensor keeps its values. Throws if the modules of a layer
+/// differ in thickness or pitch.
 /// @param layers The layer descriptions to fill
 /// @param trackingGeometry The detector the layers are made of
 /// @param layerMap The GBTS layer of the surfaces

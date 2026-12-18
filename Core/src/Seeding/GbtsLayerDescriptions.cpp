@@ -18,6 +18,7 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <string>
 
 namespace Acts::Experimental {
 
@@ -197,9 +198,19 @@ std::size_t fillGbtsPixelSensors(std::span<GbtsLayerDescription> layers,
 
     if (layer->moduleHalfLengthY <= 0.f) {
       layer->moduleHalfLengthY = sensor->moduleHalfLengthY;
+      layer->sensorThickness = sensor->sensorThickness;
+      layer->pitchY = sensor->pitchY;
       ++nLayers;
-      ACTS_INFO("Pixel module half length of layer "
-                << layer->id << ": " << sensor->moduleHalfLengthY);
+      ACTS_INFO("Pixel sensor of layer "
+                << layer->id << ": thickness " << sensor->sensorThickness
+                << ", pitch " << sensor->pitchY << ", half length "
+                << sensor->moduleHalfLengthY);
+    } else if (layer->sensorThickness != sensor->sensorThickness ||
+               layer->pitchY != sensor->pitchY) {
+      throw std::invalid_argument(
+          "The cluster width cuts need the same sensor thickness and pitch on "
+          "all modules of the pixel layer " +
+          std::to_string(layer->id));
     } else {
       // with modules of several lengths in a layer, the shortest one marks
       // more clusters as cut short by the edge, which only loosens the cut

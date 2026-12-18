@@ -38,11 +38,12 @@ class GraphBasedTrackSeeder {
  public:
   /// Configuration struct for the GBTS seeding algorithm.
   struct Config {
-    /// Accepted tau range per cluster width bin, needed by the cluster width
-    /// cuts and ignored without them.
+    /// Source of the cluster width cuts: tau narrowing of the pixel nodes
+    /// and, with LookupTable, wide endcap rejection.
+    GbtsClusterWidthCut clusterWidthCut = GbtsClusterWidthCut::None;
+    /// Accepted tau range per cluster width bin, needed by the LookupTable
+    /// cut.
     GbtsTauLookupTable tauLookupTable;
-    /// Enable the cluster width cuts: wide endcap rejection and tau narrowing.
-    bool useClusterWidthCuts = false;
     /// Maximum number of phi slices.
     float nMaxPhiSlice = 53;  // used to calculate phi slices
 
@@ -64,7 +65,7 @@ class GraphBasedTrackSeeder {
     /// largest |q/pT|; values below 1 do nothing.
     float postFitQOverPtFactor = 0.0f;
     // GbtsNodeStorage options
-    /// Maximum endcap cluster width.
+    /// Maximum endcap cluster width, with the LookupTable cut.
     float maxEndcapClusterWidth = 0.35f * Acts::UnitConstants::mm;
     /// Half-length in local y of a pixel module, against which the distance of
     /// a cluster to the module edge is measured, for a layer that leaves its
@@ -73,6 +74,16 @@ class GraphBasedTrackSeeder {
     /// Distance to the module edge below which a cluster may be shortened,
     /// which switches to the tau lookup table's near-edge bounds.
     float moduleEdgeTolerance = 0.3f * Acts::UnitConstants::mm;
+    /// How far below the SensorWindow centre the |tau| of an edge may lie.
+    float nodeTauBelow = 1.f;
+    /// How far above the SensorWindow centre the |tau| of an edge may lie.
+    float nodeTauAbove = 1.f;
+    /// How far below the SensorWindow centre the 1 / |tau| of an edge may
+    /// lie, in the pixel endcap.
+    float endcapNodeTauBelow = 1.f;
+    /// How far above the SensorWindow centre the 1 / |tau| of an edge may
+    /// lie, in the pixel endcap.
+    float endcapNodeTauAbove = 1.f;
     /// Cluster width covered by one bin of the tau lookup table.
     float tauLutBinWidth = 0.05f * Acts::UnitConstants::mm;
     /// Multiples of the phi slice width duplicated either side of the

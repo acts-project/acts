@@ -46,6 +46,8 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
   m_outputSeeds.initialize(m_cfg.outputSeeds);
   m_outputFreeParameters.maybeInitialize(m_cfg.outputFreeParameters);
   m_inputClusters.initialize(m_cfg.inputClusters);
+  const Acts::Experimental::GbtsClusterWidthCut clusterWidthCut =
+      m_cfg.seedFinderConfig.clusterWidthCut;
 
   // parse the mapping file and turn into map
   m_actsGbtsMap = Acts::Experimental::makeGbtsLayerMap(
@@ -80,7 +82,7 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
                 });
 
   // the cluster width cuts are the only user of the tau lookup table
-  if (m_cfg.seedFinderConfig.useClusterWidthCuts) {
+  if (clusterWidthCut == Acts::Experimental::GbtsClusterWidthCut::LookupTable) {
     m_cfg.seedFinderConfig.tauLookupTable =
         Acts::Experimental::readGbtsTauLookupTable(m_cfg.lutInputFile);
   }
@@ -90,10 +92,17 @@ GraphBasedSeedingAlgorithm::GraphBasedSeedingAlgorithm(
   auto layerGeometry = Acts::Experimental::makeGbtsLayerDescriptions(
       *m_cfg.trackingGeometry, m_actsGbtsMap,
       Acts::GeometryContext::dangerouslyDefaultConstruct(), this->logger());
-  // without a digitization the layers take the seeder's half length
-  if (m_cfg.seedFinderConfig.useClusterWidthCuts &&
+  // the window needs the sensors; without a digitization the lookup table
+  // takes the seeder's half length
+  if (clusterWidthCut ==
+          Acts::Experimental::GbtsClusterWidthCut::SensorWindow &&
+      m_cfg.digitizationConfigs.empty()) {
+    throw std::invalid_argument(
+        "The SensorWindow cluster width cut needs the digitization configs");
+  }
+  if (clusterWidthCut != Acts::Experimental::GbtsClusterWidthCut::None &&
       !m_cfg.digitizationConfigs.empty()) {
-    addPixelModuleHalfLengths(layerGeometry);
+    addPixelSensors(layerGeometry);
   }
 
   Acts::Experimental::GbtsAdaptiveTauRatioCuts tauRatioCuts =
@@ -229,7 +238,7 @@ GraphBasedSeedingAlgorithm::gbtsLayerIndex(
   return m_geometry->layerIndex(find->layerId);
 }
 
-void GraphBasedSeedingAlgorithm::addPixelModuleHalfLengths(
+void GraphBasedSeedingAlgorithm::addPixelSensors(
     std::vector<Acts::Experimental::GbtsLayerDescription> &layers) const {
   const auto sensorLookup = [this](const Acts::Surface &surface)
       -> std::optional<Acts::Experimental::GbtsPixelSensor> {
@@ -249,7 +258,10 @@ void GraphBasedSeedingAlgorithm::addPixelModuleHalfLengths(
     const Acts::IAxis &axisY = geometric.segmentation->getAxis(1);
     return Acts::Experimental::GbtsPixelSensor{
         .moduleHalfLengthY =
-            static_cast<float>(0.5 * (axisY.getMax() - axisY.getMin()))};
+            static_cast<float>(0.5 * (axisY.getMax() - axisY.getMin())),
+        .sensorThickness = static_cast<float>(geometric.thickness),
+        .pitchY = static_cast<float>((axisY.getMax() - axisY.getMin()) /
+                                     static_cast<double>(axisY.getNBins()))};
   };
   if (Acts::Experimental::fillGbtsPixelSensors(layers, *m_cfg.trackingGeometry,
                                                m_actsGbtsMap, sensorLookup,
@@ -269,7 +281,7 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   ACTS_DEBUG("===== GraphBasedTrackSeeder =====");
   const auto &cfg1 = m_cfg.seedFinderConfig;
   ACTS_DEBUG("nMaxPhiSlice: " << cfg1.nMaxPhiSlice);
-  ACTS_DEBUG("useClusterWidthCuts: " << cfg1.useClusterWidthCuts);
+  ACTS_DEBUG("clusterWidthCut: " << static_cast<int>(cfg1.clusterWidthCut));
   ACTS_DEBUG("hitShareThreshold: " << cfg1.hitShareThreshold);
   ACTS_DEBUG("maxEndcapClusterWidth: " << cfg1.maxEndcapClusterWidth);
   ACTS_DEBUG("maxChainLength: " << cfg1.maxChainLength);

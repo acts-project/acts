@@ -87,8 +87,10 @@ std::optional<std::uint32_t> GbtsNodeStorage::insert(
   const GbtsLayerDescription& description =
       m_geometry->layerDescription(layerIndex);
 
-  // wide pixel endcap clusters are dropped when the width cuts are on
-  if (m_cfg.useClusterWidthCuts && description.type == GbtsLayerType::Endcap &&
+  // wide pixel endcap clusters are dropped with the lookup table, which has no
+  // endcap window
+  if (m_cfg.clusterWidthCut == GbtsClusterWidthCut::LookupTable &&
+      description.type == GbtsLayerType::Endcap &&
       description.technology == GbtsLayerTechnology::Pixel &&
       clusterWidth > m_cfg.maxEndcapClusterWidth) {
     return std::nullopt;
@@ -196,7 +198,7 @@ void GbtsNodeStorage::finalize() {
       // minTau and maxTau keep their "do not cut" defaults unless the lookup
       // table narrows them
       detail::GbtsNodeParams params{.phi = phi, .r = node.r, .z = node.z};
-      if (m_cfg.useClusterWidthCuts) {
+      if (m_cfg.clusterWidthCut != GbtsClusterWidthCut::None) {
         applyTauCuts(node, params);
       }
       m_params.push_back(params);
@@ -229,9 +231,22 @@ void GbtsNodeStorage::applyTauCuts(const StagedNode& staged,
   const GbtsLayerDescription& description =
       m_geometry->layerDescription(staged.layer);
 
-  // the table is trained on pixel barrel clusters
-  if (description.technology != GbtsLayerTechnology::Pixel ||
-      description.type != GbtsLayerType::Barrel) {
+  // the table and the window are for pixel clusters
+  if (description.technology != GbtsLayerTechnology::Pixel) {
+    return;
+  }
+
+  if (m_cfg.clusterWidthCut == GbtsClusterWidthCut::SensorWindow) {
+    if (description.type == GbtsLayerType::Barrel) {
+      applyBarrelSensorWindow(description, staged, params);
+    } else {
+      applyEndcapSensorWindow(description, staged, params);
+    }
+    return;
+  }
+
+  // the table is for the pixel barrel
+  if (description.type != GbtsLayerType::Barrel) {
     return;
   }
 
@@ -262,6 +277,51 @@ void GbtsNodeStorage::applyTauCuts(const StagedNode& staged,
     // insufficient training data, do not cut on tau
     params.maxTau = std::numeric_limits<float>::infinity();
   }
+}
+
+void GbtsNodeStorage::applyBarrelSensorWindow(
+    const GbtsLayerDescription& layer, const StagedNode& staged,
+    detail::GbtsNodeParams& params) const {
+  if (staged.clusterWidth <= 0.f || layer.sensorThickness <= 0.f) {
+    return;
+  }
+
+  // a cluster within one pitch of the module edge may be cut short
+  const float distanceToEdge = moduleHalfLengthY(layer) -
+                               std::abs(staged.localPositionY) -
+                               0.5f * staged.clusterWidth;
+  const bool truncated = distanceToEdge < layer.pitchY;
+
+  const float centre =
+      (staged.clusterWidth - layer.pitchY) / layer.sensorThickness;
+  params.minTau = centre - m_cfg.nodeTauBelow;
+  params.maxTau = truncated ? std::numeric_limits<float>::infinity()
+                            : centre + m_cfg.nodeTauAbove;
+}
+
+void GbtsNodeStorage::applyEndcapSensorWindow(
+    const GbtsLayerDescription& layer, const StagedNode& staged,
+    detail::GbtsNodeParams& params) const {
+  // in a flat disc local y runs along r, so the cluster measures
+  // |dr / dz| = 1 / |tau|; an inclined one mixes r and z
+  if (staged.clusterWidth <= 0.f || layer.sensorThickness <= 0.f ||
+      layer.slope != 0.f) {
+    return;
+  }
+
+  const float distanceToEdge = moduleHalfLengthY(layer) -
+                               std::abs(staged.localPositionY) -
+                               0.5f * staged.clusterWidth;
+  const bool truncated = distanceToEdge < layer.pitchY;
+
+  const float centre =
+      (staged.clusterWidth - layer.pitchY) / layer.sensorThickness;
+  const float minInvTau = centre - m_cfg.endcapNodeTauBelow;
+  // a cluster the edge may have cut short leaves 1 / |tau| open at the top,
+  // so |tau| at the bottom
+  params.minTau = truncated ? 0.f : 1.f / (centre + m_cfg.endcapNodeTauAbove);
+  params.maxTau = minInvTau > 0.f ? 1.f / minInvTau
+                                  : std::numeric_limits<float>::infinity();
 }
 
 float GbtsNodeStorage::moduleHalfLengthY(

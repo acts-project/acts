@@ -88,11 +88,12 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
     std::string connectorInputFile;
 
     /// the ATLAS lookup table of tau bounds per cluster width, needed by the
-    /// cluster width cuts
+    /// LookupTable cluster width cut
     std::filesystem::path lutInputFile;
 
-    /// the digitization, from which the cluster width cuts take the module
-    /// half length of each pixel layer; without it the seeder's applies
+    /// the digitization, from which the cluster width cuts take the pixel
+    /// sensor of each pixel layer; needed by SensorWindow, without it
+    /// LookupTable takes the seeder's half length
     DigiConfigContainer digitizationConfigs;
 
     /// Widen the tau ratio cut of layer pairs by `tauRatioCuts`
@@ -164,9 +165,9 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
   std::optional<Acts::Experimental::GbtsLayerIndex> gbtsLayerIndex(
       const ConstSpacePointProxy &spacePoint) const;
 
-  /// Fill the module half length of the pixel layers from the digitization.
+  /// Fill the sensor fields of the pixel layers from the digitization.
   /// @param layers The layers to fill
-  void addPixelModuleHalfLengths(
+  void addPixelSensors(
       std::vector<Acts::Experimental::GbtsLayerDescription> &layers) const;
 
   void printConfig() const;
