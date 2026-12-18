@@ -9,7 +9,9 @@
 #pragma once
 
 #include "Acts/Definitions/Algebra.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Geometry/GeometryIdentifier.hpp"
+#include "Acts/Geometry/TrackingGeometry.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 
 #include <unordered_map>
@@ -38,12 +40,6 @@ class IAlignmentStore {
   /// @return a pointer to the transform if found, otherwise nullptr
   virtual const Acts::Transform3* contextualTransform(
       const Acts::Surface& surface) const = 0;
-
-  /// Visitor pattern to eventually generate an misalignment for demonstration
-  /// purposes.
-  /// @param visitor the visitor to be called with the store
-  virtual void visitStore(
-      const std::function<void(Acts::Transform3*)>& visitor) = 0;
 };
 
 /// A simple struct holding a store raw pointer, ownership should not be in the
@@ -60,6 +56,8 @@ struct AlignmentContext {
 /// be decorated with such a store and equipped to use it.
 class GeoIdAlignmentStore : public IAlignmentStore {
  public:
+  using GeoIdTransformMap =
+      std::unordered_map<Acts::GeometryIdentifier, Acts::Transform3>;
   /// Constructor from an unordered map of geometry ids and transforms
   /// @param transformMap the map of geometry ids and transforms
   explicit GeoIdAlignmentStore(
@@ -67,6 +65,21 @@ class GeoIdAlignmentStore : public IAlignmentStore {
           transformMap)
       : m_transformMap(std::move(transformMap)) {}
 
+  /// Constructor from a tracking geometry and geometry context.
+  /// Collects all sensitive surfaces with associated transforms,
+  /// for use in combination
+  /// with the alignment generators for on-the-fly misalignment.
+  /// @param geo: Tracking geometry to load the surfaces from
+  /// @param ctx: geometry context defining the starting transforms
+  ///             that can then be modified by alignment generators
+  explicit GeoIdAlignmentStore(const Acts::TrackingGeometry& geo,
+                               const Acts::GeometryContext& ctx) {
+    for (const auto& [id, surf] : geo.geoIdSurfaceMap()) {
+      if (id.sensitive() != 0) {
+        m_transformMap.emplace(id, surf->localToGlobalTransform(ctx));
+      }
+    }
+  }
   /// @copydoc IAlignmentStore::clone
   std::shared_ptr<IAlignmentStore> clone() const override {
     return std::make_shared<GeoIdAlignmentStore>(m_transformMap);
@@ -81,10 +94,7 @@ class GeoIdAlignmentStore : public IAlignmentStore {
   }
 
   /// Get const access to the transform map
-  const std::unordered_map<Acts::GeometryIdentifier, Acts::Transform3>&
-  getTransformMap() const {
-    return m_transformMap;
-  }
+  const GeoIdTransformMap& getTransformMap() const { return m_transformMap; }
 
   /// @copydoc IAlignmentStore::contextualTransform
   const Acts::Transform3* contextualTransform(
@@ -96,17 +106,32 @@ class GeoIdAlignmentStore : public IAlignmentStore {
     return nullptr;
   }
 
-  /// @copydoc IAlignmentStore::visitStore
-  void visitStore(
-      const std::function<void(Acts::Transform3*)>& visitor) override {
-    for (auto& [id, trf] : m_transformMap) {
-      visitor(&trf);
+  /// @brief updator function
+  /// Will attempt to modify the transform associated with id
+  /// in-place by letting the updator function act on it.
+  /// Returns whether the update was performed (i.e. if the ID was found
+  /// and the updator a valid function)
+  /// @param id: Geometry identifier of the surface to modify the associated transform for
+  /// @param updator: function acting on the existing transform in order to modify it
+  /// @return a boolean - true if the ID was found and the update successful, false else.
+  bool updateTransform(const Acts::GeometryIdentifier& id,
+                       const std::function<void(Acts::Transform3*)>& updator) {
+    // invalid updator
+    if (!updator) {
+      return false;
     }
+    auto foundIt = m_transformMap.find(id);
+    // invalid / missing ID
+    if (foundIt == m_transformMap.end()) {
+      return false;
+    }
+    updator(&(foundIt->second));
+    return true;
   }
 
  private:
   /// The geometry id map
-  std::unordered_map<Acts::GeometryIdentifier, Acts::Transform3> m_transformMap;
+  GeoIdTransformMap m_transformMap;
 };
 
 }  // namespace ActsExamples
