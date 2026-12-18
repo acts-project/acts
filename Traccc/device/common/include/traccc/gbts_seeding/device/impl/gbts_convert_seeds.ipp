@@ -87,25 +87,25 @@ TRACCC_HOST_DEVICE inline void gbts_convert_seeds(
     if (best_for_hit < best_hit_frac * static_cast<float>(seed.size)) {
       continue;
     }
+    std::array<traccc::float4, 3> sps = {
+        d_sp_params[seed.nodes[seed.size - 1]],
+        d_sp_params[seed.nodes[(seed.size - 1) / 2 + 1]],
+        d_sp_params[seed.nodes[0]]};
+    const traccc::float2 curv_cot_1 = details::gbts_estimate_seed_params(sps);
+    sps[1] = d_sp_params[seed.nodes[(seed.size - 1) / 2]];
+    const traccc::float2 curv_cot_2 = details::gbts_estimate_seed_params(sps);
+    sps[0] = d_sp_params[seed.nodes[seed.size - 2]];
+    const traccc::float2 curv_cot_3 = details::gbts_estimate_seed_params(sps);
+    if ((best_for_hit < seed.size - 1) &
+        (fabsf(curv_cot_1.y + curv_cot_2.y +
+               curv_cot_3.y) <  // Checking against the average
+                                // cot(theta) of the three tracklets
+         3.0f * tight_bid_cot_threshold) &
+        (seed.size < 5)) {  // Don't apply dropout to seeds of length 5
+                            // or more. To avoid dropping good seeds.
+      continue;
+    }
     if (use_dropout) {
-      std::array<traccc::float4, 3> sps = {
-          d_sp_params[seed.nodes[seed.size - 1]],
-          d_sp_params[seed.nodes[(seed.size - 1) / 2 + 1]],
-          d_sp_params[seed.nodes[0]]};
-      const traccc::float2 curv_cot_1 = details::gbts_estimate_seed_params(sps);
-      sps[1] = d_sp_params[seed.nodes[(seed.size - 1) / 2]];
-      const traccc::float2 curv_cot_2 = details::gbts_estimate_seed_params(sps);
-      sps[0] = d_sp_params[seed.nodes[seed.size - 2]];
-      const traccc::float2 curv_cot_3 = details::gbts_estimate_seed_params(sps);
-      if ((best_for_hit < seed.size - 1) &
-          (fabsf(curv_cot_1.y + curv_cot_2.y +
-                 curv_cot_3.y) <  // Checking against the average
-                                  // cot(theta) of the three tracklets
-           3.0f * tight_bid_cot_threshold) &
-          (seed.size < 5)) {  // Don't apply dropout to seeds of length 5
-                              // or more. To avoid dropping good seeds.
-        continue;
-      }
       std::array<float, 3> diff = {fabsf(curv_cot_1.x - curv_cot_2.x),
                                    fabsf(curv_cot_2.x - curv_cot_3.x),
                                    fabsf(curv_cot_1.x - curv_cot_3.x)};
