@@ -8,8 +8,10 @@
 
 #include "ActsExamples/DetectorCommons/AlignmentDecorator.hpp"
 
+#include "Acts/Utilities/Logger.hpp"
 #include "ActsExamples/DetectorCommons/AlignmentContext.hpp"
 
+#include <memory>
 #include <ranges>
 #include <stdexcept>
 
@@ -57,11 +59,19 @@ AlignmentDecorator::AlignmentDecorator(const AlignmentDecorator::Config& config,
       m_iovStores.emplace_back(iov, store, 0);  // Initialize counter to 0
     });
   } else if (!m_cfg.iovGenerators.empty()) {
+    // generators require the GeoIdAlignmentStore specialisation.
+    // Should never be a problem in practice, as this is the
+    // only concrete implementation of IAlignmentStore :-)
+    if (!std::dynamic_pointer_cast<GeoIdAlignmentStore>(m_cfg.nominalStore)) {
+      throw std::invalid_argument(
+          "Using alignment generators requires passing a GeoIdAlignmentStore "
+          "in the configuration");
+    }
     ACTS_VERBOSE("Configuring AlignmentDecorator with IOV generators.");
     m_iovGenerators = m_cfg.iovGenerators;
     checkOverlappingIOVs(m_cfg.iovGenerators);
   } else {
-    throw std::runtime_error(
+    throw std::invalid_argument(
         "Both IOV stores and generators cannot be either empty nor "
         "configured.");
   }
@@ -92,11 +102,18 @@ ProcessCode AlignmentDecorator::decorate(AlgorithmContext& context) {
     ACTS_VERBOSE("No alignment store found for event "
                  << eventNumber << ", checking generators.");
     std::ranges::for_each(m_iovGenerators, [&](auto& iovGenerator) {
-      const auto& [iov, generator] = iovGenerator;
+      const auto& [iov, updatorMap] = iovGenerator;
       if (eventWithinIOV(iov, eventNumber)) {
-        auto alignmentStorePtr = m_cfg.nominalStore->clone();
+        auto alignmentStorePtr = std::dynamic_pointer_cast<GeoIdAlignmentStore>(
+            m_cfg.nominalStore->clone());
+        // bind the updateTransforms call to the updator map for this IOV
         std::scoped_lock lock(m_iovMutex);
-        alignmentStorePtr->visitStore(generator);
+        for (const auto& [target, updator] : updatorMap) {
+          if (!alignmentStorePtr->updateTransform(target, updator)) {
+            ACTS_ERROR("Did not update transform for target ID "
+                       << target << " - not in store or invalid updator");
+          }
+        }
         m_iovStores.emplace_back(iov, alignmentStorePtr,
                                  1);  // Add to the IOV stores
         alignmentStore = alignmentStorePtr.get();
