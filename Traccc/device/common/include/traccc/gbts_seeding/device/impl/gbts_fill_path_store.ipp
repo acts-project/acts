@@ -22,6 +22,9 @@
 // Detray include(s).
 #include <detray/utils/find_bound.hpp>
 
+// System include(s).
+#include <limits>
+
 namespace traccc::device {
 
 template <concepts::thread_id1 thread_id_t>
@@ -35,6 +38,10 @@ TRACCC_HOST_DEVICE inline void gbts_fill_path_store(
   const vecmem::device_vector<const unsigned char> d_output_num_neighbours(
       payload.output_num_neighbours);
   const vecmem::device_vector<const unsigned char> d_levels(payload.levels);
+  const vecmem::device_vector<const unsigned int> d_edge_link(
+      payload.edge_link);
+  const vecmem::device_vector<const gbts_bin_link> d_bin_links(
+      payload.bin_links);
   const vecmem::device_vector<const int2> d_outgoing_paths(
       payload.outgoing_paths);
   const vecmem::device_vector<const unsigned int> d_path_counts(
@@ -43,6 +50,7 @@ TRACCC_HOST_DEVICE inline void gbts_fill_path_store(
   vecmem::device_vector<char> d_seed_ambiguity(payload.seed_ambiguity);
   vecmem::device_vector<unsigned long long int> d_edge_bids(payload.edge_bids);
   const vecmem::device_vector<const float4> d_sp_reduced(payload.reducedSP);
+  vecmem::device_vector<gbts_path_fit> d_path_fits(payload.path_fits);
   const gbts_fit_segments_params& fit_params = payload.gbts_fit_segments_params;
 
   // Column-major output graph: neighbour k of an edge is in column k.
@@ -113,45 +121,63 @@ TRACCC_HOST_DEVICE inline void gbts_fill_path_store(
     if (parent_path_idx < 0) {
       continue;
     }
+    // Start at the outer node of the head edge, update with its inner node
+    // and then with the inner node of every edge further in.
+    const unsigned int head = chain[depth - 1u];
+    const uint2 head_nodes = d_output_edge_nodes[head];
+    traccc::float4 outer = d_sp_reduced[head_nodes.x];
+    traccc::float4 inner = d_sp_reduced[head_nodes.y];
+    details::edgeState state;
+    state.initialize(inner, outer, fit_params);
+    if (!details::gbts_kalman_update(state, inner, outer,
+                                     d_bin_links[d_edge_link[head]], fit_params,
+                                     payload.min_z0, payload.max_z0)) {
+      continue;
+    }
     unsigned char length = 1;
-    bool toggle = false;
-    details::edgeState state1;
-    details::edgeState state2;
-    const uint2 leaf_nodes = d_output_edge_nodes[chain[depth - 1u]];
-    const traccc::float4 node1 = d_sp_reduced[leaf_nodes.x];
-    traccc::float4 node2 = d_sp_reduced[leaf_nodes.y];
-    state1.initialize(node2, node1);
     for (unsigned int i = depth - 1u; i > 0u; --i) {
-      const unsigned int nodeidx = d_output_edge_nodes[chain[i - 1u]].y;
-      node2 = d_sp_reduced[nodeidx];
-      if (toggle) {
-        if (!details::gbts_kalman_update(&state1, &state2, node2, fit_params,
-                                         payload.max_z0)) {
-          state1 = state2;
-          break;
-        }
-      } else if (!details::gbts_kalman_update(&state2, &state1, node2,
-                                              fit_params, payload.max_z0)) {
+      const unsigned int edge = chain[i - 1u];
+      outer = inner;
+      inner = d_sp_reduced[d_output_edge_nodes[edge].y];
+      if (!details::gbts_kalman_update(
+              state, inner, outer, d_bin_links[d_edge_link[edge]], fit_params,
+              payload.min_z0, payload.max_z0)) {
         break;
       }
-      toggle = !toggle;
       length++;
     }
-    if (length < payload.minLevel) {
+    if (length < d_bin_links[d_edge_link[root]].min_seed_level) {
       continue;
     }
-    // If the seed in an odd length set the state1 to be the final state
-    if (toggle) {
-      state1 = state2;
-    }
-    // state1 is the final state
-    //  can cut more strongly now the fit is done
-    if (math::fabs(state1.m_X[2]) * fit_params.final_curv_cut_tighten *
-            fit_params.inv_max_curvature >
-        1.0f) {
+    // can cut more strongly now the fit is done
+    if (fit_params.post_fit_q_over_pt_factor > 0.f &&
+        math::fabs(state.transverse[2]) * fit_params.post_fit_q_over_pt_factor >
+            fit_params.max_q_over_pt) {
       continue;
     }
-    const int qual = static_cast<int>(fit_params.qual_scale * state1.m_J);
+    if (!d_path_fits.empty()) {
+      // the track finding cannot start from a fit without a finite, non-zero
+      // q/pT, so such a path makes no seed
+      const float absQOverPt = math::fabs(state.transverse[2]);
+      if (!(absQOverPt > 0.f &&
+            absQOverPt <= std::numeric_limits<float>::max())) {
+        continue;
+      }
+      // (cos(phi), sin(phi)) against the head edge, turned to global and
+      // outwards: against the direction of the state
+      const float edgeCosPhi =
+          math::sqrt(1.f - state.transverse[1] * state.transverse[1]);
+      const float directionX =
+          edgeCosPhi * state.cosAngle - state.transverse[1] * state.sinAngle;
+      const float directionY =
+          edgeCosPhi * state.sinAngle + state.transverse[1] * state.cosAngle;
+      d_path_fits[path_idx] =
+          gbts_path_fit{.phi = math::atan2(-directionY, -directionX),
+                        .cot_theta = state.longitudinal[1],
+                        .q_over_pt = state.transverse[2],
+                        .length = length};
+    }
+    const int qual = static_cast<int>(fit_params.qual_scale * state.score);
     d_seed_proposals[path_idx] = int2{qual, static_cast<int>(path_idx)};
 
     // Bid for the path's last edge. The loser is marked ambiguous.

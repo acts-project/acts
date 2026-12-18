@@ -11,9 +11,14 @@
 // Project include(s).
 #include "traccc/definitions/qualifiers.hpp"
 #include "traccc/device/concepts/thread_id.hpp"
+#include "traccc/edm/measurement_collection.hpp"
 #include "traccc/edm/seed_collection.hpp"
+#include "traccc/edm/spacepoint_collection.hpp"
+#include "traccc/edm/track_parameters.hpp"
+#include "traccc/gbts_seeding/device/gbts_fill_path_store.hpp"
 #include "traccc/gbts_seeding/gbts_seeding_config.hpp"
 #include "traccc/gbts_seeding/gbts_types.hpp"
+#include "traccc/seeding/detail/track_params_estimation_config.hpp"
 
 // VecMem include(s).
 #include <vecmem/containers/data/vector_view.hpp>
@@ -33,6 +38,19 @@ struct gbts_fill_seeds_from_sorted_bids_payload {
   vecmem::data::vector_view<const uint2> output_edge_nodes;
   /// Output: 3-SP seeds placed in this non-resizable buffer
   edm::seed_collection::view output_seeds;
+  /// @name Parameters of the seeds, from the fit of their paths
+  /// @{
+  /// The fit of every path; empty when no parameters are asked for
+  vecmem::data::vector_view<const gbts_path_fit> path_fits;
+  /// All spacepoints of the event
+  edm::spacepoint_collection::const_view spacepoints;
+  /// All measurements of the event
+  edm::measurement_collection::const_view measurements;
+  /// Initial covariance of the parameters
+  track_params_estimation_config params_config;
+  /// Output: the parameters of a seed at the index of the seed
+  bound_track_parameters_collection_types::view seed_params;
+  /// @}
 };
 
 /// @brief From an array of sorted bids convert accepted seed proposals into 3-spacepoint edm::seeds.

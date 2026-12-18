@@ -9,6 +9,7 @@
 #pragma once
 
 // Project include(s).
+#include "traccc/definitions/math.hpp"
 #include "traccc/definitions/qualifiers.hpp"
 #include "traccc/gbts_seeding/gbts_seeding_config.hpp"
 
@@ -22,6 +23,12 @@ struct Tracklet {
       nodes[traccc::device::gbts_consts::max_seed_candidate_length + 1];
   int size;
 };
+
+// Middle node of the first-order triplet; for a three-node path the formula
+// would give the bottom node again, so it stays one inside it.
+TRACCC_HOST_DEVICE inline int gbts_first_order_middle(const Tracklet& seed) {
+  return math::min((seed.size - 1) / 2 + 1, seed.size - 2);
+}
 
 template <typename T>
 TRACCC_HOST_DEVICE inline void set_seed(traccc::edm::seed<T>& seed,

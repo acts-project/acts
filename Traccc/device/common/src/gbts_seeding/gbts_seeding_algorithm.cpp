@@ -18,6 +18,7 @@
 // System include(s).
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -195,6 +196,8 @@ auto gbts_seeding_algorithm::create_edges(
   copy().setup(vecmem::ignore_event, edge_nodes_buf);
   vecmem::data::vector_buffer<short4> edge_params_buf(nEdgesMax, mr().main);
   copy().setup(vecmem::ignore_event, edge_params_buf);
+  vecmem::data::vector_buffer<unsigned int> edge_link_buf(nEdgesMax, mr().main);
+  copy().setup(vecmem::ignore_event, edge_link_buf);
 
   gbts_fill_graph_edges_kernel(gbts_fill_graph_edges_payload{
       .nWorkMax = nWorkMax,
@@ -210,6 +213,7 @@ auto gbts_seeding_algorithm::create_edges(
       .nEdgesMax = nEdgesMax,
       .edge_nodes = edge_nodes_buf,
       .edge_params = edge_params_buf,
+      .edge_link = edge_link_buf,
   });
 
   // 4. Match every edge with the edges entering its outer node, then
@@ -252,6 +256,9 @@ auto gbts_seeding_algorithm::create_edges(
   vecmem::data::vector_buffer<unsigned char> output_num_neighbours_buf(
       nConnectedEdgesMax, mr().main);
   copy().setup(vecmem::ignore_event, output_num_neighbours_buf);
+  vecmem::data::vector_buffer<unsigned int> output_edge_link_buf(
+      nConnectedEdgesMax, mr().main);
+  copy().setup(vecmem::ignore_event, output_edge_link_buf);
 
   gbts_compress_graph_kernel(gbts_compress_graph_payload{
       .nEdgesMax = nEdgesMax,
@@ -260,12 +267,14 @@ auto gbts_seeding_algorithm::create_edges(
       .nMaxNei = cfg.max_num_neighbours,
       .orig_node_index = node_index,
       .edge_nodes = edge_nodes_buf,
+      .edge_link = edge_link_buf,
       .num_neighbours = num_neighbours_buf,
       .neighbours = neighbours_buf,
       .reIndexer = reIndexer_buf,
       .output_graph = output_graph_buf,
       .output_edge_nodes = output_edge_nodes_buf,
       .output_num_neighbours = output_num_neighbours_buf,
+      .output_edge_link = output_edge_link_buf,
   });
 
   // The seed extraction needs the kept-edge count on the host.
@@ -289,9 +298,10 @@ auto gbts_seeding_algorithm::create_edges(
     TRACCC_WARNING("No connected edges were found");
     return graph_making_output{};
   }
-  return graph_making_output{
-      std::move(output_graph_buf), std::move(output_edge_nodes_buf),
-      std::move(output_num_neighbours_buf), nConnectedEdges};
+  return graph_making_output{std::move(output_graph_buf),
+                             std::move(output_edge_nodes_buf),
+                             std::move(output_num_neighbours_buf),
+                             std::move(output_edge_link_buf), nConnectedEdges};
 }
 
 // Stage 3:
@@ -302,10 +312,14 @@ auto gbts_seeding_algorithm::extract_seeds(
     vecmem::data::vector_buffer<unsigned int>& output_graph,
     vecmem::data::vector_buffer<uint2>& output_edge_nodes,
     vecmem::data::vector_buffer<unsigned char>& output_num_neighbours,
+    vecmem::data::vector_buffer<unsigned int>& output_edge_link,
     vecmem::data::vector_buffer<float4>& reducedSP,
     const unsigned int nConnectedEdges, const unsigned int nSp,
-    vecmem::vector<unsigned int>& h_counters) const
-    -> edm::seed_collection::buffer {
+    vecmem::vector<unsigned int>& h_counters,
+    const edm::spacepoint_collection::const_view& spacepoints,
+    const edm::measurement_collection::const_view& measurements,
+    const track_params_estimation_config* params_config) const
+    -> output_with_parameters_type {
   const gbts_seedfinder_config& cfg = m_config;
   // The column stride of the output graph is its capacity.
   const unsigned int nConnectedEdgesMax = output_num_neighbours.capacity();
@@ -346,7 +360,8 @@ auto gbts_seeding_algorithm::extract_seeds(
   gbts_finish_cca_kernel(gbts_finish_cca_payload{
       .nConnectedEdges = nConnectedEdges,
       .nConnectedEdgesMax = nConnectedEdgesMax,
-      .minLevel = cfg.minLevel,
+      .edge_link = output_edge_link,
+      .bin_links = m_bin_links_buffer,
       .output_graph = output_graph,
       .output_num_neighbours = output_num_neighbours,
       .levels = levels_buf,
@@ -387,6 +402,9 @@ auto gbts_seeding_algorithm::extract_seeds(
   copy().setup(vecmem::ignore_event, path_store_buf);
   vecmem::data::vector_buffer<int2> seed_proposals_buf(nPathsMax, mr().main);
   copy().setup(vecmem::ignore_event, seed_proposals_buf);
+  vecmem::data::vector_buffer<gbts_path_fit> path_fits_buf(
+      params_config != nullptr ? nPathsMax : 0u, mr().main);
+  copy().setup(vecmem::ignore_event, path_fits_buf);
 
   gbts_fill_path_store_kernel(gbts_fill_path_store_payload{
       .nPathsMax = nPathsMax,
@@ -403,10 +421,13 @@ auto gbts_seeding_algorithm::extract_seeds(
       .path_counts = path_counts_buf,
       .seed_proposals = seed_proposals_buf,
       .seed_ambiguity = seed_ambiguity_buf,
-      .minLevel = cfg.minLevel,
+      .edge_link = output_edge_link,
+      .bin_links = m_bin_links_buffer,
       .reducedSP = reducedSP,
       .gbts_fit_segments_params = cfg.gbts_fit_segments_params,
+      .min_z0 = cfg.gbts_make_graph_edges_params.min_z0,
       .max_z0 = cfg.gbts_make_graph_edges_params.max_z0,
+      .path_fits = path_fits_buf,
       .edge_bids = edge_bids_buf,
   });
 
@@ -422,9 +443,17 @@ auto gbts_seeding_algorithm::extract_seeds(
       .hit_bids = hit_bids_buf,
   });
 
+  gbts_convert_seeds_params convert_params = cfg.gbts_convert_seeds_params;
+  if (params_config != nullptr) {
+    // A fit belongs to one node, so its path makes one seed. The parameters
+    // are written with the sorted seeds.
+    convert_params.use_dropout = false;
+    convert_params.do_seed_sorting = true;
+  }
   edm::seed_collection::buffer output_seeds;
+  bound_track_parameters_collection_types::buffer seed_params;
   vecmem::data::vector_buffer<unsigned long long int> seed_bids_buf;
-  if (cfg.gbts_convert_seeds_params.do_seed_sorting) {
+  if (convert_params.do_seed_sorting) {
     seed_bids_buf = vecmem::data::vector_buffer<unsigned long long int>(
         2 * nPathsMax, mr().main, vecmem::data::buffer_type::resizable);
     copy().setup(vecmem::ignore_event, seed_bids_buf);
@@ -442,7 +471,7 @@ auto gbts_seeding_algorithm::extract_seeds(
         .reducedSP = reducedSP,
         .output_seeds = {},
         .hit_bids = hit_bids_buf,
-        .gbts_convert_seeds_params = cfg.gbts_convert_seeds_params,
+        .gbts_convert_seeds_params = convert_params,
     });
     unsigned int nSeeds = 0;
     if (mr().host) {
@@ -455,11 +484,24 @@ auto gbts_seeding_algorithm::extract_seeds(
     }
     output_seeds = edm::seed_collection::buffer(nSeeds, mr().main);
     copy().setup(vecmem::ignore_event, output_seeds);
-    gbts_sort_seeds_kernel({.nSeeds = nSeeds,
-                            .seed_bids = seed_bids_buf,
-                            .path_store = path_store_buf,
-                            .output_edge_nodes = output_edge_nodes,
-                            .output_seeds = output_seeds});
+    if (params_config != nullptr) {
+      seed_params =
+          bound_track_parameters_collection_types::buffer(nSeeds, mr().main);
+      copy().setup(vecmem::ignore_event, seed_params);
+    }
+    gbts_sort_seeds_kernel(
+        {.nSeeds = nSeeds,
+         .seed_bids = seed_bids_buf,
+         .path_store = path_store_buf,
+         .output_edge_nodes = output_edge_nodes,
+         .output_seeds = output_seeds,
+         .path_fits = path_fits_buf,
+         .spacepoints = spacepoints,
+         .measurements = measurements,
+         .params_config = params_config != nullptr
+                              ? *params_config
+                              : track_params_estimation_config{},
+         .seed_params = seed_params});
   } else {
     output_seeds = edm::seed_collection::buffer(
         2 * nPathsMax, mr().main, vecmem::data::buffer_type::resizable);
@@ -477,7 +519,7 @@ auto gbts_seeding_algorithm::extract_seeds(
         .reducedSP = reducedSP,
         .output_seeds = output_seeds,
         .hit_bids = hit_bids_buf,
-        .gbts_convert_seeds_params = cfg.gbts_convert_seeds_params,
+        .gbts_convert_seeds_params = convert_params,
     });
   }
 
@@ -493,7 +535,7 @@ auto gbts_seeding_algorithm::extract_seeds(
                    << " paths were dropped. "
                       "Increase max_paths_per_spacepoint");
   }
-  return output_seeds;
+  return {std::move(output_seeds), std::move(seed_params)};
 }
 
 gbts_seeding_algorithm::gbts_seeding_algorithm(
@@ -549,21 +591,28 @@ gbts_seeding_algorithm::gbts_seeding_algorithm(
 void gbts_seeding_algorithm::prepare_bin_pairs() {
   // The fill kernel relies on the bin pairs being sorted by (bin1, bin2)
   // without duplicates.
-  std::vector<std::pair<unsigned int, unsigned int>>& binTables =
+  std::vector<std::pair<unsigned int, gbts_bin_link>>& binTables =
       m_config.binTables;
   const std::size_t nInput = binTables.size();
   std::erase_if(binTables,
-                [this](const std::pair<unsigned int, unsigned int>& p) {
+                [this](const std::pair<unsigned int, gbts_bin_link>& p) {
                   return (p.first >= m_config.n_eta_bins) ||
-                         (p.second >= m_config.n_eta_bins);
+                         (p.second.bin >= m_config.n_eta_bins);
                 });
   if (binTables.size() != nInput) {
     TRACCC_ERROR("Dropped " << nInput - binTables.size()
                             << " bin pairs referring to eta bins >= "
                             << m_config.n_eta_bins);
   }
-  std::ranges::sort(binTables);
-  const auto duplicates = std::ranges::unique(binTables);
+  // A duplicated pair keeps the link that sorts first, the lowest level.
+  const auto pair_key = [](const std::pair<unsigned int, gbts_bin_link>& p) {
+    return std::tuple(p.first, p.second.bin, p.second.min_seed_level);
+  };
+  std::ranges::sort(binTables, {}, pair_key);
+  const auto duplicates = std::ranges::unique(
+      binTables, {}, [](const std::pair<unsigned int, gbts_bin_link>& p) {
+        return std::pair(p.first, p.second.bin);
+      });
   if (!duplicates.empty()) {
     TRACCC_WARNING("Removed " << duplicates.size()
                               << " duplicate bin pairs from binTables");
@@ -573,13 +622,15 @@ void gbts_seeding_algorithm::prepare_bin_pairs() {
   m_maxPairsPerBin1 = 0;
   std::vector<uint2> bin_pairs(m_nBinPairs);
   std::vector<unsigned int> pair_group_begin(m_nBinPairs);
+  std::vector<gbts_bin_link> bin_links(m_nBinPairs);
   unsigned int run = 0;
   for (unsigned int i = 0; i < m_nBinPairs; i++) {
     const bool same_bin1 =
         (i > 0) && (binTables[i - 1].first == binTables[i].first);
     run = same_bin1 ? run + 1 : 1;
     m_maxPairsPerBin1 = std::max(m_maxPairsPerBin1, run);
-    bin_pairs[i] = uint2{binTables[i].first, binTables[i].second};
+    bin_pairs[i] = uint2{binTables[i].first, binTables[i].second.bin};
+    bin_links[i] = binTables[i].second;
     pair_group_begin[i] = same_bin1 ? pair_group_begin[i - 1] : i;
   }
   m_bin_pairs_buffer =
@@ -587,8 +638,12 @@ void gbts_seeding_algorithm::prepare_bin_pairs() {
   m_pair_group_begin_buffer =
       vecmem::data::vector_buffer<unsigned int>(m_nBinPairs, mr().main);
   copy().setup(vecmem::ignore_event, m_bin_pairs_buffer);
+  m_bin_links_buffer =
+      vecmem::data::vector_buffer<gbts_bin_link>(m_nBinPairs, mr().main);
   copy().setup(vecmem::ignore_event, m_pair_group_begin_buffer);
+  copy().setup(vecmem::ignore_event, m_bin_links_buffer);
   copy()(vecmem::ignore_event, vecmem::get_data(bin_pairs), m_bin_pairs_buffer);
+  copy()(vecmem::ignore_event, vecmem::get_data(bin_links), m_bin_links_buffer);
   copy()(vecmem::get_data(pair_group_begin), m_pair_group_begin_buffer)->wait();
 }
 
@@ -596,6 +651,22 @@ auto gbts_seeding_algorithm::operator()(
     const edm::spacepoint_collection::const_view& spacepoints,
     const edm::measurement_collection::const_view& measurements) const
     -> output_type {
+  return run(spacepoints, measurements, nullptr).seeds;
+}
+
+auto gbts_seeding_algorithm::seeds_with_parameters(
+    const edm::spacepoint_collection::const_view& spacepoints,
+    const edm::measurement_collection::const_view& measurements,
+    const track_params_estimation_config& config) const
+    -> output_with_parameters_type {
+  return run(spacepoints, measurements, &config);
+}
+
+auto gbts_seeding_algorithm::run(
+    const edm::spacepoint_collection::const_view& spacepoints,
+    const edm::measurement_collection::const_view& measurements,
+    const track_params_estimation_config* params_config) const
+    -> output_with_parameters_type {
   unsigned int nSp;
   if (mr().host) {
     vecmem::async_size size = copy().get_size(spacepoints, *(mr().host));
@@ -608,7 +679,7 @@ auto gbts_seeding_algorithm::operator()(
   TRACCC_DEBUG("nSp " << nSp);
   if (nSp == 0) {
     TRACCC_WARNING("No spacepoints were found in the event");
-    return {0, mr().main};
+    return {{0, mr().main}, {0, mr().main}};
   }
 
   // Stage 1: bin spacepoints and create nodes with the parameters (eta, phi,
@@ -627,13 +698,14 @@ auto gbts_seeding_algorithm::operator()(
                    std::move(nodes.eta_bin_offsets), nSp, h_counters);
   if (graph.nConnectedEdges == 0) {
     // No connected edges survived graph making -> no seeds.
-    return {0, mr().main};
+    return {{0, mr().main}, {0, mr().main}};
   }
 
   // Stage 3: Create seeds from the graph edges.
   return extract_seeds(graph.output_graph, graph.output_edge_nodes,
-                       graph.output_num_neighbours, nodes.reducedSP,
-                       graph.nConnectedEdges, nSp, h_counters);
+                       graph.output_num_neighbours, graph.output_edge_link,
+                       nodes.reducedSP, graph.nConnectedEdges, nSp, h_counters,
+                       spacepoints, measurements, params_config);
 }
 
 }  // namespace traccc::device
