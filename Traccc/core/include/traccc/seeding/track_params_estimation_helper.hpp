@@ -40,6 +40,14 @@ inline TRACCC_HOST_DEVICE vector2 uv_transform(const scalar& x,
   return uv;
 }
 
+// helper function to calculate the local phi of a point
+// The radius vector from the circle centre, scaled by 2B, is
+// (2B*x + A, 2B*y - 1) in the estimation frame.
+inline TRACCC_HOST_DEVICE scalar local_phi(const scalar& A, const scalar& B,
+                                           const point3& l) {
+  return math::atan2(2.f * B * l[1] - 1.f, 2.f * B * l[0] + A);
+}
+
 /// helper function to estimate the direction and momentum of a seed from its
 /// three spacepoints
 ///
@@ -89,9 +97,18 @@ inline TRACCC_HOST_DEVICE void seed_direction_estimate(
 
   // Radius (with a sign)
   scalar R = -vector::perp(vector2{1.f, A}) / (2.f * B);
-  // The (1/tanTheta) of momentum in the new frame
+
+  // dz/ds from middle and top SPs with sinc correction
+  // taken from Acts::estimateTrackParamsFromSeed
+  const scalar half_dphi =
+      0.5f * (local_phi(A, B, local2) - local_phi(A, B, local1));
+  const scalar sinc = (math::fabs(half_dphi) < 1e-3f)
+                          ? 1.f - half_dphi * half_dphi / 6.f
+                          : math::sin(half_dphi) / half_dphi;
+
   scalar invTanTheta =
-      local2[2] / (2.f * R * math::asin(vector::perp(local2) / (2.f * R)));
+      sinc * (local2[2] - local1[2]) /
+      vector::perp(vector2{local2[0] - local1[0], local2[1] - local1[1]});
 
   // The momentum direction in the new frame (the center of the circle
   // has the coordinate (-1.*A/(2*B), 1./(2*B)))
