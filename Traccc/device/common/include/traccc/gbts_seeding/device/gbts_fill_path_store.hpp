@@ -19,6 +19,18 @@
 
 namespace traccc::device {
 
+/// Fit of a path at the innermost node the tracking filter reached
+struct gbts_path_fit {
+  /// Azimuthal angle of the direction, outwards
+  float phi;
+  /// cot(theta) of the direction
+  float cot_theta;
+  /// Charge over transverse momentum
+  float q_over_pt;
+  /// Edges the fit took; it ended at this node, counted from the outermost
+  unsigned int length;
+};
+
 /// (Global Event Data) Payload for the @c traccc::device::gbts_fill_path_store
 /// function
 struct gbts_fill_path_store_payload {
@@ -64,6 +76,9 @@ struct gbts_fill_path_store_payload {
   /// z0 range at the beamline, as for the graph making
   float min_z0;
   float max_z0;
+  /// Output: the fit of every path that makes a seed proposal; empty when
+  /// no parameters are asked for
+  vecmem::data::vector_view<gbts_path_fit> path_fits;
   /// In/out: per-edge highest seed bid (zeroed on entry)
   vecmem::data::vector_view<unsigned long long int> edge_bids;
   /// @}

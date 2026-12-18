@@ -241,7 +241,13 @@ int seq_run(const traccc::opts::track_seeding& seeding_opts,
       {
         traccc::performance::timer t("Seeding (cuda)", elapsedTimes);
         // Reconstruct the spacepoints into seeds.
-        if (usingGBTS) {
+        if (usingGBTS && seeding_gbts_opts.fit_parameters) {
+          auto [seeds, params] = gbts_sa_cuda.seeds_with_parameters(
+              spacepoints_cuda_buffer, measurements_cuda_buffer,
+              track_params_estimation_config);
+          seeds_cuda_buffer = std::move(seeds);
+          params_cuda_buffer = std::move(params);
+        } else if (usingGBTS) {
           seeds_cuda_buffer =
               gbts_sa_cuda(spacepoints_cuda_buffer, measurements_cuda_buffer);
         } else {
@@ -255,7 +261,7 @@ int seq_run(const traccc::opts::track_seeding& seeding_opts,
       ----------------------------*/
 
       // CUDA
-      {
+      if (!(usingGBTS && seeding_gbts_opts.fit_parameters)) {
         traccc::performance::timer t("Track params (cuda)", elapsedTimes);
         params_cuda_buffer =
             tp_cuda(device_field, measurements_cuda_buffer,

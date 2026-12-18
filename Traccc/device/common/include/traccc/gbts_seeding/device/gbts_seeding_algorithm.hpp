@@ -31,8 +31,10 @@
 #include "traccc/edm/measurement_collection.hpp"
 #include "traccc/edm/seed_collection.hpp"
 #include "traccc/edm/spacepoint_collection.hpp"
+#include "traccc/edm/track_parameters.hpp"
 #include "traccc/gbts_seeding/gbts_seeding_config.hpp"
 #include "traccc/gbts_seeding/gbts_types.hpp"
+#include "traccc/seeding/detail/track_params_estimation_config.hpp"
 #include "traccc/utils/algorithm.hpp"
 #include "traccc/utils/memory_resource.hpp"
 #include "traccc/utils/messaging.hpp"
@@ -93,6 +95,28 @@ class gbts_seeding_algorithm
       const edm::spacepoint_collection::const_view& spacepoints,
       const edm::measurement_collection::const_view& measurements)
       const override;
+
+  /// Seeds and their track parameters
+  struct output_with_parameters_type {
+    /// The seeds, as from the call operator
+    edm::seed_collection::buffer seeds;
+    /// One set of parameters per seed: the fit of the seed's path, at the
+    /// innermost node the fit reached, on the surface of the bottom
+    /// measurement at its measured position
+    bound_track_parameters_collection_types::buffer parameters;
+  };
+
+  /// Seeds with the track parameters of their path fits
+  ///
+  /// @param spacepoints is a view of all spacepoints in the event
+  /// @param measurements is a view of all measurements in the event
+  /// @param config The initial covariance of the parameters
+  /// @return the seeds and their parameters
+  ///
+  output_with_parameters_type seeds_with_parameters(
+      const edm::spacepoint_collection::const_view& spacepoints,
+      const edm::measurement_collection::const_view& measurements,
+      const track_params_estimation_config& config) const;
 
  protected:
   /// @name Kernel launchers (to be implemented by backends)
@@ -269,15 +293,25 @@ class gbts_seeding_algorithm
       vecmem::data::vector_buffer<unsigned int> eta_bin_offsets,
       const unsigned int nSp, vecmem::vector<unsigned int>& h_counters) const;
 
+  /// Run the seeding, with the parameters of the seeds if @p params_config
+  /// is given
+  output_with_parameters_type run(
+      const edm::spacepoint_collection::const_view& spacepoints,
+      const edm::measurement_collection::const_view& measurements,
+      const track_params_estimation_config* params_config) const;
+
   /// Stage 3: run the CCA, extract paths, fit and disambiguate into seeds.
-  edm::seed_collection::buffer extract_seeds(
+  output_with_parameters_type extract_seeds(
       vecmem::data::vector_buffer<unsigned int>& output_graph,
       vecmem::data::vector_buffer<uint2>& output_edge_nodes,
       vecmem::data::vector_buffer<unsigned char>& output_num_neighbours,
       vecmem::data::vector_buffer<unsigned int>& output_edge_link,
       vecmem::data::vector_buffer<float4>& reducedSP,
       const unsigned int nConnectedEdges, const unsigned int nSp,
-      vecmem::vector<unsigned int>& h_counters) const;
+      vecmem::vector<unsigned int>& h_counters,
+      const edm::spacepoint_collection::const_view& spacepoints,
+      const edm::measurement_collection::const_view& measurements,
+      const track_params_estimation_config* params_config) const;
 
   /// Sort and de-duplicate the bin pairs of the configuration and derive
   /// the per-pair tables the graph making needs (run by the constructor)

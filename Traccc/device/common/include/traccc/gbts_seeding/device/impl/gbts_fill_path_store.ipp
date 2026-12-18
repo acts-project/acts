@@ -22,6 +22,9 @@
 // Detray include(s).
 #include <detray/utils/find_bound.hpp>
 
+// System include(s).
+#include <limits>
+
 namespace traccc::device {
 
 template <concepts::thread_id1 thread_id_t>
@@ -47,6 +50,7 @@ TRACCC_HOST_DEVICE inline void gbts_fill_path_store(
   vecmem::device_vector<char> d_seed_ambiguity(payload.seed_ambiguity);
   vecmem::device_vector<unsigned long long int> d_edge_bids(payload.edge_bids);
   const vecmem::device_vector<const float4> d_sp_reduced(payload.reducedSP);
+  vecmem::device_vector<gbts_path_fit> d_path_fits(payload.path_fits);
   const gbts_fit_segments_params& fit_params = payload.gbts_fit_segments_params;
 
   // Column-major output graph: neighbour k of an edge is in column k.
@@ -150,6 +154,28 @@ TRACCC_HOST_DEVICE inline void gbts_fill_path_store(
         math::fabs(state.transverse[2]) * fit_params.post_fit_q_over_pt_factor >
             fit_params.max_q_over_pt) {
       continue;
+    }
+    if (!d_path_fits.empty()) {
+      // the track finding cannot start from a fit without a finite, non-zero
+      // q/pT, so such a path makes no seed
+      const float absQOverPt = math::fabs(state.transverse[2]);
+      if (!(absQOverPt > 0.f &&
+            absQOverPt <= std::numeric_limits<float>::max())) {
+        continue;
+      }
+      // (cos(phi), sin(phi)) against the head edge, turned to global and
+      // outwards: against the direction of the state
+      const float edgeCosPhi =
+          math::sqrt(1.f - state.transverse[1] * state.transverse[1]);
+      const float directionX =
+          edgeCosPhi * state.cosAngle - state.transverse[1] * state.sinAngle;
+      const float directionY =
+          edgeCosPhi * state.sinAngle + state.transverse[1] * state.cosAngle;
+      d_path_fits[path_idx] =
+          gbts_path_fit{.phi = math::atan2(-directionY, -directionX),
+                        .cot_theta = state.longitudinal[1],
+                        .q_over_pt = state.transverse[2],
+                        .length = length};
     }
     const int qual = static_cast<int>(fit_params.qual_scale * state.score);
     d_seed_proposals[path_idx] = int2{qual, static_cast<int>(path_idx)};

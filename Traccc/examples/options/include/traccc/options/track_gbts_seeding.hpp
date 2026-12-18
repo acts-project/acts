@@ -27,6 +27,9 @@ class track_gbts_seeding : public interface {
   bool useGBTS = false;
   std::string layer_map_file = "";
   std::string connection_table_file = "";
+  /// Start the track finding from the fit of the GBTS seeds instead of the
+  /// triplet estimate
+  bool fit_parameters = false;
 
   /// @}
   // algorithm config

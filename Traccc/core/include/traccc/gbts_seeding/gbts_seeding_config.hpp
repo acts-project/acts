@@ -229,7 +229,7 @@ struct gbts_convert_seeds_params {
   /// if to do seed sorting (use if track following makes order dependent cuts)
   bool do_seed_sorting = true;
   // sample multiple triplets when forming seeds to hedge against outliers;
-  // off, every path makes one seed
+  // off, every path makes one seed (always so with parameters from the fit)
   bool use_dropout = true;
   // Curvature thresholds (1/m) for the dropout logic.
   // curv of 0.03 = pT of ~10 GeV in a 2T field, curv = c*q*B/(2*pT)

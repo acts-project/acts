@@ -132,6 +132,11 @@ track_gbts_seeding::track_gbts_seeding() : interface("GBTS Options") {
       po::value(&gbts_config.gbts_convert_seeds_params.use_dropout)
           ->default_value(gbts_config.gbts_convert_seeds_params.use_dropout),
       "split a path into up to three seeds (0 = one seed per path)");
+  m_desc.add_options()(
+      "gbts_fit_parameters",
+      po::bool_switch(&fit_parameters)->default_value(fit_parameters),
+      "start the track finding from the fit of the GBTS seeds instead of the "
+      "triplet estimate (turns use_dropout off)");
   // set CLI tuning for seed extraction kalman filter
   m_desc.add_options()(
       "sigma_transverse",
@@ -206,6 +211,8 @@ std::unique_ptr<configuration_printable> track_gbts_seeding::as_printable()
                                                          layer_map_file));
   cat->add_child(std::make_unique<configuration_kv_pair>(
       "gbts connection table file ", connection_table_file));
+  cat->add_child(std::make_unique<configuration_kv_pair>(
+      "gbts fit parameters ", std::to_string(fit_parameters)));
   // Graph building flags
   cat->add_child(std::make_unique<configuration_kv_pair>(
       "min_delta_phi ",
