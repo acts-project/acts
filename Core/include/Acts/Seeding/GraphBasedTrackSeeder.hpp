@@ -63,6 +63,11 @@ class GraphBasedTrackSeeder {
     /// Tighter |q/pT| cut on the fitted chain, as a factor on the filter's
     /// largest |q/pT|; values below 1 do nothing.
     float postFitQOverPtFactor = 0.0f;
+    /// Fit the chain of every seed again, as a refit of a track: with the
+    /// direction and q/pT of the first fit, and the initial covariance. The
+    /// seeds and their scores stay the same and only their fit changes, but a
+    /// seed whose refit fails a cut is dropped.
+    bool refitChains = false;
     // GbtsNodeStorage options
     /// Maximum endcap cluster width.
     float maxEndcapClusterWidth = 0.35f * Acts::UnitConstants::mm;

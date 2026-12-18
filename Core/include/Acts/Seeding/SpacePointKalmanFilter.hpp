@@ -78,6 +78,7 @@ struct SpacePointKalmanFilterParameters final {
 /// gives the residuals and their chi2, `apply` takes the space point, and
 /// `parameters` gives the track at the last one. Gates, cuts and scores belong
 /// to the caller, which decides between `predict` and `apply`.
+/// `initializeState` starts a new fit from an earlier one.
 class SpacePointKalmanFilter final {
  public:
   /// Configuration of the filter.
@@ -173,24 +174,36 @@ class SpacePointKalmanFilter final {
     State state;
     state.cosFrame = dx / chord;
     state.sinFrame = dy / chord;
-    state.x = from.x;
-    state.y = from.y;
-    state.radius = from.r;
-    const auto [frameX, frameY] = toFrame(state, from.x, from.y);
-    state.frameX = frameX;
-    state.transverse = {frameY, 0, 0};
     // over the chord, positive outwards
-    state.longitudinal = {
-        from.z, (to.z - from.z) / std::copysign(chord, to.r - from.r)};
-    state.transverseCov = {m_cfg.initialVarianceTransverse[0],
-                           0,
-                           0,
-                           m_cfg.initialVarianceTransverse[1],
-                           0,
-                           m_cfg.initialVarianceTransverse[2]};
-    state.longitudinalCov = {m_cfg.initialVarianceLongitudinal[0], 0,
-                             m_cfg.initialVarianceLongitudinal[1]};
-    return state;
+    state.longitudinal[1] =
+        (to.z - from.z) / std::copysign(chord, to.r - from.r);
+    return initializeState(state, from);
+  }
+
+  /// State at `from`, in the frame of `state` and with its direction and
+  /// q/pT: a new fit that starts from an earlier one.
+  /// @param state State of the earlier fit, carried to `from`
+  /// @param from First space point
+  /// @return Initial state
+  State initializeState(const State& state,
+                        const SpacePointKalmanFilterInput& from) const {
+    State out = state;
+    out.x = from.x;
+    out.y = from.y;
+    out.radius = from.r;
+    const auto [frameX, frameY] = toFrame(out, from.x, from.y);
+    out.frameX = frameX;
+    out.transverse[0] = frameY;
+    out.longitudinal[0] = from.z;
+    out.transverseCov = {m_cfg.initialVarianceTransverse[0],
+                         0,
+                         0,
+                         m_cfg.initialVarianceTransverse[1],
+                         0,
+                         m_cfg.initialVarianceTransverse[2]};
+    out.longitudinalCov = {m_cfg.initialVarianceLongitudinal[0], 0,
+                           m_cfg.initialVarianceLongitudinal[1]};
+    return out;
   }
 
   /// Scatter at the last space point and step to `measured`.

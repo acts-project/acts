@@ -137,6 +137,39 @@ BOOST_DATA_TEST_CASE(HelixParameters, boost::unit_test::data::make(kHelixCases),
   BOOST_CHECK_CLOSE(par.qOverPt, h.q / h.pT, 5.);
 }
 
+// A fit carried back to the outermost space point starts a new fit there with
+// its direction and q/pT: a second linearised pass, closer to the helix.
+BOOST_DATA_TEST_CASE(InitializeStateFromAFit,
+                     boost::unit_test::data::make(kHelixCases), c) {
+  const Helix h{.pT = c.pT, .eta = c.eta, .q = c.q};
+  const auto [nodes, s] = helixInputs(h, c.discs);
+  const SpacePointKalmanFilter filter({});
+  const SpacePointKalmanFilterStep step{.bz = kBz, .radLen = kRadLen};
+  const SpacePointKalmanFilter::State first = fit(filter, nodes, step);
+
+  SpacePointKalmanFilter::State back = first;
+  for (std::size_t k = nodes.size() - 1; k-- > 0;) {
+    const auto p = filter.predict(back, nodes[k], {.bz = kBz});
+    BOOST_REQUIRE(p.ok());
+    back = p->state;
+  }
+  SpacePointKalmanFilter::State state = filter.initializeState(back, nodes[0]);
+  BOOST_CHECK_EQUAL(state.transverse[2], first.transverse[2]);
+  BOOST_CHECK_EQUAL(state.longitudinal[1], first.longitudinal[1]);
+  BOOST_CHECK(state.transverseCov ==
+              filter.initialize(nodes[0], nodes[1]).transverseCov);
+  for (std::size_t k = 1; k < nodes.size(); ++k) {
+    const auto p = filter.predict(state, nodes[k], step);
+    BOOST_REQUIRE(p.ok());
+    state = filter.apply(*p);
+  }
+
+  const double qOverPt = h.q / h.pT;
+  BOOST_CHECK_LE(std::abs(filter.parameters(state).qOverPt - qOverPt),
+                 std::abs(filter.parameters(first).qOverPt - qOverPt));
+  BOOST_CHECK_CLOSE(filter.parameters(state).qOverPt, qOverPt, 1.);
+}
+
 // The gate is the caller's: an outlier shows in the chi2 of the prediction.
 BOOST_AUTO_TEST_CASE(OutlierChi2) {
   const Helix h;

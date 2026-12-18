@@ -20,6 +20,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace Acts::Experimental {
@@ -123,6 +124,20 @@ class GbtsTrackingFilter final {
   bool update(const detail::GbtsNodeView& nodeView, const GbtsEdge& edge,
               detail::GbtsEdgeState& state,
               detail::GbtsCutFailure& failure) const;
+
+  /// Fit a chain again, as a refit of a track: from the outer node of the
+  /// head edge, with the direction and q/pT of `fit` carried back there and
+  /// the initial covariance.
+  /// @param nodeView View of the node positions and layers
+  /// @param edgeStorage Edges of the graph
+  /// @param chain Edges of the chain, the head edge first
+  /// @param fit Fit of the chain at its innermost node
+  /// @return The refit, or nothing if a node fails a cut
+  std::optional<SpacePointKalmanFilter::State> refitChain(
+      const detail::GbtsNodeView& nodeView,
+      const std::vector<GbtsEdge>& edgeStorage,
+      const std::vector<std::uint32_t>& chain,
+      const SpacePointKalmanFilter::State& fit) const;
 
   /// Both `update`s, with the failure reported only if not null.
   template <bool doProfile>

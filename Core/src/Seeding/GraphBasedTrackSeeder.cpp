@@ -187,12 +187,23 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 
     const float origSeedQuality = -rs.score / origSeedSize;
 
+    const std::optional<SpacePointKalmanFilter::State> refit =
+        m_cfg.refitChains
+            ? filter.refitChain(nodeStorage.nodeView(), graph.edgeStorage,
+                                edges, rs.filter)
+            : std::nullopt;
+    // a refit that fails a cut drops the seed
+    if (m_cfg.refitChains && !refit.has_value()) {
+      continue;
+    }
+    const SpacePointKalmanFilter::State fit = refit.value_or(rs.filter);
+
     vSeedCandidates.emplace_back(origSeedQuality, false, vN);
 
     if (withFits) {
       // filter state at the innermost node
       const SpacePointKalmanFilterParameters par =
-          filter.m_filter.parameters(rs.filter);
+          filter.m_filter.parameters(fit);
       vSeedCandidates.back().fit =
           GbtsSeedFit{.position = par.position.cast<double>(),
                       // outwards: against the direction of the fit

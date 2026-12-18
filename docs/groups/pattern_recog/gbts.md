@@ -301,6 +301,13 @@ circle and the @f$z@f$ versus arc length line. Of the complete paths from an
 edge, the one with the best score per space point wins, and a path that fails
 the filter is dropped.
 
+With `refitChains` the chain of a seed is fitted again, as a refit of a track:
+the first fit is carried back along its circle to the outer node of the head
+edge, and a new fit starts there with its direction and @f$q/p_T@f$ and the
+initial covariance of the filter, and takes every node again. The seeds and
+their scores stay the same and only their fit changes, but a seed whose refit
+fails a cut is dropped.
+
 The result is a set of seed candidates, reduced by clone removal: candidates
 are ranked by quality, and each space point is assigned to the best candidate
 claiming it. A candidate that has lost more than `hitShareThreshold` of its hits
@@ -357,6 +364,7 @@ The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackS
 | `maxChainLength` | @ref gbts-levels | longest chain of edges taken into account |
 | `maxHeadsPerChain`, `headsFromOutside` | @ref gbts-extraction | how many edges of a chain a seed is searched from, and from which end; no limit by default |
 | `postFitQOverPtFactor` | @ref gbts-extraction | tighter @f$\lvert q/p_T\rvert@f$ bound on the fitted chain: rejects it if the fitted @f$\lvert q/p_T\rvert@f$ times this factor exceeds the filter's largest @f$\lvert q/p_T\rvert@f$; values below 1 do nothing |
+| `refitChains` | @ref gbts-extraction | fit of every seed again with the direction and @f$q/p_T@f$ of its first fit, dropping a seed whose refit fails a cut (off by default) |
 | `hitShareThreshold` | @ref gbts-extraction | fraction of shared hits above which a candidate is a clone |
 | `useClusterWidthCuts`, `tauLookupTable` | @ref gbts-cluster-width | cluster-width based @f$\tau@f$ windows |
 | `maxEndcapClusterWidth`, `moduleHalfLengthY`, `moduleEdgeTolerance` | @ref gbts-cluster-width | cluster-width acceptance and module-edge handling |
