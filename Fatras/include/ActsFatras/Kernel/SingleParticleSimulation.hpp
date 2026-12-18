@@ -10,8 +10,7 @@
 
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
-#include "Acts/Propagator/ActorList.hpp"
-#include "Acts/Propagator/DefaultActor.hpp"
+#include "Acts/Propagator/Propagation.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Utilities/Result.hpp"
 #include "ActsFatras/EventData/Particle.hpp"
@@ -69,36 +68,55 @@ struct SingleParticleSimulation {
       const Acts::GeometryContext &geoCtx,
       const Acts::MagneticFieldContext &magCtx, generator_t &generator,
       const Particle &particle) const {
-    // propagator-related additional types
-    using Actor = detail::SimulationActor<generator_t, decay_t, interactions_t,
-                                          hit_surface_selector_t>;
-    using Result = typename Actor::State;
-    using ActorList = Acts::ActorList<Acts::DefaultActor, Actor>;
-    using PropagatorOptions =
-        typename propagator_t::template Options<ActorList>;
+    using Simulator =
+        detail::SimulationActor<generator_t, decay_t, interactions_t,
+                                hit_surface_selector_t>;
+    using Propagation = Acts::Propagation<typename propagator_t::Stepper,
+                                          typename propagator_t::Navigator>;
 
     // Construct per-call options.
-    PropagatorOptions options(geoCtx, magCtx);
+    typename Propagation::Options options(geoCtx, magCtx);
     options.stepping.maxStepSize = maxStepSize;
     options.pathLimit = pathLimit;
-    // setup the interactor as part of the propagator options
-    auto &actor = options.actor.template get<Actor>();
-    actor.generator = &generator;
-    actor.decay = decay;
-    actor.interactions = interactions;
-    actor.selectHitSurface = selectHitSurface;
-    actor.initialParticle = particle;
 
-    auto state = propagator.makeState(options);
-    auto result =
+    Simulator simulator;
+    simulator.generator = &generator;
+    simulator.decay = decay;
+    simulator.interactions = interactions;
+    simulator.selectHitSurface = selectHitSurface;
+    simulator.initialParticle = particle;
+
+    Propagation propagation(propagator, options);
+    auto init =
         particle.hasReferenceSurface()
-            ? propagator.propagate(state,
-                                   particle.boundParameters(geoCtx).value())
-            : propagator.propagate(state, particle.curvilinearParameters());
-    if (!result.ok()) {
-      return result.error();
+            ? propagation.initialize(particle.boundParameters(geoCtx).value())
+            : propagation.initialize(particle.curvilinearParameters());
+    if (!init.ok()) {
+      return init.error();
     }
-    return std::move(state.actor.template get<Result>());
+
+    auto &state = propagation.state();
+    const auto &stepper = propagation.stepper();
+    const auto &navigator = propagation.navigator();
+    SingleParticleSimulationResult result;
+    simulator.start(state, stepper, navigator, result);
+
+    // The particle is simulated after every step, until it is not alive
+    while (result.isAlive) {
+      if (auto advanced = propagation.advance(); !advanced.ok()) {
+        return advanced.error();
+      }
+      if (propagation.stopReason().has_value()) {
+        simulator.finish(state, stepper, navigator, result);
+        break;
+      }
+      simulator.afterStep(state, stepper, navigator, result);
+    }
+
+    if (auto end = propagation.finalize(); !end.ok()) {
+      return end.error();
+    }
+    return result;
   }
 };
 
