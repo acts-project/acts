@@ -6,12 +6,22 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+#include <TCanvas.h>
+#include <TChain.h>
+#include <TH2F.h>
+#include <TLegend.h>
+#include <TLine.h>
+#include <TPad.h>
+#include <TProfile.h>
 #include <TROOT.h>
+#include <TStyle.h>
+#include <TText.h>
 
-#include <string>
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <string>
 
 using namespace std ;
 
