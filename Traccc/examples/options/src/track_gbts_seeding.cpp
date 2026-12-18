@@ -127,6 +127,11 @@ track_gbts_seeding::track_gbts_seeding() : interface("GBTS Options") {
       po::value(&gbts_config.max_paths_per_spacepoint)
           ->default_value(gbts_config.max_paths_per_spacepoint),
       "path store capacity per spacepoint (paths beyond it are dropped)");
+  m_desc.add_options()(
+      "use_dropout",
+      po::value(&gbts_config.gbts_convert_seeds_params.use_dropout)
+          ->default_value(gbts_config.gbts_convert_seeds_params.use_dropout),
+      "split a path into up to three seeds (0 = one seed per path)");
   // set CLI tuning for seed extraction kalman filter
   m_desc.add_options()(
       "sigmaMS",
