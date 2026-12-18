@@ -10,6 +10,7 @@
 
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/Surfaces/LineBounds.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "ActsPlugins/DD4hep/BlueprintBuilder.hpp"
@@ -19,6 +20,7 @@
 
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -320,6 +322,48 @@ BOOST_AUTO_TEST_CASE(DD4hepPluginDetectorElementTrapezoid) {
   CHECK_CLOSE_ABS(boundValues[0u], 100., 1e-10);
   CHECK_CLOSE_ABS(boundValues[1u], 200., 1e-10);
   CHECK_CLOSE_ABS(boundValues[2u], 150, 1e-10);
+
+  lcdd->destroyInstance();
+}
+
+BOOST_AUTO_TEST_CASE(DD4hepPluginDetectorElementStraw) {
+  std::ofstream cxml;
+  cxml.open("StrawCell.xml");
+  cxml << head_xml;
+  cxml << cylinder_xml;
+  cxml << end_xml;
+  cxml.close();
+
+  auto lcdd = &(dd4hep::Detector::getInstance());
+  lcdd->fromCompact("StrawCell.xml");
+  lcdd->volumeManager();
+  lcdd->apply("DD4hepVolumeManager", 0, nullptr);
+
+  // The cylinder plays the drift cell, the line surface its sense wire: a
+  // stereo wire at x = 105 mm, tilted by 0.1 rad around the x axis
+  const auto cell = lcdd->world().child("Cylinder");
+  Transform3 wireTransform = Transform3::Identity();
+  wireTransform.pretranslate(Vector3(105., 0., 0.));
+  wireTransform.rotate(AngleAxis3(0.1, Vector3::UnitX()));
+  auto wireBounds = std::make_shared<const LineBounds>(5., 1000.);
+
+  auto strawElement = std::make_shared<ActsPlugins::DD4hepDetectorElement>(
+      cell, wireTransform, wireBounds);
+
+  // The identifier and the source element come from the cell, the surface from
+  // the given transform and bounds
+  BOOST_CHECK_EQUAL(
+      strawElement->identifier(),
+      static_cast<TGeoDetectorElement::Identifier>(cell.volumeID()));
+  BOOST_CHECK(strawElement->sourceElement() == cell);
+
+  const auto& surface = strawElement->surface();
+  BOOST_CHECK_EQUAL(surface.type(), Surface::SurfaceType::Straw);
+  BOOST_CHECK(surface.localToGlobalTransform(tContext).isApprox(wireTransform));
+  BOOST_CHECK_EQUAL(surface.bounds().type(), SurfaceBounds::BoundsType::eLine);
+  auto boundValues = surface.bounds().values();
+  CHECK_CLOSE_ABS(boundValues[0u], 5., 1e-10);
+  CHECK_CLOSE_ABS(boundValues[1u], 1000., 1e-10);
 
   lcdd->destroyInstance();
 }
