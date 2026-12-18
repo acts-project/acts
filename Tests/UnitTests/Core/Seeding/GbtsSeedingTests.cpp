@@ -475,9 +475,8 @@ SeederSetup makeSeeder(const ToyDetector& detector,
   }
 
   return SeederSetup{
-      .seeder = Experimental::GraphBasedTrackSeeder(
-          Experimental::GraphBasedTrackSeeder::DerivedConfig(config), geometry,
-          makeLogger()),
+      .seeder =
+          Experimental::GraphBasedTrackSeeder(config, geometry, makeLogger()),
       .graphBuilder =
           Experimental::GbtsGraphBuilder(graphConfig, geometry, makeLogger()),
       .filter = Experimental::GbtsTrackingFilter(
@@ -1125,8 +1124,7 @@ BOOST_AUTO_TEST_CASE(SeedsFromEitherEndOfTheChain) {
     config.maxHeadsPerChain = maxHeads;
     config.headsFromOutside = outside;
     const Experimental::GraphBasedTrackSeeder seeder(
-        Experimental::GraphBasedTrackSeeder::DerivedConfig(config),
-        makeGeometry(detector, levels), getDummyLogger().clone());
+        config, makeGeometry(detector, levels), getDummyLogger().clone());
     SeedContainer seeds;
     seeds.assignSpacePointContainer(spacePoints);
     seeder.createSeeds(spacePoints, setup.graphBuilder, setup.filter,
@@ -1169,8 +1167,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheHeadsBeyondMaxHeads) {
       config.maxHeadsPerChain = maxHeads;
       config.headsFromOutside = outside;
       const Experimental::GraphBasedTrackSeeder seeder(
-          Experimental::GraphBasedTrackSeeder::DerivedConfig(config),
-          makeGeometry(detector, levels), getDummyLogger().clone());
+          config, makeGeometry(detector, levels), getDummyLogger().clone());
       const auto run =
           [&](Experimental::detail::GbtsProfiler::Record* profile) {
             SeedContainer seeds;
@@ -1466,6 +1463,43 @@ BOOST_AUTO_TEST_CASE(FilterFitsQOverPtOfAHelix) {
   BOOST_CHECK_CLOSE(positive, qOverPt, 5.);
   BOOST_CHECK_CLOSE(negative, -qOverPt, 5.);
   BOOST_CHECK_CLOSE(positive, -negative, 1.);
+}
+
+// A soft track turns far in phi between its two outermost hits, here by more
+// than 0.2 rad across the seam, which the window has to reach whole.
+BOOST_AUTO_TEST_CASE(EdgesAcrossPhiWrapAroundInAWideWindow) {
+  ToyDetector detector = barrelDetector();
+  detector.layers.back() = barrelLayer(83000, 400.f);
+  constexpr float kMinPt = 0.2_GeV;
+
+  const auto geometry = makeGeometry(detector);
+  const Experimental::GraphBasedTrackSeeder seeder({}, geometry,
+                                                   getDummyLogger().clone());
+  Experimental::GbtsGraphBuilder::Config graphConfig;
+  graphConfig.minPt = kMinPt;
+  const Experimental::GbtsGraphBuilder graphBuilder(graphConfig, geometry,
+                                                    getDummyLogger().clone());
+
+  for (const float seam : {0.f, std::numbers::pi_v<float>}) {
+    for (const float charge : {-1.f, 1.f}) {
+      // the outermost hit is 0.2 rad past the seam, the others before it
+      const SpacePointContainer spacePoints = makeHelixSpacePoints(
+          detector, charge / 0.41_GeV, 2_T, seam + charge * 0.1f, 0.2f);
+      Experimental::GbtsNodeStorage storage = seeder.makeNodeStorage();
+      const auto layerColumn =
+          spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
+      for (const auto& sp : spacePoints) {
+        storage.insert(sp.index(), sp.x(), sp.y(), sp.z(),
+                       sp.extra(layerColumn));
+      }
+      storage.finalize();
+
+      const Experimental::GbtsGraph graph =
+          graphBuilder.buildTheGraph(storage, 2_T);
+      BOOST_CHECK_EQUAL(graph.edgeStorage.size(), 3u);
+      BOOST_CHECK_EQUAL(graph.neighbours.size(), 2u);
+    }
+  }
 }
 
 // A helix in half the nominal field: true q/pT with the field of the bin links,
