@@ -148,7 +148,8 @@ class GbtsNodeStorage final {
     /// the cluster width cuts are enabled.
     float maxEndcapClusterWidth = 0.35f;
     /// Half-length in local y of a pixel module, against which the distance of
-    /// a cluster to the module edge is measured.
+    /// a cluster to the module edge is measured, for a layer that leaves its
+    /// own at zero.
     float moduleHalfLengthY = 10.f;
     /// Distance to the module edge below which a cluster may be shortened,
     /// which switches to the tau lookup table's near-edge bounds.
@@ -239,6 +240,12 @@ class GbtsNodeStorage final {
   /// @param params The node parameters to narrow
   void applyTauCuts(const StagedNode& staged,
                     detail::GbtsNodeParams& params) const;
+
+  /// The module half length of a layer, or the configured one where the
+  /// layer leaves it zero.
+  /// @param layer The layer
+  /// @return The half length in local y
+  float moduleHalfLengthY(const GbtsLayerDescription& layer) const;
 
   Config m_cfg;
 

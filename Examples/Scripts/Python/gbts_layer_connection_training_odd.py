@@ -19,7 +19,6 @@ def runGbtsTrainingOdd(
     events: int = 2000,
     numParticles: int = 50,
     probThreshold: float = 1e-4,
-    useLayerTilt: bool = False,
     numThreads: int = -1,
     decorators=[],
 ):
@@ -92,7 +91,6 @@ def runGbtsTrainingOdd(
         outputConnectionTable=outputDir / "odd-gbts-connection-table.json",
         probThreshold=probThreshold,
         doSymmetrization=True,
-        useLayerTilt=useLayerTilt,
         minSeedLevel=2,
         magneticField=field,
         logLevel=acts.logging.INFO,
@@ -142,12 +140,6 @@ if "__main__" == __name__:
         type=float,
         default=defaults["probThreshold"].default,
     )
-    parser.add_argument(
-        "--use-layer-tilt",
-        help="Cut the eta bins along the module tilt, as the seeding does with "
-        "useLayerTilt",
-        action="store_true",
-    )
     args = parser.parse_args()
 
     configDir = (
@@ -169,7 +161,6 @@ if "__main__" == __name__:
         events=args.events,
         numParticles=args.particles,
         probThreshold=args.prob_threshold,
-        useLayerTilt=args.use_layer_tilt,
         numThreads=args.jobs,
         decorators=detector.contextDecorators(),
     ).run()

@@ -74,8 +74,7 @@ GbtsTrainingAlgorithm::GbtsTrainingAlgorithm(
   // the connection table refer to
   const auto gctx = Acts::GeometryContext::dangerouslyDefaultConstruct();
   m_layerDescriptions = Acts::Experimental::makeGbtsLayerDescriptions(
-      *m_cfg.trackingGeometry, m_surfaceLayers, gctx, m_cfg.useLayerTilt,
-      logger());
+      *m_cfg.trackingGeometry, m_surfaceLayers, gctx, logger());
   m_geometry = std::make_shared<const Acts::Experimental::GbtsGeometry>(
       m_layerDescriptions,
       std::span<const Acts::Experimental::GbtsBinConnection>{},
@@ -147,7 +146,6 @@ ProcessCode GbtsTrainingAlgorithm::finalize() {
       Acts::GeometryContext::dangerouslyDefaultConstruct());
   Acts::Experimental::writeGbtsConnections(
       m_cfg.outputFileDir, {.etaBinWidth = m_cfg.etaBinWidth,
-                            .useLayerTilt = m_cfg.useLayerTilt,
                             .connections = trained.binConnections()});
 
   return ProcessCode::SUCCESS;

@@ -47,8 +47,7 @@ decodes it.
 
 A ring of inclined modules is described by its `slope` in @f$r@f$-@f$z@f$,
 along which its eta bins are cut. `ActsExamples::GraphBasedSeedingAlgorithm`
-takes the slope from the module planes of the tracking geometry when the
-connection table's `useLayerTilt` is set.
+takes the slope from the module planes of the tracking geometry.
 
 A pixel barrel layer carries one more field, `barrelOrder`: the position of the
 layer in the inside-out ordering of the pixel barrel. Every other layer keeps
@@ -99,8 +98,7 @@ configured from.
 > `Examples/Scripts/Python/gbts_layer_connection_training_itk.py` and
 > `gbts_layer_connection_training_odd.py` scripts drive it for the ITk and the
 > Open Data Detector. The training cuts the layers into eta bins the way the
-> seeding does, and writes its `etaBinWidth` and `useLayerTilt` into the
-> table.
+> seeding does, and writes its `etaBinWidth` into the table.
 > `ActsExamples::GraphBasedSeedingAlgorithm` reads the resulting table, from a
 > JSON file, and hands the pairs it lists to the geometry.
 > The training also writes each pair's field (`magneticField`, @f$B_z@f$ and
@@ -319,8 +317,15 @@ width alone constrains @f$\cot\theta@f$ before any pairing is attempted.
 The table carries two sets of bounds per width bin: one for clusters comfortably
 inside the module, and one for clusters within `moduleEdgeTolerance` of the module
 edge, where the cluster may be truncated and the width therefore underestimates
-the angle. Wide clusters in the pixel endcap are dropped entirely
-(`maxEndcapClusterWidth`).
+the angle. The edge is at `moduleHalfLengthY` of the layer, or of the seeder
+for a layer that leaves it zero. Wide clusters in the pixel endcap are
+dropped entirely (`maxEndcapClusterWidth`).
+
+`Acts::Experimental::fillGbtsPixelSensors` fills `moduleHalfLengthY` of the
+pixel layers from a lookup of the sensor of every module; a layer with modules
+of several lengths gets the shortest half length.
+`ActsExamples::GraphBasedSeedingAlgorithm` calls it with the geometric
+digitization in `digitizationConfigs`, if given.
 
 > [!note]
 > The seeder takes the table itself as `tauLookupTable`, not a path to it;

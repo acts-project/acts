@@ -14,7 +14,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace Acts::Experimental {
@@ -152,7 +154,7 @@ GbtsLayerMap makeGbtsLayerMap(std::span<const GbtsLayerConfig> layers) {
 std::vector<GbtsLayerDescription> makeGbtsLayerDescriptions(
     const Acts::TrackingGeometry &trackingGeometry,
     const GbtsLayerMap &layerMap, const Acts::GeometryContext &gctx,
-    const bool useLayerTilt, const Acts::Logger &logger) {
+    const Acts::Logger &logger) {
   std::vector<GbtsLayerDescription> inputVector;
   std::vector<std::size_t> countVector;
 
@@ -165,11 +167,47 @@ std::vector<GbtsLayerDescription> makeGbtsLayerDescriptions(
     inputVector[i].refCoord = inputVector[i].refCoord / countVector[i];
     // mean module tilt; below 1e-3 it is rounding in the module placement
     const float slope = inputVector[i].slope / countVector[i];
-    inputVector[i].slope =
-        useLayerTilt && std::abs(slope) >= 1e-3f ? slope : 0.f;
+    inputVector[i].slope = std::abs(slope) >= 1e-3f ? slope : 0.f;
   }
 
   return inputVector;
+}
+
+std::size_t fillGbtsPixelSensors(std::span<GbtsLayerDescription> layers,
+                                 const TrackingGeometry &trackingGeometry,
+                                 const GbtsLayerMap &layerMap,
+                                 const GbtsPixelSensorLookup &sensorLookup,
+                                 const Logger &logger) {
+  std::size_t nLayers = 0;
+  trackingGeometry.visitSurfaces([&](const Surface *surface) {
+    const auto layerInfo = layerMap.find(surface->geometryId());
+    if (layerInfo == layerMap.end() ||
+        layerInfo->technology != GbtsLayerTechnology::Pixel) {
+      return;
+    }
+    const auto layer = std::ranges::find(layers, layerInfo->layerId,
+                                         &GbtsLayerDescription::id);
+    if (layer == layers.end()) {
+      return;
+    }
+    const std::optional<GbtsPixelSensor> sensor = sensorLookup(*surface);
+    if (!sensor.has_value()) {
+      return;
+    }
+
+    if (layer->moduleHalfLengthY <= 0.f) {
+      layer->moduleHalfLengthY = sensor->moduleHalfLengthY;
+      ++nLayers;
+      ACTS_INFO("Pixel module half length of layer "
+                << layer->id << ": " << sensor->moduleHalfLengthY);
+    } else {
+      // with modules of several lengths in a layer, the shortest one marks
+      // more clusters as cut short by the edge, which only loosens the cut
+      layer->moduleHalfLengthY =
+          std::min(layer->moduleHalfLengthY, sensor->moduleHalfLengthY);
+    }
+  });
+  return nLayers;
 }
 
 }  // namespace Acts::Experimental

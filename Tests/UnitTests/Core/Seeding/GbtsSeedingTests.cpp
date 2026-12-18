@@ -18,10 +18,13 @@
 #include "Acts/Seeding/GbtsEdge.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsGraphBuilder.hpp"
+#include "Acts/Seeding/GbtsLayerDescriptions.hpp"
 #include "Acts/Seeding/GbtsSeedFit.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
 #include "Acts/Seeding/detail/GbtsProfiler.hpp"
+#include "Acts/Surfaces/Surface.hpp"
+#include "ActsTests/CommonHelpers/CylindricalTrackingGeometry.hpp"
 
 #include <algorithm>
 #include <array>
@@ -2092,6 +2095,71 @@ BOOST_AUTO_TEST_CASE(ProfilerAccountsForEveryPath) {
   BOOST_CHECK_GT(nPerCut[FilterCut::Chi2Transverse.name()] +
                      nPerCut[FilterCut::Chi2Longitudinal.name()],
                  0u);
+}
+
+BOOST_AUTO_TEST_CASE(PixelSensorsFillTheirLayers) {
+  const auto gctx = GeometryContext::dangerouslyDefaultConstruct();
+  ActsTests::CylindricalTrackingGeometry builder(gctx);
+  const std::shared_ptr<TrackingGeometry> trackingGeometry = builder();
+
+  // one GBTS pixel layer per barrel layer, numbered from one
+  std::vector<Experimental::GbtsLayerConfig> layerConfigs;
+  trackingGeometry->visitSurfaces([&](const Surface* surface) {
+    const GeometryIdentifier layerGeoId =
+        GeometryIdentifier()
+            .withVolume(surface->geometryId().volume())
+            .withLayer(surface->geometryId().layer());
+    if (std::ranges::none_of(layerConfigs,
+                             [&](const Experimental::GbtsLayerConfig& config) {
+                               return config.surfaces.front() == layerGeoId;
+                             })) {
+      layerConfigs.push_back(
+          {.id = static_cast<Experimental::GbtsExperimentLayerId>(
+               layerConfigs.size() + 1),
+           .type = GbtsLayerType::Barrel,
+           .technology = GbtsLayerTechnology::Pixel,
+           .surfaces = {layerGeoId}});
+    }
+  });
+  BOOST_REQUIRE_GE(layerConfigs.size(), 3u);
+  const Experimental::GbtsLayerMap layerMap =
+      Experimental::makeGbtsLayerMap(layerConfigs);
+  std::vector<Experimental::GbtsLayerDescription> layers =
+      Experimental::makeGbtsLayerDescriptions(*trackingGeometry, layerMap,
+                                              gctx);
+  BOOST_REQUIRE_EQUAL(layers.size(), layerConfigs.size());
+
+  // layer 1 has no sensor, the first module of layer 2 is shorter
+  constexpr Experimental::GbtsExperimentLayerId kLayerWithoutSensor = 1;
+  constexpr Experimental::GbtsExperimentLayerId kLayerWithShortModule = 2;
+  constexpr float kHalfLength = 20.f;
+  constexpr float kShortHalfLength = 15.f;
+  bool shortModuleGiven = false;
+  const auto sensorLookup = [&](const Surface& surface)
+      -> std::optional<Experimental::GbtsPixelSensor> {
+    const Experimental::GbtsExperimentLayerId layerId =
+        layerMap.find(surface.geometryId())->layerId;
+    if (layerId == kLayerWithoutSensor) {
+      return std::nullopt;
+    }
+    if (layerId == kLayerWithShortModule && !shortModuleGiven) {
+      shortModuleGiven = true;
+      return Experimental::GbtsPixelSensor{.moduleHalfLengthY =
+                                               kShortHalfLength};
+    }
+    return Experimental::GbtsPixelSensor{.moduleHalfLengthY = kHalfLength};
+  };
+
+  BOOST_CHECK_EQUAL(Experimental::fillGbtsPixelSensors(
+                        layers, *trackingGeometry, layerMap, sensorLookup),
+                    layerConfigs.size() - 1);
+  for (const Experimental::GbtsLayerDescription& layer : layers) {
+    const float expected = layer.id == kLayerWithoutSensor ? 0.f
+                           : layer.id == kLayerWithShortModule
+                               ? kShortHalfLength
+                               : kHalfLength;
+    BOOST_CHECK_EQUAL(layer.moduleHalfLengthY, expected);
+  }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

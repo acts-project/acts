@@ -53,6 +53,10 @@ struct GbtsLayerDescription final {
   /// -1 for every other layer. Derived from `refCoord` when left unset; set it
   /// on every pixel barrel layer or on none of them.
   std::int32_t barrelOrder{-1};
+  /// Module half length along local y, against which the distance of a
+  /// cluster to the module edge is measured. Zero takes the seeder's
+  /// `moduleHalfLengthY`.
+  float moduleHalfLengthY{};
 };
 
 /// A GBTS layer and the detector surfaces it is made of

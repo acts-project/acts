@@ -69,8 +69,6 @@ struct GbtsBinConnection {
 struct GbtsConnectionTable {
   /// Width of the eta bins the layers are split into.
   float etaBinWidth = 0.2f;
-  /// Whether the eta bins are cut along the module tilt of inclined layers.
-  bool useLayerTilt = false;
   /// The bin pairs.
   std::vector<GbtsBinConnection> connections{};
 };

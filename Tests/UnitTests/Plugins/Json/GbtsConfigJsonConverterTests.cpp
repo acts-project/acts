@@ -47,7 +47,6 @@ BOOST_AUTO_TEST_CASE(GbtsLayerBinWithAndWithoutBin) {
 BOOST_AUTO_TEST_CASE(GbtsConnectionTableRoundTrip) {
   const GbtsConnectionTable table{
       .etaBinWidth = 0.25f,
-      .useLayerTilt = true,
       .connections = {
           {.src = {.layer = 81000, .bin = 3},
            .dst = {.layer = 80000},
@@ -60,7 +59,6 @@ BOOST_AUTO_TEST_CASE(GbtsConnectionTableRoundTrip) {
 
   const auto read = nlohmann::json(table).get<GbtsConnectionTable>();
   BOOST_CHECK_EQUAL(read.etaBinWidth, table.etaBinWidth);
-  BOOST_CHECK_EQUAL(read.useLayerTilt, table.useLayerTilt);
   BOOST_REQUIRE_EQUAL(read.connections.size(), 2u);
   BOOST_CHECK(read.connections.front().src == table.connections.front().src);
   BOOST_CHECK(read.connections.front().dst == table.connections.front().dst);

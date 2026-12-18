@@ -1,6 +1,5 @@
 {
     "etaBinWidth": 0.2,
-    "useLayerTilt": false,
     "connections": [
         {
             "outer": 4,
