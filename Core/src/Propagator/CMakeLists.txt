@@ -14,6 +14,7 @@ target_sources(
         detail/SympyStepDenseJac.cpp
         detail/SympyStepDenseNoJac.cpp
         NavigationTarget.cpp
+        PropagationStop.cpp
         PropagatorError.cpp
         StraightLineStepper.cpp
         detail/MaterialEffectsAccumulator.cpp

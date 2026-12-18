@@ -12,8 +12,7 @@
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/MagneticField/MagneticFieldContext.hpp"
 #include "Acts/Material/IAssignmentFinder.hpp"
-#include "Acts/Propagator/ActorList.hpp"
-#include "Acts/Propagator/DefaultActor.hpp"
+#include "Acts/Propagator/Propagation.hpp"
 #include "Acts/Propagator/SurfaceCollector.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 #include "Acts/Utilities/Logger.hpp"
@@ -137,19 +136,33 @@ class PropagatorMaterialAssigner /*final*/ : public IAssignmentFinder {
     // Collect the material surfaces and volumes up to the end of the world
     using MaterialSurfaceCollector =
         SurfaceCollector<MaterialSurfaceIdentifier>;
-    using ActorList = ActorList<DefaultActor, MaterialSurfaceCollector,
-                                InteractionVolumeCollector>;
-    using PropagatorOptions =
-        typename propagator_t::template Options<ActorList>;
+    using PropagatorOptions = typename propagator_t::template Options<>;
 
     PropagatorOptions options(gctx, mctx);
 
-    auto state = m_propagator.makeState(options);
-    m_propagator.propagate(state, start, nullptr, false).value();
+    Propagation propagation(m_propagator, options);
+    propagation.initialize(start).value();
+
+    MaterialSurfaceCollector surfaceCollector;
+    MaterialSurfaceCollector::State scResult;
+    InteractionVolumeCollector volumeCollector;
+    InteractionVolumeCollector::State vcResult;
+    propagation
+        .run(
+            [&](auto& p) -> Result<void> {
+              if (auto res =
+                      surfaceCollector.act(p.state(), p.stepper(),
+                                           p.navigator(), scResult, p.logger());
+                  !res.ok()) {
+                return res.error();
+              }
+              return volumeCollector.act(p.state(), p.stepper(), p.navigator(),
+                                         vcResult, p.logger());
+            },
+            false)
+        .value();
 
     // The surface collection results
-    const auto& scResult =
-        state.actor.template get<MaterialSurfaceCollector::State>();
 
     for (const auto& mSurface : scResult.collected) {
       candidates.first.push_back(IAssignmentFinder::SurfaceAssignment{
@@ -157,8 +170,6 @@ class PropagatorMaterialAssigner /*final*/ : public IAssignmentFinder {
     }
 
     // The volume collection results
-    const auto& vcResult =
-        state.actor.template get<InteractionVolumeCollector::State>();
     for (const auto& [geoId, vIntersection] : vcResult.collected) {
       candidates.second.push_back(vIntersection);
     }

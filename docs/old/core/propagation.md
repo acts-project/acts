@@ -78,6 +78,30 @@ if (res.ok()) {
 }
 ```
 
+## Driving the propagation yourself
+
+To act during the propagation, drive an {class}`Acts::Propagation` yourself. You own the loop, and the propagation holds the state. `advance()` performs one step, `advanceToNextSurface()` steps until a surface is reached. Both only return errors. Afterwards `stopReason()` says whether and why the propagation stopped, and `currentSurface()` is the surface it is on. A stop is found one call after the step that caused it, so you act on every surface first, including the target:
+
+```cpp
+Acts::Propagation propagation(propagator, options);
+if (auto res = propagation.initialize(start, &target); !res.ok()) {
+  return res.error();
+}
+// act on the start surface
+while (!done) {
+  if (auto res = propagation.advanceToNextSurface(); !res.ok()) {
+    return res.error();
+  }
+  if (propagation.stopReason().has_value()) {
+    break;
+  }
+  // act on *propagation.currentSurface()
+}
+auto result = propagation.finalize();
+```
+
+A caller can end the loop at any time, for example once it found all measurements. `stopReason()` is then empty. The first surface to act on is the reference surface of the start parameters, which you already have. Code that never stops the propagation, such as {struct}`Acts::MaterialInteractor`, can run as an observer with `run(observer)`. It calls the observer before the first step, after every step and after the stop.
+
 ## Navigators
 
 ACTS comes with a couple of different navigator implementations:

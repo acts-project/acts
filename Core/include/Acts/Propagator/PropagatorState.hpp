@@ -11,6 +11,7 @@
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
 #include "Acts/Propagator/ActorConcepts.hpp"
+#include "Acts/Propagator/NavigationTarget.hpp"
 
 #include <functional>
 
@@ -80,6 +81,9 @@ struct PropagatorState {
 
   /// Navigation state - internal state of the Navigator
   navigator_state_t navigation;
+
+  /// Target of the next step, chosen by the propagator before the step
+  NavigationTarget nextTarget = NavigationTarget::None();
 
   /// State of the actor of the propagation
   ActorStateType<typename propagator_options_t::actor_type> actor;
