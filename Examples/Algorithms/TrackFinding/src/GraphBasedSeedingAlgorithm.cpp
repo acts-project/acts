@@ -257,11 +257,8 @@ void GraphBasedSeedingAlgorithm::printConfig() const {
   const auto &cfg3 = m_cfg.trackingFilterConfig;
   ACTS_DEBUG("sigmaTransverse: " << cfg3.sigmaTransverse);
   ACTS_DEBUG("sigmaLongitudinal: " << cfg3.sigmaLongitudinal);
-  ACTS_DEBUG("weightTransverse: " << cfg3.weightTransverse);
-  ACTS_DEBUG("weightLongitudinal: " << cfg3.weightLongitudinal);
   ACTS_DEBUG("maxDChi2Transverse: " << cfg3.maxDChi2Transverse);
   ACTS_DEBUG("maxDChi2Longitudinal: " << cfg3.maxDChi2Longitudinal);
-  ACTS_DEBUG("addHit: " << cfg3.addHit);
   ACTS_DEBUG("minPtFraction: " << cfg3.minPtFraction);
   ACTS_DEBUG("fillLinkFieldAndMaterial: " << m_cfg.fillLinkFieldAndMaterial);
   ACTS_DEBUG("link field: " << (m_cfg.magneticField != nullptr));
