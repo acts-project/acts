@@ -68,6 +68,11 @@ class GraphBasedTrackSeeder {
     /// seeds and their scores stay the same and only their fit changes, but a
     /// seed whose refit fails a cut is dropped.
     bool refitChains = false;
+    /// With `refitChains`, place every strip node that carries its stereo pair
+    /// where the first fit crosses the pair. The first fit takes it at its
+    /// nominal position, with the strip length as its error along the strip, as
+    /// its direction is not known before q/pT is measured.
+    bool calibrateStripsInRefit = true;
     // GbtsNodeStorage options
     /// Maximum endcap cluster width.
     float maxEndcapClusterWidth = 0.35f * Acts::UnitConstants::mm;
@@ -207,12 +212,15 @@ class GraphBasedTrackSeeder {
   /// @param vOutputSeeds Output vector for seed candidates
   /// @param filter Tracking filter to be applied
   /// @param withFits Whether the fit of the filter to each seed is kept
+  /// @param maxStripLengthFraction How far along a strip a crossing may land,
+  ///        in strip half lengths, for `Config::calibrateStripsInRefit`
   /// @param profile Records the path heads, the filter rejections and the seed
   ///                candidates, if not null
   void extractSeedsFromTheGraph(const GbtsNodeStorage& nodeStorage,
                                 const GbtsGraph& graph,
                                 std::vector<OutputSeedProperties>& vOutputSeeds,
                                 const GbtsTrackingFilter& filter, bool withFits,
+                                float maxStripLengthFraction,
                                 detail::GbtsProfiler::Record* profile) const;
 
   /// A fitted path: the filter's state at its end, and its edges, the head

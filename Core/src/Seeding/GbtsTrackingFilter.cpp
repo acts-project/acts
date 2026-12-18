@@ -70,30 +70,49 @@ detail::GbtsEdgeState GbtsTrackingFilter::initialize(
 bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
                                 const GbtsEdge& edge,
                                 detail::GbtsEdgeState& state) const {
-  return updateImpl<false>(nodeView, edge, state, nullptr);
+  const SpacePointKalmanFilterInput innerNode =
+      input(*m_geometry, nodeView, edge.n1);
+  return updateImpl<false>(edge, innerNode, state, nullptr);
 }
 
 bool GbtsTrackingFilter::update(const detail::GbtsNodeView& nodeView,
                                 const GbtsEdge& edge,
                                 detail::GbtsEdgeState& state,
                                 detail::GbtsCutFailure& failure) const {
-  return updateImpl<true>(nodeView, edge, state, &failure);
+  const SpacePointKalmanFilterInput innerNode =
+      input(*m_geometry, nodeView, edge.n1);
+  return updateImpl<true>(edge, innerNode, state, &failure);
 }
 
 std::optional<SpacePointKalmanFilter::State> GbtsTrackingFilter::refitChain(
     const detail::GbtsNodeView& nodeView,
     const std::vector<GbtsEdge>& edgeStorage,
     const std::vector<std::uint32_t>& chain,
-    const SpacePointKalmanFilter::State& fit) const {
+    std::vector<SpacePointKalmanFilterInput>& nodes,
+    const SpacePointKalmanFilter::State& fit, const bool calibrateStrips,
+    const float maxStripLengthFraction) const {
+  // nodes of the chain, the outer node of the head edge first
+  nodes.resize(chain.size() + 1);
+
   // the fit carried back along its circle to the outer node of the head edge,
   // without scattering
   SpacePointKalmanFilter::State carried = fit;
-  SpacePointKalmanFilterInput outerNode{};
+  // a strip node where the fit, carried back to it, crosses its stereo pair
+  const auto calibrate = [&](const SpacePointIndex index,
+                             SpacePointKalmanFilterInput& node) {
+    const auto* strip = nodeView.strip(index);
+    if (calibrateStrips && strip != nullptr) {
+      node = m_filter.calibrateStrip(carried, node, *strip,
+                                     maxStripLengthFraction);
+    }
+  };
+  nodes.back() = input(*m_geometry, nodeView, edgeStorage[chain.back()].n1);
   for (std::size_t k = chain.size(); k-- > 0;) {
     const GbtsEdge& edge = edgeStorage[chain[k]];
-    outerNode = input(*m_geometry, nodeView, edge.n2);
+    calibrate(edge.n1, nodes[k + 1]);
+    nodes[k] = input(*m_geometry, nodeView, edge.n2);
     const GbtsBinLink& link = m_geometry->binLink(edge.linkIndex);
-    const auto back = m_filter.predict(carried, outerNode,
+    const auto back = m_filter.predict(carried, nodes[k],
                                        {.bz = link.magneticField[0],
                                         .br = link.magneticField[1],
                                         .radLen = 0});
@@ -102,12 +121,14 @@ std::optional<SpacePointKalmanFilter::State> GbtsTrackingFilter::refitChain(
     }
     carried = back->state;
   }
+  calibrate(edgeStorage[chain.front()].n2, nodes.front());
 
   // a new fit from there, with the direction and q/pT of the first fit
   detail::GbtsEdgeState refitState{
-      .score = 0, .filter = m_filter.initializeState(carried, outerNode)};
-  for (const std::uint32_t e : chain) {
-    if (!update(nodeView, edgeStorage[e], refitState)) {
+      .score = 0, .filter = m_filter.initializeState(carried, nodes.front())};
+  for (std::size_t k = 0; k < chain.size(); ++k) {
+    if (!updateImpl<false>(edgeStorage[chain[k]], nodes[k + 1], refitState,
+                           nullptr)) {
       return std::nullopt;
     }
   }
@@ -115,18 +136,16 @@ std::optional<SpacePointKalmanFilter::State> GbtsTrackingFilter::refitChain(
 }
 
 template <bool doProfile>
-bool GbtsTrackingFilter::updateImpl(const detail::GbtsNodeView& nodeView,
-                                    const GbtsEdge& edge,
-                                    detail::GbtsEdgeState& state,
-                                    detail::GbtsCutFailure* failure) const {
+bool GbtsTrackingFilter::updateImpl(
+    const GbtsEdge& edge, const SpacePointKalmanFilterInput& innerNode,
+    detail::GbtsEdgeState& state, detail::GbtsCutFailure* failure) const {
   // step to the inner node, chi2 cuts and score, Kalman update, then the q/pT
   // and z0 cuts
   const GbtsBinLink& link = m_geometry->binLink(edge.linkIndex);
-  const auto prediction =
-      m_filter.predict(state.filter, input(*m_geometry, nodeView, edge.n1),
-                       {.bz = link.magneticField[0],
-                        .br = link.magneticField[1],
-                        .radLen = link.radLen});
+  const auto prediction = m_filter.predict(state.filter, innerNode,
+                                           {.bz = link.magneticField[0],
+                                            .br = link.magneticField[1],
+                                            .radLen = link.radLen});
   if (!prediction.ok()) {
     if constexpr (doProfile) {
       *failure = {detail::GbtsCut::Filter::TurnedPastHeadFrame,

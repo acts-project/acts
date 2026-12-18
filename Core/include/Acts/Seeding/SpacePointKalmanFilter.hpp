@@ -10,6 +10,8 @@
 
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Definitions/Units.hpp"
+#include "Acts/EventData/StripSpacePointCalibrationDetails.hpp"
+#include "Acts/SpacePointFormation/detail/StripSpacePointCalibrationImpl.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 #include "Acts/Utilities/Result.hpp"
 
@@ -39,6 +41,9 @@ struct SpacePointKalmanFilterInput final {
   /// Half of the outer strip for a strip space point; the crossing is
   /// unconstrained along it.
   std::optional<std::array<float, 3>> stripHalfVector;
+  /// Resolution along the outer strip, as a fraction of its half length:
+  /// uniform over the strip unless the crossing is known better.
+  float stripLengthFraction = std::numbers::inv_sqrt3_v<float>;
 };
 
 /// Field and material between two space points.
@@ -78,7 +83,9 @@ struct SpacePointKalmanFilterParameters final {
 /// gives the residuals and their chi2, `apply` takes the space point, and
 /// `parameters` gives the track at the last one. Gates, cuts and scores belong
 /// to the caller, which decides between `predict` and `apply`.
-/// `initializeState` starts a new fit from an earlier one.
+/// `initializeState` starts a new fit from an earlier one, and
+/// `calibrateStrip` places a strip space point where the track crosses its
+/// stereo pair.
 class SpacePointKalmanFilter final {
  public:
   /// Configuration of the filter.
@@ -288,14 +295,15 @@ class SpacePointKalmanFilter final {
     float sigmaY = m_cfg.sigmaTransverse;
     float sigmaZ = m_cfg.sigmaLongitudinal;
     if (measured.stripHalfVector.has_value()) {
-      // along its outer strip the space point is uniform over the strip
-      constexpr float invSqrt3 = std::numbers::inv_sqrt3_v<float>;
+      // along its outer strip the space point is uniform over the strip,
+      // unless the crossing is known better
+      const float fraction = measured.stripLengthFraction;
       const std::array<float, 3>& halfStrip = *measured.stripHalfVector;
       const float halfStripY = toFrame(state, halfStrip[0], halfStrip[1])[1];
-      sigmaY = fastHypot(m_cfg.sigmaTransverseStrip, halfStripY * invSqrt3);
+      sigmaY = fastHypot(m_cfg.sigmaTransverseStrip, halfStripY * fraction);
       sigmaZ = (measured.measuresR ? fastHypot(halfStrip[0], halfStrip[1])
                                    : std::abs(halfStrip[2])) *
-               invSqrt3;
+               fraction;
     }
 
     // variance of the measured z as scaledVarZ / rCosPsi2, so that the update
@@ -324,6 +332,44 @@ class SpacePointKalmanFilter final {
     p.keepTransverse = varY * p.invResidualVarTransverse;
     p.keepLongitudinal = scaledVarZ * invResidualVarZScaled;
     return p;
+  }
+
+  /// `measured`, a strip space point, placed where the track of `state`, the
+  /// state at it, crosses its stereo pair. Its error along the strip then
+  /// follows from the resolution of the two strips and from how well the state
+  /// knows its direction. Left as it is if the crossing lands farther along a
+  /// strip than `maxStripLengthFraction`.
+  /// @param state State at `measured`, e.g. of a `Prediction`
+  /// @param measured Strip space point at its nominal position
+  /// @param stripPair Stereo pair of `measured`
+  /// @param maxStripLengthFraction How far along a strip a crossing may land,
+  ///        in strip half lengths
+  /// @return The space point, calibrated
+  SpacePointKalmanFilterInput calibrateStrip(
+      const State& state, const SpacePointKalmanFilterInput& measured,
+      const OuterStripSpacePointCalibrationDetailsDerived& stripPair,
+      const float maxStripLengthFraction) const {
+    SpacePointKalmanFilterInput out = measured;
+    const float sinPhi = state.transverse[1];
+    const float cosPhi = std::sqrt(1 - sinPhi * sinPhi);
+    // cot(theta) is taken outwards and the fit runs inwards
+    const std::array<float, 3> direction = {
+        cosPhi * state.cosFrame - sinPhi * state.sinFrame,
+        cosPhi * state.sinFrame + sinPhi * state.cosFrame,
+        -state.longitudinal[1]};
+    std::array<float, 3> calibrated{};
+    if (!Acts::detail::calibrateOuterStripSpacePoint(
+            direction, stripPair, calibrated, maxStripLengthFraction)) {
+      return out;
+    }
+    out.x = calibrated[0];
+    out.y = calibrated[1];
+    out.z = calibrated[2];
+    out.r = fastHypot(calibrated[0], calibrated[1]);
+    // var(phi) = var(sin(phi)) / cos^2(phi)
+    out.stripLengthFraction = calibratedStripFraction(
+        stripPair, std::sqrt(state.transverseCov[3]) / cosPhi);
+    return out;
   }
 
   /// Take the measured space point of a prediction.
@@ -384,6 +430,41 @@ class SpacePointKalmanFilter final {
   const Config& config() const { return m_cfg; }
 
  private:
+  /// How well a calibrated strip space point is known along its strip, as a
+  /// fraction of the strip half length: sqrt(2) times the resolution across
+  /// the strips and the separation of the pair times the direction
+  /// uncertainty, both over sin(stereo angle). Never worse than the strip
+  /// itself, 1 / sqrt(3).
+  /// @param stripPair Stereo pair of the space point
+  /// @param sigmaPhi Uncertainty of the direction it was calibrated along
+  /// @return The fraction
+  float calibratedStripFraction(
+      const OuterStripSpacePointCalibrationDetailsDerived& stripPair,
+      const float sigmaPhi) const {
+    const std::array<float, 3>& halfStrip = stripPair.outerHalfVector;
+    const std::array<float, 3>& innerCrossOuterHalf =
+        stripPair.innerCrossOuterHalfVector;
+    const std::array<float, 3>& separationCrossOuterHalf =
+        stripPair.innerToOuterSeparationCrossOuterHalfVector;
+    const float halfLength2 = halfStrip[0] * halfStrip[0] +
+                              halfStrip[1] * halfStrip[1] +
+                              halfStrip[2] * halfStrip[2];
+    const float halfLength = std::sqrt(halfLength2);
+    const float sinStereo =
+        fastHypot(innerCrossOuterHalf[0], innerCrossOuterHalf[1],
+                  innerCrossOuterHalf[2]) /
+        halfLength2;
+    const float separation =
+        fastHypot(separationCrossOuterHalf[0], separationCrossOuterHalf[1],
+                  separationCrossOuterHalf[2]) /
+        halfLength;
+    const float sigmaAlong =
+        fastHypot(std::numbers::sqrt2_v<float> * m_cfg.sigmaTransverseStrip,
+                  separation * sigmaPhi) /
+        sinStereo;
+    return std::min(std::numbers::inv_sqrt3_v<float>, sigmaAlong / halfLength);
+  }
+
   Config m_cfg;
 
   /// @return (x', y') of a global (x, y)

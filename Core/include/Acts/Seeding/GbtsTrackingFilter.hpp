@@ -127,22 +127,31 @@ class GbtsTrackingFilter final {
 
   /// Fit a chain again, as a refit of a track: from the outer node of the
   /// head edge, with the direction and q/pT of `fit` carried back there and
-  /// the initial covariance.
+  /// the initial covariance. With `calibrateStrips`, every strip node sits
+  /// where `fit`, carried back to it, crosses its stereo pair, with the error
+  /// of that crossing (`SpacePointKalmanFilter::calibrateStrip`).
   /// @param nodeView View of the node positions and layers
   /// @param edgeStorage Edges of the graph
   /// @param chain Edges of the chain, the head edge first
+  /// @param nodes Filled with the nodes of the chain, the outer node of the
+  ///        head edge first; storage reused from one call to the next
   /// @param fit Fit of the chain at its innermost node
+  /// @param calibrateStrips Whether the strip nodes are placed at the crossings
+  /// @param maxStripLengthFraction How far along a strip a crossing may land,
+  ///        in strip half lengths
   /// @return The refit, or nothing if a node fails a cut
   std::optional<SpacePointKalmanFilter::State> refitChain(
       const detail::GbtsNodeView& nodeView,
       const std::vector<GbtsEdge>& edgeStorage,
       const std::vector<std::uint32_t>& chain,
-      const SpacePointKalmanFilter::State& fit) const;
+      std::vector<SpacePointKalmanFilterInput>& nodes,
+      const SpacePointKalmanFilter::State& fit, bool calibrateStrips,
+      float maxStripLengthFraction) const;
 
   /// Both `update`s, with the failure reported only if not null.
   template <bool doProfile>
-  ACTS_FLATTEN bool updateImpl(const detail::GbtsNodeView& nodeView,
-                               const GbtsEdge& edge,
+  ACTS_FLATTEN bool updateImpl(const GbtsEdge& edge,
+                               const SpacePointKalmanFilterInput& innerNode,
                                detail::GbtsEdgeState& state,
                                detail::GbtsCutFailure* failure) const;
 };

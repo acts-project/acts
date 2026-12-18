@@ -308,6 +308,16 @@ initial covariance of the filter, and takes every node again. The seeds and
 their scores stay the same and only their fit changes, but a seed whose refit
 fails a cut is dropped.
 
+A strip space point that carries its stereo pair is taken twice. Where a track
+crosses the pair depends on its direction in the bending plane, which the filter
+does not know before @f$q/p_T@f$ is measured, so the search above takes a strip
+node at its nominal position, with the strip length as its error along the
+strip. With `calibrateStripsInRefit` the refit places it where the first fit,
+carried back to the node, crosses its pair, with the error of that crossing: the
+resolution of the two strips and the uncertainty of the direction of that fit,
+over the stereo angle
+(@ref Acts::Experimental::SpacePointKalmanFilter::calibrateStrip "SpacePointKalmanFilter::calibrateStrip").
+
 The result is a set of seed candidates, reduced by clone removal: candidates
 are ranked by quality, and each space point is assigned to the best candidate
 claiming it. A candidate that has lost more than `hitShareThreshold` of its hits
@@ -365,6 +375,7 @@ The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackS
 | `maxHeadsPerChain`, `headsFromOutside` | @ref gbts-extraction | how many edges of a chain a seed is searched from, and from which end; no limit by default |
 | `postFitQOverPtFactor` | @ref gbts-extraction | tighter @f$\lvert q/p_T\rvert@f$ bound on the fitted chain: rejects it if the fitted @f$\lvert q/p_T\rvert@f$ times this factor exceeds the filter's largest @f$\lvert q/p_T\rvert@f$; values below 1 do nothing |
 | `refitChains` | @ref gbts-extraction | fit of every seed again with the direction and @f$q/p_T@f$ of its first fit, dropping a seed whose refit fails a cut (off by default) |
+| `calibrateStripsInRefit` | @ref gbts-extraction | strip nodes of the refit where the first fit crosses their stereo pairs (on by default) |
 | `hitShareThreshold` | @ref gbts-extraction | fraction of shared hits above which a candidate is a clone |
 | `useClusterWidthCuts`, `tauLookupTable` | @ref gbts-cluster-width | cluster-width based @f$\tau@f$ windows |
 | `maxEndcapClusterWidth`, `moduleHalfLengthY`, `moduleEdgeTolerance` | @ref gbts-cluster-width | cluster-width acceptance and module-edge handling |
