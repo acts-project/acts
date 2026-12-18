@@ -171,28 +171,23 @@ struct gbts_dphi_window_params {
   float low_dr_threshold = 60.0f;
 };
 
-// Kalman-filter cuts of the segment fit in device::gbts_fill_path_store.
+// Tracking filter of the path fit in device::gbts_fill_path_store, as the
+// CPU Acts::Experimental::GbtsTrackingFilter::Config.
 struct gbts_fit_segments_params {
-  // Per-layer multiple-scattering angle:
-  // sigmaMS = E_s / pT = 14.1/900 = 0.0156  (900 MeV, eta=0).
-  // 14.1 MeV is the Highland constant
-  float sigmaMS = 0.016f;
+  // Measurement uncertainty of a node across the head edge (edgeFrameY).
+  float sigma_transverse = 0.08f * unit<float>::mm;
+  // Measurement uncertainty of a node in z (barrel) or r (endcap).
+  float sigma_longitudinal = 0.25f * unit<float>::mm;
 
-  // Material per layer in radiation lengths: radLen = x/X0 = 2.5%.
-  // Enters the MS covariance as radLen*sigmaMS^2.
-  float radLen = 0.025f;
+  // Weight of the edgeFrameY chi2 in the score.
+  float weight_transverse = 0.5f;
+  // Weight of the z chi2 in the score.
+  float weight_longitudinal = 0.5f;
 
-  // Measurement resolutions in the x-y (X) and r-z (Y) coordinates:
-  float sigma_x = 0.08f;
-  float sigma_y = 0.25f;
-
-  // Relative weights of the x-y (X) / r-z (Y) chi2 terms in the seed quality.
-  float weight_x = 0.5f;
-  float weight_y = 0.5f;
-
-  // Per-hit chi2 acceptance in x-y (X) / r-z (Y).
-  float maxDChi2_x = 5.0f;
-  float maxDChi2_y = 6.0f;
+  // Maximum delta chi2 in edgeFrameY.
+  float max_dchi2_transverse = 5.0f;
+  // Maximum delta chi2 in z.
+  float max_dchi2_longitudinal = 6.0f;
 
   // controls if seeds of shorter lengths
   // can win bidding against longer seeds.
@@ -205,11 +200,26 @@ struct gbts_fit_segments_params {
       (add_hit * static_cast<float>(
                      traccc::device::gbts_consts::max_seed_candidate_length));
 
-  // Minimum-pT gate in the fit: reject if |X2| * inv_max_curvature > 1
-  // inv_max_curvature = 1/curv_max = ~pT[MeV].
-  float inv_max_curvature = 900.0f;
-  // factor to tighen inv_max_curvature when cutting after the fit is complete
-  float final_curv_cut_tighten = 1.5f;
+  // Softest track kept, as a fraction of the minimum pT of the seeding.
+  float min_pt_fraction = 0.5f;
+  // A fitted path is rejected if |q/pT| * post_fit_q_over_pt_factor exceeds
+  // max_q_over_pt; 0 switches the cut off.
+  float post_fit_q_over_pt_factor = 1.5f;
+
+  // Initial variance of (y' (edgeFrameY), sin(phi), q/pT):
+  // - y' (edgeFrameY): 0.25 mm^2
+  // - sin(phi): 0.001
+  // - q/pT: 55.6 (e/GeV)^2
+  float initial_variance_transverse[3] = {
+      0.25f, 0.001f, 55.6f / (unit<float>::GeV * unit<float>::GeV)};
+  // Initial variance of (z, cot(theta)):
+  // - z: 1.5 mm^2
+  // - cot(theta): 0.001
+  float initial_variance_longitudinal[2] = {1.5f, 0.001f};
+
+  // Largest |q/pT| kept, set by setLinkingScheme from the minimum pT and
+  // min_pt_fraction.
+  float max_q_over_pt = 1.f / (0.5f * 0.9f * unit<float>::GeV);
 
   // max_z0 is used from the graph_making to insure concistency
 };
@@ -218,7 +228,8 @@ struct gbts_fit_segments_params {
 struct gbts_convert_seeds_params {
   /// if to do seed sorting (use if track following makes order dependent cuts)
   bool do_seed_sorting = true;
-  // sample multiple triplets when forming seeds to hedge against outliers.
+  // sample multiple triplets when forming seeds to hedge against outliers;
+  // off, every path makes one seed
   bool use_dropout = true;
   // Curvature thresholds (1/m) for the dropout logic.
   // curv of 0.03 = pT of ~10 GeV in a 2T field, curv = c*q*B/(2*pT)
@@ -240,6 +251,20 @@ struct gbts_count_spacepoints_by_layer_params {
   float type1_max_width = 0.2f;
   // If true, apply the cluster-width / tau cut at SP-counting time.
   bool doTauCut = true;
+};
+
+// An outer layer-eta bin linked to an inner one, with the values of the
+// ACTS GbtsBinLink it came from.
+struct gbts_bin_link {
+  unsigned int bin = 0;
+  // Chain length, in edges, a seed whose innermost edge is on this link must
+  // reach: a triplet plus one confirmation by default.
+  unsigned char min_seed_level = 3;
+  // (Bz, Br) along the link, for the tracking filter.
+  float magnetic_field[2] = {2.f * unit<float>::T, 0.f};
+  // Radiation lengths crossed from the inner to the outer bin, the outer
+  // layer included, for the tracking filter.
+  float rad_len = 0.025f;
 };
 
 // Main configuration struct for the GBTS seeding algorithm.
@@ -273,8 +298,8 @@ struct gbts_seedfinder_config {
           detrayGeoIDLayers,
       const float minPt, std::unique_ptr<const traccc::Logger> logger);
 
-  // layer linking and geometry
-  std::vector<std::pair<unsigned int, unsigned int>> binTables{};
+  // layer linking and geometry: (inner bin, link to the outer bin)
+  std::vector<std::pair<unsigned int, gbts_bin_link>> binTables{};
   traccc::device::gbts_layerInfo layerInfo{};
   unsigned int nLayers = 0;
 
@@ -302,10 +327,6 @@ struct gbts_seedfinder_config {
 
   // graph making maximums: max neighbours kept per edge.
   unsigned int max_num_neighbours = 10;
-
-  // graph extraction cuts: minimum number of edges as a CCA level,
-  //   nSP_seed = minLevel + 1
-  unsigned char minLevel = 3;
 
   // Edge buffer capacity per spacepoint.
   // edges beyond the capacity are dropped.

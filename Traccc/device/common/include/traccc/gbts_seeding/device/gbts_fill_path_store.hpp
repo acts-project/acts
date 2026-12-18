@@ -52,13 +52,17 @@ struct gbts_fill_path_store_payload {
   vecmem::data::vector_view<char> seed_ambiguity;
   /// @name Segment fit of the path
   /// @{
-  /// Minimum number of edges a path must have to be fit
-  unsigned char minLevel;
+  /// Bin pair (link) index per compacted edge
+  vecmem::data::vector_view<const unsigned int> edge_link;
+  /// Per bin pair, its link: min_seed_level is the minimum number of fitted
+  /// edges of a path whose root edge is on it
+  vecmem::data::vector_view<const gbts_bin_link> bin_links;
   /// Reduced (x, y, z, w) per original spacepoint
   vecmem::data::vector_view<const float4> reducedSP;
-  /// Curvature / pT / chi-squared cut parameters
+  /// Tracking filter parameters
   traccc::gbts_fit_segments_params gbts_fit_segments_params;
-  /// Maximum |z0| at the beamline for extrapolation cuts
+  /// z0 range at the beamline, as for the graph making
+  float min_z0;
   float max_z0;
   /// In/out: per-edge highest seed bid (zeroed on entry)
   vecmem::data::vector_view<unsigned long long int> edge_bids;

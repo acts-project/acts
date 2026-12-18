@@ -11,6 +11,7 @@
 // Project include(s).
 #include "traccc/definitions/qualifiers.hpp"
 #include "traccc/device/concepts/thread_id.hpp"
+#include "traccc/gbts_seeding/gbts_seeding_config.hpp"
 #include "traccc/gbts_seeding/gbts_types.hpp"
 
 // VecMem include(s).
@@ -25,8 +26,11 @@ struct gbts_finish_cca_payload {
   unsigned int nConnectedEdges;
   /// Capacity of the compacted graph, the column stride of output_graph
   unsigned int nConnectedEdgesMax;
-  /// Minimum level (path length in edges) of a seed root
-  unsigned char minLevel;
+  /// Bin pair (link) index per compacted edge
+  vecmem::data::vector_view<const unsigned int> edge_link;
+  /// Per bin pair, its link: min_seed_level is the minimum level (path
+  /// length in edges) of a seed root on it
+  vecmem::data::vector_view<const gbts_bin_link> bin_links;
   /// Compacted graph from gbts_compress_graph
   vecmem::data::vector_view<const unsigned int> output_graph;
   /// Number of neighbours per compacted edge

@@ -52,6 +52,8 @@ struct gbts_fill_graph_edges_payload {
   vecmem::data::vector_view<uint2> edge_nodes;
   /// Output: packed (eta, curvature, phi at node2, phi at node1) per edge
   vecmem::data::vector_view<short4> edge_params;
+  /// Output: bin pair (link) index per edge
+  vecmem::data::vector_view<unsigned int> edge_link;
 };
 
 /// @brief Write the candidate edges in canonical order.
