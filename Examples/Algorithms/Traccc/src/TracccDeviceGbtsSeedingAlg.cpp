@@ -64,13 +64,8 @@ traccc::gbts_seedfinder_config TracccDeviceGbtsSeedingAlg::makeGbtsConfig()
 
   const GbtsLayerMap layerMap =
       makeGbtsLayerMap(readGbtsLayers(m_cfg.layerMappingFile));
-  auto [etaBinWidth, useLayerTilt, connections] =
+  auto [etaBinWidth, connections] =
       readGbtsConnections(m_cfg.connectionTableFile);
-  if (useLayerTilt) {
-    ACTS_WARNING(
-        "The connection table bins along the layer tilt, the traccc GBTS "
-        "bins in plain eta");
-  }
 
   // traccc only makes spacepoints from pixel measurements, keep the pixel
   // layers and the connections between them
@@ -89,7 +84,7 @@ traccc::gbts_seedfinder_config TracccDeviceGbtsSeedingAlg::makeGbtsConfig()
 
   std::vector<GbtsLayerDescription> layerDescriptions =
       makeGbtsLayerDescriptions(detector.trackingGeometry(), layerMap, gctx,
-                                useLayerTilt, logger());
+                                logger());
   std::erase_if(layerDescriptions, [](const GbtsLayerDescription& layer) {
     return layer.technology != GbtsLayerTechnology::Pixel;
   });

@@ -71,12 +71,22 @@ void addSeeding(py::module& mex) {
       maxSeedsPerSpMConf, maxQualitySeedsPerSpMConf,
       useDeltaRinsteadOfTopRadius, useExtraCuts);
 
+  py::enum_<Acts::Experimental::GbtsClusterWidthCut>(mex, "GbtsClusterWidthCut")
+      .value("NoCut", Acts::Experimental::GbtsClusterWidthCut::None)
+      .value("LookupTable",
+             Acts::Experimental::GbtsClusterWidthCut::LookupTable)
+      .value("SensorWindow",
+             Acts::Experimental::GbtsClusterWidthCut::SensorWindow);
+
   {
     using Config = Acts::Experimental::GraphBasedTrackSeeder::Config;
     auto c =
         py::class_<Config>(mex, "GraphBasedSeedingConfig").def(py::init<>());
     ACTS_PYTHON_STRUCT(c, nMaxPhiSlice, maxHeadsPerChain, headsFromOutside,
-                       postFitQOverPtFactor);
+                       postFitQOverPtFactor, clusterWidthCut,
+                       maxEndcapClusterWidth, moduleHalfLengthY,
+                       moduleEdgeTolerance, nodeTauBelow, nodeTauAbove,
+                       endcapNodeTauBelow, endcapNodeTauAbove, tauLutBinWidth);
     patchKwargsConstructor(c);
   }
 
@@ -95,9 +105,9 @@ void addSeeding(py::module& mex) {
       GraphBasedSeedingAlgorithm, mex, "GraphBasedSeedingAlgorithm",
       inputSpacePoints, outputSeeds, seedFinderConfig, graphConfig,
       useStripConnections, useAdaptiveCuts, layerMappingFile,
-      connectorInputFile, lutInputFile, collisionRegionMin, collisionRegionMax,
-      trackingGeometry, inputClusters, bFieldInZ, magneticField,
-      outputFreeParameters, fillLinkFieldAndMaterial);
+      connectorInputFile, lutInputFile, digitizationConfigs, collisionRegionMin,
+      collisionRegionMax, trackingGeometry, inputClusters, bFieldInZ,
+      magneticField, outputFreeParameters, fillLinkFieldAndMaterial);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(
       HoughTransformSeeder, mex, "HoughTransformSeeder", inputSpacePoints,

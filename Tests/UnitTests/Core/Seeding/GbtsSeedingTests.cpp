@@ -18,10 +18,13 @@
 #include "Acts/Seeding/GbtsEdge.hpp"
 #include "Acts/Seeding/GbtsGeometry.hpp"
 #include "Acts/Seeding/GbtsGraphBuilder.hpp"
+#include "Acts/Seeding/GbtsLayerDescriptions.hpp"
 #include "Acts/Seeding/GbtsSeedFit.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
 #include "Acts/Seeding/detail/GbtsProfiler.hpp"
+#include "Acts/Surfaces/Surface.hpp"
+#include "ActsTests/CommonHelpers/CylindricalTrackingGeometry.hpp"
 
 #include <algorithm>
 #include <array>
@@ -463,7 +466,7 @@ SeederSetup makeSeeder(const ToyDetector& detector,
 
   Experimental::GraphBasedTrackSeeder::Config config;
   // the toy setup has no tau lookup table and no cluster widths
-  config.useClusterWidthCuts = false;
+  config.clusterWidthCut = Experimental::GbtsClusterWidthCut::None;
   config.postFitQOverPtFactor = postFitQOverPtFactor;
 
   Experimental::GbtsGraphBuilder::Config graphConfig;
@@ -1165,7 +1168,7 @@ BOOST_AUTO_TEST_CASE(ProfilerRecordsTheHeadsBeyondMaxHeads) {
     for (const auto& [maxHeads, outside] :
          {std::pair{1u, true}, std::pair{1u, false}, std::pair{2u, false}}) {
       Experimental::GraphBasedTrackSeeder::Config config;
-      config.useClusterWidthCuts = false;
+      config.clusterWidthCut = Experimental::GbtsClusterWidthCut::None;
       config.maxHeadsPerChain = maxHeads;
       config.headsFromOutside = outside;
       const Experimental::GraphBasedTrackSeeder seeder(
@@ -2092,6 +2095,330 @@ BOOST_AUTO_TEST_CASE(ProfilerAccountsForEveryPath) {
   BOOST_CHECK_GT(nPerCut[FilterCut::Chi2Transverse.name()] +
                      nPerCut[FilterCut::Chi2Longitudinal.name()],
                  0u);
+}
+
+BOOST_AUTO_TEST_CASE(PixelSensorsFillTheirLayers) {
+  const auto gctx = GeometryContext::dangerouslyDefaultConstruct();
+  ActsTests::CylindricalTrackingGeometry builder(gctx);
+  const std::shared_ptr<TrackingGeometry> trackingGeometry = builder();
+
+  // one GBTS pixel layer per barrel layer, numbered from one
+  std::vector<Experimental::GbtsLayerConfig> layerConfigs;
+  trackingGeometry->visitSurfaces([&](const Surface* surface) {
+    const GeometryIdentifier layerGeoId =
+        GeometryIdentifier()
+            .withVolume(surface->geometryId().volume())
+            .withLayer(surface->geometryId().layer());
+    if (std::ranges::none_of(layerConfigs,
+                             [&](const Experimental::GbtsLayerConfig& config) {
+                               return config.surfaces.front() == layerGeoId;
+                             })) {
+      layerConfigs.push_back(
+          {.id = static_cast<Experimental::GbtsExperimentLayerId>(
+               layerConfigs.size() + 1),
+           .type = GbtsLayerType::Barrel,
+           .technology = GbtsLayerTechnology::Pixel,
+           .surfaces = {layerGeoId}});
+    }
+  });
+  BOOST_REQUIRE_GE(layerConfigs.size(), 3u);
+  const Experimental::GbtsLayerMap layerMap =
+      Experimental::makeGbtsLayerMap(layerConfigs);
+  std::vector<Experimental::GbtsLayerDescription> layers =
+      Experimental::makeGbtsLayerDescriptions(*trackingGeometry, layerMap,
+                                              gctx);
+  BOOST_REQUIRE_EQUAL(layers.size(), layerConfigs.size());
+
+  // layer 1 has no sensor, the first module of layer 2 is shorter
+  constexpr Experimental::GbtsExperimentLayerId kLayerWithoutSensor = 1;
+  constexpr Experimental::GbtsExperimentLayerId kLayerWithShortModule = 2;
+  constexpr float kHalfLength = 20.f;
+  constexpr float kShortHalfLength = 15.f;
+  constexpr float kThickness = 0.15f;
+  constexpr float kPitch = 0.05f;
+  bool shortModuleGiven = false;
+  const auto sensorLookup = [&](const Surface& surface)
+      -> std::optional<Experimental::GbtsPixelSensor> {
+    const Experimental::GbtsExperimentLayerId layerId =
+        layerMap.find(surface.geometryId())->layerId;
+    if (layerId == kLayerWithoutSensor) {
+      return std::nullopt;
+    }
+    if (layerId == kLayerWithShortModule && !shortModuleGiven) {
+      shortModuleGiven = true;
+      return Experimental::GbtsPixelSensor{
+          .moduleHalfLengthY = kShortHalfLength,
+          .sensorThickness = kThickness,
+          .pitchY = kPitch};
+    }
+    return Experimental::GbtsPixelSensor{.moduleHalfLengthY = kHalfLength,
+                                         .sensorThickness = kThickness,
+                                         .pitchY = kPitch};
+  };
+
+  BOOST_CHECK_EQUAL(Experimental::fillGbtsPixelSensors(
+                        layers, *trackingGeometry, layerMap, sensorLookup),
+                    layerConfigs.size() - 1);
+  for (const Experimental::GbtsLayerDescription& layer : layers) {
+    const float expected = layer.id == kLayerWithoutSensor ? 0.f
+                           : layer.id == kLayerWithShortModule
+                               ? kShortHalfLength
+                               : kHalfLength;
+    BOOST_CHECK_EQUAL(layer.moduleHalfLengthY, expected);
+    BOOST_CHECK_EQUAL(layer.sensorThickness,
+                      layer.id == kLayerWithoutSensor ? 0.f : kThickness);
+    BOOST_CHECK_EQUAL(layer.pitchY,
+                      layer.id == kLayerWithoutSensor ? 0.f : kPitch);
+  }
+
+  // modules of one layer with different pitches cannot share a window
+  std::vector<Experimental::GbtsLayerDescription> freshLayers =
+      Experimental::makeGbtsLayerDescriptions(*trackingGeometry, layerMap,
+                                              gctx);
+  bool firstModule = true;
+  const auto mixedPitchLookup =
+      [&](const Surface&) -> std::optional<Experimental::GbtsPixelSensor> {
+    const float pitch = firstModule ? kPitch : 2.f * kPitch;
+    firstModule = false;
+    return Experimental::GbtsPixelSensor{.moduleHalfLengthY = kHalfLength,
+                                         .sensorThickness = kThickness,
+                                         .pitchY = pitch};
+  };
+  BOOST_CHECK_THROW(
+      Experimental::fillGbtsPixelSensors(freshLayers, *trackingGeometry,
+                                         layerMap, mixedPitchLookup),
+      std::invalid_argument);
+}
+
+// The SensorWindow cut keeps an edge whose |tau| lies within the tolerances
+// around each node's (width - pitch) / thickness.
+BOOST_AUTO_TEST_CASE(SensorWindowCutsByClusterWidth) {
+  constexpr float kThickness = 0.15_mm;
+  constexpr float kPitch = 0.05_mm;
+  constexpr float kHalfLengthY = 20_mm;
+  const Track track{.phi = 0.3f, .tau = 0.2f};
+  // the width whose window centre is the track's tau
+  const float matchingWidth = kThickness * track.tau + kPitch;
+
+  const ToyDetector detector = barrelDetector();
+
+  // edges between the two innermost nodes
+  const auto countInnermostEdges =
+      [&](const float below, const float above, const float innerWidth,
+          const float innerLocalY = 0.f,
+          const Experimental::GbtsClusterWidthCut cut =
+              Experimental::GbtsClusterWidthCut::SensorWindow) {
+        std::vector<Experimental::GbtsLayerDescription> layers =
+            makeLayerDescriptions(detector);
+        for (Experimental::GbtsLayerDescription& layer : layers) {
+          layer.sensorThickness = kThickness;
+          layer.pitchY = kPitch;
+          layer.moduleHalfLengthY = kHalfLengthY;
+        }
+
+        const Experimental::GbtsGeometry bins(
+            layers, std::span<const Experimental::GbtsBinConnection>{},
+            kEtaBinWidth);
+        const auto numBins = [&](Experimental::GbtsExperimentLayerId id) {
+          return bins.layerBinning(bins.layerIndex(id).value()).numBins;
+        };
+        std::vector<Experimental::GbtsBinConnection> connections;
+        for (const auto& [src, dst] : detector.links) {
+          for (std::uint32_t dstBin = 0; dstBin < numBins(dst); ++dstBin) {
+            for (std::uint32_t srcBin = 0; srcBin < numBins(src); ++srcBin) {
+              connections.push_back({.src = {.layer = src, .bin = srcBin},
+                                     .dst = {.layer = dst, .bin = dstBin}});
+            }
+          }
+        }
+        Experimental::assignAdaptiveTauRatioCuts(connections, layers);
+        const auto geometry = std::make_shared<Experimental::GbtsGeometry>(
+            layers, connections, kEtaBinWidth,
+            Experimental::GbtsZ0Range{.min = -kBarrelHalfZ,
+                                      .max = kBarrelHalfZ});
+
+        Experimental::GraphBasedTrackSeeder::Config config;
+        config.clusterWidthCut = cut;
+        config.nodeTauBelow = below;
+        config.nodeTauAbove = above;
+        const Experimental::GraphBasedTrackSeeder seeder(
+            Experimental::GraphBasedTrackSeeder::DerivedConfig(config),
+            geometry, getDefaultLogger("GbtsTest", Logging::Level::WARNING));
+        Experimental::GbtsGraphBuilder::Config graphConfig;
+        graphConfig.minPt = 1_GeV;
+        const Experimental::GbtsGraphBuilder graphBuilder(
+            graphConfig, geometry,
+            getDefaultLogger("GbtsTest", Logging::Level::WARNING));
+
+        Experimental::GbtsNodeStorage storage = seeder.makeNodeStorage();
+        for (std::size_t layer = 0; layer < detector.layers.size(); ++layer) {
+          const float r = detector.layers[layer].refCoord;
+          storage.insert(static_cast<SpacePointIndex>(layer),
+                         r * std::cos(track.phi), r * std::sin(track.phi),
+                         r * track.tau, r, track.phi,
+                         static_cast<Experimental::GbtsLayerIndex>(layer),
+                         layer == 0 ? innerWidth : matchingWidth,
+                         layer == 0 ? innerLocalY : 0.f);
+        }
+        storage.finalize();
+
+        const Experimental::GbtsGraph graph =
+            graphBuilder.buildTheGraph(storage, 2_T);
+        return std::ranges::count_if(graph.edgeStorage, [&](const auto& edge) {
+          return storage.spacePointIndex(edge.n1) == 0 &&
+                 storage.spacePointIndex(edge.n2) == 1;
+        });
+      };
+
+  // a width that matches the track
+  BOOST_CHECK_EQUAL(countInnermostEdges(0.1f, 0.1f, matchingWidth), 1);
+
+  // a wider cluster puts the centre 0.2 above the track: only the tolerance
+  // below the centre reaches it
+  const float widerWidth = matchingWidth + kThickness * 0.2f;
+  BOOST_CHECK_EQUAL(countInnermostEdges(0.1f, 1.f, widerWidth), 0);
+  BOOST_CHECK_EQUAL(countInnermostEdges(0.3f, 0.01f, widerWidth), 1);
+
+  // a narrower one puts it 0.2 below: only the tolerance above reaches it
+  const float narrowerWidth = matchingWidth - kThickness * 0.2f;
+  BOOST_CHECK_EQUAL(countInnermostEdges(1.f, 0.1f, narrowerWidth), 0);
+  BOOST_CHECK_EQUAL(countInnermostEdges(0.01f, 0.3f, narrowerWidth), 1);
+
+  // the module edge may have cut the narrower cluster short: open at the top
+  const float atTheEdge = kHalfLengthY - 0.5f * narrowerWidth;
+  BOOST_CHECK_EQUAL(countInnermostEdges(1.f, 0.1f, narrowerWidth, atTheEdge),
+                    1);
+
+  // without the cut the widths do not matter
+  BOOST_CHECK_EQUAL(
+      countInnermostEdges(0.1f, 0.1f, 10.f * matchingWidth, 0.f,
+                          Experimental::GbtsClusterWidthCut::None),
+      1);
+}
+
+// In a flat pixel endcap disc the SensorWindow is on 1 / |tau|, and wide
+// clusters are dropped only with the LookupTable cut.
+BOOST_AUTO_TEST_CASE(SensorWindowCutsEndcapByClusterWidth) {
+  constexpr float kThickness = 0.15_mm;
+  constexpr float kPitch = 0.05_mm;
+  constexpr float kHalfLengthY = 20_mm;
+  const Track track{.phi = 0.3f, .tau = 2.f};
+  // the width whose window centre is the track's 1 / tau
+  const float matchingWidth = kThickness / track.tau + kPitch;
+
+  const ToyDetector detector{{discLayer(90000, 200.f), discLayer(91000, 260.f),
+                              discLayer(92000, 320.f), discLayer(93000, 380.f)},
+                             {{91000, 90000}, {92000, 91000}, {93000, 92000}}};
+
+  // edges between the two innermost nodes
+  const auto countInnermostEdges =
+      [&](const float below, const float above, const float innerWidth,
+          const float innerLocalY = 0.f,
+          const Experimental::GbtsClusterWidthCut cut =
+              Experimental::GbtsClusterWidthCut::SensorWindow,
+          const float innerSlope = 0.f) {
+        std::vector<Experimental::GbtsLayerDescription> layers =
+            makeLayerDescriptions(detector);
+        for (Experimental::GbtsLayerDescription& layer : layers) {
+          layer.sensorThickness = kThickness;
+          layer.pitchY = kPitch;
+          layer.moduleHalfLengthY = kHalfLengthY;
+        }
+        layers.front().slope = innerSlope;
+
+        const Experimental::GbtsGeometry bins(
+            layers, std::span<const Experimental::GbtsBinConnection>{},
+            kEtaBinWidth);
+        const auto numBins = [&](Experimental::GbtsExperimentLayerId id) {
+          return bins.layerBinning(bins.layerIndex(id).value()).numBins;
+        };
+        std::vector<Experimental::GbtsBinConnection> connections;
+        for (const auto& [src, dst] : detector.links) {
+          for (std::uint32_t dstBin = 0; dstBin < numBins(dst); ++dstBin) {
+            for (std::uint32_t srcBin = 0; srcBin < numBins(src); ++srcBin) {
+              connections.push_back({.src = {.layer = src, .bin = srcBin},
+                                     .dst = {.layer = dst, .bin = dstBin}});
+            }
+          }
+        }
+        Experimental::assignAdaptiveTauRatioCuts(connections, layers);
+        const auto geometry = std::make_shared<Experimental::GbtsGeometry>(
+            layers, connections, kEtaBinWidth,
+            Experimental::GbtsZ0Range{.min = -kBarrelHalfZ,
+                                      .max = kBarrelHalfZ});
+
+        Experimental::GraphBasedTrackSeeder::Config config;
+        config.clusterWidthCut = cut;
+        config.endcapNodeTauBelow = below;
+        config.endcapNodeTauAbove = above;
+        // a table that does not cut, so that only the endcap drop acts
+        config.tauLookupTable = {{.minTau = 0.f,
+                                  .maxTau = -1.f,
+                                  .minTauNearEdge = 0.f,
+                                  .maxTauNearEdge = -1.f}};
+        const Experimental::GraphBasedTrackSeeder seeder(
+            Experimental::GraphBasedTrackSeeder::DerivedConfig(config),
+            geometry, getDefaultLogger("GbtsTest", Logging::Level::WARNING));
+        Experimental::GbtsGraphBuilder::Config graphConfig;
+        graphConfig.minPt = 1_GeV;
+        const Experimental::GbtsGraphBuilder graphBuilder(
+            graphConfig, geometry,
+            getDefaultLogger("GbtsTest", Logging::Level::WARNING));
+
+        Experimental::GbtsNodeStorage storage = seeder.makeNodeStorage();
+        for (std::size_t layer = 0; layer < detector.layers.size(); ++layer) {
+          const float z = detector.layers[layer].refCoord;
+          const float r = z / track.tau;
+          storage.insert(static_cast<SpacePointIndex>(layer),
+                         r * std::cos(track.phi), r * std::sin(track.phi), z, r,
+                         track.phi,
+                         static_cast<Experimental::GbtsLayerIndex>(layer),
+                         layer == 0 ? innerWidth : matchingWidth,
+                         layer == 0 ? innerLocalY : 0.f);
+        }
+        storage.finalize();
+
+        const Experimental::GbtsGraph graph =
+            graphBuilder.buildTheGraph(storage, 2_T);
+        return std::ranges::count_if(graph.edgeStorage, [&](const auto& edge) {
+          return storage.spacePointIndex(edge.n1) == 0 &&
+                 storage.spacePointIndex(edge.n2) == 1;
+        });
+      };
+
+  // a width that matches the track
+  BOOST_CHECK_EQUAL(countInnermostEdges(0.1f, 0.1f, matchingWidth), 1);
+
+  // a wider cluster puts the centre 0.2 above the track's 1 / tau: only the
+  // tolerance below the centre reaches it
+  const float widerWidth = matchingWidth + kThickness * 0.2f;
+  BOOST_CHECK_EQUAL(countInnermostEdges(0.1f, 1.f, widerWidth), 0);
+  BOOST_CHECK_EQUAL(countInnermostEdges(0.3f, 0.01f, widerWidth), 1);
+
+  // a narrower one puts it 0.2 below: only the tolerance above reaches it
+  const float narrowerWidth = matchingWidth - kThickness * 0.2f;
+  BOOST_CHECK_EQUAL(countInnermostEdges(1.f, 0.1f, narrowerWidth), 0);
+  BOOST_CHECK_EQUAL(countInnermostEdges(0.01f, 0.3f, narrowerWidth), 1);
+
+  // the module edge may have cut the narrower cluster short: open at the top
+  const float atTheEdge = kHalfLengthY - 0.5f * narrowerWidth;
+  BOOST_CHECK_EQUAL(countInnermostEdges(1.f, 0.1f, narrowerWidth, atTheEdge),
+                    1);
+
+  // an inclined disc is not cut
+  BOOST_CHECK_EQUAL(countInnermostEdges(
+                        0.1f, 1.f, widerWidth, 0.f,
+                        Experimental::GbtsClusterWidthCut::SensorWindow, 0.01f),
+                    1);
+
+  // a cluster wider than maxEndcapClusterWidth is dropped by the lookup table
+  // cut only
+  const float wideWidth = 2.f * 0.35_mm;
+  BOOST_CHECK_EQUAL(
+      countInnermostEdges(0.1f, 0.1f, wideWidth, 0.f,
+                          Experimental::GbtsClusterWidthCut::LookupTable),
+      0);
+  BOOST_CHECK_EQUAL(countInnermostEdges(100.f, 100.f, wideWidth), 1);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

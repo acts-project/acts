@@ -292,6 +292,7 @@ def addSeeding(
     layerMappingConfigFile: Optional[Union[Path, str]] = None,
     connectorInputConfigFile: Optional[Union[Path, str]] = None,
     lutInputConfigFile: Optional[Union[Path, str]] = None,
+    digiConfigFile: Optional[Union[Path, str]] = None,
     seedingAlgorithm: SeedingAlgorithm = SeedingAlgorithm.GridTriplet,
     trackSmearingSigmas: TrackSmearingSigmas = TrackSmearingSigmas(),
     initialSigmas: Optional[list] = None,
@@ -505,6 +506,7 @@ def addSeeding(
                     f"{prefix}seedfreeparameters" if gbtsSeedParameters else None
                 ),
                 magneticField=field,
+                digiConfigFile=digiConfigFile,
             )
         elif seedingAlgorithm == SeedingAlgorithm.HashingPrototype:
             logger.info("Using Hashing seeding")
@@ -709,7 +711,6 @@ def addGbtsTraining(
     outputConnectionTable: str = "layer_connection_table.json",
     probThreshold: float = 1e-4,
     doSymmetrization: bool = False,
-    useLayerTilt: bool = False,
     minSeedLevel: Optional[int] = None,
     logLevel: acts.logging.Level = None,
 ):
@@ -731,7 +732,6 @@ def addGbtsTraining(
         geometryFileDir=str(geometryFile),
         trackingGeometry=trackingGeometry,
         outputFileDir=str(outputConnectionTable),
-        useLayerTilt=useLayerTilt,
         magneticField=magneticField,
         **acts.examples.defaultKWArgs(minSeedLevel=minSeedLevel),
     )
@@ -1507,6 +1507,7 @@ def addGbtsSeeding(
     lutInputConfigFile: Optional[Union[Path, str]] = None,
     gbtsConfigArg: GbtsConfigArg = GbtsConfigArg(),
     outputSeeds: str = "seeds",
+    digiConfigFile: Optional[Union[Path, str]] = None,
     outputFreeParameters: Optional[str] = None,
     magneticField: Optional[acts.MagneticFieldProvider] = None,
 ):
@@ -1540,6 +1541,11 @@ def addGbtsSeeding(
         trackingGeometry=trackingGeometry,
         inputClusters="clusters",
         **acts.examples.defaultKWArgs(
+            digitizationConfigs=(
+                None
+                if digiConfigFile is None
+                else acts.examples.json.readDigiConfigFromJson(str(digiConfigFile))
+            ),
             bFieldInZ=seedFinderOptionsArg.bFieldInZ,
             collisionRegionMin=seedFinderConfigArg.collisionRegion[0],
             collisionRegionMax=seedFinderConfigArg.collisionRegion[1],

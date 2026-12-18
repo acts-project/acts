@@ -53,6 +53,15 @@ struct GbtsLayerDescription final {
   /// -1 for every other layer. Derived from `refCoord` when left unset; set it
   /// on every pixel barrel layer or on none of them.
   std::int32_t barrelOrder{-1};
+  /// Pixel sensor thickness, for the SensorWindow cluster width cut. Zero
+  /// leaves the nodes of the layer uncut.
+  float sensorThickness{};
+  /// Pixel pitch along local y.
+  float pitchY{};
+  /// Module half length along local y, against which the distance of a
+  /// cluster to the module edge is measured, for both cluster width cuts.
+  /// Zero takes the seeder's `moduleHalfLengthY`.
+  float moduleHalfLengthY{};
 };
 
 /// A GBTS layer and the detector surfaces it is made of

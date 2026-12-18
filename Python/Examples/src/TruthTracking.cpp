@@ -54,8 +54,7 @@ void addTruthTracking(py::module& mex) {
       GbtsTrainingAlgorithm, mex, "GbtsTrainingAlgorithm", inputParticles,
       inputParticleMeasurementsMap, inputMeasurements, inputSimHits,
       inputMeasurementSimHitsMap, gbtsBinConnectionToolConfig, geometryFileDir,
-      trackingGeometry, outputFileDir, useLayerTilt, minSeedLevel,
-      magneticField);
+      trackingGeometry, outputFileDir, minSeedLevel, magneticField);
 
   ACTS_PYTHON_DECLARE_ALGORITHM(ParticleTrackParamExtractor, mex,
                                 "ParticleTrackParamExtractor", inputParticles,

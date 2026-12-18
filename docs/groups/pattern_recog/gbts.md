@@ -47,8 +47,7 @@ decodes it.
 
 A ring of inclined modules is described by its `slope` in @f$r@f$-@f$z@f$,
 along which its eta bins are cut. `ActsExamples::GraphBasedSeedingAlgorithm`
-takes the slope from the module planes of the tracking geometry when the
-connection table's `useLayerTilt` is set.
+takes the slope from the module planes of the tracking geometry.
 
 A pixel barrel layer carries one more field, `barrelOrder`: the position of the
 layer in the inside-out ordering of the pixel barrel. Every other layer keeps
@@ -99,8 +98,7 @@ configured from.
 > `Examples/Scripts/Python/gbts_layer_connection_training_itk.py` and
 > `gbts_layer_connection_training_odd.py` scripts drive it for the ITk and the
 > Open Data Detector. The training cuts the layers into eta bins the way the
-> seeding does, and writes its `etaBinWidth` and `useLayerTilt` into the
-> table.
+> seeding does, and writes its `etaBinWidth` into the table.
 > `ActsExamples::GraphBasedSeedingAlgorithm` reads the resulting table, from a
 > JSON file, and hands the pairs it lists to the geometry.
 > The training also writes each pair's field (`magneticField`, @f$B_z@f$ and
@@ -311,16 +309,60 @@ node indices translated back to the caller's own space point indices.
 
 ## Cluster-width acceptance {#gbts-cluster-width}
 
-When `useClusterWidthCuts` is enabled, GBTS narrows the per-node @f$\tau@f$
-window using a lookup table of calibrated bounds indexed by **pixel cluster width**. The
-cluster a track leaves in a pixel module grows with the incidence angle, so the
-width alone constrains @f$\cot\theta@f$ before any pairing is attempted.
+GBTS can narrow the per-node @f$\tau@f$ window by the **pixel cluster width**
+of the pixel nodes. The cluster a track leaves in a pixel module grows
+with the incidence angle, so the width alone constrains @f$\cot\theta@f$
+before any pairing is attempted. `clusterWidthCut` selects how:
+`GbtsClusterWidthCut::None` (the default) does not cut, `LookupTable` reads the
+window from a pre-trained table, and `SensorWindow` centres it on
+@f$(w - p)/t@f$. With `LookupTable`, which covers the pixel barrel only, wide
+clusters in the pixel endcap are dropped (`maxEndcapClusterWidth`).
+
+With `LookupTable`, the window comes from `tauLookupTable`, indexed by cluster
+width.
 
 The table carries two sets of bounds per width bin: one for clusters comfortably
 inside the module, and one for clusters within `moduleEdgeTolerance` of the module
 edge, where the cluster may be truncated and the width therefore underestimates
-the angle. Wide clusters in the pixel endcap are dropped entirely
-(`maxEndcapClusterWidth`).
+the angle. The edge is at `moduleHalfLengthY` of the layer, or of the seeder
+for a layer that leaves it zero.
+
+With `SensorWindow`, a pixel barrel node of cluster width @f$w@f$ on a
+layer of sensor thickness @f$t@f$ and pitch @f$p@f$ along local @f$y@f$
+(`sensorThickness`, `pitchY` of
+@ref Acts::Experimental::GbtsLayerDescription "GbtsLayerDescription") gets a
+window centred on @f$(w - p)/t@f$: a track with
+@f$\lvert\cot\theta\rvert = \tau@f$ crosses the sensor over @f$t\tau@f$
+along local @f$y@f$ and fires between @f$t\tau/p@f$ and @f$t\tau/p + 2@f$
+cells. An edge is kept if its @f$\lvert\tau\rvert@f$ lies no more than
+`nodeTauBelow` below and `nodeTauAbove` above the centre of each of its nodes.
+A node whose cluster ends within one pitch of the module edge has no upper
+bound; the edge is found as for the lookup table.
+
+In a flat pixel endcap layer local @f$y@f$ runs along @f$r@f$, so the track
+crosses the sensor over @f$t/\tau@f$ instead, and the window, with
+`endcapNodeTauBelow` and `endcapNodeTauAbove`, is on @f$1/\lvert\tau\rvert@f$:
+@f$\lvert\tau\rvert@f$ lies between the inverse of its upper and of its
+lower end, without an upper bound where the lower end is not positive, and
+without a lower bound for a cluster at the module edge. Inclined endcap layers
+(a nonzero `slope`) are not cut.
+
+`Acts::Experimental::fillGbtsPixelSensors` fills the sensor fields of the
+pixel layers, for both cuts, from a lookup of the sensor of every module; a
+layer with modules of several lengths gets the shortest half length.
+`ActsExamples::GraphBasedSeedingAlgorithm` calls it with the geometric
+digitization in `digitizationConfigs`, which `SensorWindow` needs. For example
+from Python:
+
+```python
+gbtsConfigArg = GbtsConfigArg(
+    seederConfig=acts.examples.GraphBasedSeedingConfig(
+        clusterWidthCut=acts.examples.GbtsClusterWidthCut.SensorWindow,
+        nodeTauBelow=1.0,
+        nodeTauAbove=1.0,
+    ),
+)
+```
 
 > [!note]
 > The seeder takes the table itself as `tauLookupTable`, not a path to it;
@@ -358,7 +400,7 @@ The rest are on @ref Acts::Experimental::GraphBasedTrackSeeder "GraphBasedTrackS
 | `maxHeadsPerChain`, `headsFromOutside` | @ref gbts-extraction | how many edges of a chain a seed is searched from, and from which end; no limit by default |
 | `postFitQOverPtFactor` | @ref gbts-extraction | tighter @f$\lvert q/p_T\rvert@f$ bound on the fitted chain: rejects it if the fitted @f$\lvert q/p_T\rvert@f$ times this factor exceeds the filter's largest @f$\lvert q/p_T\rvert@f$; values below 1 do nothing |
 | `hitShareThreshold` | @ref gbts-extraction | fraction of shared hits above which a candidate is a clone |
-| `useClusterWidthCuts`, `tauLookupTable` | @ref gbts-cluster-width | cluster-width based @f$\tau@f$ windows |
+| `clusterWidthCut`, `tauLookupTable` | @ref gbts-cluster-width | cluster-width based @f$\tau@f$ windows |
 | `maxEndcapClusterWidth`, `moduleHalfLengthY`, `moduleEdgeTolerance` | @ref gbts-cluster-width | cluster-width acceptance and module-edge handling |
 
 `useStripConnections`, which takes the strip bin connections from the

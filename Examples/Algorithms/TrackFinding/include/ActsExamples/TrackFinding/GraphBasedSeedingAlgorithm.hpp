@@ -20,6 +20,7 @@
 #include "Acts/Seeding/GbtsLayerDescriptions.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
+#include "ActsExamples/Digitization/DigitizationConfig.hpp"
 #include "ActsExamples/EventData/Cluster.hpp"
 #include "ActsExamples/EventData/Seed.hpp"
 #include "ActsExamples/EventData/SpacePoint.hpp"
@@ -87,8 +88,13 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
     std::string connectorInputFile;
 
     /// the ATLAS lookup table of tau bounds per cluster width, needed by the
-    /// cluster width cuts
+    /// LookupTable cluster width cut
     std::filesystem::path lutInputFile;
+
+    /// the digitization, from which the cluster width cuts take the pixel
+    /// sensor of each pixel layer; needed by SensorWindow, without it
+    /// LookupTable takes the seeder's half length
+    DigiConfigContainer digitizationConfigs;
 
     /// Widen the tau ratio cut of layer pairs by `tauRatioCuts`
     bool useAdaptiveCuts = true;
@@ -158,6 +164,11 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
   /// part of the GBTS geometry.
   std::optional<Acts::Experimental::GbtsLayerIndex> gbtsLayerIndex(
       const ConstSpacePointProxy &spacePoint) const;
+
+  /// Fill the sensor fields of the pixel layers from the digitization.
+  /// @param layers The layers to fill
+  void addPixelSensors(
+      std::vector<Acts::Experimental::GbtsLayerDescription> &layers) const;
 
   void printConfig() const;
 };

@@ -22,7 +22,7 @@ target_include_directories(
 
 target_link_libraries(
     ActsExamplesTrackFinding
-    PUBLIC Acts::ExamplesMagneticField
+    PUBLIC Acts::ExamplesMagneticField Acts::ExamplesDigitization
     PRIVATE Acts::PluginJson
 )
 
