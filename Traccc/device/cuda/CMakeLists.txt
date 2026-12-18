@@ -73,6 +73,7 @@ traccc_add_library( traccc_cuda cuda TYPE SHARED
   "src/finding/kernels/condense_tracks.cu"
   "src/finding/kernels/create_device_detector.cuh"
   "src/finding/kernels/find_tracks.cuh"
+  "src/finding/kernels/find_tracks_noncombinatorial.cuh"
   "src/finding/kernels/gather_best_tips_per_measurement.cu"
   "src/finding/kernels/gather_measurement_votes.cu"
   "src/finding/kernels/update_tip_length_buffer.cu"
@@ -154,6 +155,10 @@ foreach(DETECTOR_NAME ${TRACCC_SUPPORTED_DETECTORS})
       "src/finding/kernels/specializations/find_tracks.cu.in"
       DETECTOR_NAME "${DETECTOR_NAME}"
     )
+    traccc_add_cuda_specialization(
+      "src/finding/kernels/specializations/find_tracks_noncombinatorial.cu.in"
+      DETECTOR_NAME "${DETECTOR_NAME}"
+    )
     foreach(
         BFIELD_NAME
         "const_bfield_backend_t<scalar>"
@@ -178,33 +183,6 @@ foreach(DETECTOR_NAME ${TRACCC_SUPPORTED_DETECTORS})
         )
     endforeach()
 endforeach()
-
-if(TRACCC_ENABLE_NVTX_PROFILING)
-    traccc_add_library(
-        nvtx_instrumentation
-        TYPE OBJECT
-        "src/inst_nvtx.cpp"
-    )
-
-    set_target_properties(
-        nvtx_instrumentation
-        PROPERTIES POSITION_INDEPENDENT_CODE ON
-    )
-
-    target_link_libraries(
-        nvtx_instrumentation
-        PRIVATE CUDA::nvtx3 ${CMAKE_DL_LIBS}
-    )
-
-    target_compile_options(
-        traccc_cuda
-        PRIVATE
-            $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-finstrument-functions;-Xcompiler=-finstrument-functions-exclude-file-list=nvtx3/>
-            $<$<COMPILE_LANGUAGE:CXX>:-finstrument-functions;-finstrument-functions-exclude-file-list=nvtx3/>
-    )
-
-    target_link_libraries(traccc_cuda PRIVATE nvtx_instrumentation)
-endif()
 
 target_link_libraries(
     traccc_cuda

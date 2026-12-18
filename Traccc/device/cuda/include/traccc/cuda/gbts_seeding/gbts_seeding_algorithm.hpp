@@ -17,11 +17,7 @@
 
 namespace traccc::cuda {
 
-/// @brief Main algorithm for performing GBTS seeding on an NVIDIA GPU.
-///
-/// This algorithm returns a buffer which is not necessarily filled yet. A
-/// synchronisation statement is required before destroying this buffer.
-///
+/// @copydoc traccc::device::gbts_seeding_algorithm
 class gbts_seeding_algorithm : public device::gbts_seeding_algorithm,
                                public cuda::algorithm_base {
  public:
@@ -72,6 +68,9 @@ class gbts_seeding_algorithm : public device::gbts_seeding_algorithm,
       const device::gbts_fill_path_store_payload& payload) const override;
   void gbts_bid_seeds_for_hits_kernel(
       const device::gbts_bid_seeds_for_hits_payload& payload) const override;
+  void gbts_sort_seeds_kernel(
+      const device::gbts_fill_seeds_from_sorted_bids_payload& payload)
+      const override;
   void gbts_convert_seeds_kernel(
       const device::gbts_convert_seeds_payload& payload) const override;
 

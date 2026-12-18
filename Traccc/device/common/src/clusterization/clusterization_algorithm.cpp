@@ -152,10 +152,19 @@ clusterization_algorithm::execute_impl(
   assert(input_is_sorted(sorted_cells_view));
 
   // Launch the CCL kernel.
-  ccl_kernel({num_cells, m_config, sorted_cells_view, det_descr, det_cond,
-              measurements, m_f_backup, m_gf_backup, m_adjc_backup,
-              m_adjv_backup, m_backup_mutex.get(), disjoint_set,
-              cluster_sizes});
+  ccl_kernel(ccl_kernel_payload{.n_cells = num_cells,
+                                .config = m_config,
+                                .cells = sorted_cells_view,
+                                .det_descr = det_descr,
+                                .det_cond = det_cond,
+                                .measurements = measurements,
+                                .f_backup = m_f_backup,
+                                .gf_backup = m_gf_backup,
+                                .adjc_backup = m_adjc_backup,
+                                .adjv_backup = m_adjv_backup,
+                                .backup_mutex = m_backup_mutex.get(),
+                                .disjoint_set = disjoint_set,
+                                .cluster_sizes = cluster_sizes});
 
   std::optional<edm::silicon_cluster_collection::buffer> cluster_data =
       std::nullopt;

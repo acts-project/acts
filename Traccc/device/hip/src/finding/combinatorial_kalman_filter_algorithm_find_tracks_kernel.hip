@@ -15,6 +15,7 @@
 
 // Project include(s).
 #include "traccc/finding/device/find_tracks.hpp"
+#include "traccc/finding/device/find_tracks_noncombinatorial.hpp"
 #include "traccc/geometry/detector.hpp"
 #include "traccc/geometry/detector_buffer.hpp"
 
@@ -63,6 +64,20 @@ __global__ void find_tracks(const finding_config cfg,
           .shared_best_candidates = shared_best_candidates});
 }
 
+/// Run @c traccc::device::find_tracks_noncombinatorial for one input track.
+///
+/// @tparam detector_t Device detector type
+/// @param[in] cfg Track finding configuration with one branch per surface
+/// @param[in] det View of the tracking detector
+/// @param[in,out] payload Event data and outputs for this step
+template <typename detector_t>
+__global__ void find_tracks_noncombinatorial(
+    const finding_config cfg, const typename detector_t::const_view_type det,
+    const device::find_tracks_payload payload) {
+  device::find_tracks_noncombinatorial<detector_t>(details::thread_id1{}, cfg,
+                                                   det, payload);
+}
+
 }  // namespace kernels
 
 void combinatorial_kalman_filter_algorithm::find_tracks_kernel(
@@ -85,9 +100,17 @@ void combinatorial_kalman_filter_algorithm::find_tracks_kernel(
                     const detray::detector_view_t<detector_t>& det) {
         using detector_device_t = detray::detector_device_t<detector_t>;
 
-        hipLaunchKernelGGL(kernels::find_tracks<detector_device_t>,
-                           deviceBlocks, deviceThreads, deviceSharedMem,
-                           details::get_stream(stream()), config, det, payload);
+        if (config.max_num_branches_per_surface == 1u) {
+          hipLaunchKernelGGL(
+              kernels::find_tracks_noncombinatorial<detector_device_t>,
+              deviceBlocks, deviceThreads, 0, details::get_stream(stream()),
+              config, det, payload);
+        } else {
+          hipLaunchKernelGGL(kernels::find_tracks<detector_device_t>,
+                             deviceBlocks, deviceThreads, deviceSharedMem,
+                             details::get_stream(stream()), config, det,
+                             payload);
+        }
         TRACCC_HIP_ERROR_CHECK(hipGetLastError());
       });
 }

@@ -633,8 +633,6 @@ struct GsfActor {
 
             result.surfacesVisitedBwdAgain.push_back(&surface);
 
-            // The last forward measurement state already shares smoothed with
-            // filtered and is skipped as an already visited surface
             if (trackState.typeFlags().isMeasurement()) {
               const auto [smtMean, smtCov] = mergeGaussianMixture(
                   tmpStates.tips,

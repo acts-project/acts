@@ -304,11 +304,10 @@ class CombinatorialKalmanFilter {
       /// Whether the path continues a branch, so its start surface is filtered
       bool continuesBranch = false;
 
-      /// Whether the path has ended
-      bool finished = false;
-
-      /// Whether to keep the track of the finished path
-      bool keepTrack = false;
+      /// How the path ended, not set while it is followed. `Continue` means
+      /// that only the path ended: the tip of the branch is on another surface
+      /// and a new path has to start from there.
+      std::optional<CombinatorialKalmanFilterBranchStopperResult> pathResult;
 
       /// Signed path limit of the loop protection
       double pathLimit = std::numeric_limits<double>::max();
@@ -399,7 +398,8 @@ class CombinatorialKalmanFilter {
       ACTS_VERBOSE("CombinatorialKalmanFilter step");
 
       assert(result.currentBranch.has_value() && "No current branch");
-      assert(!result.finished && "Should never reach this when finished");
+      assert(!result.pathResult.has_value() &&
+             "Should never reach this when finished");
 
       // Update:
       // - Waiting for a current surface
@@ -426,7 +426,7 @@ class CombinatorialKalmanFilter {
           return res.error();
         }
 
-        if (result.finished) {
+        if (result.pathResult.has_value()) {
           ACTS_VERBOSE("CKF Actor returns after filter step");
           return Result<void>::success();
         }
@@ -493,22 +493,22 @@ class CombinatorialKalmanFilter {
     bool checkAbort(propagator_state_t& /*state*/, const stepper_t& /*stepper*/,
                     const navigator_t& /*navigator*/, const State& result,
                     const Logger& /*logger*/) const {
-      return result.finished;
+      return result.pathResult.has_value();
     }
 
     /// End the path with the verdict of the branch stopper
     void finishPath(State& result, BranchStopperResult stopResult) const {
       const TrackProxy& currentBranch = *result.currentBranch;
 
-      result.finished = true;
-      result.keepTrack = stopResult == BranchStopperResult::StopAndKeep;
+      result.pathResult = stopResult;
 
-      ACTS_VERBOSE((result.keepTrack ? "Keep" : "Drop")
-                   << " track " << currentBranch.index() << " with tip index "
-                   << currentBranch.tipIndex()
-                   << ". nMeasurements = " << currentBranch.nMeasurements()
-                   << ", nOutliers = " << currentBranch.nOutliers()
-                   << ", nHoles = " << currentBranch.nHoles());
+      ACTS_VERBOSE(
+          (stopResult == BranchStopperResult::StopAndKeep ? "Keep" : "Drop")
+          << " track " << currentBranch.index() << " with tip index "
+          << currentBranch.tipIndex()
+          << ". nMeasurements = " << currentBranch.nMeasurements()
+          << ", nOutliers = " << currentBranch.nOutliers()
+          << ", nHoles = " << currentBranch.nHoles());
     }
 
     /// @brief CombinatorialKalmanFilter actor operation:
@@ -647,6 +647,18 @@ class CombinatorialKalmanFilter {
       if (tsRes.ok() && !(*tsRes).empty()) {
         const CkfTypes::BranchVector<TrackIndexType>& newTrackStateList =
             *tsRes;
+        if constexpr (IsMultiStepper) {
+          // The components are only updated on the surface they are on
+          for (const TrackIndexType index : newTrackStateList) {
+            if (&result.trackStates->getTrackState(index).referenceSurface() !=
+                &surface) {
+              ACTS_DEBUG("Track state " << index
+                                        << " is not on the current surface "
+                                        << surface.geometryId());
+              return CombinatorialKalmanFilterError::UnsupportedTrackState;
+            }
+          }
+        }
         const Result<void> procRes =
             processNewTrackStates(state, stepper, newTrackStateList, result);
         if (!procRes.ok()) {
@@ -686,6 +698,18 @@ class CombinatorialKalmanFilter {
       }
 
       auto currentState = currentBranch.outermostTrackState();
+
+      if (&currentState.referenceSurface() != &surface) {
+        // The creator put the track state on another surface. End this path
+        // and continue the branch from there, which also calls the branch
+        // stopper.
+        ACTS_VERBOSE("Track state with tip = "
+                     << currentState.index() << " is on surface "
+                     << currentState.referenceSurface().geometryId()
+                     << ", continue from there");
+        result.pathResult = BranchStopperResult::Continue;
+        return Result<void>::success();
+      }
 
       const BranchStopperResult branchStopperResult =
           extensions.branchStopper(currentBranch, currentState);
@@ -728,7 +752,8 @@ class CombinatorialKalmanFilter {
     /// Process new, incomplete track states and set the filtered state
     ///
     /// @note will process the given list of new states, run the updater
-    ///     or share the predicted state for states flagged as outliers.
+    ///     for measurements or share the predicted state for outliers, holes
+    ///     and states without an expected hit.
     ///     The current branch takes the first state, which is the best one. The
     ///     other states fork branches which are left for later.
     ///
@@ -797,11 +822,20 @@ class CombinatorialKalmanFilter {
         branch.nMeasurements()++;
         branch.nDoF() += trackState.calibratedSize();
         branch.chi2() += trackState.chi2();
+      } else if (typeFlags.hasParameters() &&
+                 (typeFlags.isHole() || typeFlags.hasNoExpectedHit())) {
+        // No Kalman update, as for an outlier
+        trackState.shareFrom(PM::Predicted, PM::Filtered);
+        if (typeFlags.isHole()) {
+          branch.nHoles()++;
+        }
+        ACTS_VERBOSE("Appended track state without measurement with tip = "
+                     << branch.tipIndex());
       } else {
         ACTS_DEBUG("Track state " << trackState.index() << " with flags "
                                   << typeFlags
-                                  << " is neither a measurement nor an "
-                                     "outlier");
+                                  << " is neither a measurement, an outlier "
+                                     "nor a hole");
         return CombinatorialKalmanFilterError::UnsupportedTrackState;
       }
 
@@ -1163,7 +1197,8 @@ class CombinatorialKalmanFilter {
     Result<void> res =
         startPath(propState, initialParameters, tfOptions, rootBranch);
     while (res.ok()) {
-      if (pathState.keepTrack) {
+      if (pathState.pathResult ==
+          CombinatorialKalmanFilterBranchStopperResult::StopAndKeep) {
         tracks.push_back(*pathState.currentBranch);
       }
 
@@ -1250,40 +1285,60 @@ class CombinatorialKalmanFilter {
     rootBranch.setParticleHypothesis(initialParameters.particleHypothesis());
 
     propState.actor.currentBranch = rootBranch;
-    return followPath(propState, initialParameters, tfOptions);
+    const Result<void> res =
+        followPath(propState, initialParameters, tfOptions);
+    if (res.ok() &&
+        propState.actor.pathResult ==
+            CombinatorialKalmanFilterBranchStopperResult::Continue) {
+      return continuePath(propState, tfOptions, rootBranch);
+    }
+    return res;
   }
 
-  /// Follow a path from the filtered state at the tip of a branch
+  /// Continue a branch from the filtered state at its tip. This takes more than
+  /// one path if the track state creator puts the tip on another surface.
   template <typename propagator_state_t>
   Result<void> continuePath(propagator_state_t& propState,
                             const Options& tfOptions, TrackProxy branch) const {
-    const auto tip = branch.outermostTrackState();
+    using enum CombinatorialKalmanFilterBranchStopperResult;
 
     auto& pathState = propState.actor;
     pathState.currentBranch = branch;
-    pathState.accumulatedJacobian = BoundMatrix::Identity();
-    pathState.pathLengthOffset = tip.pathLength();
     pathState.continuesBranch = true;
-    pathState.finished = false;
 
-    const auto stopResult = tfOptions.extensions.branchStopper(branch, tip);
-    if (stopResult != CombinatorialKalmanFilterBranchStopperResult::Continue) {
-      propState.options.actor.finishPath(pathState, stopResult);
-      return Result<void>::success();
-    }
+    do {
+      const auto tip = branch.outermostTrackState();
 
-    return followPath(
-        propState,
-        BoundTrackParameters(tip.referenceSurface().getSharedPtr(),
-                             tip.filtered(), tip.filteredCovariance(),
-                             branch.particleHypothesis()),
-        tfOptions);
+      pathState.accumulatedJacobian = BoundMatrix::Identity();
+      pathState.pathLengthOffset = tip.pathLength();
+
+      const auto stopResult = tfOptions.extensions.branchStopper(branch, tip);
+      if (stopResult != Continue) {
+        propState.options.actor.finishPath(pathState, stopResult);
+        return Result<void>::success();
+      }
+
+      const Result<void> res =
+          followPath(propState,
+                     BoundTrackParameters(
+                         tip.referenceSurface().getSharedPtr(), tip.filtered(),
+                         tip.filteredCovariance(), branch.particleHypothesis()),
+                     tfOptions);
+      if (!res.ok()) {
+        return res.error();
+      }
+    } while (pathState.pathResult == Continue);
+
+    return Result<void>::success();
   }
 
+  /// Follow a single path until it ends, see `pathResult` for how it ended
   template <typename propagator_state_t>
   Result<void> followPath(propagator_state_t& propState,
                           const BoundTrackParameters& parameters,
                           const Options& tfOptions) const {
+    propState.actor.pathResult.reset();
+
     // The step limit holds for all paths of the propagator state together
     const auto steps = propState.steps;
     const Result<void> initResult = [&]() {
@@ -1320,7 +1375,8 @@ class CombinatorialKalmanFilter {
   /// Take the result of a finished path
   static Path takePath(typename Actor::State& pathState) {
     Path path;
-    if (pathState.keepTrack) {
+    if (pathState.pathResult ==
+        CombinatorialKalmanFilterBranchStopperResult::StopAndKeep) {
       path.track = pathState.currentBranch;
     }
     path.pendingBranches = std::move(pathState.pendingBranches);

@@ -40,35 +40,43 @@ TRACCC_HOST_DEVICE inline void propagate_to_next_surface(
   // Theta id
   vecmem::device_vector<const unsigned int> param_ids(payload.param_ids_view);
 
-  const unsigned int param_id = param_ids.at(globalIndex);
+  const unsigned int in_param_id = param_ids.at(globalIndex);
+  const unsigned int out_param_id = in_param_id;
 
   // Links
   vecmem::device_vector<const candidate_link> links(payload.links_view);
   bound_track_parameters_collection_types::device link_predicted_parameters(
       payload.link_predicted_parameter_view);
 
-  const unsigned int link_idx = payload.prev_links_idx + param_id;
+  const unsigned int link_idx = payload.prev_links_idx + in_param_id;
   const candidate_link link = links.at(link_idx);
   assert(link.step == payload.step);
   const unsigned int n_cands = link.step + 1 - link.n_skipped;
 
   // Parameter liveness
-  vecmem::device_vector<unsigned int> params_liveness(
-      payload.params_liveness_view);
+  const vecmem::device_vector<const unsigned int> in_params_liveness(
+      payload.in_params_liveness_view);
+  vecmem::device_vector<unsigned int> out_params_liveness(
+      payload.out_params_liveness_view);
 
   // tips
   vecmem::device_vector<unsigned int> tips(payload.tips_view);
   vecmem::device_vector<unsigned int> tip_lengths(payload.tip_lengths_view);
 
   // Parameters
-  bound_track_parameters_collection_types::device params(payload.params_view);
+  const bound_track_parameters_collection_types::const_device in_params(
+      payload.in_params_view);
+  bound_track_parameters_collection_types::device out_params(
+      payload.out_params_view);
 
-  if (params_liveness.at(param_id) == 0u) {
+  out_params_liveness[out_param_id] = 0u;
+
+  if (in_params_liveness.at(in_param_id) == 0u) {
     return;
   }
 
   // Input bound track parameter
-  const bound_track_parameters<> in_par = params.at(param_id);
+  const bound_track_parameters<> in_par = in_params.at(in_param_id);
 
   // Create propagator
   propagator_t propagator(cfg.propagation);
@@ -122,39 +130,42 @@ TRACCC_HOST_DEVICE inline void propagate_to_next_surface(
       propagation, detray::tie(aborter_state, updater_state, interactor_state,
                                momentum_aborter_state, ckf_aborter_state));
 
+  unsigned int new_liveness = 1u;
+
   // If a surface found, add the parameter for the next step
   if (ckf_aborter_state.success) {
+    const auto& new_parameters = updater_state.bound_params();
     assert(propagation.navigation().is_on_sensitive());
     assert(!updater_state.bound_params().is_invalid());
 
-    params[param_id] = updater_state.bound_params();
+    out_params[out_param_id] = new_parameters;
     if (link_predicted_parameters.capacity() > 0) {
       link_predicted_parameters.at(link_idx) = updater_state.bound_params();
     }
-    params_liveness[param_id] = 1u;
 
-    const scalar theta = params[param_id].theta();
+    const scalar theta = new_parameters.theta();
     if (theta <= 0.f || theta >= 2.f * constant<traccc::scalar>::pi) {
       TRACCC_ERROR_DEVICE("Theta is zero after propagation");
-      params_liveness[param_id] = 0u;
+      new_liveness = 0u;
     }
 
-    if (!std::isfinite(params[param_id].phi())) {
+    if (!std::isfinite(new_parameters.phi())) {
       TRACCC_ERROR_DEVICE(
           "Phi is infinite after propagation (Matrix inversion)");
-      params_liveness[param_id] = 0u;
+      new_liveness = 0u;
     }
 
-    if (math::fabs(params[param_id].qop()) == 0.f) {
+    if (math::fabs(new_parameters.qop()) == 0.f) {
       TRACCC_ERROR_DEVICE("q/p is zero after propagation");
-      params_liveness[param_id] = 0u;
+      new_liveness = 0u;
     }
   } else {
-    params_liveness[param_id] = 0u;
+    new_liveness = 0u;
   }
 
-  if (params_liveness[param_id] == 0 &&
-      n_cands >= cfg.min_track_candidates_per_track) {
+  out_params_liveness[out_param_id] = new_liveness;
+
+  if (new_liveness == 0 && n_cands >= cfg.min_track_candidates_per_track) {
     TRACCC_VERBOSE_DEVICE("Create tip: No next sensitive found");
     auto tip_pos = tips.push_back(link_idx);
     tip_lengths.at(tip_pos) = n_cands;

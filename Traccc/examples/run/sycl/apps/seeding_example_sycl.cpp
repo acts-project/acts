@@ -106,7 +106,8 @@ int seq_run(const traccc::opts::detector& detector_opts,
       traccc::sycl::make_magnetic_field(host_field, traccc_queue);
 
   // GBTS seeding configuration
-  const traccc::gbts_seedfinder_config gbts_config(seeding_gbts_opts);
+  const traccc::gbts_seedfinder_config gbts_config =
+      seeding_gbts_opts.config(host_det);
 
   // Seeding algorithm
   const traccc::seedfinder_config seedfinder_config(seeding_opts);

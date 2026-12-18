@@ -33,6 +33,8 @@ usage() {
    echo "  -e <eventMultiplier> Multiplier for the number of events per thread"
    echo "  -c <csvFile>         Name of the output CSV file"
    echo "  -y <throughputType>  Type of throughput test to run (traccc/g200/g100, or with GBTS, g230/g130)"
+   echo "  -l <layerMapFile>    ACTS GBTS layer map file (GBTS only)"
+   echo "  -b <connectionFile>  ACTS GBTS connection table file (GBTS only)"
    echo "  -h                   Print this help"
    echo ""
 }
@@ -48,7 +50,9 @@ TRACCC_REPETITIONS=${TRACCC_REPETITIONS:-5}
 TRACCC_N_EVENTS=${TRACCC_N_EVENTS:-100}
 TRACCC_CSV_FILE=${TRACCC_CSV_FILE:-"output.csv"}
 TRACCC_THROUGPUT_TYPE=${TRACCC_THROUGPUT_TYPE:-"traccc"}
-while getopts ":x:i:f:m:t:s:r:e:c:y:h" opt; do
+TRACCC_GBTS_LAYER_MAP_FILE=${TRACCC_GBTS_LAYER_MAP_FILE:-""}
+TRACCC_GBTS_CONNECTION_TABLE_FILE=${TRACCC_GBTS_CONNECTION_TABLE_FILE:-""}
+while getopts ":x:i:f:m:t:s:r:e:c:y:l:b:h" opt; do
    case $opt in
       x)
          TRACCC_EXECUTABLE=$OPTARG
@@ -80,6 +84,12 @@ while getopts ":x:i:f:m:t:s:r:e:c:y:h" opt; do
       y)
          TRACCC_THROUGPUT_TYPE=$OPTARG
          ;;
+      l)
+         TRACCC_GBTS_LAYER_MAP_FILE=$OPTARG
+         ;;
+      b)
+         TRACCC_GBTS_CONNECTION_TABLE_FILE=$OPTARG
+         ;;
       h)
          usage
          exit 0
@@ -108,6 +118,8 @@ echo "   THREAD_STEP     : ${TRACCC_THREAD_STEP}"
 echo "   REPETITIONS     : ${TRACCC_REPETITIONS}"
 echo "   CSV_FILE        : ${TRACCC_CSV_FILE}"
 echo "   THROUGHPUT_TYPE : ${TRACCC_THROUGPUT_TYPE}"
+echo "   GBTS_LAYER_MAP  : ${TRACCC_GBTS_LAYER_MAP_FILE}"
+echo "   GBTS_CONNECTIONS: ${TRACCC_GBTS_CONNECTION_TABLE_FILE}"
 
 # Check whether the output file already exists. Refuse to overwrite existing
 # files.
@@ -152,6 +164,15 @@ G200_CUTS=(--seedfinder-z-range=-3000.:3000.
 G100_CUTS=${G200_CUTS[@]}
 G100_CUTS+=(--reco-stage=seeding)
 
+# GBTS reads the ACTS GBTS configuration files.
+if [[ "${TRACCC_THROUGPUT_TYPE}" == "g230" || "${TRACCC_THROUGPUT_TYPE}" == "g130" ]] &&
+   [[ -z "${TRACCC_GBTS_LAYER_MAP_FILE}" || -z "${TRACCC_GBTS_CONNECTION_TABLE_FILE}" ]]; then
+   echo "***"
+   echo "*** GBTS needs -l <layerMapFile> and -b <connectionFile>"
+   echo "***"
+   exit 1
+fi
+
 # Select which of these flags to use.
 TRACCC_CUTS=()
 if [[ "${TRACCC_THROUGPUT_TYPE}" == "g200" ]]; then
@@ -160,10 +181,14 @@ elif [[ "${TRACCC_THROUGPUT_TYPE}" == "g100" ]]; then
    TRACCC_CUTS=${G100_CUTS[@]}
 elif [[ "${TRACCC_THROUGPUT_TYPE}" == "g230" ]]; then
    TRACCC_CUTS=${G200_CUTS[@]}
-   TRACCC_CUTS+=(--useGBTS --gbts_config_dir="${TRACCC_INPUT_DIR}")
+   TRACCC_CUTS+=(--useGBTS
+      --gbts_layer_map_file="${TRACCC_GBTS_LAYER_MAP_FILE}"
+      --gbts_connection_table_file="${TRACCC_GBTS_CONNECTION_TABLE_FILE}")
 elif [[ "${TRACCC_THROUGPUT_TYPE}" == "g130" ]]; then
    TRACCC_CUTS=${G100_CUTS[@]}
-   TRACCC_CUTS+=(--useGBTS --gbts_config_dir="${TRACCC_INPUT_DIR}")
+   TRACCC_CUTS+=(--useGBTS
+      --gbts_layer_map_file="${TRACCC_GBTS_LAYER_MAP_FILE}"
+      --gbts_connection_table_file="${TRACCC_GBTS_CONNECTION_TABLE_FILE}")
 elif [[ "${TRACCC_THROUGPUT_TYPE}" != "traccc" ]]; then
    echo "***"
    echo "*** Unknown throughput type: '${TRACCC_THROUGPUT_TYPE}'"

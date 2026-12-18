@@ -202,7 +202,7 @@ void computePosteriorWeights(const traj_t &mt,
       continue;
     }
 
-    weights.at(tip) *= factor;
+    weights.at(tip) *= factor;  // MARK: fpeMask(FLTUND, 1, #6712)
   }
   //! [posterior weights]
 }

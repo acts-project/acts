@@ -13,6 +13,10 @@ if [ ! -d "${_spack_folder}" ]; then
     pushd "${_spack_folder}" > /dev/null
     echo "Checking out spack version ${_spack_version}"
     time git checkout "${_spack_version}"
+    # Keep the CI configuration and package repositories with the cached checkout.
+    bin/spack isolate --self
+    # The macOS wheel repair script locates linked libraries under /opt/spack/.
+    bin/spack config add 'config:install_tree:root:$spack/opt/spack'
     git config user.name 'CI'
     git config user.email '<>'
     popd > /dev/null

@@ -19,25 +19,26 @@
 
 #include <optional>
 #include <system_error>
-#include <utility>
 
 namespace Acts {
 
 Result<BoundTrackParameters> detail::boundParameters(
     const GeometryContext& geoContext, const Surface& surface,
-    const FreeVector& freeParameters, std::optional<BoundMatrix> covariance,
+    const FreeVector& freeParameters,
+    const std::optional<BoundMatrix>& covariance,
     const ParticleHypothesis& particleHypothesis) {
   Result<BoundVector> bv =
       transformFreeToBoundParameters(freeParameters, surface, geoContext);
   if (!bv.ok()) {
     return bv.error();
   }
-  return BoundTrackParameters(surface.getSharedPtr(), *bv,
-                              std::move(covariance), particleHypothesis);
+  return BoundTrackParameters(surface.getSharedPtr(), *bv, covariance,
+                              particleHypothesis);
 }
 
 BoundTrackParameters detail::curvilinearParameters(
-    const FreeVector& freeParameters, std::optional<BoundMatrix> covariance,
+    const FreeVector& freeParameters,
+    const std::optional<BoundMatrix>& covariance,
     const ParticleHypothesis& particleHypothesis) {
   Vector4 pos4 = Vector4::Zero();
   pos4[ePos0] = freeParameters[eFreePos0];
@@ -46,7 +47,7 @@ BoundTrackParameters detail::curvilinearParameters(
   pos4[eTime] = freeParameters[eFreeTime];
   return BoundTrackParameters::createCurvilinear(
       pos4, freeParameters.segment<3>(eFreeDir0), freeParameters[eFreeQOverP],
-      std::move(covariance), particleHypothesis);
+      covariance, particleHypothesis);
 }
 
 void detail::transportCovarianceToBound(

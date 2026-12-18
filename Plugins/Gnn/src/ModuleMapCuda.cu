@@ -21,6 +21,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -38,6 +39,7 @@
 #include <vecmem/utils/cuda/copy.hpp>
 
 #include "CudaStream.hpp"
+#include "ModuleMapCudaMixedPrecisionMap.hpp"
 
 using Clock = std::chrono::high_resolution_clock;
 
@@ -667,6 +669,80 @@ CUDA_edge_data ModuleMapCuda::Impl::makeEdges(
 }
 
 }  // namespace ActsPlugins
+
+// The module map of ModuleMapCudaMixedPrecision is read here, because the
+// ModuleMapGraph headers can only be included in this translation unit (see
+// ModuleMapCudaMixedPrecisionMap.hpp)
+namespace ActsPlugins::detail::moduleMapMixedPrecision {
+
+// The double-precision reference arithmetic in
+// ModuleMapCudaMixedPrecisionKernels.cuh matches the module map's data_type2
+static_assert(std::is_same_v<data_type2, double>);
+
+namespace {
+
+DeviceDoublets makeDeviceDoublets(CUDA_module_map_doublet<float> &md) {
+  DeviceDoublets d;
+  d.size = md.size();
+  d.module1 = md.cuda_module1();
+  d.module2 = md.cuda_module2();
+  d.z0Min = md.cuda_z0_min();
+  d.z0Max = md.cuda_z0_max();
+  d.dphiMin = md.cuda_dphi_min();
+  d.dphiMax = md.cuda_dphi_max();
+  d.phiSlopeMin = md.cuda_phi_slope_min();
+  d.phiSlopeMax = md.cuda_phi_slope_max();
+  d.detaMin = md.cuda_deta_min();
+  d.detaMax = md.cuda_deta_max();
+  return d;
+}
+
+struct ModuleMapOwner {
+  std::unique_ptr<CUDA_module_map_doublet<float>> doublets;
+  std::unique_ptr<CUDA_module_map_triplet<float>> triplets;
+};
+
+}  // namespace
+
+DeviceModuleMap loadDeviceModuleMap(const std::string &path) {
+  module_map_triplet<float> moduleMapCpu;
+  moduleMapCpu.read_TTree(path.c_str());
+  if (!moduleMapCpu) {
+    throw std::runtime_error("Cannot retrieve ModuleMap from " + path);
+  }
+
+  auto owner = std::make_shared<ModuleMapOwner>();
+  owner->doublets =
+      std::make_unique<CUDA_module_map_doublet<float>>(moduleMapCpu);
+  owner->doublets->HostToDevice();
+  owner->triplets =
+      std::make_unique<CUDA_module_map_triplet<float>>(moduleMapCpu);
+  owner->triplets->HostToDevice();
+
+  DeviceModuleMap map;
+  map.doublets = makeDeviceDoublets(*owner->doublets);
+
+  CUDA_module_map_triplet<float> &mt = *owner->triplets;
+  map.triplets.size = mt.size();
+  map.triplets.module12Map = mt.cuda_module12_map();
+  map.triplets.module23Map = mt.cuda_module23_map();
+  map.triplets.module12 = makeDeviceDoublets(mt.module12());
+  map.triplets.module23 = makeDeviceDoublets(mt.module23());
+  map.triplets.diffDydxMin = mt.cuda_diff_dydx_min();
+  map.triplets.diffDydxMax = mt.cuda_diff_dydx_max();
+  map.triplets.diffDzdrMin = mt.cuda_diff_dzdr_min();
+  map.triplets.diffDzdrMax = mt.cuda_diff_dzdr_max();
+
+  map.modules.reserve(owner->doublets->module_map().size());
+  for (auto [key, value] : owner->doublets->module_map()) {
+    map.modules.emplace_back(key, value);
+  }
+
+  map.owner = std::move(owner);
+  return map;
+}
+
+}  // namespace ActsPlugins::detail::moduleMapMixedPrecision
 
 // clang-format off
 // EdgeLayerConnector implementation included here due to ODR violations in ModuleMapGraph

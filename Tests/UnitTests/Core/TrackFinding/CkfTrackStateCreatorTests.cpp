@@ -16,7 +16,11 @@
 #include "Acts/EventData/VectorMultiTrajectory.hpp"
 #include "Acts/EventData/VectorTrackContainer.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
+#include "Acts/Propagator/Propagator.hpp"
+#include "Acts/Propagator/StraightLineStepper.hpp"
 #include "Acts/Surfaces/CurvilinearSurface.hpp"
+#include "Acts/Surfaces/CylinderSurface.hpp"
 #include "Acts/Surfaces/PlaneSurface.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 #include "Acts/TrackFinding/CkfTrackStateCreatorBase.hpp"
@@ -33,6 +37,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -46,8 +51,6 @@ namespace ActsTests {
 using TrackContainer =
     TrackContainer<VectorTrackContainer, VectorMultiTrajectory,
                    detail::ValueHolder>;
-
-namespace {
 
 /// A 1d measurement on `eBoundLoc0` with an identity-scaled variance.
 struct TestMeasurement {
@@ -73,6 +76,9 @@ struct TestCreator final : public CkfTrackStateCreatorBase<TrackContainer> {
   using Base::Base;
 
   std::vector<TestMeasurement> measurements;
+  /// If set, a neighbour of every other surface
+  const Surface* neighbour = nullptr;
+  std::vector<TestMeasurement> neighbourMeasurements;
   /// If set, only the measurement with this id is passed to the selection
   std::optional<std::size_t> preselected;
 
@@ -91,8 +97,17 @@ struct TestCreator final : public CkfTrackStateCreatorBase<TrackContainer> {
   /// chi2 and once to fill the track state.
   mutable std::vector<std::size_t> calibrated;
 
-  auto measurementRange(const State& /*state*/) const {
-    return std::ranges::subrange(measurements.begin(), measurements.end());
+  auto measurementRange(const State& state) const {
+    const auto& range =
+        &state.surface() == neighbour ? neighbourMeasurements : measurements;
+    return std::ranges::subrange(range.begin(), range.end());
+  }
+
+  std::span<const Surface* const> neighbourSurfaces(const State& state) const {
+    if (neighbour == nullptr || &state.surface() == neighbour) {
+      return {};
+    }
+    return {&neighbour, 1};
   }
 
   SourceLink sourceLink(const State& /*state*/,
@@ -255,22 +270,51 @@ struct Fixture {
   Result<CkfTypes::BranchVector<TrackIndexType>> run() {
     return creator.createTrackStates(arguments(), *logger);
   }
-};
 
-}  // namespace
+  /// Predict along x instead, since the transport of the covariance is
+  /// singular along z
+  void predictAlongX() {
+    surface =
+        CurvilinearSurface(Vector3::Zero(), Vector3::UnitX()).planeSurface();
+    BoundVector parameters = BoundVector::Zero();
+    parameters[eBoundDir1] = std::numbers::pi / 2;
+    parameters[eBoundQOverP] = 1;
+    boundState.parameters =
+        BoundTrackParameters(surface, parameters, BoundMatrix::Identity(),
+                             ParticleHypothesis::pion());
+  }
+
+  /// The result must be the only track state, without a measurement and with
+  /// the prediction, flagged as a hole or with no expected hit
+  void checkHole(const Result<CkfTypes::BranchVector<TrackIndexType>>& result,
+                 bool isHole = true) const {
+    BOOST_REQUIRE(result.ok());
+    BOOST_REQUIRE_EQUAL(result->size(), 1u);
+
+    const auto trackState = trajectory.getTrackState(result->front());
+    BOOST_CHECK_EQUAL(trackState.typeFlags().isHole(), isHole);
+    BOOST_CHECK_EQUAL(trackState.typeFlags().hasNoExpectedHit(), !isHole);
+    BOOST_CHECK(trackState.typeFlags().hasParameters());
+    BOOST_CHECK(!trackState.typeFlags().hasMeasurement());
+    BOOST_CHECK(!trackState.hasCalibrated());
+    BOOST_CHECK(!trackState.hasFiltered());
+    BOOST_CHECK_EQUAL(trackState.predicted(),
+                      boundState.parameters.parameters());
+    BOOST_CHECK_EQUAL(trackState.jacobian(), boundState.jacobian);
+    BOOST_CHECK_EQUAL(trackState.pathLength(), boundState.pathLength);
+    BOOST_CHECK_EQUAL(&trackState.referenceSurface(), surface.get());
+  }
+};
 
 BOOST_AUTO_TEST_SUITE(TrackFindingSuite)
 
 /// A surface without measurements is a hole and never a selection error, even
 /// if the configuration allows no branch.
-BOOST_AUTO_TEST_CASE(NoMeasurementsCreatesNothing) {
+BOOST_AUTO_TEST_CASE(NoMeasurementsCreatesHole) {
   Fixture f(0u, 10., 100.);
 
-  auto result = f.run();
-
-  BOOST_REQUIRE(result.ok());
-  BOOST_CHECK(result->empty());
-  BOOST_CHECK_EQUAL(f.trajectory.size(), 0u);
+  f.checkHole(f.run());
+  BOOST_CHECK_EQUAL(f.trajectory.size(), 1u);
 }
 
 /// If no measurement is expected, a surface without a selected one must not
@@ -280,23 +324,19 @@ BOOST_AUTO_TEST_CASE(NoMeasurementExpected) {
   f.creator.measurementExpected = false;
 
   // no measurement on the surface
-  auto result = f.run();
-  BOOST_REQUIRE(!result.ok());
-  BOOST_CHECK_EQUAL(result.error(),
-                    CombinatorialKalmanFilterError::NoMeasurementExpected);
+  f.checkHole(f.run(), false);
 
   // no compatible measurement
   f.creator.measurements = {{4., 1., 0u}};
-  result = f.run();
-  BOOST_REQUIRE(!result.ok());
-  BOOST_CHECK_EQUAL(result.error(),
-                    CombinatorialKalmanFilterError::NoMeasurementExpected);
+  f.checkHole(f.run(), false);
 
   // a compatible measurement is used anyway
   f.creator.measurements = {{1., 1., 0u}};
-  result = f.run();
+  const auto result = f.run();
   BOOST_REQUIRE(result.ok());
-  BOOST_CHECK_EQUAL(result->size(), 1u);
+  BOOST_REQUIRE_EQUAL(result->size(), 1u);
+  BOOST_CHECK(
+      f.trajectory.getTrackState(result->front()).typeFlags().isMeasurement());
 }
 
 /// A non-finite chi2 is never selected, neither as a measurement nor as an
@@ -307,9 +347,7 @@ BOOST_AUTO_TEST_CASE(NonFiniteChi2IsRejected) {
   {
     Fixture f(1u, 15., std::numeric_limits<double>::infinity());
     f.creator.measurements = {{nan, 1., 0u}};
-    auto result = f.run();
-    BOOST_REQUIRE(result.ok());
-    BOOST_CHECK(result->empty());
+    f.checkHole(f.run());
   }
 
   // chi2 = 2 is a measurement, chi2 = 18 an outlier
@@ -355,14 +393,14 @@ BOOST_AUTO_TEST_CASE(SelectionCutsPerSurface) {
   // chi2 = 8
   f.creator.measurements = {{4., 1., 0u}};
 
-  auto result = f.run();
-  BOOST_REQUIRE(result.ok());
-  BOOST_CHECK(result->empty());
+  f.checkHole(f.run());
 
   f.creator.surfaceCuts = {.chi2Measurement = 10., .maxBranches = 1u};
-  result = f.run();
+  const auto result = f.run();
   BOOST_REQUIRE(result.ok());
-  BOOST_CHECK_EQUAL(result->size(), 1u);
+  BOOST_REQUIRE_EQUAL(result->size(), 1u);
+  BOOST_CHECK(
+      f.trajectory.getTrackState(result->front()).typeFlags().isMeasurement());
 }
 
 /// The selection can use another calibration than the track state.
@@ -398,7 +436,7 @@ BOOST_AUTO_TEST_CASE(PostCalibrationUpdatesOutlierFlag) {
 }
 
 /// The legacy creator with the @ref MeasurementSelector creates the same track
-/// states.
+/// states, except for the hole, which it leaves to the CKF.
 BOOST_AUTO_TEST_CASE(SameTrackStatesAsLegacyCreator) {
   const std::vector<std::vector<TestMeasurement>> surfaces = {
       {},
@@ -434,8 +472,12 @@ BOOST_AUTO_TEST_CASE(SameTrackStatesAsLegacyCreator) {
     const auto result = f.run();
     const auto expected = legacy.createTrackStates(f.arguments(), *f.logger);
 
-    BOOST_REQUIRE(result.ok());
     BOOST_REQUIRE(expected.ok());
+    if (expected->empty()) {
+      f.checkHole(result);
+      continue;
+    }
+    BOOST_REQUIRE(result.ok());
     BOOST_REQUIRE_EQUAL(result->size(), expected->size());
     for (std::size_t i = 0; i < result->size(); ++i) {
       const auto a = f.trajectory.getTrackState(result->at(i));
@@ -498,17 +540,13 @@ BOOST_AUTO_TEST_CASE(BestCandidateBecomesSingleOutlier) {
   BOOST_CHECK_EQUAL(f.trajectory.size(), 1u);
 }
 
-/// Nothing passes either cut: no track state at all, the caller creates the
-/// hole. Creating one here would make the CKF produce two states.
-BOOST_AUTO_TEST_CASE(NothingCompatibleCreatesNoTrackState) {
+/// Nothing passes either cut: a single hole and no measurement track state.
+BOOST_AUTO_TEST_CASE(NothingCompatibleCreatesHole) {
   Fixture f(3u, 5., 6.);
   f.creator.measurements = {{4., 1., 0u}, {6., 1., 1u}};
 
-  auto result = f.run();
-
-  BOOST_REQUIRE(result.ok());
-  BOOST_CHECK(result->empty());
-  BOOST_CHECK_EQUAL(f.trajectory.size(), 0u);
+  f.checkHole(f.run());
+  BOOST_CHECK_EQUAL(f.trajectory.size(), 1u);
 }
 
 BOOST_AUTO_TEST_CASE(SinglePassingCandidateIsPicked) {
@@ -614,6 +652,125 @@ BOOST_AUTO_TEST_CASE(TrackStateIsFullyPopulated) {
 
   BOOST_CHECK_EQUAL(trackState.getUncalibratedSourceLink().get<std::size_t>(),
                     7u);
+}
+
+/// The selection runs on the neighbour surface as on the current one. The
+/// track states share the prediction only on the same surface.
+BOOST_AUTO_TEST_CASE(NeighbourSurfaceTrackStates) {
+  Fixture f(2u, 10., 100.);
+  f.predictAlongX();
+  const auto neighbour =
+      CurvilinearSurface(Vector3{10., 0., 0.}, Vector3::UnitX()).planeSurface();
+  f.creator.neighbour = neighbour.get();
+  f.creator.measurements = {{1., 1., 0u}, {2., 1., 1u}};
+  f.creator.neighbourMeasurements = {{1., 1., 2u}, {2., 1., 3u}};
+
+  const auto result = f.run();
+
+  BOOST_REQUIRE(result.ok());
+  BOOST_REQUIRE_EQUAL(result->size(), 4u);
+  std::vector<VectorMultiTrajectory::TrackStateProxy> trackStates;
+  for (const TrackIndexType index : *result) {
+    trackStates.push_back(f.trajectory.getTrackState(index));
+    BOOST_CHECK_EQUAL(
+        trackStates.back().getUncalibratedSourceLink().get<std::size_t>(),
+        trackStates.size() - 1);
+  }
+  BOOST_CHECK_EQUAL(&trackStates[0].referenceSurface(), f.surface.get());
+  BOOST_CHECK_EQUAL(&trackStates[2].referenceSurface(), neighbour.get());
+  BOOST_CHECK_EQUAL(&trackStates[3].referenceSurface(), neighbour.get());
+  BOOST_CHECK_CLOSE(trackStates[2].pathLength(), 11.5, 1e-9);
+  BOOST_CHECK_EQUAL(trackStates[0].predicted().data(),
+                    trackStates[1].predicted().data());
+  BOOST_CHECK_EQUAL(trackStates[2].predicted().data(),
+                    trackStates[3].predicted().data());
+  BOOST_CHECK_NE(trackStates[0].predicted().data(),
+                 trackStates[2].predicted().data());
+
+  // nothing on either surface makes a hole on the current one
+  f.creator.measurements.clear();
+  f.creator.neighbourMeasurements.clear();
+  f.checkHole(f.run());
+}
+
+/// A neighbour behind the current surface is searched as well.
+BOOST_AUTO_TEST_CASE(NeighbourSurfaceBehind) {
+  Fixture f(1u, 10., 100.);
+  f.predictAlongX();
+  const auto neighbour =
+      CurvilinearSurface(Vector3{-10., 0., 0.}, Vector3::UnitX())
+          .planeSurface();
+  f.creator.neighbour = neighbour.get();
+  f.creator.neighbourMeasurements = {{1., 1., 0u}};
+
+  const auto result = f.run();
+
+  BOOST_REQUIRE(result.ok());
+  BOOST_REQUIRE_EQUAL(result->size(), 1u);
+  const auto trackState = f.trajectory.getTrackState(result->front());
+  BOOST_CHECK(trackState.typeFlags().isMeasurement());
+  BOOST_CHECK_EQUAL(&trackState.referenceSurface(), neighbour.get());
+  BOOST_CHECK_CLOSE(trackState.pathLength(), -8.5, 1e-9);
+}
+
+/// The straight line transport agrees with the propagation through zero field,
+/// ahead and behind. It uses the closer of two crossings.
+BOOST_AUTO_TEST_CASE(StraightLineTransport) {
+  const GeometryContext gctx = GeometryContext::dangerouslyDefaultConstruct();
+  const MagneticFieldContext mctx;
+  const Propagator<StraightLineStepper> propagator{StraightLineStepper{}};
+
+  const auto tiltedPlane = [](double x) -> std::shared_ptr<const Surface> {
+    return CurvilinearSurface(Vector3{x, 5., 10.},
+                              Vector3{1., -0.4, 0.2}.normalized())
+        .planeSurface();
+  };
+  const std::shared_ptr<const Surface> cylinder =
+      Surface::makeShared<CylinderSurface>(Transform3::Identity(), 120., 1e4);
+
+  const auto check = [&](double startX, const Surface& surface,
+                         Direction direction) {
+    const auto start = CurvilinearSurface(Vector3{startX, 3., 7.},
+                                          Vector3{1., 0.3, 0.4}.normalized())
+                           .planeSurface();
+    BoundVector parameters;
+    parameters << 1., 2., 0.35, 1.1, -1. / 0.7, 5.;
+    BoundMatrix covariance = BoundMatrix::Constant(0.1);
+    covariance += BoundMatrix::Identity();
+    const CkfTypes::BoundState boundState{
+        BoundTrackParameters(start, parameters, covariance,
+                             ParticleHypothesis::pion()),
+        BoundMatrix::Identity(), 100.};
+
+    const auto transported =
+        detail::transportBoundStateStraightLine(gctx, boundState, surface);
+    BOOST_REQUIRE(transported.ok());
+
+    Propagator<StraightLineStepper>::Options<> options(gctx, mctx);
+    options.direction = direction;
+    const auto propagated =
+        propagator.propagate(boundState.parameters, surface, options);
+    BOOST_REQUIRE(propagated.ok());
+    BOOST_REQUIRE(propagated->endParameters.has_value());
+
+    BOOST_CHECK_EQUAL(&transported->parameters.referenceSurface(), &surface);
+    BOOST_CHECK_CLOSE(transported->pathLength, 100. + propagated->pathLength,
+                      1e-9);
+    BOOST_CHECK(transported->parameters.parameters().isApprox(
+        propagated->endParameters->parameters(), 1e-9));
+    BOOST_CHECK(transported->parameters.covariance()->isApprox(
+        *propagated->endParameters->covariance(), 1e-9));
+    BOOST_CHECK(
+        transported->jacobian.isApprox(*propagated->transportJacobian, 1e-9));
+  };
+
+  check(50., *tiltedPlane(80.), Direction::Forward());
+  check(50., *tiltedPlane(20.), Direction::Backward());
+  // inside of the cylinder, with the closer crossing on either side
+  check(50., *cylinder, Direction::Forward());
+  check(-50., *cylinder, Direction::Backward());
+  // both crossings are behind
+  check(200., *cylinder, Direction::Backward());
 }
 
 /// An override can run the default selection on a part of the measurements.

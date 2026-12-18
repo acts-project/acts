@@ -93,8 +93,10 @@ kalman_fitting_algorithm::output_type kalman_fitting_algorithm::operator()(
   vecmem::data::vector_buffer<unsigned int> track_liveness(n_tracks, mr().main);
 
   // Run "fitting prelude" kernel.
-  fit_prelude_kernel(
-      {track_indices, input_tracks, output_tracks, track_liveness});
+  fit_prelude_kernel(fit_prelude_payload{.track_indices = track_indices,
+                                         .input_tracks = input_tracks,
+                                         .output_tracks = output_tracks,
+                                         .track_liveness = track_liveness});
 
   // Calculate the number of surfaces to use during the fit for each track.
   // Then create the concrete buffer such that it could be passed to the
@@ -108,8 +110,11 @@ kalman_fitting_algorithm::output_type kalman_fitting_algorithm::operator()(
                  });
 
   // Prepare the payload for the fitting kernel(s).
-  const fit_payload payload = prepare_fit_payload(
-      det, field, n_surfaces, {track_indices, track_liveness, output_tracks});
+  const fit_payload payload =
+      prepare_fit_payload(det, field, n_surfaces,
+                          device::fit_payload{.track_indices = track_indices,
+                                              .track_liveness = track_liveness,
+                                              .tracks = output_tracks});
 
   // Run the iterative track fitting.
   for (std::size_t i = 0; i < m_data->m_config.n_iterations; ++i) {

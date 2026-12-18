@@ -51,8 +51,10 @@ auto silicon_pixel_spacepoint_formation_algorithm::operator()(
   copy().setup(vecmem::ignore_event, spacepoint_flags);
   vecmem::data::vector_view<unsigned int> spacepoint_flags_view(
       spacepoint_flags);
-  count_spacepoints_kernel(
-      {n_measurements, measurements, spacepoint_flags_view});
+  count_spacepoints_kernel(count_spacepoints_kernel_payload{
+      .n_measurements = n_measurements,
+      .measurements = measurements,
+      .spacepoint_flags = spacepoint_flags_view});
   scan_spacepoint_flags(spacepoint_flags_view);
 
   // The scan is inclusive, so its last element is the number of spacepoints.
@@ -80,7 +82,11 @@ auto silicon_pixel_spacepoint_formation_algorithm::operator()(
   const vecmem::data::vector_view<const unsigned int> spacepoint_index_view(
       spacepoint_flags_view);
   form_spacepoints_kernel(
-      {n_measurements, det, measurements, spacepoint_index_view, spacepoints});
+      form_spacepoints_kernel_payload{.n_measurements = n_measurements,
+                                      .detector = det,
+                                      .measurements = measurements,
+                                      .spacepoint_index = spacepoint_index_view,
+                                      .spacepoints = spacepoints});
 
   // Return the reconstructed spacepoints.
   return spacepoints;

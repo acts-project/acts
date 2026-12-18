@@ -37,11 +37,11 @@ void Acts::EigenStepper<E>::initialize(State& state,
 }
 
 template <typename E>
-void Acts::EigenStepper<E>::initialize(State& state,
-                                       const BoundVector& boundParams,
-                                       const std::optional<BoundMatrix>& cov,
-                                       ParticleHypothesis particleHypothesis,
-                                       const Surface& surface) const {
+void Acts::EigenStepper<E>::initialize(
+    State& state, const BoundVector& boundParams,
+    const std::optional<BoundMatrix>& cov,
+    const ParticleHypothesis& particleHypothesis,
+    const Surface& surface) const {
   FreeVector freeParams = transformBoundToFreeParameters(
       surface, state.options.geoContext, boundParams);
 

@@ -43,11 +43,17 @@ traccc_add_executable( seeding_example_alpaka "apps/seeding_example_alpaka.cpp"
 #
 # Set up the "throughput applications".
 #
-traccc_add_library( traccc_examples_alpaka examples_alpaka SHARED
+traccc_enable_language_alpaka()
+traccc_add_alpaka_library( traccc_examples_alpaka examples_alpaka TYPE SHARED
    "include/traccc/examples/alpaka/full_chain_algorithm.hpp"
    "src/full_chain_algorithm.cpp"
    "include/traccc/examples/alpaka/tbb_await.hpp"
    "src/tbb_await.cpp"
+)
+# Compile the full_chain_algorithm.cpp file as C++ to avoid issues with the alpaka compiler.
+set_source_files_properties(
+    "src/full_chain_algorithm.cpp"
+    PROPERTIES LANGUAGE CXX
 )
 target_link_libraries(
     traccc_examples_alpaka
@@ -60,7 +66,7 @@ target_link_libraries(
         traccc::alpaka
         traccc_examples_common
         ${EXTRA_LIBS}
-    PRIVATE TBB::tbb
+    PRIVATE TBB::tbb alpaka::alpaka
 )
 
 traccc_add_executable( throughput_st_alpaka "apps/throughput_st.cpp"

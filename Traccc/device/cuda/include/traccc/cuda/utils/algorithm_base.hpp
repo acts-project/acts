@@ -36,12 +36,10 @@ class algorithm_base : public virtual device::abstract_awaitable {
   /// Get the warp size of the GPU being used
   unsigned int warp_size() const;
 
-  /// Wait for all work enqueued to complete
+  /// @copydoc traccc::device::abstract_awaitable::synchronize
   void synchronize() const override;
 
-  /// Synchronize an event related to asynchronous operations
-  /// @param event The event to synchronize
-  ///
+  /// @copydoc traccc::device::abstract_awaitable::await
   void await(vecmem::abstract_event& event) const override;
 
  private:

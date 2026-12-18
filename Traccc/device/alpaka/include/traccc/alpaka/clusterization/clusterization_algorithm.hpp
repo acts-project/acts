@@ -17,14 +17,7 @@
 
 namespace traccc::alpaka {
 
-/// Algorithm performing hit clusterization
-///
-/// This algorithm implements hit clusterization in a massively-parallel
-/// approach. Each thread handles a pre-determined number of detector cells.
-///
-/// This algorithm returns a buffer which is not necessarily filled yet. A
-/// synchronisation statement is required before destroying this buffer.
-///
+/// @copydoc traccc::device::clusterization_algorithm
 class clusterization_algorithm : public device::clusterization_algorithm,
                                  public algorithm_base {
  public:
@@ -48,19 +41,15 @@ class clusterization_algorithm : public device::clusterization_algorithm,
   /// @name Function(s) inherited from the base class
   /// @{
 
-  /// Function meant to perform sanity checks on the input data
-  ///
-  /// @param cells     All cells in an event
-  /// @return @c true if the input data is valid, @c false otherwise
-  ///
+  /// @copydoc traccc::device::clusterization_algorithm::input_is_contiguous
   bool input_is_contiguous(
       const edm::silicon_cell_collection::const_view& cells) const override;
 
-  /// Function that asserts the inputs are sorted.
+  /// @copydoc traccc::device::clusterization_algorithm::input_is_sorted
   bool input_is_sorted(
       const edm::silicon_cell_collection::const_view& cells) const override;
 
-  /// Cell sorting algorithm
+  /// @copydoc traccc::device::clusterization_algorithm::sort_cells_kernel
   void sort_cells_kernel(
       const unsigned int num_cells,
       const edm::silicon_cell_collection::const_view& cells,
@@ -68,15 +57,10 @@ class clusterization_algorithm : public device::clusterization_algorithm,
       vecmem::data::vector_view<unsigned int>& permutation_map_view,
       bool write_permutation) const override;
 
-  /// Main CCL kernel launcher
+  /// @copydoc traccc::device::clusterization_algorithm::ccl_kernel
   void ccl_kernel(const ccl_kernel_payload& payload) const override;
 
-  /// Cluster data reification kernel launcher
-  ///
-  /// @param num_cells    Number of cells in the event
-  /// @param disjoint_set Buffer for the disjoint set data structure
-  /// @param cluster_data The cluster collection to fill
-  ///
+  /// @copydoc traccc::device::clusterization_algorithm::cluster_maker_kernel
   void cluster_maker_kernel(
       unsigned int num_cells,
       const vecmem::data::vector_view<unsigned int>& disjoint_set,

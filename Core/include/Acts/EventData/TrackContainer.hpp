@@ -72,8 +72,9 @@ class TrackContainer {
 
   static_assert(ConstTrackProxyConcept<ConstTrackProxy>,
                 "ConstTrackProxy must fulfill the TrackProxyConcept");
-  static_assert(ReadOnly || MutableTrackProxyConcept<TrackProxy>,
-                "TrackProxy must fulfill the TrackProxyConcept");
+  static_assert(
+      requires { requires ReadOnly || MutableTrackProxyConcept<TrackProxy>; },
+      "TrackProxy must fulfill the TrackProxyConcept");
 
   /// Type alias for track container backend type
   using TrackContainerBackend = track_container_t;

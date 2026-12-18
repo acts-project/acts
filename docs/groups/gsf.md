@@ -229,11 +229,12 @@ re-fitting entry point used in the electron workflow above.
 
 A fit runs a forward pass from the start parameters, then a backward pass that
 starts from the last measurement with its covariance inflated by
-`reverseFilteringCovarianceScaling` (default 100) and targets the reference
-surface. Measurement surfaces that were seen going forward but not on the way
-back are flagged as outliers. The multi-component state is merged
-(@ref gsf-merging) into the single set of parameters that downstream algorithms
-expect; the full final mixture can optionally be attached to the track.
+`reverseFilteringCovarianceScaling` (default 100), filters that measurement
+again, and targets the reference surface. Measurement surfaces that were seen
+going forward but not on the way back are flagged as outliers. The
+multi-component state is merged (@ref gsf-merging) into the single set of
+parameters that downstream algorithms expect; the full final mixture can
+optionally be attached to the track.
 
 > [!note]
 > The current implementation stores only the **means** of the per-surface states

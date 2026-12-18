@@ -17,11 +17,7 @@
 
 namespace traccc::cuda {
 
-/// Main algorithm for performing the track seeding on an NVIDIA GPU
-///
-/// This algorithm returns a buffer which is not necessarily filled yet. A
-/// synchronisation statement is required before destroying this buffer.
-///
+/// @copydoc traccc::device::triplet_seeding_algorithm
 class triplet_seeding_algorithm : public device::triplet_seeding_algorithm,
                                   public cuda::algorithm_base {
  public:
@@ -46,69 +42,42 @@ class triplet_seeding_algorithm : public device::triplet_seeding_algorithm,
       await_function_type await_func = await_sync_event);
 
  private:
-  /// @name Function(s) inherited from @c traccc::device::seeding_algorithm
+  /// @name Function(s) inherited from @c traccc::device::triplet_seeding_algorithm
   /// @{
 
-  /// Spacepoint grid capacity counting kernel launcher
-  ///
-  /// @param payload The payload for the kernel
-  ///
+  /// @copydoc traccc::device::triplet_seeding_algorithm::count_grid_capacities_kernel
   void count_grid_capacities_kernel(
       const count_grid_capacities_kernel_payload& payload) const override;
 
-  /// Spacepoint grid population kernel launcher
-  ///
-  /// @param payload The payload for the kernel
-  ///
+  /// @copydoc traccc::device::triplet_seeding_algorithm::populate_grid_kernel
   void populate_grid_kernel(
       const populate_grid_kernel_payload& payload) const override;
 
-  /// Doublet counting kernel launcher
-  ///
-  /// @param payload The payload for the kernel
-  ///
+  /// @copydoc traccc::device::triplet_seeding_algorithm::count_doublets_kernel
   void count_doublets_kernel(
       const count_doublets_kernel_payload& payload) const override;
 
-  /// Doublet finding kernel launcher
-  ///
-  /// @param payload The payload for the kernel
-  ///
+  /// @copydoc traccc::device::triplet_seeding_algorithm::find_doublets_kernel
   void find_doublets_kernel(
       const find_doublets_kernel_payload& payload) const override;
 
-  /// Triplet counting kernel launcher
-  ///
-  /// @param payload The payload for the kernel
-  ///
+  /// @copydoc traccc::device::triplet_seeding_algorithm::count_triplets_kernel
   void count_triplets_kernel(
       const count_triplets_kernel_payload& payload) const override;
 
-  /// Triplet count reduction kernel launcher
-  ///
-  /// @param payload The payload for the kernel
-  ///
+  /// @copydoc traccc::device::triplet_seeding_algorithm::triplet_counts_reduction_kernel
   void triplet_counts_reduction_kernel(
       const triplet_counts_reduction_kernel_payload& payload) const override;
 
-  /// Triplet finding kernel launcher
-  ///
-  /// @param payload The payload for the kernel
-  ///
+  /// @copydoc traccc::device::triplet_seeding_algorithm::find_triplets_kernel
   void find_triplets_kernel(
       const find_triplets_kernel_payload& payload) const override;
 
-  /// Triplet weight updater/filler kernel launcher
-  ///
-  /// @param payload The payload for the kernel
-  ///
+  /// @copydoc traccc::device::triplet_seeding_algorithm::update_triplet_weights_kernel
   void update_triplet_weights_kernel(
       const update_triplet_weights_kernel_payload& payload) const override;
 
-  /// Seed selection/filling kernel launcher
-  ///
-  /// @param payload The payload for the kernel
-  ///
+  /// @copydoc traccc::device::triplet_seeding_algorithm::select_seeds_kernel
   void select_seeds_kernel(
       const select_seeds_kernel_payload& payload) const override;
   /// @copydoc traccc::device::triplet_seeding_algorithm::mark_seed_weights_kernel
