@@ -34,7 +34,6 @@ struct condense_tracks_payload {
   const unsigned int n_in_params;
   const unsigned int step;
   const unsigned int curr_links_idx;
-  const unsigned int max_num_branches_per_surface;
   const unsigned int min_track_candidates_per_track;
   const unsigned int max_track_candidates_per_track;
 
@@ -56,14 +55,16 @@ struct condense_tracks_payload {
   vecmem::data::vector_view<const unsigned int> in_params_index_view;
 
   /**
-   * @brief View object to the output track parameter vector
-   */
-  bound_track_parameters_collection_types::view out_params_view;
-
-  /**
    * @brief View object to the output track parameter liveness vector
    */
   vecmem::data::vector_view<unsigned int> out_params_liveness_view;
+
+  /**
+   * @brief View object to the output map from condensed parameter index to
+   * the slot in the find_tracks scratch buffers (@c in_tmp_params_view and
+   * @c in_tmp_links_view)
+   */
+  vecmem::data::vector_view<unsigned int> out_condensed_param_map_view;
 
   /**
    * @brief View object to the vector of tips
@@ -103,14 +104,14 @@ TRACCC_HOST_DEVICE inline void condense_tracks(
   vecmem::device_vector<candidate_link> links(payload.links_view);
   bound_track_parameters_collection_types::const_device in_tmp_params(
       payload.in_tmp_params_view);
-  bound_track_parameters_collection_types::device out_params(
-      payload.out_params_view);
   vecmem::device_vector<unsigned int> out_params_liveness(
       payload.out_params_liveness_view);
   vecmem::device_vector<unsigned int> tips(payload.tips_view);
   vecmem::device_vector<unsigned int> tip_lengths(payload.tip_lengths_view);
   bound_track_parameters_collection_types::device link_filtered_parameters(
       payload.link_filtered_parameter_view);
+  vecmem::device_vector<unsigned int> out_condensed_param_map(
+      payload.out_condensed_param_map_view);
 
   unsigned int num_parameters;
   unsigned int idx;
@@ -126,25 +127,28 @@ TRACCC_HOST_DEVICE inline void condense_tracks(
   for (unsigned int i = 0; i < num_parameters; ++i) {
     const unsigned int in_offset = i * payload.n_in_params + in_param_id;
     const unsigned int param_out_index = idx + i;
-    const unsigned int link_out_index =
-        param_out_index + payload.curr_links_idx;
 
-    out_params.at(param_out_index) = in_tmp_params.at(in_offset);
-    out_params_liveness.at(param_out_index) =
-        static_cast<unsigned int>(!last_step);
-    links.at(link_out_index) = in_tmp_links.at(in_offset);
+    if (last_step) {
+      const unsigned int link_out_index =
+          param_out_index + payload.curr_links_idx;
+      const auto& link = in_tmp_links.at(in_offset);
 
-    if (link_filtered_parameters.capacity() > 0) {
-      link_filtered_parameters.at(link_out_index) = in_tmp_params.at(in_offset);
-    }
+      links.at(link_out_index) = link;
+      if (link_filtered_parameters.capacity() > 0) {
+        link_filtered_parameters.at(link_out_index) =
+            in_tmp_params.at(in_offset);
+      }
 
-    const unsigned int n_cands =
-        payload.step + 1 - in_tmp_links.at(in_offset).n_skipped;
+      const unsigned int n_cands = payload.step + 1 - link.n_skipped;
 
-    if (last_step && n_cands >= payload.min_track_candidates_per_track) {
-      TRACCC_ERROR_DEVICE("Create tip: Max no. candidates");
-      auto tip_pos = tips.push_back(link_out_index);
-      tip_lengths.at(tip_pos) = n_cands;
+      if (n_cands >= payload.min_track_candidates_per_track) {
+        TRACCC_ERROR_DEVICE("Create tip: Max no. candidates");
+        auto tip_pos = tips.push_back(link_out_index);
+        tip_lengths.at(tip_pos) = n_cands;
+      }
+    } else {
+      out_condensed_param_map.at(param_out_index) = in_offset;
+      out_params_liveness.at(param_out_index) = 1u;
     }
   }
 }

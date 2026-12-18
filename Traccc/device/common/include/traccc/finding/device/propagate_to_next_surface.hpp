@@ -26,12 +26,12 @@ namespace traccc::device {
 /// function
 struct propagate_to_next_surface_payload {
   /**
-   * @brief View object to the vector of track parameters
+   * @brief Sparse output of find_tracks
    */
   bound_track_parameters_collection_types::const_view in_params_view;
 
   /**
-   * @brief View object to the vector of track parameter liveness values
+   * @brief Liveness indexed by condensed candidate ID
    */
   vecmem::data::vector_view<const unsigned int> in_params_liveness_view;
 
@@ -41,9 +41,18 @@ struct propagate_to_next_surface_payload {
   vecmem::data::vector_view<const unsigned int> param_ids_view;
 
   /**
-   * @brief View object to the vector of candidate links
+   * @brief Map from condensed candidate ID to the find_tracks scratch slot
    */
-  vecmem::data::vector_view<const candidate_link> links_view;
+  vecmem::data::vector_view<const unsigned int> condensed_param_map_view;
+
+  /// Current step's links in the same sparse order as in_params_view
+  vecmem::data::vector_view<const candidate_link> in_links_view;
+
+  /// Persistent links in propagation order
+  vecmem::data::vector_view<candidate_link> links_view;
+
+  /// Filtered parameters in final link order for the MBF smoother
+  bound_track_parameters_collection_types::view link_filtered_parameter_view;
 
   /**
    * @brief View object to the vector of predicted parameters for each link
@@ -53,7 +62,7 @@ struct propagate_to_next_surface_payload {
   /**
    * @brief Index in the link vector at which the current step starts
    */
-  const unsigned int prev_links_idx;
+  const unsigned int curr_links_idx;
 
   /**
    * @brief Current CKF step number
