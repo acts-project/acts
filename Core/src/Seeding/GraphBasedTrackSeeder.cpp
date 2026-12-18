@@ -122,8 +122,9 @@ void GraphBasedTrackSeeder::createSeeds(
   }
 
   std::vector<OutputSeedProperties> vOutputSeeds;
-  extractSeedsFromTheGraph(nodeStorage, graph, vOutputSeeds, filter,
-                           outputFits != nullptr, profile);
+  extractSeedsFromTheGraph(
+      nodeStorage, graph, vOutputSeeds, filter, outputFits != nullptr,
+      graphBuilder.config().maxStripLengthFraction, profile);
 
   ACTS_DEBUG("GBTS created " << vOutputSeeds.size() << " seeds");
   if (vOutputSeeds.empty()) {
@@ -145,6 +146,7 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
     const GbtsNodeStorage& nodeStorage, const GbtsGraph& graph,
     std::vector<OutputSeedProperties>& vOutputSeeds,
     const GbtsTrackingFilter& filter, const bool withFits,
+    const float maxStripLengthFraction,
     detail::GbtsProfiler::Record* const profile) const {
   std::vector<SeedCandidateProperties> vSeedCandidates;
 
@@ -173,6 +175,12 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
   // the outer node of each edge too far out to head a path, by node index
   std::vector<std::uint8_t> outerHits(nodeStorage.numberOfNodes(), 0);
 
+  // the nodes of a chain in its refit, reused for every chain
+  std::vector<SpacePointKalmanFilterInput> refitNodes;
+  if (m_cfg.refitChains) {
+    refitNodes.reserve(m_cfg.maxChainLength + 1);
+  }
+
   // Turn the fitted path of every head edge into a seed candidate.
   for (const auto& [rs, edges] :
        extractBestPathPerEdge(nodeStorage, graph, filter, outerHits, profile)) {
@@ -187,12 +195,25 @@ void GraphBasedTrackSeeder::extractSeedsFromTheGraph(
 
     const float origSeedQuality = -rs.score / origSeedSize;
 
+    const std::optional<SpacePointKalmanFilter::State> refit =
+        m_cfg.refitChains
+            ? filter.refitChain(nodeStorage.nodeView(), graph.edgeStorage,
+                                edges, refitNodes, rs.filter,
+                                m_cfg.calibrateStripsInRefit,
+                                maxStripLengthFraction)
+            : std::nullopt;
+    // a refit that fails a cut drops the seed
+    if (m_cfg.refitChains && !refit.has_value()) {
+      continue;
+    }
+    const SpacePointKalmanFilter::State fit = refit.value_or(rs.filter);
+
     vSeedCandidates.emplace_back(origSeedQuality, false, vN);
 
     if (withFits) {
       // filter state at the innermost node
       const SpacePointKalmanFilterParameters par =
-          filter.m_filter.parameters(rs.filter);
+          filter.m_filter.parameters(fit);
       vSeedCandidates.back().fit =
           GbtsSeedFit{.position = par.position.cast<double>(),
                       // outwards: against the direction of the fit

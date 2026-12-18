@@ -442,13 +442,17 @@ struct SeederSetup {
 /// @param linkField field filled into the bin links, nominal field without it
 /// @param sumRatioCutMax turns the sum of ratios linking cut on at this value
 /// @param postFitQOverPtFactor the seeder's post-fit q/pT factor
+/// @param refitChains the seeder's refit of every chain
+/// @param calibrateStripsInRefit the strip calibration of that refit
 SeederSetup makeSeeder(const ToyDetector& detector,
                        const bool calibrateStrips = true,
                        const bool quiet = false,
                        const ConnectionLevels& levels = {},
                        const MagneticFieldProvider* linkField = nullptr,
                        const std::optional<float> sumRatioCutMax = std::nullopt,
-                       const float postFitQOverPtFactor = 0.f) {
+                       const float postFitQOverPtFactor = 0.f,
+                       const bool refitChains = false,
+                       const bool calibrateStripsInRefit = false) {
   auto geometry = makeGeometry(detector, levels);
   if (linkField != nullptr) {
     geometry->fillLinkFieldAndMaterial(
@@ -465,6 +469,8 @@ SeederSetup makeSeeder(const ToyDetector& detector,
   // the toy setup has no tau lookup table and no cluster widths
   config.useClusterWidthCuts = false;
   config.postFitQOverPtFactor = postFitQOverPtFactor;
+  config.refitChains = refitChains;
+  config.calibrateStripsInRefit = calibrateStripsInRefit;
 
   Experimental::GbtsGraphBuilder::Config graphConfig;
   graphConfig.minPt = 1_GeV;
@@ -1341,6 +1347,163 @@ BOOST_AUTO_TEST_CASE(StripLayersNeedTheirPairResolved) {
   BOOST_CHECK_EQUAL(seed(kWalk, true), tracks.size());
 }
 
+// The nominal position of a strip space point sits where a track from the
+// beam spot would cross its pair. The first fit takes those positions, so its z
+// is off by the walk; the refit puts every strip node where the first fit
+// crosses the pair, and lands on the track.
+BOOST_AUTO_TEST_CASE(StripRefitFitsTheCrossings) {
+  const std::vector<Track> tracks = makeSparseTracks();
+  constexpr float kWalk = 3.f;
+
+  ToyDetector detector = barrelDetector();
+  for (LayerSpec& layer : detector.layers) {
+    layer.technology = GbtsLayerTechnology::Strip;
+  }
+  const SpacePointContainer spacePoints =
+      makeStripSpacePoints(detector, tracks, kWalk);
+  auto trackColumn = spacePoints.column<std::uint32_t>("trackId");
+
+  // largest distance in z between the fit of a seed and its track
+  const auto worstFit = [&](const bool refitChains) {
+    const SeederSetup setup =
+        makeSeeder(detector, true, false, {}, nullptr, std::nullopt, 0.f,
+                   refitChains, refitChains);
+
+    Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
+    storage.extend(
+        spacePoints,
+        spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex"),
+        spacePoints.column<float>("clusterWidth"),
+        spacePoints.column<float>("localPositionY"));
+    storage.finalize();
+
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    std::vector<std::optional<Experimental::GbtsSeedFit>> fits;
+    setup.seeder.createSeeds(storage, setup.graphBuilder, setup.filter,
+                             setup.options, seeds, &fits);
+    BOOST_REQUIRE_EQUAL(seeds.size(), tracks.size());
+
+    double worst = 0;
+    for (std::size_t i = 0; i < seeds.size(); ++i) {
+      BOOST_REQUIRE(fits.at(i).has_value());
+      const auto seed = seeds.at(static_cast<SeedIndex>(i));
+      const Track& track = tracks.at(
+          spacePoints.at(seed.spacePointIndices()[0]).extra(trackColumn));
+      const Vector3& position = fits[i]->position;
+      // the toy tracks are straight lines from the origin
+      worst = std::max(
+          worst, std::abs(position.z() -
+                          std::hypot(position.x(), position.y()) * track.tau));
+    }
+    return worst;
+  };
+
+  BOOST_CHECK_CLOSE(worstFit(false), kWalk, 10.);
+  BOOST_CHECK_SMALL(worstFit(true), 0.05);
+}
+
+// A seed whose refit fails a cut is dropped, whether or not the fits are kept.
+// The outer strip of one stereo pair is moved across, so that the refit with
+// strip calibration puts the node far along the strip, while the first fit and
+// the refit without it take the node where the track crosses.
+BOOST_AUTO_TEST_CASE(FailedRefitsAreDropped) {
+  const std::vector<Track> tracks = makeSparseTracks();
+  // moves the crossing about 11.5 mm along the strips
+  constexpr float kAcrossShift = 0.3f;
+
+  ToyDetector detector = barrelDetector();
+  for (LayerSpec& layer : detector.layers) {
+    layer.technology = GbtsLayerTechnology::Strip;
+  }
+  SpacePointContainer moved = makeStripSpacePoints(detector, tracks, 0.f);
+  auto trackColumn = moved.column<std::uint32_t>("trackId");
+  auto layerColumn =
+      moved.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex");
+  std::size_t nMoved = 0;
+  for (std::uint32_t index = 0; index < moved.size(); ++index) {
+    auto sp = moved.at(index);
+    // a middle layer of the first track, with a node on either side
+    if (sp.extra(trackColumn) != 0 || sp.extra(layerColumn) != 2) {
+      continue;
+    }
+    // the outer strip alone, the inner one stays where it was
+    const std::array<float, 2> shift = {
+        kAcrossShift * std::sin(tracks.front().phi),
+        -kAcrossShift * std::cos(tracks.front().phi)};
+    OuterStripSpacePointCalibrationDetails& pair =
+        sp.outerStripCalibrationDetails();
+    for (std::size_t i = 0; i < shift.size(); ++i) {
+      pair.outerCenter[i] += shift[i];
+      pair.innerToOuterSeparation[i] += shift[i];
+    }
+    ++nMoved;
+  }
+  BOOST_REQUIRE_EQUAL(nMoved, 1u);
+  const SpacePointContainer& spacePoints = moved;
+
+  const auto nSeeds = [&](const bool calibrateStripsInRefit) {
+    // no strip calibration in the graph, which would see the moved pair too
+    const SeederSetup setup =
+        makeSeeder(detector, false, false, {}, nullptr, std::nullopt, 0.f, true,
+                   calibrateStripsInRefit);
+
+    Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
+    storage.extend(
+        spacePoints,
+        spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex"),
+        spacePoints.column<float>("clusterWidth"),
+        spacePoints.column<float>("localPositionY"));
+    storage.finalize();
+
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    setup.seeder.createSeeds(storage, setup.graphBuilder, setup.filter,
+                             setup.options, seeds);
+    return seeds.size();
+  };
+
+  BOOST_CHECK_EQUAL(nSeeds(false), tracks.size());
+  BOOST_CHECK_EQUAL(nSeeds(true), tracks.size() - 1);
+}
+
+// On exact space points the refit of every seed lands on its first fit.
+BOOST_AUTO_TEST_CASE(RefitOfAChainLandsOnItsFit) {
+  const ToyDetector detector = barrelDetector();
+  const SpacePointContainer spacePoints =
+      makeSpacePoints(detector, makeSparseTracks());
+
+  const auto seedFits = [&](const bool refitChains) {
+    const SeederSetup setup = makeSeeder(detector, true, false, {}, nullptr,
+                                         std::nullopt, 0.f, refitChains);
+    Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
+    storage.extend(
+        spacePoints,
+        spacePoints.column<Experimental::GbtsLayerIndex>("gbtsLayerIndex"),
+        spacePoints.column<float>("clusterWidth"),
+        spacePoints.column<float>("localPositionY"));
+    storage.finalize();
+    SeedContainer seeds;
+    seeds.assignSpacePointContainer(spacePoints);
+    std::vector<std::optional<Experimental::GbtsSeedFit>> fits;
+    setup.seeder.createSeeds(storage, setup.graphBuilder, setup.filter,
+                             setup.options, seeds, &fits);
+    return fits;
+  };
+
+  const auto fits = seedFits(false);
+  const auto refits = seedFits(true);
+  BOOST_REQUIRE_EQUAL(refits.size(), fits.size());
+  BOOST_CHECK_GT(fits.size(), 0u);
+  for (std::size_t i = 0; i < fits.size(); ++i) {
+    BOOST_REQUIRE(fits[i].has_value() && refits[i].has_value());
+    BOOST_CHECK_SMALL((refits[i]->position - fits[i]->position).norm(), 1e-3);
+    BOOST_CHECK_SMALL(refits[i]->phi - fits[i]->phi, 1e-3);
+    BOOST_CHECK_SMALL(refits[i]->cotTheta - fits[i]->cotTheta, 1e-3);
+    BOOST_CHECK_SMALL(refits[i]->qOverPt - fits[i]->qOverPt, 1e-3);
+  }
+}
+
 BOOST_AUTO_TEST_CASE(AdaptiveTauRatioCuts) {
   using Experimental::GbtsBinConnection;
 
@@ -1427,11 +1590,13 @@ SpacePointContainer makeHelixSpacePoints(const ToyDetector& detector,
   return container;
 }
 
-/// The q/pT the tracking filter fits to the one seed of a helix.
-double fittedQOverPt(const ToyDetector& detector,
-                     const SpacePointContainer& spacePoints,
-                     const MagneticFieldProvider* linkField = nullptr) {
-  const SeederSetup setup = makeSeeder(detector, true, false, {}, linkField);
+/// The fit the seeder gives the one seed of a helix.
+Experimental::GbtsSeedFit fittedSeed(
+    const ToyDetector& detector, const SpacePointContainer& spacePoints,
+    const MagneticFieldProvider* linkField = nullptr,
+    const bool refitChains = false) {
+  const SeederSetup setup = makeSeeder(detector, true, false, {}, linkField,
+                                       std::nullopt, 0.f, refitChains);
 
   Experimental::GbtsNodeStorage storage = setup.seeder.makeNodeStorage();
   auto layerColumn =
@@ -1450,7 +1615,14 @@ double fittedQOverPt(const ToyDetector& detector,
 
   BOOST_REQUIRE_EQUAL(seeds.size(), 1u);
   BOOST_REQUIRE(fits.at(0).has_value());
-  return fits.at(0)->qOverPt;
+  return *fits.at(0);
+}
+
+/// The q/pT the tracking filter fits to the one seed of a helix.
+double fittedQOverPt(const ToyDetector& detector,
+                     const SpacePointContainer& spacePoints,
+                     const MagneticFieldProvider* linkField = nullptr) {
+  return fittedSeed(detector, spacePoints, linkField).qOverPt;
 }
 
 // The filter fits the q/pT of a helix in the nominal field, sign included.
@@ -1466,6 +1638,25 @@ BOOST_AUTO_TEST_CASE(FilterFitsQOverPtOfAHelix) {
   BOOST_CHECK_CLOSE(positive, qOverPt, 5.);
   BOOST_CHECK_CLOSE(negative, -qOverPt, 5.);
   BOOST_CHECK_CLOSE(positive, -negative, 1.);
+}
+
+// The first fit of a helix starts from q/pT = 0 and comes out low. Its refit
+// starts from the fitted q/pT and lands closer to the helix, for either charge.
+BOOST_AUTO_TEST_CASE(RefitOfAHelixFitsItsQOverPtBetter) {
+  const ToyDetector detector = barrelDetector();
+  for (const float qOverPt : {0.5f / 1_GeV, -0.5f / 1_GeV}) {
+    const SpacePointContainer spacePoints =
+        makeHelixSpacePoints(detector, qOverPt, 2_T, 0.4f, 0.3f);
+    const Experimental::GbtsSeedFit fit = fittedSeed(detector, spacePoints);
+    const Experimental::GbtsSeedFit refit =
+        fittedSeed(detector, spacePoints, nullptr, true);
+    BOOST_CHECK_CLOSE(refit.qOverPt, qOverPt, 0.5);
+    BOOST_CHECK_LT(std::abs(refit.qOverPt - qOverPt),
+                   std::abs(fit.qOverPt - qOverPt));
+    BOOST_CHECK_SMALL(refit.phi - fit.phi, 1e-3);
+    BOOST_CHECK_SMALL(refit.cotTheta - fit.cotTheta, 1e-4);
+    BOOST_CHECK_SMALL((refit.position - fit.position).norm(), 1e-2);
+  }
 }
 
 // A helix in half the nominal field: true q/pT with the field of the bin links,

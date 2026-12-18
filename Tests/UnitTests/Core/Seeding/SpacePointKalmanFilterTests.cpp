@@ -9,8 +9,11 @@
 #include <boost/test/data/test_case.hpp>
 #include <boost/test/unit_test.hpp>
 
+#include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Definitions/Units.hpp"
+#include "Acts/EventData/StripSpacePointCalibrationDetails.hpp"
 #include "Acts/Seeding/SpacePointKalmanFilter.hpp"
+#include "Acts/SpacePointFormation/detail/StripSpacePointCalibrationImpl.hpp"
 
 #include <array>
 #include <cmath>
@@ -135,6 +138,103 @@ BOOST_DATA_TEST_CASE(HelixParameters, boost::unit_test::data::make(kHelixCases),
   BOOST_CHECK_CLOSE(par.cotTheta, h.cotTheta(), 0.5);
   // one linearised pass from q/pT = 0; the discs have a short lever arm
   BOOST_CHECK_CLOSE(par.qOverPt, h.q / h.pT, 5.);
+}
+
+// A fit carried back to the outermost space point starts a new fit there with
+// its direction and q/pT: a second linearised pass, closer to the helix.
+BOOST_DATA_TEST_CASE(InitializeStateFromAFit,
+                     boost::unit_test::data::make(kHelixCases), c) {
+  const Helix h{.pT = c.pT, .eta = c.eta, .q = c.q};
+  const auto [nodes, s] = helixInputs(h, c.discs);
+  const SpacePointKalmanFilter filter({});
+  const SpacePointKalmanFilterStep step{.bz = kBz, .radLen = kRadLen};
+  const SpacePointKalmanFilter::State first = fit(filter, nodes, step);
+
+  SpacePointKalmanFilter::State back = first;
+  for (std::size_t k = nodes.size() - 1; k-- > 0;) {
+    const auto p = filter.predict(back, nodes[k], {.bz = kBz});
+    BOOST_REQUIRE(p.ok());
+    back = p->state;
+  }
+  SpacePointKalmanFilter::State state = filter.initializeState(back, nodes[0]);
+  BOOST_CHECK_EQUAL(state.transverse[2], first.transverse[2]);
+  BOOST_CHECK_EQUAL(state.longitudinal[1], first.longitudinal[1]);
+  BOOST_CHECK(state.transverseCov ==
+              filter.initialize(nodes[0], nodes[1]).transverseCov);
+  for (std::size_t k = 1; k < nodes.size(); ++k) {
+    const auto p = filter.predict(state, nodes[k], step);
+    BOOST_REQUIRE(p.ok());
+    state = filter.apply(*p);
+  }
+
+  const double qOverPt = h.q / h.pT;
+  BOOST_CHECK_LE(std::abs(filter.parameters(state).qOverPt - qOverPt),
+                 std::abs(filter.parameters(first).qOverPt - qOverPt));
+  BOOST_CHECK_CLOSE(filter.parameters(state).qOverPt, qOverPt, 1.);
+}
+
+// A strip space point at the centre of its strips lands where the helix
+// crosses the stereo pair, with the fitted state stepped to it; a state that
+// knows its direction less well leaves it a larger error along the strip.
+BOOST_AUTO_TEST_CASE(CalibrateStripOnTheHelix) {
+  constexpr double kGap = 2_mm;
+  constexpr double kHalfStereo = 13e-3;
+  constexpr float kHalfLength = 24.f;
+  constexpr double kAlong = 10_mm;
+
+  const Helix h;
+  const auto [nodes, s] = helixInputs(h, false);
+  const SpacePointKalmanFilter filter({});
+  const SpacePointKalmanFilterStep step{.bz = kBz, .radLen = kRadLen};
+  const std::vector<SpacePointKalmanFilterInput> head(nodes.begin(),
+                                                      nodes.end() - 1);
+  const SpacePointKalmanFilter::State state = fit(filter, head, step);
+
+  // the outer sensor at the innermost radius, the inner one a gap below it
+  const Vector3 outer = h.position(s);
+  const Vector3 inner = h.position(h.sAtRadius(kBarrelRadii[0] - kGap));
+  const double phi = std::atan2(outer.y(), outer.x());
+  const Vector3 across(-std::sin(phi), std::cos(phi), 0);
+  const Vector3 outerAxis =
+      std::sin(kHalfStereo) * across + std::cos(kHalfStereo) * Vector3::UnitZ();
+  const Vector3 innerAxis = -std::sin(kHalfStereo) * across +
+                            std::cos(kHalfStereo) * Vector3::UnitZ();
+  // the helix crosses both strips kAlong from their centres
+  const Vector3 outerCenter = outer - kAlong * outerAxis;
+  const Vector3 innerCenter = inner - kAlong * innerAxis;
+  const auto toArray = [](const Vector3& v) {
+    return std::array<float, 3>{static_cast<float>(v.x()),
+                                static_cast<float>(v.y()),
+                                static_cast<float>(v.z())};
+  };
+  const OuterStripSpacePointCalibrationDetailsDerived pair =
+      Acts::detail::deriveOuterStripSpacePointCalibrationDetails(
+          toArray(kHalfLength * innerAxis), toArray(kHalfLength * outerAxis),
+          toArray(outerCenter - innerCenter), toArray(outerCenter));
+
+  SpacePointKalmanFilterInput nominal = nodes.back();
+  nominal.x = static_cast<float>(outerCenter.x());
+  nominal.y = static_cast<float>(outerCenter.y());
+  nominal.z = static_cast<float>(outerCenter.z());
+  nominal.r = static_cast<float>(std::hypot(outerCenter.x(), outerCenter.y()));
+  nominal.stripHalfVector = toArray(kHalfLength * outerAxis);
+
+  const auto prediction = filter.predict(state, nominal, step);
+  BOOST_REQUIRE(prediction.ok());
+  const SpacePointKalmanFilter::State& stepped = prediction->state;
+  const SpacePointKalmanFilterInput calibrated =
+      filter.calibrateStrip(stepped, nominal, pair, 1.1f);
+  BOOST_CHECK_SMALL(
+      (Vector3(calibrated.x, calibrated.y, calibrated.z) - outer).norm(),
+      0.3_mm);
+  BOOST_CHECK_LT(calibrated.stripLengthFraction,
+                 std::numbers::inv_sqrt3_v<float>);
+
+  SpacePointKalmanFilter::State unsure = stepped;
+  unsure.transverseCov[3] *= 100;
+  BOOST_CHECK_GT(
+      filter.calibrateStrip(unsure, nominal, pair, 1.1f).stripLengthFraction,
+      calibrated.stripLengthFraction);
 }
 
 // The gate is the caller's: an outlier shows in the chi2 of the prediction.

@@ -76,7 +76,8 @@ void addSeeding(py::module& mex) {
     auto c =
         py::class_<Config>(mex, "GraphBasedSeedingConfig").def(py::init<>());
     ACTS_PYTHON_STRUCT(c, nMaxPhiSlice, maxHeadsPerChain, headsFromOutside,
-                       postFitQOverPtFactor);
+                       postFitQOverPtFactor, refitChains,
+                       calibrateStripsInRefit);
     patchKwargsConstructor(c);
   }
 
