@@ -209,16 +209,16 @@ void TripletSeeder::createSeedsFromGroups(
           return rLast - sp.zr()[1] >= bottomDeltaRMin;
         });
 
+    // one run of candidates for the whole batch, which the doublet finders
+    // go through in one piece
+    cache.topCandidates.assign(spacePoints, cache.topCandidateSpGroups);
+    cache.bottomCandidates.assign(spacePoints, cache.bottomCandidateSpGroups);
+
     for (const ConstSpacePointProxy spM : batch) {
-      createSeedsFromGroupsImpl(
-          *m_logger, cache, bottomFinder, topFinder, tripletFinder, filter,
-          spacePoints,
-          std::span<const SpacePointContainer::ConstRange>(
-              cache.bottomCandidateSpGroups),
-          spM,
-          std::span<const SpacePointContainer::ConstRange>(
-              cache.topCandidateSpGroups),
-          outputSeeds);
+      createSeedsFromGroupsImpl(*m_logger, cache, bottomFinder, topFinder,
+                                tripletFinder, filter, spacePoints,
+                                cache.bottomCandidates, spM,
+                                cache.topCandidates, outputSeeds);
     }
   }
 }

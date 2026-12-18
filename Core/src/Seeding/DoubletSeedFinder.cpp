@@ -14,8 +14,11 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <stdexcept>
 #include <type_traits>
@@ -55,6 +58,70 @@ void DoubletsForMiddleSp::sortByCotTheta(
 
 namespace {
 
+/// The flags of the candidates that pass are compacted this many at a time
+constexpr std::size_t flagChunkSize = 8;
+
+/// For each pattern of a chunk of flags, flag j set in bit j: the positions in
+/// the chunk of the set flags, in order, and how many are set
+struct CompactionTable {
+  std::array<std::array<std::uint8_t, flagChunkSize>, 1u << flagChunkSize>
+      positions{};
+  std::array<std::uint8_t, 1u << flagChunkSize> counts{};
+};
+
+constexpr CompactionTable compactionTable = [] {
+  CompactionTable table;
+  for (std::size_t mask = 0; mask < table.counts.size(); ++mask) {
+    std::uint8_t count = 0;
+    for (std::uint8_t j = 0; j < flagChunkSize; ++j) {
+      if (((mask >> j) & 1u) != 0) {
+        table.positions[mask][count++] = j;
+      }
+    }
+    table.counts[mask] = count;
+  }
+  return table;
+}();
+
+/// The flags of a chunk, a byte of 0 or 1 each, as a mask with flag j in bit j
+std::uint32_t chunkMask(std::span<const std::uint8_t, flagChunkSize> flags) {
+  if constexpr (std::endian::native == std::endian::little) {
+    // the multiplication gathers the low bit of each byte into the top byte
+    std::uint64_t bytes = 0;
+    std::memcpy(&bytes, flags.data(), flagChunkSize);
+    return static_cast<std::uint32_t>((bytes * 0x0102040810204080ULL) >> 56);
+  } else {
+    std::uint32_t mask = 0;
+    for (std::size_t j = 0; j < flagChunkSize; ++j) {
+      mask |= static_cast<std::uint32_t>(flags[j]) << j;
+    }
+    return mask;
+  }
+}
+
+/// Writes the positions of the set flags, in order, and returns their number.
+/// The flags must go on with cleared ones to the next multiple of the chunk
+/// size; `positions` gets up to a chunk more than are set.
+std::uint32_t findSetFlags(std::span<const std::uint8_t> flags,
+                           std::size_t count,
+                           std::span<std::uint8_t> positions) {
+  std::uint32_t nSet = 0;
+  for (std::size_t i = 0; i < count; i += flagChunkSize) {
+    const std::uint32_t mask =
+        chunkMask(flags.subspan(i).first<flagChunkSize>());
+    // the positions in the chunk, offset by the chunk's start: adding i to
+    // all eight bytes at once cannot carry from one byte to the next, as the
+    // block has at most 256 flags
+    std::uint64_t chunkPositions = 0;
+    std::memcpy(&chunkPositions, compactionTable.positions[mask].data(),
+                flagChunkSize);
+    chunkPositions += i * 0x0101010101010101ULL;
+    std::memcpy(positions.data() + nSet, &chunkPositions, flagChunkSize);
+    nSet += compactionTable.counts[mask];
+  }
+  return nSet;
+}
+
 template <bool isBottomCandidate, bool interactionPointCut, bool useTime,
           bool stripCalibration, bool symmetricCollisionRegion>
 class Impl final : public DoubletSeedFinder {
@@ -79,6 +146,12 @@ class Impl final : public DoubletSeedFinder {
                           DoubletsForMiddleSp& compatibleDoublets) const {
     if (candidateSpGroups.empty()) {
       return;
+    }
+    constexpr bool compactCandidates =
+        std::is_same_v<CandidateSps, CompactDoubletCandidates>;
+    if constexpr (compactCandidates) {
+      assert(&candidateSpGroups.front().container() == &middleSp.container() &&
+             "DoubletSeedFinder: candidates of another container");
     }
     const float impactMax =
         isBottomCandidate ? -m_cfg.impactMax : m_cfg.impactMax;
@@ -143,11 +216,31 @@ class Impl final : public DoubletSeedFinder {
     // the index in the container of the k-th candidate of a group
     const auto candidateIndex = [](const CandidateSps& candidateSps,
                                    std::size_t k) -> std::size_t {
-      if constexpr (std::is_same_v<CandidateSps,
-                                   SpacePointContainer::ConstRange>) {
+      if constexpr (compactCandidates) {
+        return candidateSps.indices()[k];
+      } else if constexpr (std::is_same_v<CandidateSps,
+                                          SpacePointContainer::ConstRange>) {
         return candidateSps.range().first + k;
       } else {
         return candidateSps.subset()[k];
+      }
+    };
+
+    // z and radius of the k-th candidate of a group
+    const auto candidateZ = [&](const CandidateSps& candidateSps,
+                                std::size_t k) -> float {
+      if constexpr (compactCandidates) {
+        return candidateSps.z()[k];
+      } else {
+        return zrColumn[candidateIndex(candidateSps, k)][0];
+      }
+    };
+    const auto candidateR = [&](const CandidateSps& candidateSps,
+                                std::size_t k) -> float {
+      if constexpr (compactCandidates) {
+        return candidateSps.r()[k];
+      } else {
+        return zrColumn[candidateIndex(candidateSps, k)][1];
       }
     };
 
@@ -162,8 +255,11 @@ class Impl final : public DoubletSeedFinder {
     // measured difference with initialization
     // please don't remove this without profiling
     // NOLINTBEGIN(cppcoreguidelines-pro-type-member-init)
-    std::array<std::uint32_t, blockSize> passesZRTimeCuts;
     std::array<SpacePointIndex, blockSize> passedIndices;
+    // a flag a byte, cleared up to a whole chunk past the block, and the
+    // positions in the block of the set ones, written a chunk at a time
+    std::array<std::uint8_t, blockSize + flagChunkSize> passesAsBytes;
+    std::array<std::uint8_t, blockSize + flagChunkSize> passedPositions;
     // NOLINTEND(cppcoreguidelines-pro-type-member-init)
 
     const auto passesExperimentCuts = [&](const SpacePointIndex indexO,
@@ -230,13 +326,13 @@ class Impl final : public DoubletSeedFinder {
 
         // the z-r and time cuts for every candidate of the block, one flag
         // each
-        std::uint32_t nBlockPassed = 0;
         for (std::size_t i = 0; i < blockCount; ++i) {
           const std::size_t indexO =
               candidateIndex(candidateSps, blockBegin + i);
-          const auto& zrO = zrColumn[indexO];
-          const float deltaR = outerMinusInner(rM, zrO[1]);
-          const float deltaZ = outerMinusInner(zM, zrO[0]);
+          const float zO = candidateZ(candidateSps, blockBegin + i);
+          const float rO = candidateR(candidateSps, blockBegin + i);
+          const float deltaR = outerMinusInner(rM, rO);
+          const float deltaZ = outerMinusInner(zM, zO);
 
           // also when sorted by radius: the candidates may cover the radial
           // range of several middle space points
@@ -272,27 +368,24 @@ class Impl final : public DoubletSeedFinder {
           // light (which is 1 in ACTS units)
           if constexpr (useTime) {
             const auto& xyO = xyColumn[indexO];
-            const float distance =
-                fastHypot(xyO[0] - xM, xyO[1] - yM, zrO[0] - zM);
+            const float distance = fastHypot(xyO[0] - xM, xyO[1] - yM, zO - zM);
             const float dt = outerMinusInner(tM, timeColumn[indexO]) - distance;
             const float varianceDt = varianceTM + varianceTColumn[indexO];
             outside |= dt * dt > m_cfg.timeCutNSigma2 * varianceDt;
           }
 
-          passesZRTimeCuts[i] = outside ? 0 : 1;
-          nBlockPassed += passesZRTimeCuts[i];
+          passesAsBytes[i] = outside ? 0 : 1;
         }
 
-        // collect the indices of the candidates that passed, in order
-        if (nBlockPassed != 0) {
-          std::size_t next = nPassed;
-          for (std::size_t i = 0; i < blockCount; ++i) {
-            passedIndices[next] = static_cast<SpacePointIndex>(
-                candidateIndex(candidateSps, blockBegin + i));
-            next += passesZRTimeCuts[i];
-          }
-          nPassed += nBlockPassed;
+        // the indices of the candidates that passed, in order
+        std::fill_n(passesAsBytes.begin() + blockCount, flagChunkSize, 0);
+        const std::uint32_t nBlockPassed =
+            findSetFlags(passesAsBytes, blockCount, passedPositions);
+        for (std::uint32_t k = 0; k < nBlockPassed; ++k) {
+          passedIndices[nPassed + k] = static_cast<SpacePointIndex>(
+              candidateIndex(candidateSps, blockBegin + passedPositions[k]));
         }
+        nPassed += nBlockPassed;
 
         // on to the next block, or the next group's first one
         blockBegin += blockCount;
@@ -464,6 +557,16 @@ class Impl final : public DoubletSeedFinder {
                        compatibleDoublets);
   }
 
+  void createDoublets(const ConstSpacePointProxy& middleSp,
+                      const MiddleSpInfo& middleSpInfo,
+                      const CompactDoubletCandidates& candidates,
+                      DoubletsForMiddleSp& compatibleDoublets) const override {
+    createDoubletsImpl(
+        middleSp, middleSpInfo,
+        std::span<const CompactDoubletCandidates>(&candidates, 1),
+        compatibleDoublets);
+  }
+
  private:
   DerivedConfig m_cfg;
 };
@@ -554,6 +657,39 @@ void DoubletSeedFinder::createDoublets(
   for (const SpacePointContainer::ConstRange& candidateSps :
        candidateSpGroups) {
     createDoublets(middleSp, middleSpInfo, candidateSps, compatibleDoublets);
+  }
+}
+
+void DoubletSeedFinder::createDoublets(
+    const ConstSpacePointProxy& middleSp, const MiddleSpInfo& middleSpInfo,
+    const CompactDoubletCandidates& candidates,
+    DoubletsForMiddleSp& compatibleDoublets) const {
+  createDoublets(middleSp, middleSpInfo,
+                 candidates.container().subset(candidates.indices()),
+                 compatibleDoublets);
+}
+
+void CompactDoubletCandidates::assign(
+    const SpacePointContainer& container,
+    std::span<const SpacePointContainer::ConstRange> groups) {
+  std::size_t count = 0;
+  for (const SpacePointContainer::ConstRange& group : groups) {
+    count += group.size();
+  }
+  m_container = &container;
+  m_z.resize(count);
+  m_r.resize(count);
+  m_indices.resize(count);
+
+  const auto zrColumn = container.zrColumn().data();
+  std::size_t next = 0;
+  for (const SpacePointContainer::ConstRange& group : groups) {
+    for (SpacePointIndex index = group.range().first;
+         index < group.range().second; ++index, ++next) {
+      m_z[next] = zrColumn[index][0];
+      m_r[next] = zrColumn[index][1];
+      m_indices[next] = index;
+    }
   }
 }
 

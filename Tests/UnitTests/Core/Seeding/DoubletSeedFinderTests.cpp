@@ -121,6 +121,21 @@ DoubletsForMiddleSp findPixelDoublets(const SpacePointContainer& container,
   return doublets;
 }
 
+void checkSameDoublets(const DoubletsForMiddleSp& a,
+                       const DoubletsForMiddleSp& b) {
+  BOOST_REQUIRE_EQUAL(a.size(), b.size());
+  for (DoubletsForMiddleSp::Index k = 0; k < a.size(); ++k) {
+    BOOST_CHECK_EQUAL(a[k].spacePointIndex(), b[k].spacePointIndex());
+    BOOST_CHECK_EQUAL(a[k].cotTheta(), b[k].cotTheta());
+    BOOST_CHECK_EQUAL(a[k].iDeltaR(), b[k].iDeltaR());
+    BOOST_CHECK_EQUAL(a[k].er(), b[k].er());
+    BOOST_CHECK_EQUAL(a[k].u(), b[k].u());
+    BOOST_CHECK_EQUAL(a[k].v(), b[k].v());
+    BOOST_CHECK_EQUAL(a[k].x(), b[k].x());
+    BOOST_CHECK_EQUAL(a[k].y(), b[k].y());
+  }
+}
+
 }  // namespace
 
 BOOST_AUTO_TEST_SUITE(SeedingSuite)
@@ -192,28 +207,18 @@ BOOST_AUTO_TEST_CASE(DoubletInteractionPointCutsOverBlocks) {
     }
 
     BOOST_CHECK_EQUAL(together.size(), nExpected);
-    BOOST_REQUIRE_EQUAL(together.size(), alone.size());
-    for (DoubletsForMiddleSp::Index k = 0; k < together.size(); ++k) {
-      BOOST_CHECK_EQUAL(together[k].spacePointIndex(),
-                        alone[k].spacePointIndex());
-      BOOST_CHECK_EQUAL(together[k].cotTheta(), alone[k].cotTheta());
-      BOOST_CHECK_EQUAL(together[k].iDeltaR(), alone[k].iDeltaR());
-      BOOST_CHECK_EQUAL(together[k].er(), alone[k].er());
-      BOOST_CHECK_EQUAL(together[k].u(), alone[k].u());
-      BOOST_CHECK_EQUAL(together[k].v(), alone[k].v());
-      BOOST_CHECK_EQUAL(together[k].x(), alone[k].x());
-      BOOST_CHECK_EQUAL(together[k].y(), alone[k].y());
-    }
+    checkSameDoublets(together, alone);
   }
 }
 
 BOOST_AUTO_TEST_CASE(DoubletsOfSeveralGroups) {
   // groups of candidates, an empty one and some longer than a block among
   // them: one call over all of them gives the same doublets in the same order
-  // as one call per group
-  constexpr std::size_t nCandidates = 600;
+  // as one call per group, and so do the compact candidates; 601 of them, so
+  // that the last block ends inside a chunk of flags
+  constexpr std::size_t nCandidates = 601;
   const std::vector<std::array<SpacePointIndex, 2>> groupBounds = {
-      {1, 41}, {41, 41}, {41, 341}, {341, 342}, {342, 601}};
+      {1, 41}, {41, 41}, {41, 341}, {341, 342}, {342, 602}};
   for (const bool isBottom : {false, true}) {
     const float rM = isBottom ? 400_mm : 100_mm;
     SpacePointContainer container(
@@ -256,18 +261,21 @@ BOOST_AUTO_TEST_CASE(DoubletsOfSeveralGroups) {
     }
 
     BOOST_CHECK_GT(together.size(), 0u);
-    BOOST_REQUIRE_EQUAL(together.size(), alone.size());
-    for (DoubletsForMiddleSp::Index k = 0; k < together.size(); ++k) {
-      BOOST_CHECK_EQUAL(together[k].spacePointIndex(),
-                        alone[k].spacePointIndex());
-      BOOST_CHECK_EQUAL(together[k].cotTheta(), alone[k].cotTheta());
-      BOOST_CHECK_EQUAL(together[k].iDeltaR(), alone[k].iDeltaR());
-      BOOST_CHECK_EQUAL(together[k].er(), alone[k].er());
-      BOOST_CHECK_EQUAL(together[k].u(), alone[k].u());
-      BOOST_CHECK_EQUAL(together[k].v(), alone[k].v());
-      BOOST_CHECK_EQUAL(together[k].x(), alone[k].x());
-      BOOST_CHECK_EQUAL(together[k].y(), alone[k].y());
-    }
+    checkSameDoublets(together, alone);
+
+    CompactDoubletCandidates compact;
+    compact.assign(spacePoints,
+                   std::span<const SpacePointContainer::ConstRange>(groups));
+    DoubletsForMiddleSp fromCompact;
+    finder->createDoublets(middle,
+                           DoubletSeedFinder::computeMiddleSpInfo(middle),
+                           compact, fromCompact);
+    checkSameDoublets(fromCompact, together);
+    DoubletsForMiddleSp fromDefault;
+    finder->DoubletSeedFinder::createDoublets(
+        middle, DoubletSeedFinder::computeMiddleSpInfo(middle), compact,
+        fromDefault);
+    checkSameDoublets(fromDefault, together);
   }
 }
 
