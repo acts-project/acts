@@ -86,10 +86,13 @@ struct two_filters_smoother {
 
     // Check the covariance for consistency
     // @TODO: Need to understand why negative variance happens
-    if (constexpr traccc::scalar min_var{-0.01f};
-        !details::regularize_covariance<algebra_t>(smoothed_cov, min_var)) {
-      TRACCC_ERROR_HOST_DEVICE("Negative variance after smoothing");
-      return kalman_fitter_status::ERROR_SMOOTHER_INVALID_COVARIANCE;
+    // Check the diagonal elements of the covariance
+    for (unsigned int i = 0u; i < e_bound_size; ++i) {
+      const traccc::scalar var{getter::element(smoothed_cov, i, i)};
+      if ((var < 0.f) || !std::isfinite(var)) {
+        TRACCC_ERROR_DEVICE("Invalid variance after smoothing: i = " << i);
+        return kalman_fitter_status::ERROR_SMOOTHER_INVALID_COVARIANCE;
+      }
     }
 
     // Eq (3.38) of "Pattern Recognition, Tracking and Vertex
