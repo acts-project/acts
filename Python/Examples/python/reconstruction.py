@@ -1512,6 +1512,7 @@ def addGbtsSeeding(
     magneticField: Optional[acts.MagneticFieldProvider] = None,
 ):
     """Gbts seeding"""
+    import acts.examples.json
 
     logLevel = acts.examples.defaultLogging(sequence, logLevel)()
     layerMappingFile = str(layerMappingConfigFile)  # turn path into string
