@@ -17,11 +17,13 @@
 #include "ActsPlugins/Json/GbtsConfigJsonConverter.hpp"
 
 // Detray include(s).
+#include <detray/geometry/concepts.hpp>
 #include <detray/geometry/detail/vertexer.hpp>
 #include <detray/geometry/surface.hpp>
 
 // System include(s).
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <limits>
@@ -42,6 +44,21 @@ using Acts::Experimental::GbtsLayerType;
 /// layer descriptions use. A polygonal surface gives its corners.
 constexpr detray::dindex arc_segments = 4u;
 
+/// A mean module tilt below this is rounding in the module placement, and
+/// leaves the layer untilted, as in the ACTS layer descriptions.
+constexpr float min_layer_slope = 1e-3f;
+
+/// Whether the surface has a cartesian frame, like an ACTS plane surface: only
+/// such a module has a tilt in r-z, as in the ACTS layer descriptions.
+struct is_rectilinear_surface {
+  template <typename mask_group_t, typename index_t>
+  constexpr bool operator()(const mask_group_t& /*mask_group*/,
+                            const index_t /*index*/) const {
+    return detray::concepts::rectilinear_object<
+        typename mask_group_t::value_type>;
+  }
+};
+
 /// The GBTS layers found on the sensitive surfaces of a detector
 struct gbts_layer_surfaces {
   /// One description per layer, in the order the layers are first found
@@ -52,7 +69,8 @@ struct gbts_layer_surfaces {
 
 /// Describe the GBTS layers as the ACTS layer descriptions do, from the detray
 /// surfaces: the reference coordinate is the mean module centre (r for a
-/// barrel layer, z for an endcap layer), the bounds span the module corners.
+/// barrel layer, z for an endcap layer), the bounds span the module corners
+/// and the slope is the mean tilt of the plane modules in r-z.
 template <detray::concepts::detector detector_t>
 gbts_layer_surfaces find_layers(const detector_t& detector,
                                 const GbtsLayerMap& layer_map) {
@@ -88,6 +106,17 @@ gbts_layer_surfaces find_layers(const detector_t& detector,
       max_bound = std::max(max_bound, bound);
     }
 
+    // tilt of a plane module in r-z, along which n_r dr + n_z dz = 0
+    float slope = 0.f;
+    if (surface.template visit_mask<is_rectilinear_surface>()) {
+      const auto normal = surface.transform(gctx).z();
+      // the normal along the radial direction of the module centre
+      const double n_r = (normal[0] * center[0] + normal[1] * center[1]) /
+                         std::hypot(center[0], center[1]);
+      const double n_z = normal[2];
+      slope = static_cast<float>(is_barrel ? -n_z / n_r : -n_r / n_z);
+    }
+
     const auto layer = std::ranges::find(result.layers, layer_info->layerId,
                                          &GbtsLayerDescription::id);
     if (layer != result.layers.end()) {
@@ -96,6 +125,7 @@ gbts_layer_surfaces find_layers(const detector_t& detector,
       layer->refCoord += ref_coord;
       layer->minBound = std::min(layer->minBound, min_bound);
       layer->maxBound = std::max(layer->maxBound, max_bound);
+      layer->slope += slope;
       ++n_modules[index];
     } else {
       result.layers.push_back({.id = layer_info->layerId,
@@ -103,7 +133,8 @@ gbts_layer_surfaces find_layers(const detector_t& detector,
                                .technology = layer_info->technology,
                                .refCoord = ref_coord,
                                .minBound = min_bound,
-                               .maxBound = max_bound});
+                               .maxBound = max_bound,
+                               .slope = slope});
       n_modules.push_back(1u);
     }
     result.surfaces.emplace_back(surface_desc.identifier().value(),
@@ -112,6 +143,9 @@ gbts_layer_surfaces find_layers(const detector_t& detector,
 
   for (std::size_t i = 0; i < result.layers.size(); ++i) {
     result.layers[i].refCoord /= static_cast<float>(n_modules[i]);
+    const float slope =
+        result.layers[i].slope / static_cast<float>(n_modules[i]);
+    result.layers[i].slope = std::abs(slope) >= min_layer_slope ? slope : 0.f;
   }
 
   return result;
@@ -133,13 +167,6 @@ void read_gbts_config(gbts_seedfinder_config& config,
   const Acts::Experimental::GbtsConnectionTable table =
       Acts::Experimental::readGbtsConnections(
           std::filesystem::path(connection_table_file));
-
-  // the GPU bins hits in plain eta, not along the module tilt
-  if (table.useLayerTilt) {
-    throw std::runtime_error(
-        "GBTS connection table " + std::string(connection_table_file) +
-        " bins along the layer tilt, which the GPU seeding does not support");
-  }
 
   const gbts_layer_surfaces found = host_detector_visitor<detector_type_list>(
       detector,

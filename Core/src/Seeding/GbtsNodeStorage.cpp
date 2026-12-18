@@ -252,7 +252,7 @@ void GbtsNodeStorage::applyTauCuts(const StagedNode& staged,
   // close to the edge the cluster may be shortened, which the lookup table
   // covers with a separate pair of bounds
   const float dist2border =
-      m_cfg.moduleHalfLengthY - std::abs(staged.localPositionY);
+      moduleHalfLengthY(description) - std::abs(staged.localPositionY);
   const bool nearEdge = dist2border <= m_cfg.moduleEdgeTolerance;
 
   params.minTau = nearEdge ? bounds.minTauNearEdge : bounds.minTau;
@@ -262,6 +262,12 @@ void GbtsNodeStorage::applyTauCuts(const StagedNode& staged,
     // insufficient training data, do not cut on tau
     params.maxTau = std::numeric_limits<float>::infinity();
   }
+}
+
+float GbtsNodeStorage::moduleHalfLengthY(
+    const GbtsLayerDescription& layer) const {
+  return layer.moduleHalfLengthY > 0.f ? layer.moduleHalfLengthY
+                                       : m_cfg.moduleHalfLengthY;
 }
 
 }  // namespace Acts::Experimental

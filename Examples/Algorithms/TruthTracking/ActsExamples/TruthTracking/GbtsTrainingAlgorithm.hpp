@@ -53,9 +53,6 @@ class GbtsTrainingAlgorithm final : public IAlgorithm {
     /// Width of the eta bins the layers are split into, written into the
     /// connection table for the seeding
     float etaBinWidth = 0.2f;
-    /// Cut the eta bins along the module tilt of inclined layers, written into
-    /// the connection table for the seeding
-    bool useLayerTilt = false;
     /// geometry file used for creating layers
     std::string geometryFileDir{};
     /// detector the layers are made of, their r and z extent is taken from

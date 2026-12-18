@@ -67,7 +67,8 @@ class GraphBasedTrackSeeder {
     /// Maximum endcap cluster width.
     float maxEndcapClusterWidth = 0.35f * Acts::UnitConstants::mm;
     /// Half-length in local y of a pixel module, against which the distance of
-    /// a cluster to the module edge is measured.
+    /// a cluster to the module edge is measured, for a layer that leaves its
+    /// own at zero.
     float moduleHalfLengthY = 10.0f * Acts::UnitConstants::mm;
     /// Distance to the module edge below which a cluster may be shortened,
     /// which switches to the tau lookup table's near-edge bounds.

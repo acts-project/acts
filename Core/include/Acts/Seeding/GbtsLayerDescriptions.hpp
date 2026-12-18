@@ -12,8 +12,12 @@
 #include "Acts/Geometry/GeometryHierarchyMap.hpp"
 #include "Acts/Geometry/TrackingGeometry.hpp"
 #include "Acts/Seeding/GbtsLayerDescription.hpp"
+#include "Acts/Surfaces/Surface.hpp"
 #include "Acts/Utilities/Logger.hpp"
 
+#include <cstddef>
+#include <functional>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -44,13 +48,35 @@ GbtsLayerMap makeGbtsLayerMap(std::span<const GbtsLayerConfig> layers);
 /// @param trackingGeometry The detector the layers are made of
 /// @param layerMap The GBTS layer of the surfaces
 /// @param gctx The geometry context
-/// @param useLayerTilt Whether to give inclined layers the slope of their
-///                     modules, along which the eta bins are cut
 /// @param logger The logger the modules are listed to at debug level
 /// @return One description per GBTS layer
 std::vector<GbtsLayerDescription> makeGbtsLayerDescriptions(
     const TrackingGeometry& trackingGeometry, const GbtsLayerMap& layerMap,
-    const GeometryContext& gctx, bool useLayerTilt,
-    const Logger& logger = getDummyLogger());
+    const GeometryContext& gctx, const Logger& logger = getDummyLogger());
+
+/// Pixel sensor of one module, for the cluster width cuts.
+struct GbtsPixelSensor {
+  /// Module half length along local y
+  float moduleHalfLengthY{};
+};
+
+/// Gives the pixel sensor of a module, none for a module without one.
+using GbtsPixelSensorLookup =
+    std::function<std::optional<GbtsPixelSensor>(const Surface&)>;
+
+/// Fill the sensor fields of the pixel layers from the sensors of their
+/// modules; a layer with modules of several half lengths gets the shortest.
+/// A layer with no sensor keeps its values.
+/// @param layers The layer descriptions to fill
+/// @param trackingGeometry The detector the layers are made of
+/// @param layerMap The GBTS layer of the surfaces
+/// @param sensorLookup The sensor of a module
+/// @param logger The logger the sensor of every filled layer is listed to
+/// @return The number of layers filled
+std::size_t fillGbtsPixelSensors(std::span<GbtsLayerDescription> layers,
+                                 const TrackingGeometry& trackingGeometry,
+                                 const GbtsLayerMap& layerMap,
+                                 const GbtsPixelSensorLookup& sensorLookup,
+                                 const Logger& logger = getDummyLogger());
 
 }  // namespace Acts::Experimental

@@ -66,14 +66,12 @@ void Acts::Experimental::from_json(const nlohmann::json& j,
 void Acts::Experimental::to_json(nlohmann::json& j,
                                  const GbtsConnectionTable& table) {
   j["etaBinWidth"] = table.etaBinWidth;
-  j["useLayerTilt"] = table.useLayerTilt;
   j["connections"] = table.connections;
 }
 
 void Acts::Experimental::from_json(const nlohmann::json& j,
                                    GbtsConnectionTable& table) {
   table.etaBinWidth = j.at("etaBinWidth").get<float>();
-  table.useLayerTilt = j.at("useLayerTilt").get<bool>();
   table.connections = j.at("connections").get<std::vector<GbtsBinConnection>>();
 }
 

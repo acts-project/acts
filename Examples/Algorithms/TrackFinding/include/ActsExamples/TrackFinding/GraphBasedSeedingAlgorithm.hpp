@@ -20,6 +20,7 @@
 #include "Acts/Seeding/GbtsLayerDescriptions.hpp"
 #include "Acts/Seeding/GbtsTrackingFilter.hpp"
 #include "Acts/Seeding/GraphBasedTrackSeeder.hpp"
+#include "ActsExamples/Digitization/DigitizationConfig.hpp"
 #include "ActsExamples/EventData/Cluster.hpp"
 #include "ActsExamples/EventData/Seed.hpp"
 #include "ActsExamples/EventData/SpacePoint.hpp"
@@ -90,6 +91,10 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
     /// cluster width cuts
     std::filesystem::path lutInputFile;
 
+    /// the digitization, from which the cluster width cuts take the module
+    /// half length of each pixel layer; without it the seeder's applies
+    DigiConfigContainer digitizationConfigs;
+
     /// Widen the tau ratio cut of layer pairs by `tauRatioCuts`
     bool useAdaptiveCuts = true;
     /// Tau ratio cuts assigned to the layer pairs
@@ -158,6 +163,11 @@ class GraphBasedSeedingAlgorithm final : public IAlgorithm {
   /// part of the GBTS geometry.
   std::optional<Acts::Experimental::GbtsLayerIndex> gbtsLayerIndex(
       const ConstSpacePointProxy &spacePoint) const;
+
+  /// Fill the module half length of the pixel layers from the digitization.
+  /// @param layers The layers to fill
+  void addPixelModuleHalfLengths(
+      std::vector<Acts::Experimental::GbtsLayerDescription> &layers) const;
 
   void printConfig() const;
 };
