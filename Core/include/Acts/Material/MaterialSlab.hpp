@@ -11,6 +11,7 @@
 #include "Acts/Definitions/Algebra.hpp"
 #include "Acts/Material/Material.hpp"
 
+#include <cstdint>
 #include <iosfwd>
 #include <limits>
 #include <utility>
@@ -27,6 +28,17 @@
 #endif
 
 namespace Acts {
+
+/// Averaging of the mean excitation energy when material slabs are combined.
+///
+/// @ingroup material
+enum class MaterialAveraging : std::uint8_t {
+  /// Weight ln(I) by thickness
+  Thickness = 0,
+  /// Weight ln(I) by thickness times electron density, which keeps the summed
+  /// mean Bethe loss below the density-correction regime
+  ElectronColumn = 1,
+};
 
 /// Material description for an object with defined thickness.
 ///

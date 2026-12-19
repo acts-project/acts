@@ -506,14 +506,18 @@ void addGeometryGen3(py::module_& m) {
           .def(py::init<const std::string&>(), "name"_a)
           .def("configureFace",
                py::overload_cast<CylinderVolumeBounds::Face, const AxisSpec&,
-                                 const AxisSpec&, std::optional<std::string>>(
+                                 const AxisSpec&, std::optional<std::string>,
+                                 MaterialAveraging>(
                    &MaterialDesignatorBlueprintNode::configureFace),
-               "face"_a, "loc0"_a, "loc1"_a, "materialKey"_a = py::none())
+               "face"_a, "loc0"_a, "loc1"_a, "materialKey"_a = py::none(),
+               "averaging"_a = MaterialAveraging::Thickness)
           .def("configureFace",
                py::overload_cast<CuboidVolumeBounds::Face, const AxisSpec&,
-                                 const AxisSpec&, std::optional<std::string>>(
+                                 const AxisSpec&, std::optional<std::string>,
+                                 MaterialAveraging>(
                    &MaterialDesignatorBlueprintNode::configureFace),
-               "face"_a, "loc0"_a, "loc1"_a, "materialKey"_a = py::none());
+               "face"_a, "loc0"_a, "loc1"_a, "materialKey"_a = py::none(),
+               "averaging"_a = MaterialAveraging::Thickness);
 
   ACTS_PUSH_IGNORE_DEPRECATED()
   matNode

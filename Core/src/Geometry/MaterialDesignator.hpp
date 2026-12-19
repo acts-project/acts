@@ -53,7 +53,8 @@ class ProtoDesignator {
 
   ProtoDesignator(Face face, const AxisSpec& loc0, const AxisSpec& loc1,
                   const std::string& prefix,
-                  std::optional<std::string> materialKey) {
+                  std::optional<std::string> materialKey,
+                  MaterialAveraging averaging) {
     if (materialKey && materialKey->empty()) {
       throw std::invalid_argument(prefix + "Material key must not be empty");
     }
@@ -63,7 +64,7 @@ class ProtoDesignator {
         face,
         MultiAxisSpec2D({validateAxis(loc0, expected0, face, prefix),
                          validateAxis(loc1, expected1, face, prefix)}),
-        std::move(materialKey));
+        std::move(materialKey), averaging);
   }
 
   std::string label() const {
@@ -82,7 +83,7 @@ class ProtoDesignator {
 
     ACTS_DEBUG(prefix << "Binning is set to compatible type");
 
-    for (const auto& [face, binning, key] : m_binning) {
+    for (const auto& [face, binning, key, averaging] : m_binning) {
       auto* portal = concreteShell->portal(face).get();
       if (portal == nullptr) {
         ACTS_ERROR(prefix << "Portal is nullptr");
@@ -94,14 +95,14 @@ class ProtoDesignator {
 
       portal->surface().assignSurfaceMaterial(
           std::make_shared<ProtoGridSurfaceMaterial>(
-              binning, MappingType::Default, key));
+              binning, MappingType::Default, key, averaging));
     }
   }
 
   void graphvizLabel(std::ostream& os) const {
     os << "<br/><i>" << portalShellShapeName(typeid(ShellType))
        << " Binning</i>";
-    for (const auto& [face, binning, key] : m_binning) {
+    for (const auto& [face, binning, key, averaging] : m_binning) {
       os << "<br/> at: " << face;
       for (std::size_t i = 0; i < binning.size(); ++i) {
         const AxisSpec& axisSpec = binning.axisSpec(i);
@@ -178,7 +179,8 @@ class ProtoDesignator {
     }
   }
 
-  std::vector<std::tuple<Face, MultiAxisSpec2D, std::optional<std::string>>>
+  std::vector<std::tuple<Face, MultiAxisSpec2D, std::optional<std::string>,
+                         MaterialAveraging>>
       m_binning;
 };
 

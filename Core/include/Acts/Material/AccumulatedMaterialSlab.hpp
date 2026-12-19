@@ -32,8 +32,18 @@ namespace Acts {
 ///     tracks. Each track contributes equally.
 class AccumulatedMaterialSlab {
  public:
-  // this class does not have a custom default constructor and thus should not
-  // provide any custom default cstors, dstor, or assignment. see ISOCPP C.20.
+  /// Construct with thickness averaging.
+  AccumulatedMaterialSlab() = default;
+
+  /// Construct with the given averaging.
+  ///
+  /// @param averaging Averaging of the mean excitation energy
+  explicit AccumulatedMaterialSlab(MaterialAveraging averaging)
+      : m_averaging(averaging) {}
+
+  /// Return the averaging of the mean excitation energy.
+  /// @return Averaging mode
+  MaterialAveraging averaging() const { return m_averaging; }
 
   /// Add the material to the current per-track store.
   ///
@@ -102,6 +112,8 @@ class AccumulatedMaterialSlab {
   float m_totalVariance = 0.0;
   // Number of tracks contributing to the total average.
   unsigned int m_totalCount = 0u;
+  /// Averaging of the mean excitation energy.
+  MaterialAveraging m_averaging = MaterialAveraging::Thickness;
 };
 
 }  // namespace Acts

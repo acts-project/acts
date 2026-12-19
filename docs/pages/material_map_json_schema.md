@@ -80,6 +80,9 @@ Geometry IDs use integer components `volume`, `portal`, `layer`, `passive`,
 bit field. Packed IDs are not supported.
 Stable keys are nonempty and case-sensitive. Duplicate identities are errors;
 a proto payload's `material_key`, when present on a keyed assignment, must match.
+Proto payloads may carry `averaging`, `thickness` or `electron_column`, the
+@ref Acts::MaterialAveraging used when mapping onto the surface. It is written
+only when not `thickness`, and absent means `thickness`.
 
 Absent assignments leave geometry unchanged. Null payloads are allowed only for
 unkeyed assignments and are a no-op when applied. Vacuum is an explicit material,

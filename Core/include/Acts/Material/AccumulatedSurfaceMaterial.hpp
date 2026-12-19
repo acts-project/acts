@@ -41,7 +41,10 @@ class AccumulatedSurfaceMaterial {
   /// Default Constructor - for homogeneous material
   ///
   /// @param splitFactor is the pre/post splitting directive
-  explicit AccumulatedSurfaceMaterial(double splitFactor = 0.);
+  /// @param averaging is the averaging of the mean excitation energy
+  explicit AccumulatedSurfaceMaterial(
+      double splitFactor = 0.,
+      MaterialAveraging averaging = MaterialAveraging::Thickness);
 
   /// Explicit constructor with only full MaterialSlab,
   /// for one-dimensional binning.
@@ -53,8 +56,10 @@ class AccumulatedSurfaceMaterial {
   ///
   /// @param binUtility defines the binning structure on the surface
   /// @param splitFactor is the pre/post splitting directive
-  explicit AccumulatedSurfaceMaterial(const BinUtility& binUtility,
-                                      double splitFactor = 0.);
+  /// @param averaging is the averaging of the mean excitation energy
+  explicit AccumulatedSurfaceMaterial(
+      const BinUtility& binUtility, double splitFactor = 0.,
+      MaterialAveraging averaging = MaterialAveraging::Thickness);
 
   /// Copy Constructor
   ///

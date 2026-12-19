@@ -760,6 +760,12 @@
                         "material_key": {
                             "type": "string",
                             "minLength": 1
+                        },
+                        "averaging": {
+                            "enum": [
+                                "thickness",
+                                "electron_column"
+                            ]
                         }
                     },
                     "required": [
@@ -800,6 +806,12 @@
                         "material_key": {
                             "type": "string",
                             "minLength": 1
+                        },
+                        "averaging": {
+                            "enum": [
+                                "thickness",
+                                "electron_column"
+                            ]
                         }
                     },
                     "required": [

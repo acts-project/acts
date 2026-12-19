@@ -43,13 +43,16 @@ class ProtoSurfaceMaterialT : public ISurfaceMaterial {
   /// @param binning a binning description for the material map binning
   /// @param materialKey Optional stable identity of the material assignment
   /// @param mappingType is the type of surface mapping associated to the surface
+  /// @param averaging Averaging of the mean excitation energy in mapping
   explicit ProtoSurfaceMaterialT(
       const BinningType& binning,
       MappingType mappingType = MappingType::Default,
-      std::optional<std::string> materialKey = std::nullopt)
+      std::optional<std::string> materialKey = std::nullopt,
+      MaterialAveraging averaging = MaterialAveraging::Thickness)
       : ISurfaceMaterial(1., mappingType),
         m_binning(binning),
-        m_materialKey(std::move(materialKey)) {
+        m_materialKey(std::move(materialKey)),
+        m_averaging(averaging) {
     if (m_materialKey && m_materialKey->empty()) {
       throw std::invalid_argument("Material key must not be empty");
     }
@@ -97,6 +100,10 @@ class ProtoSurfaceMaterialT : public ISurfaceMaterial {
     return m_materialKey;
   }
 
+  /// Averaging of the mean excitation energy in mapping
+  /// @return Averaging mode
+  MaterialAveraging averaging() const { return m_averaging; }
+
   /// Return the BinUtility
   /// @return Reference to the binning
   const BinningType& binning() const { return (m_binning); }
@@ -121,6 +128,9 @@ class ProtoSurfaceMaterialT : public ISurfaceMaterial {
   std::ostream& toStream(std::ostream& sl) const final {
     sl << "Acts::ProtoSurfaceMaterial : " << std::endl;
     sl << m_binning << std::endl;
+    if (m_averaging == MaterialAveraging::ElectronColumn) {
+      sl << "averaging: electron column" << std::endl;
+    }
     return sl;
   }
 
@@ -129,6 +139,8 @@ class ProtoSurfaceMaterialT : public ISurfaceMaterial {
   BinningType m_binning;
 
   std::optional<std::string> m_materialKey;
+
+  MaterialAveraging m_averaging = MaterialAveraging::Thickness;
 
   /// Dummy material properties
   MaterialSlab m_materialSlab = MaterialSlab::Nothing();

@@ -189,6 +189,25 @@ BOOST_AUTO_TEST_CASE(AccumulatedSurfaceMaterial_variance_0D) {
   BOOST_CHECK_EQUAL(trackCount, 2u);
 }
 
+/// Test the averaging mode
+BOOST_AUTO_TEST_CASE(AccumulatedSurfaceMaterial_averaging) {
+  constexpr auto mode = MaterialAveraging::ElectronColumn;
+  AccumulatedSurfaceMaterial homogeneous(0., mode);
+  BOOST_CHECK(homogeneous.accumulatedMaterial()[0][0].averaging() == mode);
+
+  BinUtility bu(2, -1., 1., open, AxisDirection::AxisX);
+  bu += BinUtility(3, -1., 1., open, AxisDirection::AxisY);
+  AccumulatedSurfaceMaterial binned(bu, 0., mode);
+  for (const auto& row : binned.accumulatedMaterial()) {
+    for (const auto& bin : row) {
+      BOOST_CHECK(bin.averaging() == mode);
+    }
+  }
+  BOOST_CHECK(
+      AccumulatedSurfaceMaterial(bu).accumulatedMaterial()[0][0].averaging() ==
+      MaterialAveraging::Thickness);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 }  // namespace ActsTest

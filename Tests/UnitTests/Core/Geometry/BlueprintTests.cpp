@@ -712,6 +712,40 @@ BOOST_AUTO_TEST_CASE(MaterialKeysAndDuplicateFaces) {
       node.configureFace(CylinderVolumeBounds::Face::PositiveDisc, axis, axis));
 }
 
+BOOST_AUTO_TEST_CASE(MaterialAveragingOnFaces) {
+  Blueprint::Config cfg;
+  cfg.envelope[AxisDirection::AxisZ] = {20_mm, 20_mm};
+  cfg.envelope[AxisDirection::AxisR] = {1_mm, 2_mm};
+  Blueprint root{cfg};
+
+  using enum CylinderVolumeBounds::Face;
+  auto axis = AxisSpec::DeferredEquidistant(3);
+  root.addMaterial("Material", [&](auto& mat) {
+    mat.configureFace(OuterCylinder, axis, axis, std::nullopt,
+                      MaterialAveraging::ElectronColumn);
+    mat.configureFace(NegativeDisc, axis, axis, "disc",
+                      MaterialAveraging::ElectronColumn);
+    mat.configureFace(PositiveDisc, axis, axis);
+    mat.addStaticVolume(std::make_unique<TrackingVolume>(
+        Transform3::Identity(),
+        std::make_shared<CylinderVolumeBounds>(10_mm, 20_mm, 30_mm), "child"));
+  });
+
+  auto trackingGeometry = root.construct({}, gctx, *logger);
+  auto& child = nameLookup(*trackingGeometry)("child");
+  auto averaging = [&](CylinderVolumeBounds::Face face) {
+    const auto* material = child.portals()
+                               .at(static_cast<std::size_t>(face))
+                               .surface()
+                               .surfaceMaterial();
+    BOOST_REQUIRE_NE(material, nullptr);
+    return dynamic_cast<const ProtoGridSurfaceMaterial&>(*material).averaging();
+  };
+  BOOST_CHECK(averaging(OuterCylinder) == MaterialAveraging::ElectronColumn);
+  BOOST_CHECK(averaging(NegativeDisc) == MaterialAveraging::ElectronColumn);
+  BOOST_CHECK(averaging(PositiveDisc) == MaterialAveraging::Thickness);
+}
+
 BOOST_AUTO_TEST_CASE(MaterialInvalidAxisDirections) {
   Blueprint::Config cfg;
   cfg.envelope[AxisDirection::AxisZ] = {20_mm, 20_mm};

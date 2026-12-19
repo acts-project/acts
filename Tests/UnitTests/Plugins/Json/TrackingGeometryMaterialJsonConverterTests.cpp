@@ -9,12 +9,22 @@
 #include <boost/test/unit_test.hpp>
 
 #include "Acts/Definitions/Units.hpp"
+#include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/Material/BinnedSurfaceMaterialAccumulator.hpp"
 #include "Acts/Material/GridSurfaceMaterial.hpp"
 #include "Acts/Material/HomogeneousSurfaceMaterial.hpp"
 #include "Acts/Material/HomogeneousVolumeMaterial.hpp"
+#include "Acts/Material/Interactions.hpp"
+#include "Acts/Material/MaterialInteraction.hpp"
 #include "Acts/Material/ProtoSurfaceMaterial.hpp"
+#include "Acts/Surfaces/PlaneSurface.hpp"
+#include "Acts/Surfaces/RectangleBounds.hpp"
+#include "Acts/Utilities/BinUtility.hpp"
+#include "Acts/Utilities/Logger.hpp"
 #include "ActsPlugins/Json/TrackingGeometryMaterialJsonConverter.hpp"
 #include "ActsPlugins/Json/detail/JsonIo.hpp"
+#include "ActsTests/CommonHelpers/FloatComparisons.hpp"
+#include "ActsTests/CommonHelpers/PredefinedMaterials.hpp"
 #include "ActsTests/CommonHelpers/TemporaryDirectory.hpp"
 
 #include <algorithm>
@@ -26,7 +36,9 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <span>
 #include <string>
+#include <vector>
 
 using namespace Acts;
 using Converter = TrackingGeometryMaterialJsonConverter;
@@ -470,6 +482,110 @@ BOOST_AUTO_TEST_CASE(MaterialDocumentRejectsInvalidInputs) {
   auto proto = fixture("templates.json");
   proto["surfaces"][1]["material"]["material_key"] = "mismatch";
   BOOST_CHECK_THROW(converter.fromJson(proto), std::invalid_argument);
+}
+
+BOOST_AUTO_TEST_CASE(MaterialDocumentProtoAveraging) {
+  Converter converter;
+  const auto base = fixture("templates.json");
+  // the default is omitted, so existing documents stay unchanged
+  const auto defaulted = converter.toJson(converter.fromJson(base));
+  for (const auto& entry : defaulted.at("surfaces")) {
+    BOOST_CHECK(!entry.at("material").contains("averaging"));
+  }
+
+  auto j = base;
+  j["surfaces"][0]["material"]["averaging"] = "electron_column";
+  j["surfaces"][1]["material"]["averaging"] = "electron_column";
+  j["surfaces"][2]["material"]["averaging"] = "thickness";
+  const auto recovered = converter.fromJson(j);
+  const auto& proto =
+      dynamic_cast<const ProtoSurfaceMaterial&>(*recovered.surfaceMaterials.at(
+          GeometryIdentifier().withVolume(1).withSensitive(2048)));
+  BOOST_CHECK(proto.averaging() == MaterialAveraging::ElectronColumn);
+  const auto encoded = converter.toJson(recovered);
+  const auto& surfaces = encoded.at("surfaces");
+  auto averaging = [&](const nlohmann::json& target) {
+    for (const auto& entry : surfaces) {
+      const auto& t = entry.at("target");
+      if (t.value("key", std::string{}) == target.value("key", std::string{}) &&
+          t.value("geometry_id", nlohmann::json::object())
+                  .value("sensitive", 0) == target.value("sensitive", 0)) {
+        return entry.at("material").value("averaging", std::string{"absent"});
+      }
+    }
+    BOOST_FAIL("proto entry not found");
+    return std::string{};
+  };
+  BOOST_CHECK_EQUAL(averaging({{"sensitive", 2048}}), "electron_column");
+  BOOST_CHECK_EQUAL(averaging({{"key", "endcap/foil"}}), "electron_column");
+  BOOST_CHECK_EQUAL(averaging({{"sensitive", 2304}}), "absent");
+  BOOST_CHECK_EQUAL(averaging({{"sensitive", 3328}}), "absent");
+
+  auto bad = base;
+  bad["surfaces"][0]["material"]["averaging"] = "electron-column";
+  BOOST_CHECK_THROW(converter.fromJson(bad), std::invalid_argument);
+}
+
+// Issue #6663: a gas-foil bin keeps the summed x/X0 and mean Bethe loss
+BOOST_AUTO_TEST_CASE(MaterialDocumentElectronColumnGasFoilBin) {
+  using namespace Acts::UnitLiterals;
+  const auto gctx = GeometryContext::dangerouslyDefaultConstruct();
+  const MaterialSlab gas(makeArgonGas(), 5_mm);
+  const MaterialSlab foil(makeKapton(), 0.05_mm);
+  constexpr float m = 105.6583755_MeV;
+  auto bethe = [&](const MaterialSlab& slab) {
+    return computeEnergyLossBethe(slab, m, 1 / (3 * m), 1);
+  };
+  const double sumX0 = gas.thicknessInX0() + foil.thicknessInX0();
+  const double sumBethe = bethe(gas) + bethe(foil);
+
+  auto mapped = [&](MaterialAveraging averaging) {
+    auto surface = Surface::makeShared<PlaneSurface>(
+        Transform3::Identity(), std::make_shared<RectangleBounds>(1_m, 1_m));
+    const auto id = GeometryIdentifier().withVolume(1).withSensitive(1);
+    surface->assignGeometryId(id);
+    surface->assignSurfaceMaterial(std::make_shared<ProtoSurfaceMaterial>(
+        BinUtility(2, -1_m, 1_m, open, AxisDirection::AxisX),
+        MappingType::Default, std::nullopt, averaging));
+
+    BinnedSurfaceMaterialAccumulator::Config cfg;
+    cfg.materialSurfaces = {surface.get()};
+    BinnedSurfaceMaterialAccumulator accumulator(
+        cfg, getDefaultLogger("Accumulator", Logging::INFO));
+    auto state = accumulator.createState(gctx);
+    std::vector<MaterialInteraction> interactions(2);
+    for (auto [mi, slab] : {std::pair{&interactions[0], gas},
+                            std::pair{&interactions[1], foil}}) {
+      mi->surface = surface.get();
+      mi->intersection = Vector3(0.5_m, 0., 0.);
+      mi->materialSlab = slab;
+    }
+    std::vector<IAssignmentFinder::SurfaceAssignment> empty;
+    ISurfaceMaterialAccumulator::TrackAccumulation track{&interactions, &empty};
+    accumulator.accumulateTracks(*state, gctx, std::span(&track, 1), nullptr);
+
+    Converter converter;
+    TemporaryDirectory tmp;
+    const auto path = tmp.path() / "map.json";
+    converter.toFile(accumulator.finalizeMaps(*state, gctx), path);
+    return converter.fromFile(path).surfaceMaterials.at(id)->materialSlab(
+        Vector2(0.5_m, 0.));
+  };
+
+  const auto electron = mapped(MaterialAveraging::ElectronColumn);
+  CHECK_CLOSE_REL(electron.thicknessInX0(), sumX0, 1e-5);
+  CHECK_CLOSE_REL(bethe(electron), sumBethe, 1e-5);
+  BOOST_TEST_MESSAGE("electron column: x/X0 rel diff "
+                     << std::abs(electron.thicknessInX0() / sumX0 - 1)
+                     << ", Bethe rel diff "
+                     << std::abs(bethe(electron) / sumBethe - 1));
+
+  const auto thickness = mapped(MaterialAveraging::Thickness);
+  CHECK_CLOSE_REL(thickness.thicknessInX0(), sumX0, 1e-5);
+  const double ratio = bethe(thickness) / sumBethe;
+  BOOST_TEST_MESSAGE("thickness: Bethe ratio " << ratio);
+  BOOST_CHECK_LT(ratio, 0.95);
+  BOOST_CHECK_GT(ratio, 0.90);
 }
 
 BOOST_AUTO_TEST_CASE(MaterialDocumentBasicParsing) {

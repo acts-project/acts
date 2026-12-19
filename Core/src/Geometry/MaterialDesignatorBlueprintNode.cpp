@@ -132,11 +132,11 @@ ACTS_POP_IGNORE_DEPRECATED()
 
 MaterialDesignatorBlueprintNode& MaterialDesignatorBlueprintNode::configureFace(
     CylinderVolumeBounds::Face face, const AxisSpec& loc0, const AxisSpec& loc1,
-    std::optional<std::string> materialKey) {
-  impl().m_designator =
-      detail::merge(impl().m_designator,
-                    detail::CylinderProtoDesignator(face, loc0, loc1, prefix(),
-                                                    std::move(materialKey)));
+    std::optional<std::string> materialKey, MaterialAveraging averaging) {
+  impl().m_designator = detail::merge(
+      impl().m_designator,
+      detail::CylinderProtoDesignator(face, loc0, loc1, prefix(),
+                                      std::move(materialKey), averaging));
   return *this;
 }
 
@@ -163,11 +163,11 @@ MaterialDesignatorBlueprintNode& MaterialDesignatorBlueprintNode::configureFace(
 
 MaterialDesignatorBlueprintNode& MaterialDesignatorBlueprintNode::configureFace(
     CuboidVolumeBounds::Face face, const AxisSpec& loc0, const AxisSpec& loc1,
-    std::optional<std::string> materialKey) {
-  impl().m_designator =
-      detail::merge(impl().m_designator,
-                    detail::CuboidProtoDesignator(face, loc0, loc1, prefix(),
-                                                  std::move(materialKey)));
+    std::optional<std::string> materialKey, MaterialAveraging averaging) {
+  impl().m_designator = detail::merge(
+      impl().m_designator,
+      detail::CuboidProtoDesignator(face, loc0, loc1, prefix(),
+                                    std::move(materialKey), averaging));
   return *this;
 }
 

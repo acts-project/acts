@@ -191,6 +191,43 @@ def test_optional_material_keys(tmp_path):
     )
 
 
+def test_material_averaging():
+    root = acts.Blueprint(envelope=acts.ExtentEnvelope(r=[1 * mm, 2 * mm]))
+    designator = root.addMaterial("material")
+    axis = acts.AxisSpec.DeferredEquidistant(4)
+    Face = acts.CylinderVolumeBounds.Face
+    designator.configureFace(
+        Face.OuterCylinder,
+        axis,
+        axis,
+        materialKey="outer",
+        averaging=acts.MaterialAveraging.ElectronColumn,
+    )
+    designator.configureFace(Face.NegativeDisc, axis, axis, "negative")
+    designator.configureFace(
+        Face.PositiveDisc, axis, axis, None, acts.MaterialAveraging.ElectronColumn
+    )
+    designator.addStaticVolume(
+        acts.Transform3.Identity(),
+        acts.CylinderVolumeBounds(10 * mm, 20 * mm, 30 * mm),
+        name="barrel",
+    )
+    geometry = root.construct(acts.BlueprintOptions(), gctx, level=acts.logging.WARNING)
+    averaging = {}
+
+    def collect(surface):
+        material = surface.surfaceMaterial
+        if isinstance(material, acts.ProtoGridSurfaceMaterial):
+            averaging[material.materialKey] = material.averaging
+
+    geometry.visitSurfaces(collect, False)
+    assert averaging == {
+        "outer": acts.MaterialAveraging.ElectronColumn,
+        "negative": acts.MaterialAveraging.Thickness,
+        None: acts.MaterialAveraging.ElectronColumn,
+    }
+
+
 @pytest.mark.parametrize(
     "lookup_type", [acts.LinearVolumeLookup, acts.RzGridVolumeLookup]
 )

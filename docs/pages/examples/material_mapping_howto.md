@@ -299,6 +299,23 @@ deprecation warning.
 
 For the serialized representation, see @ref material_map_json_format.
 
+@anchor material_mapping_averaging
+#### Averaging of the mean excitation energy
+
+When several steps fall into one bin, mapping combines their materials. By
+default (`Thickness`) the logarithm of the mean excitation energy is weighted
+by thickness. `ElectronColumn` weights it by thickness times electron density
+instead, which keeps the summed mean Bethe energy loss of the steps. Use it on
+surfaces where a thin, dense layer shares bins with gas, e.g. a field cage or
+foil in a gas volume.
+
+In Gen3, pass @ref Acts::MaterialAveraging to `configureFace` after the key
+(`averaging=` in Python). In Gen1, set `"averaging": "electron_column"` in the
+`material` object of the surface's entry in the v1 mapping configuration passed
+as `--matconfig` (`geometry-map.json`). Only the versioned JSON format stores
+the mean excitation energy and this setting; legacy JSON and ROOT maps rebuild
+the energy from `Z`.
+
 ## Step 2: record the material with Geant4
 
 ```console

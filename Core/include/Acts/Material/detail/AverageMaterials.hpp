@@ -20,9 +20,12 @@ namespace Acts::detail {
 ///
 /// @param slab1 Properties of the first material slab
 /// @param slab2 Properties of the second material slab
+/// @param averaging Averaging of the mean excitation energy
 ///
 /// @returns Material slab with the combined thickness and average parameters
-MaterialSlab combineSlabs(const MaterialSlab& slab1, const MaterialSlab& slab2);
+MaterialSlab combineSlabs(
+    const MaterialSlab& slab1, const MaterialSlab& slab2,
+    MaterialAveraging averaging = MaterialAveraging::Thickness);
 
 /// Compute the average properties for a combined slab of two materials.
 ///
@@ -34,9 +37,11 @@ MaterialSlab combineSlabs(const MaterialSlab& slab1, const MaterialSlab& slab2);
 /// @param material2 Properties of the second material
 /// @param thickness2 Thickness of the second material slab. Can be negative to
 ///                   subtract the second material from the first slab.
+/// @param averaging Averaging of the mean excitation energy
 ///
 /// @returns Material slab with the combined thickness and average parameters
-MaterialSlab combineSlabs(const MaterialSlab& slab1, const Material& material2,
-                          float thickness2);
+MaterialSlab combineSlabs(
+    const MaterialSlab& slab1, const Material& material2, float thickness2,
+    MaterialAveraging averaging = MaterialAveraging::Thickness);
 
 }  // namespace Acts::detail
