@@ -14,19 +14,21 @@
 #include <utility>
 
 // Default Constructor - for homogeneous material
-Acts::AccumulatedSurfaceMaterial::AccumulatedSurfaceMaterial(double splitFactor)
+Acts::AccumulatedSurfaceMaterial::AccumulatedSurfaceMaterial(
+    double splitFactor, MaterialAveraging averaging)
     : m_splitFactor(splitFactor) {
-  AccumulatedVector accMat = {{AccumulatedMaterialSlab()}};
+  AccumulatedVector accMat = {{AccumulatedMaterialSlab(averaging)}};
   m_accumulatedMaterial = {{accMat}};
 }
 
 // Binned Material constructor with split factor
 Acts::AccumulatedSurfaceMaterial::AccumulatedSurfaceMaterial(
-    const BinUtility& binUtility, double splitFactor)
+    const BinUtility& binUtility, double splitFactor,
+    MaterialAveraging averaging)
     : m_binUtility(binUtility), m_splitFactor(splitFactor) {
   std::size_t bins0 = m_binUtility.bins(0);
   std::size_t bins1 = m_binUtility.bins(1);
-  AccumulatedVector accVec(bins0, AccumulatedMaterialSlab());
+  AccumulatedVector accVec(bins0, AccumulatedMaterialSlab(averaging));
   m_accumulatedMaterial = AccumulatedMatrix(bins1, accVec);
 }
 

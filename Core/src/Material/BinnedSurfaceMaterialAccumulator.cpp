@@ -97,7 +97,7 @@ Acts::BinnedSurfaceMaterialAccumulator::createState(
       // Screen output for Binned Surface material
       ACTS_DEBUG("       - adjusted binning is " << binUtility);
       state->accumulatedMaterial[geoID] =
-          AccumulatedSurfaceMaterial(binUtility);
+          AccumulatedSurfaceMaterial(binUtility, 0., psm->averaging());
       // Material accumulation  is created for this
       continue;
     }
@@ -113,7 +113,7 @@ Acts::BinnedSurfaceMaterialAccumulator::createState(
       // Screen output for Binned Surface material
       ACTS_DEBUG("       - resolved binning is " << binUtility);
       state->accumulatedMaterial[geoID] =
-          AccumulatedSurfaceMaterial(binUtility);
+          AccumulatedSurfaceMaterial(binUtility, 0., psgm->averaging());
       // Material accumulation  is created for this
       continue;
     }

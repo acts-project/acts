@@ -8,6 +8,8 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include "Acts/Definitions/Units.hpp"
+#include "Acts/Material/Interactions.hpp"
 #include "Acts/Material/Material.hpp"
 #include "Acts/Material/MaterialSlab.hpp"
 #include "Acts/Material/detail/AverageMaterials.hpp"
@@ -16,6 +18,8 @@
 
 #include <cmath>
 #include <limits>
+#include <tuple>
+#include <utility>
 
 using Acts::detail::combineSlabs;
 
@@ -278,6 +282,79 @@ BOOST_AUTO_TEST_CASE(CombineSlabs) {
                                                   (1.0 / 1.5) * std::log(6))));
     BOOST_CHECK_EQUAL(slab.material().molarDensity(), 4.0f);
   }
+}
+
+namespace {
+// mean Bethe loss of a muon at beta*gamma = 3, below the density correction
+float betheMuon(const MaterialSlab& slab) {
+  using namespace Acts::UnitLiterals;
+  constexpr float m = 105.6583755_MeV;
+  return computeEnergyLossBethe(slab, m, 1 / (3 * m), 1);
+}
+}  // namespace
+
+// average gas and a thin foil w/ electron column weighting
+
+BOOST_AUTO_TEST_CASE(CombineSlabsElectronColumnGasFoil) {
+  using namespace Acts::UnitLiterals;
+  const MaterialSlab gas(makeArgonGas(), 5_mm);
+  const MaterialSlab foil(makeKapton(), 0.05_mm);
+  const auto column = [](const MaterialSlab& s) {
+    return s.thickness() * s.material().molarElectronDensity();
+  };
+  const float tol = 1e-5f;
+
+  for (const auto& [a, b] : {std::pair{gas, foil}, std::pair{foil, gas}}) {
+    auto slab = combineSlabs(a, b, MaterialAveraging::ElectronColumn);
+    CHECK_CLOSE_REL(slab.thicknessInX0(),
+                    gas.thicknessInX0() + foil.thicknessInX0(), tol);
+    CHECK_CLOSE_REL(column(slab), column(gas) + column(foil), tol);
+    CHECK_CLOSE_REL(betheMuon(slab), betheMuon(gas) + betheMuon(foil), tol);
+  }
+
+  // thickness weighting lets the gas dominate I and underestimates the loss
+  auto thick = combineSlabs(gas, foil);
+  CHECK_CLOSE_REL(column(thick), column(gas) + column(foil), tol);
+  const float ratio = betheMuon(thick) / (betheMuon(gas) + betheMuon(foil));
+  BOOST_CHECK_LT(ratio, 0.95f);
+  BOOST_CHECK_GT(ratio, 0.90f);
+
+  auto electron = combineSlabs(gas, foil, MaterialAveraging::ElectronColumn);
+  BOOST_CHECK_EQUAL(electron.material().Z(), thick.material().Z());
+  BOOST_CHECK_EQUAL(electron.material().Ar(), thick.material().Ar());
+  BOOST_CHECK_EQUAL(electron.material().X0(), thick.material().X0());
+  BOOST_CHECK_EQUAL(electron.material().molarElectronDensity(),
+                    thick.material().molarElectronDensity());
+}
+
+// electron column weighting does not depend on the order
+
+BOOST_AUTO_TEST_CASE(CombineSlabsElectronColumnOrder) {
+  using namespace Acts::UnitLiterals;
+  const MaterialSlab gas(makeArgonGas(), 5_mm);
+  const MaterialSlab foil(makeKapton(), 0.05_mm);
+  const MaterialSlab si(makeSilicon(), 0.1_mm);
+  constexpr auto mode = MaterialAveraging::ElectronColumn;
+
+  const float ref = combineSlabs(combineSlabs(gas, foil, mode), si, mode)
+                        .material()
+                        .meanExcitationEnergy();
+  for (const auto& [a, b, c] :
+       {std::tuple{si, gas, foil}, std::tuple{foil, si, gas},
+        std::tuple{gas, si, foil}}) {
+    auto slab = combineSlabs(combineSlabs(a, b, mode), c, mode);
+    CHECK_CLOSE_REL(slab.material().meanExcitationEnergy(), ref, 1e-5f);
+  }
+}
+
+// average a non-vacuum and a vacuum slab w/ electron column weighting
+
+BOOST_AUTO_TEST_CASE(CombineSlabsElectronColumnVacuum) {
+  const auto vacuum = MaterialSlab::Vacuum(unit.thickness());
+  const float i = unit.material().meanExcitationEnergy();
+  // vacuum carries no electrons and does not change I
+  auto slab = combineSlabs(unit, vacuum, MaterialAveraging::ElectronColumn);
+  BOOST_CHECK_EQUAL(slab.material().meanExcitationEnergy(), i);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

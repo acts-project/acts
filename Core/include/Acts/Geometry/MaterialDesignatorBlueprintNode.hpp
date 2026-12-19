@@ -12,6 +12,7 @@
 #include "Acts/Geometry/CuboidVolumeBounds.hpp"
 #include "Acts/Geometry/DiamondVolumeBounds.hpp"
 #include "Acts/Geometry/TrapezoidVolumeBounds.hpp"
+#include "Acts/Material/MaterialSlab.hpp"
 #include "Acts/Utilities/AxisSpec.hpp"
 #include "Acts/Utilities/ProtoAxis.hpp"
 
@@ -87,13 +88,15 @@ class MaterialDesignatorBlueprintNode final : public BlueprintNode {
   /// @param loc0 The binning spec along local axis 0
   /// @param loc1 The binning spec along local axis 1
   /// @param materialKey Optional stable key for this face
+  /// @param averaging Averaging of the mean excitation energy for this face
   /// @return The material designator node
   /// @note If this node has previously been configured with a different volume
   ///       shape, this will throw an exception.
   MaterialDesignatorBlueprintNode& configureFace(
       CylinderVolumeBounds::Face face, const AxisSpec& loc0,
       const AxisSpec& loc1,
-      std::optional<std::string> materialKey = std::nullopt);
+      std::optional<std::string> materialKey = std::nullopt,
+      MaterialAveraging averaging = MaterialAveraging::Thickness);
 
   /// Configure the designator with a cylinder face and corresponding binning
   /// information.
@@ -132,12 +135,14 @@ class MaterialDesignatorBlueprintNode final : public BlueprintNode {
   /// @param loc0 The binning spec along local axis 0
   /// @param loc1 The binning spec along local axis 1
   /// @param materialKey Optional stable key for this face
+  /// @param averaging Averaging of the mean excitation energy for this face
   /// @return The material designator node
   /// @note If this node has previously been configured with a different volume
   ///       shape, this will throw an exception.
   MaterialDesignatorBlueprintNode& configureFace(
       CuboidVolumeBounds::Face face, const AxisSpec& loc0, const AxisSpec& loc1,
-      std::optional<std::string> materialKey = std::nullopt);
+      std::optional<std::string> materialKey = std::nullopt,
+      MaterialAveraging averaging = MaterialAveraging::Thickness);
 
   /// Configure the designator with a cuboid face and corresponding binning
   /// information.

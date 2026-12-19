@@ -337,6 +337,58 @@ BOOST_AUTO_TEST_CASE(ProtoGridResolutionTest) {
   BOOST_CHECK_EQUAL(discBinning[1].option, closed);
 }
 
+BOOST_AUTO_TEST_CASE(AveragingFromProtoMaterial) {
+  using enum AxisDirection;
+  constexpr auto electron = MaterialAveraging::ElectronColumn;
+
+  std::vector<std::shared_ptr<Surface>> surfaces;
+  for (std::size_t i = 0; i < 5; ++i) {
+    surfaces.push_back(Surface::makeShared<CylinderSurface>(
+        Transform3::Identity(), 20.0, 100.0));
+    surfaces.back()->assignGeometryId(
+        GeometryIdentifier().withSensitive(i + 1));
+  }
+  BinUtility bu(4, -100., 100., open, AxisZ);
+  MultiAxisSpec2D axes({AxisSpec::DeferredEquidistant(4, AxisRPhi),
+                        AxisSpec::DeferredEquidistant(3, AxisZ)});
+  surfaces[0]->assignSurfaceMaterial(std::make_shared<ProtoSurfaceMaterial>(
+      bu, MappingType::Default, std::nullopt, electron));
+  surfaces[1]->assignSurfaceMaterial(std::make_shared<ProtoGridSurfaceMaterial>(
+      axes, MappingType::Default, std::nullopt, electron));
+  surfaces[2]->assignSurfaceMaterial(
+      std::make_shared<ProtoSurfaceMaterial>(bu));
+  surfaces[3]->assignSurfaceMaterial(
+      std::make_shared<ProtoGridSurfaceMaterial>(axes));
+  surfaces[4]->assignSurfaceMaterial(std::make_shared<BinnedSurfaceMaterial>(
+      bu, MaterialSlabVector(4, MaterialSlab::Nothing())));
+
+  BinnedSurfaceMaterialAccumulator::Config cfg;
+  for (const auto& surface : surfaces) {
+    cfg.materialSurfaces.push_back(surface.get());
+  }
+  BinnedSurfaceMaterialAccumulator bsma(
+      cfg, getDefaultLogger("BinnedSurfaceMaterialAccumulator", Logging::INFO));
+  auto state = bsma.createState(tContext);
+  const auto& accumulated =
+      static_cast<const BinnedSurfaceMaterialAccumulator::State&>(*state)
+          .accumulatedMaterial;
+
+  const std::array expected = {electron, electron, MaterialAveraging::Thickness,
+                               MaterialAveraging::Thickness,
+                               MaterialAveraging::Thickness};
+  for (std::size_t i = 0; i < surfaces.size(); ++i) {
+    const auto& matrix =
+        accumulated.at(GeometryIdentifier().withSensitive(i + 1))
+            .accumulatedMaterial();
+    BOOST_CHECK_GT(matrix.size() * matrix.front().size(), 1u);
+    for (const auto& row : matrix) {
+      for (const auto& bin : row) {
+        BOOST_CHECK(bin.averaging() == expected[i]);
+      }
+    }
+  }
+}
+
 BOOST_AUTO_TEST_CASE(BatchAccumulationMatchesSerial) {
   // Homogeneous, proto-binned and binned surfaces
   std::vector<std::shared_ptr<Surface>> surfaces = {

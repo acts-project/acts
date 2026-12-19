@@ -13,13 +13,15 @@
 #include <cmath>
 
 Acts::MaterialSlab Acts::detail::combineSlabs(const MaterialSlab& slab1,
-                                              const MaterialSlab& slab2) {
-  return combineSlabs(slab1, slab2.material(), slab2.thickness());
+                                              const MaterialSlab& slab2,
+                                              MaterialAveraging averaging) {
+  return combineSlabs(slab1, slab2.material(), slab2.thickness(), averaging);
 }
 
 Acts::MaterialSlab Acts::detail::combineSlabs(const MaterialSlab& slab1,
                                               const Material& material2,
-                                              float thickness2_) {
+                                              float thickness2_,
+                                              MaterialAveraging averaging) {
   const auto& mat1 = slab1.material();
   const auto& mat2 = material2;
 
@@ -140,15 +142,25 @@ Acts::MaterialSlab Acts::detail::combineSlabs(const MaterialSlab& slab1,
   const float molarElectronDensity =
       static_cast<float>(molarElectronAmount / thickness);
 
+  // Eloss ~ t*ne*(C - 2 ln(I)), so weighting ln(I) by the electron column t*ne
+  // keeps the summed loss. Without electrons, fall back to thickness weights.
+  double weight1 = thicknessWeight1;
+  double weight2 = thicknessWeight2;
+  if (averaging == MaterialAveraging::ElectronColumn &&
+      molarElectronAmount > 0) {
+    weight1 = molarElectronAmount1 / molarElectronAmount;
+    weight2 = molarElectronAmount2 / molarElectronAmount;
+  }
+
   float meanExcitationEnergy = 0.f;
   if (mat1.meanExcitationEnergy() > 0 && mat2.meanExcitationEnergy() > 0) {
     meanExcitationEnergy = static_cast<float>(
-        std::exp(thicknessWeight1 * std::log(mat1.meanExcitationEnergy())) *
-        std::exp(thicknessWeight2 * std::log(mat2.meanExcitationEnergy())));
+        std::exp(weight1 * std::log(mat1.meanExcitationEnergy())) *
+        std::exp(weight2 * std::log(mat2.meanExcitationEnergy())));
   } else {
     meanExcitationEnergy =
-        static_cast<float>(thicknessWeight1 * mat1.meanExcitationEnergy() +
-                           thicknessWeight2 * mat2.meanExcitationEnergy());
+        static_cast<float>(weight1 * mat1.meanExcitationEnergy() +
+                           weight2 * mat2.meanExcitationEnergy());
   }
 
   return {

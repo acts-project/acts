@@ -11,7 +11,10 @@
 #include "Acts/Material/ProtoSurfaceMaterial.hpp"
 #include "Acts/Utilities/BinUtility.hpp"
 #include "Acts/Utilities/BinningType.hpp"
+#include "Acts/Utilities/MultiAxisSpec.hpp"
 
+#include <optional>
+#include <string>
 #include <utility>
 
 using namespace Acts;
@@ -31,6 +34,28 @@ BOOST_AUTO_TEST_CASE(ProtoSurfaceMaterial_construction_test) {
   ProtoSurfaceMaterial smpCopy(smp);
   // Copy move constructor
   ProtoSurfaceMaterial smpCopyMoved(std::move(smpCopy));
+}
+
+/// Test the averaging mode
+BOOST_AUTO_TEST_CASE(ProtoSurfaceMaterial_averaging_test) {
+  BinUtility bu(10, -10., 10., open, AxisDirection::AxisX);
+  ProtoSurfaceMaterial defaulted(bu);
+  BOOST_CHECK(defaulted.averaging() == MaterialAveraging::Thickness);
+  BOOST_CHECK(defaulted.toString().find("averaging") == std::string::npos);
+
+  ProtoSurfaceMaterial electron(bu, MappingType::Default, "key",
+                                MaterialAveraging::ElectronColumn);
+  BOOST_CHECK(electron.averaging() == MaterialAveraging::ElectronColumn);
+  BOOST_CHECK(electron.materialKey() == "key");
+  BOOST_CHECK(electron.toString().find("electron column") != std::string::npos);
+  ProtoSurfaceMaterial copy(electron);
+  BOOST_CHECK(copy.averaging() == MaterialAveraging::ElectronColumn);
+
+  ProtoGridSurfaceMaterial grid(
+      MultiAxisSpec2D(
+          {AxisSpec::DeferredEquidistant(2), AxisSpec::DeferredEquidistant(3)}),
+      MappingType::Default, std::nullopt, MaterialAveraging::ElectronColumn);
+  BOOST_CHECK(grid.averaging() == MaterialAveraging::ElectronColumn);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

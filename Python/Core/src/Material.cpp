@@ -44,16 +44,23 @@ void addMaterial(py::module_& m) {
         m, "ISurfaceMaterial")
         .def("toString", &ISurfaceMaterial::toString);
 
+    py::enum_<MaterialAveraging>(m, "MaterialAveraging")
+        .value("Thickness", MaterialAveraging::Thickness)
+        .value("ElectronColumn", MaterialAveraging::ElectronColumn);
+
     py::class_<ProtoGridSurfaceMaterial, ISurfaceMaterial,
                std::shared_ptr<ProtoGridSurfaceMaterial>>(
         m, "ProtoGridSurfaceMaterial")
         .def_property_readonly("materialKey",
-                               &ProtoGridSurfaceMaterial::materialKey);
+                               &ProtoGridSurfaceMaterial::materialKey)
+        .def_property_readonly("averaging",
+                               &ProtoGridSurfaceMaterial::averaging);
 
     py::class_<ProtoSurfaceMaterial, ISurfaceMaterial,
                std::shared_ptr<ProtoSurfaceMaterial>>(m, "ProtoSurfaceMaterial")
         .def_property_readonly("materialKey",
-                               &ProtoSurfaceMaterial::materialKey);
+                               &ProtoSurfaceMaterial::materialKey)
+        .def_property_readonly("averaging", &ProtoSurfaceMaterial::averaging);
 
     py::class_<HomogeneousSurfaceMaterial, ISurfaceMaterial,
                std::shared_ptr<HomogeneousSurfaceMaterial>>(

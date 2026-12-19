@@ -539,6 +539,31 @@ nlohmann::json encodeBinning(const BinUtility& b) {
   return j;
 }
 
+constexpr std::array<std::string_view, 2> averagingNames{"thickness",
+                                                         "electron_column"};
+static_assert(
+    averagingNames[static_cast<std::size_t>(MaterialAveraging::Thickness)] ==
+        "thickness" &&
+    averagingNames[static_cast<std::size_t>(
+        MaterialAveraging::ElectronColumn)] == "electron_column");
+
+MaterialAveraging averaging(const nlohmann::json& j) {
+  if (!j.contains("averaging")) {
+    return MaterialAveraging::Thickness;
+  }
+  const auto name = j.at("averaging").get<std::string>();
+  const auto it = std::ranges::find(averagingNames, name);
+  check(it != averagingNames.end(), "unsupported averaging");
+  return static_cast<MaterialAveraging>(it - averagingNames.begin());
+}
+
+// The default is omitted, so existing documents stay byte-identical
+void encodeAveraging(nlohmann::json& j, MaterialAveraging averaging) {
+  if (averaging != MaterialAveraging::Thickness) {
+    j["averaging"] = averagingNames.at(static_cast<std::size_t>(averaging));
+  }
+}
+
 std::optional<std::string> materialKey(const nlohmann::json& j) {
   return j.contains("material_key")
              ? std::optional(j.at("material_key").get<std::string>())
@@ -611,6 +636,7 @@ nlohmann::json encodeProtoSurface(const ProtoSurfaceMaterial& m,
   if (const auto& key = m.materialKey(); key) {
     j["material_key"] = *key;
   }
+  encodeAveraging(j, m.averaging());
   return j;
 }
 
@@ -619,7 +645,8 @@ std::unique_ptr<const ISurfaceMaterial> decodeProtoSurface(
   auto [split, mapping] = settings(j.at("settings"));
   check(split == 1, "proto surface split factor must be one");
   return std::make_unique<ProtoSurfaceMaterial>(
-      decodeBinning(j.at("binning"), 0, 2, context), mapping, materialKey(j));
+      decodeBinning(j.at("binning"), 0, 2, context), mapping, materialKey(j),
+      averaging(j));
 }
 
 nlohmann::json encodeProtoGrid(const ProtoGridSurfaceMaterial& m,
@@ -633,6 +660,7 @@ nlohmann::json encodeProtoGrid(const ProtoGridSurfaceMaterial& m,
   if (const auto& key = m.materialKey(); key) {
     j["material_key"] = *key;
   }
+  encodeAveraging(j, m.averaging());
   return j;
 }
 
@@ -644,8 +672,8 @@ std::unique_ptr<const ISurfaceMaterial> decodeProtoGrid(
   MultiAxisSpec2D axes(
       std::array<AxisSpec, 2>{decodeAxis(j.at("axes").at(0), true, context),
                               decodeAxis(j.at("axes").at(1), true, context)});
-  return std::make_unique<ProtoGridSurfaceMaterial>(axes, mapping,
-                                                    materialKey(j));
+  return std::make_unique<ProtoGridSurfaceMaterial>(
+      axes, mapping, materialKey(j), averaging(j));
 }
 
 nlohmann::json encodeMarker(const MergedMaterialMarker& m,

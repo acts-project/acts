@@ -39,6 +39,23 @@ inline Acts::Material makeIron() {
                                          55.845110798, 26, 7.874 * 1_g / 1_cm3);
 }
 
+inline Acts::Material makeArgonGas() {
+  using namespace Acts::UnitLiterals;
+  constexpr double rho = 1.662e-3;  // g/cm3 at 20 C, 1 atm
+  return Acts::Material::fromMolarDensity(
+      117.6_m, 720.4_m, 39.948, 18, (rho / 39.948) * 1_mol / 1_cm3,
+      (rho * 0.45059) * 1_mol / 1_cm3, 188.0_eV);
+}
+
+inline Acts::Material makeKapton() {
+  using namespace Acts::UnitLiterals;
+  constexpr double rho = 1.42;        // g/cm3
+  constexpr double ar = 382.33 / 39;  // C22H10N2O5 as one average atom
+  return Acts::Material::fromMolarDensity(
+      28.57_cm, 60.20_cm, ar, 196. / 39, (rho / ar) * 1_mol / 1_cm3,
+      (rho * 0.51264) * 1_mol / 1_cm3, 79.6_eV);
+}
+
 /// Build material slab corresponding to 1 radiation and interaction length.
 inline Acts::MaterialSlab makeUnitSlab() {
   using namespace Acts::UnitLiterals;

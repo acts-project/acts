@@ -8,12 +8,15 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include "Acts/Definitions/Units.hpp"
 #include "Acts/Material/AccumulatedMaterialSlab.hpp"
+#include "Acts/Material/Interactions.hpp"
 #include "Acts/Material/Material.hpp"
 #include "Acts/Material/MaterialSlab.hpp"
 #include "ActsTests/CommonHelpers/FloatComparisons.hpp"
 #include "ActsTests/CommonHelpers/PredefinedMaterials.hpp"
 
+#include <array>
 #include <limits>
 #include <utility>
 
@@ -190,6 +193,32 @@ BOOST_AUTO_TEST_CASE(MultipleDifferentTracks) {
     // average real thickness stays the same
     BOOST_CHECK_EQUAL(average.thickness(), 2 * unit.thickness());
   }
+}
+
+// tracks with different gas/foil mixtures keep their mean Bethe loss
+BOOST_AUTO_TEST_CASE(ElectronColumnTracksKeepMeanBethe) {
+  using namespace Acts::UnitLiterals;
+  constexpr float m = 105.6583755_MeV;
+  const auto bethe = [&](const MaterialSlab& slab) {
+    return computeEnergyLossBethe(slab, m, 1 / (3 * m), 1);
+  };
+  const std::array<std::pair<float, float>, 4> tracks = {
+      {{5_mm, 0.05_mm}, {3_mm, 0.1_mm}, {8_mm, 0.02_mm}, {6_mm, 0.f}}};
+
+  AccumulatedMaterialSlab a(MaterialAveraging::ElectronColumn);
+  BOOST_CHECK(a.averaging() == MaterialAveraging::ElectronColumn);
+  double sum = 0;
+  for (const auto& [tGas, tFoil] : tracks) {
+    const MaterialSlab gas(makeArgonGas(), tGas);
+    const MaterialSlab foil(makeKapton(), tFoil);
+    a.accumulate(gas);
+    a.accumulate(foil);
+    a.trackAverage();
+    sum += bethe(gas) + bethe(foil);
+  }
+  auto [average, trackCount] = a.totalAverage();
+  BOOST_CHECK_EQUAL(trackCount, tracks.size());
+  CHECK_CLOSE_REL(bethe(average), sum / tracks.size(), 1e-5);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

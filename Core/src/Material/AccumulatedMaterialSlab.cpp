@@ -16,7 +16,7 @@ void Acts::AccumulatedMaterialSlab::accumulate(MaterialSlab slab,
   // scale the recorded material to the equivalence contribution along the
   // surface normal
   slab.scaleThickness(static_cast<float>(1. / pathCorrection));
-  m_trackAverage = detail::combineSlabs(m_trackAverage, slab);
+  m_trackAverage = detail::combineSlabs(m_trackAverage, slab, m_averaging);
 }
 
 void Acts::AccumulatedMaterialSlab::trackVariance(MaterialSlab slabReference,
@@ -50,7 +50,7 @@ void Acts::AccumulatedMaterialSlab::trackAverage(bool useEmptyTrack) {
                              weightTotal * m_totalAverage.thickness());
       MaterialSlab fromTrack(m_trackAverage.material(),
                              weightTrack * m_trackAverage.thickness());
-      m_totalAverage = detail::combineSlabs(fromTotal, fromTrack);
+      m_totalAverage = detail::combineSlabs(fromTotal, fromTrack, m_averaging);
     }
     m_totalCount += 1;
   }

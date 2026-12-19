@@ -99,6 +99,29 @@ def test_invalid_structures():
         assert not validator.is_valid(document), document
 
 
+def test_proto_averaging():
+    validator, examples = validation_inputs()
+    settings = {"mapping_type": "default", "split_factor": 1}
+    protos = [
+        {"kind": "proto", "settings": settings, "binning": {"axes": []}},
+        {
+            "kind": "proto-grid",
+            "settings": settings,
+            "axes": [{"kind": "equidistant", "bins": 2}] * 2,
+        },
+    ]
+    for proto in protos:
+        path = ["surfaces", 0, "material"]
+        validator.validate(changed(examples["minimal"], path, proto))
+        for value in ("thickness", "electron_column"):
+            validator.validate(
+                changed(examples["minimal"], path, {**proto, "averaging": value})
+            )
+        for value in ("electron-column", "ElectronColumn", None, 1):
+            document = changed(examples["minimal"], path, {**proto, "averaging": value})
+            assert not validator.is_valid(document), document
+
+
 def test_unit_symbols():
     validator, examples = validation_inputs()
     for dimension, definition in validator.schema["properties"]["header"]["properties"][
