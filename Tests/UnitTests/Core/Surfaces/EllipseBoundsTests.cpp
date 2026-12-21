@@ -186,6 +186,28 @@ BOOST_AUTO_TEST_CASE(EllipseBoundsProperties) {
   BOOST_CHECK(
       !ellipseBoundsObject.inside(outsideBy15, BoundaryTolerance::None()));
 }
+
+/// Unit test for the EllipseBounds bounding box
+BOOST_AUTO_TEST_CASE(EllipseBoundsBoundingBox) {
+  const double outerRx = 25.;
+  const double outerRy = 30.;
+
+  EllipseBounds ellipseBoundsObject(innerRx, innerRy, outerRx, outerRy);
+  BOOST_CHECK_EQUAL(ellipseBoundsObject.boundingBox(),
+                    RectangleBounds(outerRx, outerRy));
+
+  EllipseBounds fromValues(std::array<double, EllipseBounds::eSize>{
+      innerRx, innerRy, outerRx, outerRy, phiSector, averagePhi});
+  BOOST_CHECK_EQUAL(fromValues.boundingBox(),
+                    RectangleBounds(outerRx, outerRy));
+
+  Vector2 beyondInnerRy{20., 0.};
+  BOOST_CHECK(
+      ellipseBoundsObject.inside(beyondInnerRy, BoundaryTolerance::None()));
+  BOOST_CHECK(ellipseBoundsObject.boundingBox().inside(
+      beyondInnerRy, BoundaryTolerance::None()));
+}
+
 /// Unit test for testing EllipseBounds assignment
 BOOST_AUTO_TEST_CASE(EllipseBoundsAssignment) {
   const double outerRx = 15.;  // != 25
