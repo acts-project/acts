@@ -104,6 +104,7 @@ if(ACTS_ENABLE_CUDA)
     target_sources(
         ActsPluginGnn
         PRIVATE
+            src/CudaInteractionGnnEdgeClassifier.cu
             src/CudaTrackBuilding.cu
             src/DWalkTrackBuilding.cu
             src/JunctionRemoval.cu
