@@ -13,8 +13,7 @@
 #include "Acts/Surfaces/detail/LineHelper.hpp"
 #include "Acts/Surfaces/detail/PlanarHelper.hpp"
 #include "Acts/Utilities/StringHelpers.hpp"
-#include "Acts/Utilities/UnitVectors.hpp"
-#include "Acts/Utilities/VectorHelpers.hpp"
+#include "Acts/Utilities/detail/periodic.hpp"
 
 #include <format>
 #include <random>
@@ -288,13 +287,14 @@ TestStrawCont_t generateStrips(const Line_t& trajLine, RandomEngine& engine) {
 }
 /// @brief Calculate the overall chi2 of the measurements to the track
 /// @param measurements: List of candidate straw measurements
-/// @param track: Straight line track
-double calcChi2(const TestStrawCont_t& measurements, const Line_t& track) {
+/// @param linePos: Position of the track
+/// @param lineDir: Direction of the track
+double calcChi2(const TestStrawCont_t& measurements, const Vector3& linePos,
+                const Vector3& lineDir) {
   double chi2{0.};
   for (const auto& meas : measurements) {
     const double dist = Acts::detail::LineHelper::signedDistance(
-        meas->localPosition(), meas->sensorDirection(), track.position(),
-        track.direction());
+        meas->localPosition(), meas->sensorDirection(), linePos, lineDir);
     ACTS_DEBUG("Distance straw: " << toString(meas->localPosition())
                                   << ",  r: " << meas->driftRadius()
                                   << " - to track: " << abs(dist));
@@ -302,6 +302,22 @@ double calcChi2(const TestStrawCont_t& measurements, const Line_t& track) {
     chi2 += square((abs(dist) - meas->driftRadius()) / meas->driftUncert());
   }
   return chi2;
+}
+/// @brief The true line in the frame of the fit plane: its angle and its
+///        intercept at z' = 0. The angle is defined modulo 180 degrees (theta
+///        and theta + 180 deg describe the same plane): the true angle is
+///        shifted by a multiple of 180 deg to the value closest to the fitted
+///        one, so that their difference is the fit error.
+/// @param track: True line
+/// @param fit: Fitted plane
+std::pair<double, double> truthInFitFrame(const Line_t& track,
+                                          const FitPlane& fit) {
+  const Vector3& pos{track.position()};
+  const Vector3& dir{track.direction()};
+  const double angle{std::atan2(dir.dot(fit.eY), dir.dot(fit.eZ))};
+  const double theta{fit.theta - Acts::detail::difference_periodic(
+                                     fit.theta, angle, 180._degree)};
+  return {theta, pos.dot(fit.eY) - std::tan(theta) * pos.dot(fit.eZ)};
 }
 
 #define DECLARE_BRANCH(dTYPE, NAME) \
@@ -314,11 +330,11 @@ void testSimpleStrawFit(RandomEngine& engine, TFile& outFile) {
   auto outTree = std::make_unique<TTree>("StrawFitTree", "FastFitTree");
 
   DECLARE_BRANCH(double, trueY0);
-  DECLARE_BRANCH(double, trueTanTheta);
+  DECLARE_BRANCH(double, trueTheta);
   DECLARE_BRANCH(double, recoY0);
-  DECLARE_BRANCH(double, recoTanTheta);
+  DECLARE_BRANCH(double, recoTheta);
   DECLARE_BRANCH(double, uncertY0);
-  DECLARE_BRANCH(double, uncertTanTheta);
+  DECLARE_BRANCH(double, uncertTheta);
   DECLARE_BRANCH(double, chi2);
   DECLARE_BRANCH(std::size_t, nDoF);
   DECLARE_BRANCH(std::size_t, nIter);
@@ -342,7 +358,8 @@ void testSimpleStrawFit(RandomEngine& engine, TFile& outFile) {
     const std::vector<int> trueDriftSigns =
         CompSpacePointAuxiliaries::strawSigns(track, strawPoints);
 
-    BOOST_CHECK_LE(calcChi2(generateStrawCircles(track, engine, false), track),
+    BOOST_CHECK_LE(calcChi2(generateStrawCircles(track, engine, false), 
+                            track.position(), track.direction()),
                    1.e-12);
     ACTS_DEBUG("True drift signs: " << trueDriftSigns << ", chi2: " << chi2);
 
@@ -350,32 +367,19 @@ void testSimpleStrawFit(RandomEngine& engine, TFile& outFile) {
     if (!fitResult) {
       continue;
     }
-    auto trackPars = track.parameters();
+    std::tie(trueTheta, trueY0) = truthInFitFrame(track, *fitResult);
+    /// Calculate the chi2 again, with a line of the fitted plane
+    const auto [recoPos, recoDir] = FitPlane::makeLine(*fitResult);
+    ACTS_DEBUG("Fitted line: " << toString(recoPos) << " + "
+                               << toString(recoDir));
 
-    trueY0 = trackPars[toUnderlying(Line_t::ParIndex::y0)];
-    trueTanTheta = track.direction().y() / track.direction().z();
-    /// Calculate the chi2 again, from the fitted slope tan(theta)
-    const Vector3 recoDir =
-        makeDirectionFromAxisTangents(0., (*fitResult).tanTheta);
-    trackPars[toUnderlying(Line_t::ParIndex::theta)] =
-        VectorHelpers::theta(recoDir);
-    trackPars[toUnderlying(Line_t::ParIndex::y0)] = (*fitResult).y0;
-    trackPars[toUnderlying(Line_t::ParIndex::phi)] =
-        VectorHelpers::phi(recoDir);
-    track.updateParameters(trackPars);
-    ACTS_DEBUG("Updated parameters: "
-               << (trackPars[toUnderlying(Line_t::ParIndex::theta)] / 1._degree)
-               << ", y0: " << trackPars[toUnderlying(Line_t::ParIndex::y0)]
-               << " -- " << toString(track.position()) << " + "
-               << toString(track.direction()));
-
-    const double testChi2 = calcChi2(strawPoints, track);
+    const double testChi2 = calcChi2(strawPoints, recoPos, recoDir);
     ACTS_DEBUG("testChi2: " << testChi2 << ", fit:" << (*fitResult).chi2);
 
     BOOST_CHECK_LE(abs(testChi2 - (*fitResult).chi2), 1.e-9);
-    recoTanTheta = (*fitResult).tanTheta;
+    recoTheta = (*fitResult).theta;
     recoY0 = (*fitResult).y0;
-    uncertTanTheta = (*fitResult).dTanTheta;
+    uncertTheta = (*fitResult).dTheta;
     uncertY0 = (*fitResult).dY0;
     nDoF = (*fitResult).nDoF;
     chi2 = (*fitResult).chi2;
@@ -389,13 +393,13 @@ void testFitWithT0(RandomEngine& engine, TFile& outFile) {
   auto outTree = std::make_unique<TTree>("StrawFitTreeT0", "FastFitTree");
 
   DECLARE_BRANCH(double, trueY0);
-  DECLARE_BRANCH(double, trueTanTheta);
+  DECLARE_BRANCH(double, trueTheta);
   DECLARE_BRANCH(double, trueT0);
   DECLARE_BRANCH(double, recoY0);
-  DECLARE_BRANCH(double, recoTanTheta);
+  DECLARE_BRANCH(double, recoTheta);
   DECLARE_BRANCH(double, recoT0);
   DECLARE_BRANCH(double, uncertY0);
-  DECLARE_BRANCH(double, uncertTanTheta);
+  DECLARE_BRANCH(double, uncertTheta);
   DECLARE_BRANCH(double, uncertT0);
   DECLARE_BRANCH(double, chi2);
   DECLARE_BRANCH(double, meanSign);
@@ -425,7 +429,8 @@ void testFitWithT0(RandomEngine& engine, TFile& outFile) {
                             << " did not lead to any valid measurement ");
       continue;
     }
-    BOOST_CHECK_LE(calcChi2(generateStrawCircles(track, engine, false), track),
+    BOOST_CHECK_LE(calcChi2(generateStrawCircles(track, engine, false), 
+                            track.position(), track.direction()),
                    1.e-12);
 
     /// Fold-in the general offset
@@ -470,17 +475,15 @@ void testFitWithT0(RandomEngine& engine, TFile& outFile) {
     if (!result) {
       continue;
     }
-    auto linePars = track.parameters();
     /// True parameters
-    trueY0 = linePars[toUnderlying(Line_t::ParIndex::y0)];
-    trueTanTheta = track.direction().y() / track.direction().z();
+    std::tie(trueTheta, trueY0) = truthInFitFrame(track, *result);
     trueT0 = inNanoS(timeOffSet);
     /// Fit parameters
     recoY0 = (*result).y0;
-    recoTanTheta = (*result).tanTheta;
+    recoTheta = (*result).theta;
     recoT0 = inNanoS((*result).t0);
     uncertY0 = (*result).dY0;
-    uncertTanTheta = (*result).dTanTheta;
+    uncertTheta = (*result).dTheta;
     uncertT0 = inNanoS((*result).dT0);
     nDoF = (*result).nDoF;
     chi2 = (*result).chi2;
@@ -498,11 +501,11 @@ void testStripFit(RandomEngine& engine, TFile& outFile) {
   auto outTree = std::make_unique<TTree>("StripFitTree", "FastFitTree");
 
   DECLARE_BRANCH(double, trueY0);
-  DECLARE_BRANCH(double, trueTanTheta);
+  DECLARE_BRANCH(double, trueTheta);
   DECLARE_BRANCH(double, recoY0);
-  DECLARE_BRANCH(double, recoTanTheta);
+  DECLARE_BRANCH(double, recoTheta);
   DECLARE_BRANCH(double, uncertY0);
-  DECLARE_BRANCH(double, uncertTanTheta);
+  DECLARE_BRANCH(double, uncertTheta);
   DECLARE_BRANCH(double, chi2);
   DECLARE_BRANCH(std::size_t, nDoF);
   DECLARE_BRANCH(std::size_t, nIter);
@@ -515,10 +518,6 @@ void testStripFit(RandomEngine& engine, TFile& outFile) {
       ACTS_INFO(" -- processed " << (n + 1) << "/" << nTrials << " events");
     }
     auto track = generateLine(engine);
-    auto linePars = track.parameters();
-    /// True parameters
-    trueY0 = linePars[toUnderlying(Line_t::ParIndex::y0)];
-    trueTanTheta = track.direction().y() / track.direction().z();
 
     auto stripPoints = generateStrips(track, engine);
 
@@ -526,16 +525,17 @@ void testStripFit(RandomEngine& engine, TFile& outFile) {
     if (!result) {
       continue;
     }
+    /// True parameters
+    std::tie(trueTheta, trueY0) = truthInFitFrame(track, *result);
     /// Fit parameters
     recoY0 = (*result).y0;
-    recoTanTheta = (*result).tanTheta;
+    recoTheta = (*result).theta;
     uncertY0 = (*result).dY0;
-    uncertTanTheta = (*result).dTanTheta;
+    uncertTheta = (*result).dTheta;
     nDoF = (*result).nDoF;
     nIter = (*result).nIter;
     chi2 = 0.;
-    auto pos = recoY0 * Vector3::UnitY();
-    auto dir = makeDirectionFromAxisTangents(0., recoTanTheta);
+    const auto [pos, dir] = FitPlane::makeLine(*result);
     for (const auto& strip : stripPoints) {
       chi2 += CompSpacePointAuxiliaries::chi2Term(pos, dir, *strip);
     }

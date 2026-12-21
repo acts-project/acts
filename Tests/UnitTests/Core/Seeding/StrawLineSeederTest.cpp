@@ -11,6 +11,7 @@
 #include <set>
 
 #include "StrawHitGeneratorHelper.hpp"
+#include "Acts/Utilities/MathHelpers.hpp"
 #include "TFile.h"
 #include "TTree.h"
 
@@ -185,6 +186,24 @@ BOOST_AUTO_TEST_CASE(SeedTangents) {
           BOOST_CHECK_EQUAL(
               fourSeedPars.insert(std::make_pair(pars.theta, pars.y0)).second,
               true);
+          /// The uncertainty of the line across itself at the tangent point of a tube
+          /// is the drift radius uncertainty of that tube
+          const double cosTheta = std::cos(pars.theta);
+          auto checkUncertainty = [&](const FitTestSpacePoint& tube) {
+            const Vector3& wire = tube.localPosition();
+            /// depth of the tangent point: the point of the line closest to the wire
+            const double z = ((wire.y() - pars.y0) * std::sin(pars.theta) +
+                              wire.z() * cosTheta) * cosTheta;
+            /// y = y0 + tan(theta) z, d tan(theta) = d theta / cos^2(theta)
+            const double dYdTheta = z / square(cosTheta);
+            const double varY = hypotSquare(pars.dY0, dYdTheta * pars.dTheta) +
+                                2. * dYdTheta * pars.covY0Theta;
+            const double varDrift =
+                tube.covariance()[toUnderlying(SeedAux::ResidualIdx::bending)];
+            BOOST_CHECK_CLOSE(varY * square(cosTheta), varDrift, 1.e-3);
+          };
+          checkUncertainty(topTube);
+          checkUncertainty(bottomTube);
         }
         BOOST_CHECK_EQUAL(seenTruePars, true);
         BOOST_CHECK_EQUAL(fourSeedPars.size(), 4);
@@ -224,7 +243,7 @@ BOOST_AUTO_TEST_CASE(SeedRotatedTangents) {
     const auto seedPars = Seeder::constructTangentSeed(tube1, tube2, ambi);
     ACTS_INFO(__LINE__ << " Seed parameters " << seedPars
                        << ", ambi: " << ambi);
-    const auto [pos, dir] = Seeder::makeLineFromSeed(tube1, seedPars);
+    const auto [pos, dir] = FitPlane::makeLine(seedPars);
     BOOST_CHECK_LE(std::abs(pos.z()), tolerance);
     const double pull1 = SeedAux::chi2Term(pos, dir, tube1);
     const double pull2 = SeedAux::chi2Term(pos, dir, tube2);
