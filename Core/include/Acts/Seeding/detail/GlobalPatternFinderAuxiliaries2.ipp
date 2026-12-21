@@ -15,11 +15,46 @@
 #include "Acts/Utilities/AxisDefinitions.hpp"
 #include "Acts/Utilities/MathHelpers.hpp"
 #include "Acts/Utilities/UnitVectors.hpp"
+#include "Acts/Utilities/VectorHelpers.hpp"
 
 #include <format>
 
 namespace Acts::Experimental::detail::v2 {
 
+inline std::pair<double, double>
+BendingModel::deviation(const Vector3& start,
+                        const Vector3& end,
+                        const Vector3& bendAxis,
+                        MagneticFieldProvider::Cache& cache) const {
+  const Vector3 delta{end - start};
+  const double path{delta.norm()};
+  if (path < s_epsilon) {
+    return {0., 0.};
+  }
+  const Vector3 dir{delta / path};
+  /// b = (d x B) . e = B . (e x d), e the bending axis made perpendicular to the path
+  const Vector3 bendNormal{bendAxis.cross(dir).normalized()};
+  /// The field integrals at the centres of the steps: the turn int b ds and the move of
+  /// the end int b (L - s) ds; no field outside the map
+  const double step{path / m_cfg.nSteps};
+  double turnInt{0.};
+  double moveInt{0.};
+  for (std::uint32_t i = 0u; i < m_cfg.nSteps; ++i) {
+    const double s{(i + 0.5) * step};
+    const Result<Vector3> field{m_cfg.bField->getField(start + s * dir, cache)};
+    if (field.ok()) {
+      const double b{field->dot(bendNormal)};
+      turnInt += b;
+      moveInt += b * (path - s);
+    }
+  }
+  /// 1 / p of a muon of minPt from the origin through start: p = pT / sin(theta)
+  const double invP{VectorHelpers::perp(start) /
+                    (std::max(start.norm(), s_epsilon) * m_cfg.minPt)};
+  return {m_cfg.minCurvature * 0.5 * square(path) + invP * step * std::abs(moveInt),
+          m_cfg.minCurvature * path + invP * step * std::abs(turnInt)};
+}
+              
 inline double 
 LinearFit2D::operator()(const double u) const {
   return point.y() + slope * (u - point.x());
@@ -180,40 +215,47 @@ double pullSq2D(const LinearFit2D& line,
 inline
 BeamspotStraw::BeamspotStraw(const BeamspotInfo& beamSpot,
                              const Transform3& toLocal,
-                             const double bendingDeviation,
+                             const double bendingMove,
                              const Vector2& slopes,
                              const double extentNSigma)
     : m_position{toLocal * beamSpot.position}, 
       m_axis{(toLocal.linear() * beamSpot.direction).normalized()},
-      m_slopes{slopes},
-      m_beamHalfLength{std::hypot(extentNSigma * beamSpot.length, bendingDeviation)} {
+      m_slopes{slopes} {
   using ResIdx = CompSpacePointAuxiliaries::ResidualIdx;
-  /// The shift of the line in this plane per unit move along the beam (the same as
-  /// moving it back along itself until its z is unchanged): its direction is the
-  /// apparent wire, its norm scales the extents along the beam into this plane
-  /// (a line parallel to the axis, which never occurs for a muon, takes the axis')
+  /// How the line moves in this plane when its end at the beam spot slides by a unit
+  /// length along the beam (the line moved back along itself to keep its z): the beam
+  /// spot is seen stretched in this direction (the "apparent wire"), and the norm turns
+  /// lengths along the beam into lengths in this plane.
   Vector2 beamShift{m_axis.head<2>() - m_axis.z() * slopes};
-  if (beamShift.norm() < s_epsilon) {
-    beamShift = m_axis.head<2>().norm() > s_epsilon ? Vector2{m_axis.head<2>()} 
-                                                  : Vector2::UnitX();
-  }
-  /// The apparent wire's unit direction, in the plane, and across it
-  const Vector2 wireDir{beamShift.normalized()};
+  /// We check the line is not along the beam
+  const double beamShiftSq{beamShift.squaredNorm()};
+  assert(beamShiftSq > s_epsilon);
+  /// The apparent wire in this plane: its direction, and the direction across it
+  const Vector2 wireDir{beamShift / std::sqrt(beamShiftSq)};
   m_direction = Vector3{wireDir.x(), wireDir.y(), 0.};
   m_toNext = m_normal.cross(m_direction);
-  /// The beam spot seen in this plane along the line: a Gaussian of covariance
-  /// radius^2 (1 + s s^T - u u^T) + length^2 u u^T (s the slopes, u the shift)
+
+  /// The beam spot seen in this plane along the line is a Gaussian ellipse: the radius
+  /// gives radius^2 (1 + s s^T - u u^T), the length gives length^2 u u^T
+  /// (s: the line's slopes, u: beamShift)
   const double radiusSq{square(beamSpot.radius)};
   const double slopeAlongWire{wireDir.dot(slopes)};
-  /// Along the wire: the radius (all of it in the endcap, times tanBeta in 
-  /// the barrel) and the length
+  /// Its variance along the wire: from the radius (all of it in the endcap, a
+  /// fraction tanBeta of it in the barrel) and from the length
   const double alongVariance{
-      radiusSq * (1. + square(slopeAlongWire) - beamShift.squaredNorm()) +
-      square(beamSpot.length) * beamShift.squaredNorm()};
-  /// Along: nSigma of the beam spot and the largest bending displacement, a bound
+      radiusSq * (1. + square(slopeAlongWire) - beamShiftSq) +
+      square(beamSpot.length) * beamShiftSq};
+  /// The bending: the largest move of a muon of minPt between the beam spot and the
+  /// bucket, a bound and not a Gaussian. At fixed depth it grows by 1 / cos(beta)
+  const double bendingSq{square(bendingMove) * (1. + square(slopes.y()))};
+  /// The extent along the wire, as a variance: extentNSigma of the beam spot plus the
+  /// bending bound, once
   m_covariance[toUnderlying(ResIdx::nonBending)] =
-      square(extentNSigma) * alongVariance + 
-      square(bendingDeviation) * beamShift.squaredNorm();
+      square(extentNSigma) * alongVariance + bendingSq;
+  /// The half-length along the beam: extentNSigma of the beam spot's length plus the
+  /// bending move brought back along the beam (divided by the shift per unit length)
+  m_beamHalfLength = std::sqrt(square(extentNSigma * beamSpot.length) +
+                               bendingSq / beamShiftSq);
   /// Across: the radius, as the variance of the line's 3D distance from the
   /// apparent wire (as a tube's disc); measurementRow turns it into the
   /// variance at fixed depth, radius^2 (1 + t^2), as the covariance above

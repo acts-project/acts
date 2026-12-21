@@ -14,9 +14,12 @@
 #include "Acts/Seeding/detail/CompSpacePointFitPlane.hpp"
 #include "Acts/Utilities/AxisDefinitions.hpp"
 #include "Acts/Utilities/detail/Line3DWithPartialDerivatives.hpp"
+#include "Acts/MagneticField/MagneticFieldProvider.hpp"
 
 #include <concepts>
 #include <cstdint>
+#include <memory>
+#include <utility>
 #include <optional>
 #include <ostream>
 
@@ -30,6 +33,40 @@
 namespace Acts::Experimental::detail::v2 {
 
 /// to-do: add namespace
+
+/// The largest bending of a muon of minimum transverse momentum from the origin over a
+/// straight path: the field integrated along the path, with a minimum curvature everywhere
+/// (scattering, accuracy of the field)
+class BendingModel {
+ public:
+  /// Configuration of the bending model
+  struct Config {
+    /// The magnetic field provider
+    std::shared_ptr<const MagneticFieldProvider> bField{};
+    /// The lowest transverse momentum of the muons
+    double minPt{0.};
+    /// The curvature added everywhere along a path
+    double minCurvature{0.};
+    /// The number of steps of the integration along a path
+    std::uint32_t nSteps{0u};
+  };
+  explicit BendingModel(Config&& cfg) : m_cfg{std::move(cfg)} {}
+  /// The largest deviation from the straight path from start to end (global), across it
+  /// in the direction of a bending axis made perpendicular to it, e: with b = (d x B) . e
+  /// and p the momentum of a muon of minPt from the origin through start, the move of the
+  /// end int b (L - s) ds / p and the turn int b ds / p
+  ///  @param start: The start of the path
+  ///  @param end: The end of the path
+  ///  @param bendAxis: The bending axis (unit, global), not along the path
+  ///  @param cache: The magnetic field cache
+  ///  @return: The move of the end and the turn, both positive
+  std::pair<double, double> deviation(const Vector3& start,
+                                      const Vector3& end,
+                                      const Vector3& bendAxis,
+                                      MagneticFieldProvider::Cache& cache) const;
+ private:
+  Config m_cfg{};
+};
 
 /// Result of a weighted least-squares line fit v = v0 + slope * (u - u0), 
 /// expressed at the weighted centroid of the points, where v0 and the slope
@@ -146,22 +183,21 @@ struct BeamspotInfo {
 ///    axis and BeamspotInfo::length along it, seen in this plane along the line;
 ///  - covariance()[bending], across the wire: the beam spot's radius squared;
 ///  - covariance()[nonBending], along the wire: not measured; as for a tube along
-///    its wire, the half-length squared within which the line may pass: the beam
-///    spot's spread along the wire taken at extentNSigma, with the largest
-///    displacement along the beam caused by the main bending field
-///    (bendingDeviation) added in quadrature.
+///    its wire, the half-length squared within which the line may pass: the beam 
+///    spot's spread along the wire taken at extentNSigma, with the largest bending
+///    move (bendingMove, at fixed depth) added in quadrature.
 class BeamspotStraw {
  public:
   ///  @param beamSpot: The physical beam spot, in the global frame
   ///  @param toLocal: The transform from the global frame to the local frame
-  ///  @param bendingDeviation: The largest displacement along the beam of a straight
-  ///                           line from the bucket caused by the main bending field
+  ///  @param bendingMove: The largest move across the path, from the bucket's centre 
+  ///                      to the beam spot, of a muon from a straight line (BendingModel)
   ///  @param slopes: The slopes (tanAlpha, tanBeta) of the line the straw is built for
   ///  @param extentNSigma: The number of standard deviations of the beam spot's
   ///                       spread along the wire that make its hard half-length.
   BeamspotStraw(const BeamspotInfo& beamSpot, 
                 const Transform3& toLocal,
-                const double bendingDeviation, 
+                const double bendingMove, 
                 const Vector2& slopes,
                 const double extentNSigma);
   /// The CompositeSpacePoint interface
@@ -228,7 +264,7 @@ class BeamspotStraw {
   std::array<double, 3> m_covariance{filledArray<double, 3>(0.)};
   /// The slopes of the line this straw was built for.
   Vector2 m_slopes{Vector2::Zero()};
-  /// The beam spot's half-length along it (including the bending deviation)
+  /// The beam spot's half-length along it (including the bending move).
   double m_beamHalfLength{0.};
 };
 static_assert(CompositeSpacePoint<BeamspotStraw>);

@@ -12,9 +12,12 @@
 #include "Acts/Seeding/detail/GlobalPatternFinderAuxiliaries2.hpp"
 #include "Acts/Utilities/Logger.hpp"
 #include "Acts/Geometry/GeometryContext.hpp"
+#include "Acts/MagneticField/MagneticFieldContext.hpp"
+#include "Acts/MagneticField/MagneticFieldProvider.hpp"
 #include "Acts/Utilities/Delegate.hpp"
 
 #include <limits>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <span>
@@ -120,19 +123,17 @@ class GlobalPatternFinder {
     /// Deviation of a straight line from the muon per unit path from the seed
     /// (non-bending, bending): compatible buckets
     Vector2 pathTolerance{0.05, 0.02};
+    /// *************** Magnetic field ******************
+    /// Magnetic field: the line carried between buckets, and from a bucket to the beam
+    /// spot, may bend as a muon of transverse momentum minPt in it (pattern prior)
+    std::shared_ptr<const MagneticFieldProvider> bField{};
+    /// Lowest transverse momentum of the muons searched
+    double minPt{5. * UnitConstants::GeV};
+    /// Curvature added everywhere along a path (multiple scattering, accuracy of the field)
+    double minCurvature{2.5e-6 / UnitConstants::mm};
+    /// Number of steps of the integration of the field along a path
+    std::uint8_t nFieldSteps{12u};
     /// *************** Pattern building ***************
-    /// Region of the bending field (global frame): rho < fieldRhoMax, |z| < fieldZMax
-    /// without the inner detector and calorimeter, rho < fieldRhoMin, |z| < fieldZMin.
-    /// The curvature tolerance acts on the part of the path between buckets inside it
-    double fieldRhoMin{4.45 * UnitConstants::m};
-    double fieldRhoMax{10.35 * UnitConstants::m};
-    double fieldZMin{8.4 * UnitConstants::m};
-    double fieldZMax{12.3 * UnitConstants::m};
-    /// Curvature uncertainty of the line carried between buckets: it moves by 
-    /// kappa L^2 / 2 and turns by kappa L over a path L (pattern prior)
-    double curvatureTolerance{2.5e-5 / UnitConstants::mm};
-    /// Fraction of the curvature tolerance outside the field region (fringe field, scattering)
-    double outsideFieldCurvatureFraction{0.1};
     /// A branch inside a bucket that missed more layers than the best branch by
     /// more than this amount is dropped
     std::uint8_t nMissedLayers{2u};
@@ -169,8 +170,6 @@ class GlobalPatternFinder {
     Delegate<bool(const Bucket_t&, const Bucket_t&)> sameChamber{};
     /// Logical layer of a space point inside its bucket
     Delegate<std::uint8_t(const SpacePoint_t&)> layer{};
-    /// Distance by which a straight line from a bucket can miss the beam spot (bending field)
-    Delegate<double(const Bucket_t&)> beamSpotDeviation{};
     /// Whether a space point is a trigger hit; the others are precision hits
     Delegate<bool(const SpacePoint_t&)> isTrigger{};
   };
@@ -200,11 +199,13 @@ class GlobalPatternFinder {
   
   /// Find the patterns of an event
   ///  @param gctx: Geometry context for alignment
+  ///  @param mctx: Magnetic field context for the field provider
   ///  @param buckets: The user's buckets 
   ///  @param beamSpot: Beam spot information (collision mode), or none (displaced mode)
   ///  @return: The patterns
   std::vector<OutputPattern>
     findPatterns(const GeometryContext& gctx,
+                 const MagneticFieldContext& mctx,
                  std::span<const Bucket_t* const> buckets,
                  const BeamspotOpt_t& beamSpot) const;
  protected:
@@ -282,6 +283,15 @@ class GlobalPatternFinder {
     /// The phi-only hits of the pattern: they measure x only, so they enter neither the
     /// hit usage, the overlap resolution nor the layer counts (no index)
     std::vector<BucketHit> phiHits{};
+    /// Prints the pattern: its line in the frame of its last bucket, then its hits
+    /// bucket by bucket and its phi-only hits
+    ///  @param ostr: The output stream
+    void print(std::ostream& ostr) const;
+    /// Output stream operator
+    friend std::ostream& operator<<(std::ostream& ostr, const Pattern& pattern) {
+      pattern.print(ostr);
+      return ostr;
+    }
   };
   /// Seed lines of a bucket, found in its local frame: lines through pairs of
   /// hits of its straw layers (tangent to the two drift circles), or of its strip
@@ -289,10 +299,12 @@ class GlobalPatternFinder {
   /// in local z. The hits of all the layers, straws and strips, are attached.
   ///  @param bucketInfo: The bucket information
   ///  @param bs: Beam spot information, for collision mode
+  ///  @param bCache: Magnetic field cache
   ///  @return: The seed lines, best first (more layers first)
   std::vector<Pattern> 
     findSeedLines(const BucketInfo& bucketInfo,
-                  const BeamspotOpt_t& bs) const;
+                  const BeamspotOpt_t& bs,
+                  MagneticFieldProvider::Cache& bCache) const;
   /// Collision mode: the beam spot in the bucket's frame, as a straw for the line
   /// from it to the bucket centre (the pairs are tested against it).
   struct LocalBeamspot {
@@ -300,8 +312,8 @@ class GlobalPatternFinder {
     const BeamspotInfo& beamSpot;
     /// Transform of the frame where the beam spot is expressed
     Transform3 toLocal{};
-    /// Bending deviation used to build the beam spot straw for the seed lines
-    double bendingDeviation{0.};
+    /// The largest bending move from the bucket's centre to the beam spot
+    double bendingMove{0.};
     /// The beam spot, as a straw
     BeamspotStraw straw;
   };
@@ -372,42 +384,41 @@ class GlobalPatternFinder {
   ///  @param targets: The compatible buckets of the seed line
   ///  @param beamSpot: The beam spot (collision mode), measured in each pattern's
   ///                   innermost bucket
+  ///  @param bCache: Magnetic field cache
   ///  @return: The patterns passing the quality cuts: every combination
   ///           of the buckets in which the pattern was extended
   std::vector<Pattern> 
     buildPatterns(Pattern&& seed,
                   std::span<const BucketInfo* const> targets,
-                  const BeamspotOpt_t& beamSpot) const;
-  /// The largest deviation from a straight line of a muon going from start to end
-  /// (global): kappa on the path inside the field region, a fraction of it outside
-  ///  @param start: The start of the path
-  ///  @param end: The end of the path
-  ///  @return: The move of the end (kappa times the path's moment about it) and the turn
-  std::pair<double, double> curvatureDeviation(const Vector3& start, const Vector3& end) const;
+                  const BeamspotOpt_t& beamSpot,
+                  MagneticFieldProvider::Cache& bCache) const;
   /// A line entering a bucket: in its frame, with the deviation over the path and the
   /// bucket prior, and the direction of travel in depth (the order of the layers)
   struct BucketEntry {
     LinearFit3D line{};
     bool upwards{true};
   };
-  /// The line moved into the frame of the next bucket: the deviation over the path from
-  /// the previous one (curvatureDeviation, the slope's sign following the direction of 
-  /// travel in depth) and the bucket prior (its x extent, uniform: information, not a
-  /// measurement)
+  /// The line moved into the frame of the next bucket: the bending over the path from
+  /// the previous one (BendingModel, the turn's sign following the direction of travel in
+  /// depth) and the bucket prior (its x extent, uniform: information, not a measurement)
   ///  @param line: The line, in the frame of @p from
   ///  @param from: The bucket of the line's frame
   ///  @param to: The bucket entered
+  ///  @param bCache: Magnetic field cache
   ///  @return: None if the line is parallel to the plane z = 0 of the bucket
   std::optional<BucketEntry> enterBucket(const LinearFit3D& line, 
                                          const BucketInfo& from,
-                                         const BucketInfo& to) const;
+                                         const BucketInfo& to,
+                                         MagneticFieldProvider::Cache& bCache) const;
   /// Extend a pattern in a bucket
   ///  @param pattern: The pattern to extend
   ///  @param target: The bucket to extend the pattern in
   ///  @param extended: The extended patterns are appended to this vector
+  ///  @param bCache: Magnetic field cache
   void extendInBucket(const Pattern& pattern,
                       const BucketInfo& target,
-                      std::vector<Pattern>& extended) const;
+                      std::vector<Pattern>& extended,
+                      MagneticFieldProvider::Cache& bCache) const;
   /// Attach the phi-only hits of a bucket to a pattern whose line is in the bucket's frame:
   /// the best of each layer compatible with the line in x and crossing its strip within
   /// its length; the line is updated with them (its chi2 and measurements)
@@ -429,11 +440,13 @@ class GlobalPatternFinder {
   ///  @param nSeedHits: The number of seed hits (first in both patterns)
   ///  @param beamSpot: The beam spot (collision mode): measured in the pattern's innermost
   ///                   bucket, where the line starts, as a straw built there
+  ///  @param bCache: Magnetic field cache
   ///  @return: False if the line cannot enter a bucket (the pattern is then dropped)
   bool joinWalks(Pattern& pattern, 
                  const Pattern& inward, 
                  const std::size_t nSeedHits,
-                 const BeamspotOpt_t& beamSpot) const;
+                 const BeamspotOpt_t& beamSpot,
+                 MagneticFieldProvider::Cache& bCache) const;
   /// Whether a pattern satisfies the quality cuts of the configuration
   ///  @param pattern: The pattern
   ///  @return: True if the pattern passes the quality cuts
@@ -465,6 +478,11 @@ class GlobalPatternFinder {
   /// The chi2 cuts at the same probability as nSigma for one degree of freedom
   std::array<double, 3> m_chi2Cut{0., square(m_cfg.nSigma),
     -2. * std::log(std::erfc(m_cfg.nSigma / std::numbers::sqrt2))};
+  /// The bending of a muon of minPt over a path
+  BendingModel m_bending{BendingModel::Config{.bField = m_cfg.bField,
+                                              .minPt = m_cfg.minPt,
+                                              .minCurvature = m_cfg.minCurvature, 
+                                              .nSteps = m_cfg.nFieldSteps}};
   /// Logger
   std::unique_ptr<const Logger> m_logger{};
   /// Access to the logger
