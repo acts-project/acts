@@ -22,11 +22,22 @@ namespace {
 
 using Key = unsigned long long;
 
+// Maps a float to unsigned bits that order like the float values, negative
+// values included (radix-sort trick: flip all bits of negative values, set
+// the sign bit of the others). NaN maps to 0, below every number, so it never
+// wins a junction against a real score.
+__device__ unsigned orderedScoreBits(float score) {
+  if (isnan(score)) {
+    return 0u;
+  }
+  const unsigned bits = __float_as_uint(score);
+  return (bits & 0x80000000u) ? ~bits : (bits | 0x80000000u);
+}
+
 // Ordering key of an edge at a junction: the highest score wins, ties go to
-// the smallest edge index. Scores are not negative (sigmoid outputs), so their
-// bit patterns order like the values.
+// the smallest edge index
 __device__ Key edgeKey(const float *scores, std::size_t i) {
-  return (static_cast<Key>(__float_as_uint(scores[i])) << 32) |
+  return (static_cast<Key>(orderedScoreBits(scores[i])) << 32) |
          (0xffffffffu - static_cast<unsigned>(i));
 }
 
@@ -84,26 +95,26 @@ void junctionRemovalCudaAsync(std::size_t nEdges, std::size_t nNodes,
                               std::int64_t *srcNodesOut,
                               std::int64_t *dstNodesOut, int *numEdgesOut,
                               vecmem::memory_resource &mr,
-                              cudaStream_t stream) {
+                              const vecmem::copy &copy, cudaStream_t stream) {
   if (nEdges == 0) {
-    ACTS_CUDA_CHECK(cudaMemsetAsync(numEdgesOut, 0, sizeof(int), stream));
+    copy.memset(vecmem::ignore_event,
+                vecmem::data::vector_view<int>(1, numEdgesOut), 0);
     return;
   }
 
   // Unused output entries become the self-loop (0, 0)
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(srcNodesOut, 0, nEdges * sizeof(std::int64_t), stream));
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(dstNodesOut, 0, nEdges * sizeof(std::int64_t), stream));
+  const auto nOut = static_cast<unsigned>(nEdges);
+  copy.memset(vecmem::ignore_event,
+              vecmem::data::vector_view<std::int64_t>(nOut, srcNodesOut), 0);
+  copy.memset(vecmem::ignore_event,
+              vecmem::data::vector_view<std::int64_t>(nOut, dstNodesOut), 0);
 
   // Per node: number of incoming and outgoing edges, and the best keys
   vecmem::data::vector_buffer<int> numEdges(2 * nNodes, mr);
   vecmem::data::vector_buffer<Key> maxKeys(2 * nNodes, mr);
   vecmem::data::vector_buffer<unsigned char> keep(nEdges, mr);
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(numEdges.ptr(), 0, 2 * nNodes * sizeof(int), stream));
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(maxKeys.ptr(), 0, 2 * nNodes * sizeof(Key), stream));
+  copy.memset(vecmem::ignore_event, numEdges, 0);
+  copy.memset(vecmem::ignore_event, maxKeys, 0);
   int *numInEdges = numEdges.ptr();
   int *numOutEdges = numEdges.ptr() + nNodes;
   Key *maxInKey = maxKeys.ptr();
@@ -148,7 +159,7 @@ junctionRemovalCuda(std::size_t nEdges, std::size_t nNodes, const float *scores,
   vecmem::data::vector_buffer<int> numEdgesOut(1, mr);
   junctionRemovalCudaAsync(nEdges, nNodes, scores, srcNodes, dstNodes,
                            keptEdges.ptr(), keptEdges.ptr() + nEdges,
-                           numEdgesOut.ptr(), mr, stream);
+                           numEdgesOut.ptr(), mr, copy, stream);
 
   int nEdgesAfter{};
   copy(numEdgesOut, vecmem::data::vector_view<int>(1, &nEdgesAfter),

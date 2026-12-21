@@ -67,18 +67,20 @@ std::vector<std::vector<int>> CudaTrackBuilding::operator()(
     ACTS_DEBUG("Do junction removal...");
     junctionRemovedEdges =
         vecmem::data::vector_buffer<std::int64_t>(2 * numEdges, mr);
-    detail::junctionRemovalCudaAsync(
-        numEdges, numSpacePoints, tensors.edgeScores->data(), cudaSrcPtr,
-        cudaTgtPtr, junctionRemovedEdges.ptr(),
-        junctionRemovedEdges.ptr() + numEdges, cudaCounters.ptr(), mr, stream);
+    detail::junctionRemovalCudaAsync(numEdges, numSpacePoints,
+                                     tensors.edgeScores->data(), cudaSrcPtr,
+                                     cudaTgtPtr, junctionRemovedEdges.ptr(),
+                                     junctionRemovedEdges.ptr() + numEdges,
+                                     cudaCounters.ptr(), mr, copy, stream);
     cudaSrcPtr = junctionRemovedEdges.ptr();
     cudaTgtPtr = junctionRemovedEdges.ptr() + numEdges;
   }
 
   vecmem::data::vector_buffer<int> cudaLabels(numSpacePoints, mr);
-  detail::connectedComponentsCudaAsync(
-      numEdges, cudaSrcPtr, cudaTgtPtr, numSpacePoints, cudaLabels.ptr(),
-      cudaCounters.ptr() + 1, mr, stream, m_cfg.useOneBlockImplementation);
+  detail::connectedComponentsCudaAsync(numEdges, cudaSrcPtr, cudaTgtPtr,
+                                       numSpacePoints, cudaLabels.ptr(),
+                                       cudaCounters.ptr() + 1, mr, copy, stream,
+                                       m_cfg.useOneBlockImplementation);
 
   // Sort the space point IDs by label and compute the bounds of each label
   vecmem::data::vector_buffer<int> cudaSpacePointIds(numSpacePoints, mr);
@@ -88,7 +90,7 @@ std::vector<std::vector<int>> CudaTrackBuilding::operator()(
        vecmem::copy::type::host_to_device);
   detail::findTrackCandidateBoundsAsync(
       cudaLabels.ptr(), cudaSpacePointIds.ptr(), cudaSortedSpacePointIds.ptr(),
-      cudaBounds.ptr(), numSpacePoints, cudaCounters.ptr() + 1, mr, stream);
+      cudaBounds.ptr(), numSpacePoints, mr, stream);
 
   // Copy the counters and the sorted space point IDs to the host
   int counters[2]{};

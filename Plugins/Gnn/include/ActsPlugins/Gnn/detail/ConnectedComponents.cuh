@@ -17,8 +17,10 @@
 
 #include <cub/device/device_radix_sort.cuh>
 #include <cub/device/device_scan.cuh>
+#include <thrust/binary_search.h>
 #include <thrust/execution_policy.h>
-#include <thrust/sort.h>
+#include <thrust/iterator/counting_iterator.h>
+#include <thrust/iterator/transform_iterator.h>
 #include <vecmem/containers/data/vector_buffer.hpp>
 #include <vecmem/containers/data/vector_view.hpp>
 #include <vecmem/memory/memory_resource.hpp>
@@ -191,9 +193,9 @@ __global__ void unionFindFlatten(std::size_t numNodes, TLabel *parent) {
   }
 }
 
-template <typename T>
+template <typename T, typename TMask>
 __global__ void makeLabelMask(std::size_t nLabels, const T *labels,
-                              T *labelMask) {
+                              TMask *labelMask) {
   std::size_t i = threadIdx.x + blockDim.x * blockIdx.x;
 
   if (i >= nLabels) {
@@ -202,6 +204,12 @@ __global__ void makeLabelMask(std::size_t nLabels, const T *labels,
 
   labelMask[labels[i]] = 1;
 }
+
+/// Reads a bool mask as labels, for the prefix sum over the label mask
+template <typename TLabel>
+struct CastBoolToLabel {
+  __device__ TLabel operator()(bool b) const { return static_cast<TLabel>(b); }
+};
 
 template <typename T>
 __global__ void mapEdgeLabels(std::size_t nLabels, T *labels,
@@ -219,16 +227,19 @@ __global__ void mapEdgeLabels(std::size_t nLabels, T *labels,
 /// [0, numLabels), ordered by the smallest node index of each component, and
 /// the number of labels to @p numLabels (device memory). With
 /// @p useOneCudaBlock FastSV runs in a single CUDA block, otherwise
-/// union-find runs on the whole device. Temporary memory comes from @p mr.
+/// union-find runs on the whole device. Temporary memory comes from @p mr,
+/// memsets and device copies go through @p copy (which should be
+/// asynchronous on @p stream to avoid synchronization).
 template <typename TEdges, typename TLabel>
 void connectedComponentsCudaAsync(std::size_t nEdges, const TEdges *sourceEdges,
                                   const TEdges *targetEdges, std::size_t nNodes,
                                   TLabel *labels, TLabel *numLabels,
                                   vecmem::memory_resource &mr,
-                                  cudaStream_t stream,
+                                  const vecmem::copy &copy, cudaStream_t stream,
                                   bool useOneCudaBlock = true) {
+  const vecmem::data::vector_view<TLabel> numLabelsView(1, numLabels);
   if (nNodes == 0) {
-    ACTS_CUDA_CHECK(cudaMemsetAsync(numLabels, 0, sizeof(TLabel), stream));
+    copy.memset(vecmem::ignore_event, numLabelsView, 0);
     return;
   }
 
@@ -236,7 +247,8 @@ void connectedComponentsCudaAsync(std::size_t nEdges, const TEdges *sourceEdges,
     // Make synchronization in one block, to avoid that inter-block sync is
     // necessary
     vecmem::data::vector_buffer<TLabel> tmpMemory(nNodes, mr);
-    labelConnectedComponents<<<1, 1024, 1, stream>>>(
+    const dim3 blockDim = 1024;
+    labelConnectedComponents<<<1, blockDim, 1, stream>>>(
         nEdges, sourceEdges, targetEdges, nNodes, labels, tmpMemory.ptr());
     ACTS_CUDA_CHECK(cudaGetLastError());
   } else {
@@ -264,28 +276,33 @@ void connectedComponentsCudaAsync(std::size_t nEdges, const TEdges *sourceEdges,
   // 0 1 1 1 2 2 (3)
   // Remap labels with values in prefix sum
   // 0 -> 0, 3 -> 1, 5 -> 2
-  vecmem::data::vector_buffer<TLabel> maskAndSum(2 * (nNodes + 1), mr);
-  TLabel *mask = maskAndSum.ptr();
-  TLabel *prefixSum = maskAndSum.ptr() + nNodes + 1;
-  ACTS_CUDA_CHECK(
-      cudaMemsetAsync(mask, 0, (nNodes + 1) * sizeof(TLabel), stream));
+  // vecmem has no bool containers: bytes, read as bool
+  vecmem::data::vector_buffer<unsigned char> maskBytes(nNodes + 1, mr);
+  bool *mask = reinterpret_cast<bool *>(maskBytes.ptr());
+  vecmem::data::vector_buffer<TLabel> prefixSum(nNodes + 1, mr);
+  copy.memset(vecmem::ignore_event, maskBytes, 0);
   const dim3 blockDim = 256;
   const dim3 gridDim = (nNodes + blockDim.x - 1) / blockDim.x;
   makeLabelMask<<<gridDim, blockDim, 0, stream>>>(nNodes, labels, mask);
   ACTS_CUDA_CHECK(cudaGetLastError());
 
+  const auto maskAsLabels =
+      thrust::make_transform_iterator(mask, CastBoolToLabel<TLabel>{});
   std::size_t tempBytes = 0;
-  ACTS_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(nullptr, tempBytes, mask,
-                                                prefixSum, nNodes + 1, stream));
+  ACTS_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(
+      nullptr, tempBytes, maskAsLabels, prefixSum.ptr(), nNodes + 1, stream));
   vecmem::data::vector_buffer<unsigned char> temp(
       std::max<std::size_t>(tempBytes, 1), mr);
-  ACTS_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(temp.ptr(), tempBytes, mask,
-                                                prefixSum, nNodes + 1, stream));
+  ACTS_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(temp.ptr(), tempBytes,
+                                                maskAsLabels, prefixSum.ptr(),
+                                                nNodes + 1, stream));
 
-  mapEdgeLabels<<<gridDim, blockDim, 0, stream>>>(nNodes, labels, prefixSum);
+  mapEdgeLabels<<<gridDim, blockDim, 0, stream>>>(nNodes, labels,
+                                                  prefixSum.ptr());
   ACTS_CUDA_CHECK(cudaGetLastError());
-  ACTS_CUDA_CHECK(cudaMemcpyAsync(numLabels, prefixSum + nNodes, sizeof(TLabel),
-                                  cudaMemcpyDeviceToDevice, stream));
+  copy(vecmem::ignore_event,
+       vecmem::data::vector_view<const TLabel>(1, prefixSum.ptr() + nNodes),
+       numLabelsView, vecmem::copy::type::device_to_device);
 }
 
 /// Connected components, see connectedComponentsCudaAsync. Synchronizes and
@@ -298,7 +315,7 @@ TLabel connectedComponentsCuda(std::size_t nEdges, const TEdges *sourceEdges,
                                bool useOneCudaBlock = true) {
   vecmem::data::vector_buffer<TLabel> cudaNumLabels(1, mr);
   connectedComponentsCudaAsync(nEdges, sourceEdges, targetEdges, nNodes, labels,
-                               cudaNumLabels.ptr(), mr, stream,
+                               cudaNumLabels.ptr(), mr, copy, stream,
                                useOneCudaBlock);
 
   // Waiting for the copy waits for all work on the stream
@@ -309,95 +326,18 @@ TLabel connectedComponentsCuda(std::size_t nEdges, const TEdges *sourceEdges,
   return nLabels;
 }
 
-/// Kernel to compute the bounds for each label in the labels array.
-/// assume we have labels
-/// 0, 0, 0, 1, 1, 2, 2, 2, 2
-/// subtract the previous label
-/// 0, 0, 0, 1, 0, 1, 0, 0, 0
-/// set the bounds
-/// 0, 3, 5
-template <typename TLabel>
-__global__ void setBounds(const TLabel *labels, TLabel *bounds,
-                          std::size_t size, std::size_t numLabels) {
-  int idx = blockIdx.x * blockDim.x + threadIdx.x;
-  if (idx >= size) {
-    return;
-  } else if (idx == 0) {
-    bounds[0] = 0;
-    return;
-  }
-
-  if (idx == size - 1) {
-    bounds[numLabels] = size;
-  }
-
-  auto diff = labels[idx] - labels[idx - 1];
-  if (diff != 0) {
-    //printf("idx %d, diff %d, labels[idx] %d\n", idx, diff, labels[idx]);
-    bounds[labels[idx]] = idx;
-  }
-}
-
-/// Function to find the bounds for each label in the labels array.
-/// @param labels The array of labels (size: numSpacePoints)
-/// @param spacePointIds The array of space point IDs (size: numSpacePoints)
-/// @param bounds The array to store the bounds for each label (size: numLabels)
-/// @param numSpacePoints The number of space points
-/// @param numLabels The number of unique labels
-/// @param mr Device memory resource for the temporary memory of the sort
-/// @param stream The CUDA stream to use for the operation
-template <typename TLabel, typename TSpacePointId>
-void findTrackCandidateBounds(TLabel *labels, TSpacePointId *spacePointIds,
-                              TLabel *bounds, std::size_t numSpacePoints,
-                              std::size_t numLabels,
-                              vecmem::memory_resource &mr,
-                              cudaStream_t stream) {
-  // Sort the labels and space point IDs by labels
-  thrust::sort_by_key(
-      thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream),
-      labels, labels + numSpacePoints, spacePointIds);
-
-  // Set the bounds for each label
-  dim3 blockSize = 1024;
-  dim3 gridSize = (numSpacePoints + blockSize.x - 1) / blockSize.x;
-  setBounds<<<gridSize, blockSize, 0, stream>>>(labels, bounds, numSpacePoints,
-                                                numLabels);
-  ACTS_CUDA_CHECK(cudaGetLastError());
-}
-
-/// bounds[l] = first position of label l in the sorted labels, for
-/// l in [0, numLabels]
-template <typename TLabel>
-__global__ void labelBounds(const TLabel *sortedLabels, std::size_t size,
-                            const TLabel *numLabels, TLabel *bounds) {
-  const std::size_t l = blockIdx.x * blockDim.x + threadIdx.x;
-  if (l > static_cast<std::size_t>(*numLabels)) {
-    return;
-  }
-  std::size_t lo = 0;
-  std::size_t hi = size;
-  while (lo < hi) {
-    const std::size_t mid = (lo + hi) / 2;
-    if (static_cast<std::size_t>(sortedLabels[mid]) < l) {
-      lo = mid + 1;
-    } else {
-      hi = mid;
-    }
-  }
-  bounds[l] = lo;
-}
-
-/// Version of findTrackCandidateBounds without host synchronization: sorts
-/// the space point IDs by label (stable) into @p sortedSpacePointIds and
-/// writes the bounds of each label to @p bounds (numLabels + 1 entries, at
-/// most numSpacePoints + 1). The number of labels is read from device memory,
-/// @p labels is not modified. Temporary memory comes from @p mr.
+/// Sorts the space point IDs by label (stable) into @p sortedSpacePointIds
+/// and writes the bounds of each label to @p bounds: bounds[l] is the first
+/// position of label l in the sorted order, for l in [0, numSpacePoints], so
+/// the space points of label l are [bounds[l], bounds[l + 1]). Labels must be
+/// in [0, numSpacePoints); the bounds of labels beyond the last one equal
+/// numSpacePoints. No host synchronization. @p labels is not modified.
+/// Temporary memory comes from @p mr.
 template <typename TLabel, typename TSpacePointId>
 void findTrackCandidateBoundsAsync(const TLabel *labels,
                                    const TSpacePointId *spacePointIds,
                                    TSpacePointId *sortedSpacePointIds,
                                    TLabel *bounds, std::size_t numSpacePoints,
-                                   const TLabel *numLabels,
                                    vecmem::memory_resource &mr,
                                    cudaStream_t stream) {
   if (numSpacePoints == 0) {
@@ -420,11 +360,12 @@ void findTrackCandidateBoundsAsync(const TLabel *labels,
       temp.ptr(), tempBytes, labels, sortedLabels.ptr(), spacePointIds,
       sortedSpacePointIds, numSpacePoints, 0, endBit, stream));
 
-  const dim3 blockDim = 256;
-  const dim3 gridDim = (numSpacePoints + 1 + blockDim.x - 1) / blockDim.x;
-  labelBounds<<<gridDim, blockDim, 0, stream>>>(
-      sortedLabels.ptr(), numSpacePoints, numLabels, bounds);
-  ACTS_CUDA_CHECK(cudaGetLastError());
+  // One binary search per label
+  thrust::lower_bound(
+      thrust::cuda::par_nosync(std::pmr::polymorphic_allocator(&mr)).on(stream),
+      sortedLabels.ptr(), sortedLabels.ptr() + numSpacePoints,
+      thrust::counting_iterator<TLabel>(0),
+      thrust::counting_iterator<TLabel>(numSpacePoints + 1), bounds);
 }
 
 }  // namespace ActsPlugins::detail
