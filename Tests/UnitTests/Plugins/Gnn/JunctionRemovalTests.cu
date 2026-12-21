@@ -13,6 +13,7 @@
 #include "ActsPlugins/Gnn/detail/async_device_memory_resource.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <numeric>
 
 #include <vecmem/utils/cuda/async_copy.hpp>
@@ -202,6 +203,31 @@ BOOST_AUTO_TEST_CASE(test_two_junctions) {
   Vi expectedSrcNodes = {0, j1, j2};
   Vi expectedDstNodes = {j1, j2, 5};
 
+  testJunctionRemoval(srcNodes, dstNodes, scores, expectedSrcNodes,
+                      expectedDstNodes);
+}
+
+BOOST_AUTO_TEST_CASE(test_junction_tie) {
+  // Two incoming edges of node 2 with the same score: the one with the
+  // smaller edge index is kept
+  Vi srcNodes = {1, 0};
+  Vi dstNodes = {2, 2};
+  Vf scores = {0.7f, 0.7f};
+  Vi expectedSrcNodes = {1};
+  Vi expectedDstNodes = {2};
+  testJunctionRemoval(srcNodes, dstNodes, scores, expectedSrcNodes,
+                      expectedDstNodes);
+}
+
+BOOST_AUTO_TEST_CASE(test_junction_negative_and_nan_scores) {
+  // Into node 3: the negative score -0.5 beats -2.0 and NaN. Out of node 4:
+  // the positive score beats the negative one.
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  Vi srcNodes = {0, 1, 2, 4, 4};
+  Vi dstNodes = {3, 3, 3, 5, 6};
+  Vf scores = {-2.0f, -0.5f, nan, -1.0f, 0.1f};
+  Vi expectedSrcNodes = {1, 4};
+  Vi expectedDstNodes = {3, 6};
   testJunctionRemoval(srcNodes, dstNodes, scores, expectedSrcNodes,
                       expectedDstNodes);
 }

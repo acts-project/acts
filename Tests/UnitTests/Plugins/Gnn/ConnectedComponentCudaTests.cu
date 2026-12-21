@@ -230,7 +230,8 @@ BOOST_AUTO_TEST_CASE(test_random_graph) {
   checkLabeling(src, tgt);
 }
 
-void testFullConnectedComponents(const Vi &src, const Vi &tgt) {
+void testFullConnectedComponentsImpl(const Vi &src, const Vi &tgt,
+                                     bool useOneCudaBlock) {
   const auto nNodes = std::max(*std::max_element(src.begin(), src.end()),
                                *std::max_element(tgt.begin(), tgt.end())) +
                       1;
@@ -275,8 +276,9 @@ void testFullConnectedComponents(const Vi &src, const Vi &tgt) {
       cudaMallocAsync(&cudaLabels, nNodes * sizeof(int), stream), cudaSuccess);
 
   // run connected components
-  int cudaNumLabels = connectedComponentsCuda(
-      src.size(), cudaSrc, cudaTgt, nNodes, cudaLabels, mr, copy, stream);
+  int cudaNumLabels =
+      connectedComponentsCuda(src.size(), cudaSrc, cudaTgt, nNodes, cudaLabels,
+                              mr, copy, stream, useOneCudaBlock);
   BOOST_REQUIRE_EQUAL(cudaStreamSynchronize(stream), cudaSuccess);
 
   // print message from last cuda error code
@@ -322,6 +324,15 @@ void testFullConnectedComponents(const Vi &src, const Vi &tgt) {
   BOOST_CHECK_EQUAL(cudaNumLabels, cpuNumLabels);
   BOOST_CHECK_EQUAL_COLLECTIONS(labelsFromCuda.begin(), labelsFromCuda.end(),
                                 cpuLabels.begin(), cpuLabels.end());
+}
+
+// Both implementations: FastSV in one CUDA block and union-find on the whole
+// device
+void testFullConnectedComponents(const Vi &src, const Vi &tgt) {
+  for (bool useOneCudaBlock : {true, false}) {
+    std::cout << "useOneCudaBlock = " << useOneCudaBlock << std::endl;
+    testFullConnectedComponentsImpl(src, tgt, useOneCudaBlock);
+  }
 }
 
 BOOST_AUTO_TEST_CASE(full_test_tiny_graph) {
@@ -433,26 +444,28 @@ BOOST_AUTO_TEST_CASE(find_bounds) {
                       cudaMemcpyHostToDevice, stream),
       cudaSuccess);
 
-  // Allocate bounds array
+  // Allocate the sorted space point IDs and the bounds (numSpacePoints + 1)
+  int *cudaSortedSpacePointIDs{};
+  BOOST_REQUIRE_EQUAL(cudaMallocAsync(&cudaSortedSpacePointIDs,
+                                      spids.size() * sizeof(int), stream),
+                      cudaSuccess);
   int *cudaBounds{};
   BOOST_REQUIRE_EQUAL(
-      cudaMallocAsync(&cudaBounds, numberLabels * sizeof(int), stream),
+      cudaMallocAsync(&cudaBounds, (spids.size() + 1) * sizeof(int), stream),
       cudaSuccess);
 
-  ActsPlugins::detail::findTrackCandidateBounds(cudaLabels, cudaSpacePointIDs,
-                                                cudaBounds, spids.size(),
-                                                numberLabels, mr, stream);
+  ActsPlugins::detail::findTrackCandidateBoundsAsync(
+      cudaLabels, cudaSpacePointIDs, cudaSortedSpacePointIDs, cudaBounds,
+      spids.size(), mr, stream);
   BOOST_REQUIRE_EQUAL(cudaGetLastError(), cudaSuccess);
 
-  // Copy bounds back to host
-  std::vector<int> bounds(numberLabels);
+  // Copy the bounds of all labels and the sorted space point IDs back
+  std::vector<int> bounds(numberLabels + 1);
   BOOST_REQUIRE_EQUAL(
-      cudaMemcpyAsync(bounds.data(), cudaBounds, numberLabels * sizeof(int),
+      cudaMemcpyAsync(bounds.data(), cudaBounds, bounds.size() * sizeof(int),
                       cudaMemcpyDeviceToHost, stream),
       cudaSuccess);
-
-  // Copy back sorted space point IDs
-  BOOST_REQUIRE_EQUAL(cudaMemcpyAsync(spids.data(), cudaSpacePointIDs,
+  BOOST_REQUIRE_EQUAL(cudaMemcpyAsync(spids.data(), cudaSortedSpacePointIDs,
                                       spids.size() * sizeof(int),
                                       cudaMemcpyDeviceToHost, stream),
                       cudaSuccess);
@@ -463,10 +476,10 @@ BOOST_AUTO_TEST_CASE(find_bounds) {
   // Free resources
   BOOST_REQUIRE_EQUAL(cudaStreamDestroy(stream), cudaSuccess);
   BOOST_REQUIRE_EQUAL(cudaFree(cudaSpacePointIDs), cudaSuccess);
+  BOOST_REQUIRE_EQUAL(cudaFree(cudaSortedSpacePointIDs), cudaSuccess);
   BOOST_REQUIRE_EQUAL(cudaFree(cudaLabels), cudaSuccess);
   BOOST_REQUIRE_EQUAL(cudaFree(cudaBounds), cudaSuccess);
 
-  bounds.push_back(spids.size());  // Add the last bound
   BOOST_REQUIRE_EQUAL(bounds.size(), expectedBounds.size());
   BOOST_CHECK_EQUAL_COLLECTIONS(bounds.begin(), bounds.end(),
                                 expectedBounds.begin(), expectedBounds.end());

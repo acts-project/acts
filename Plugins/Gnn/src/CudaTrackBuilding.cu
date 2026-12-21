@@ -52,74 +52,74 @@ std::vector<std::vector<int>> CudaTrackBuilding::operator()(
   auto cudaSrcPtr = tensors.edgeIndex.data();
   auto cudaTgtPtr = tensors.edgeIndex.data() + numEdges;
 
-  auto ms = [](auto t0, auto t1) {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0)
-        .count();
-  };
+  // Everything below is enqueued without host synchronization until the
+  // results are copied back. counters[0]: number of edges kept by the
+  // junction removal, counters[1]: number of labels
+  vecmem::data::vector_buffer<int> cudaCounters(2, mr);
 
-  // Edges after the junction removal, which the edge pointers then point to
+  // Edges after the junction removal, which the edge pointers then point to.
+  // It keeps the number of edges: entries after the kept edges are self-loops.
   vecmem::data::vector_buffer<std::int64_t> junctionRemovedEdges;
 
   if (m_cfg.doJunctionRemoval) {
     assert(tensors.edgeScores->shape().at(0) ==
            tensors.edgeIndex.shape().at(1));
-    auto cudaScorePtr = tensors.edgeScores->data();
-
     ACTS_DEBUG("Do junction removal...");
-    auto t0 = std::chrono::high_resolution_clock::now();
-    auto [edgesJr, numEdgesOut] =
-        detail::junctionRemovalCuda(numEdges, numSpacePoints, cudaScorePtr,
-                                    cudaSrcPtr, cudaTgtPtr, mr, copy, stream);
-    auto t1 = std::chrono::high_resolution_clock::now();
-    junctionRemovedEdges = std::move(edgesJr);
+    junctionRemovedEdges =
+        vecmem::data::vector_buffer<std::int64_t>(2 * numEdges, mr);
+    detail::junctionRemovalCudaAsync(numEdges, numSpacePoints,
+                                     tensors.edgeScores->data(), cudaSrcPtr,
+                                     cudaTgtPtr, junctionRemovedEdges.ptr(),
+                                     junctionRemovedEdges.ptr() + numEdges,
+                                     cudaCounters.ptr(), mr, copy, stream);
     cudaSrcPtr = junctionRemovedEdges.ptr();
-    cudaTgtPtr = junctionRemovedEdges.ptr() + numEdgesOut;
+    cudaTgtPtr = junctionRemovedEdges.ptr() + numEdges;
+  }
 
-    if (numEdgesOut == 0) {
+  vecmem::data::vector_buffer<int> cudaLabels(numSpacePoints, mr);
+  detail::connectedComponentsCudaAsync(numEdges, cudaSrcPtr, cudaTgtPtr,
+                                       numSpacePoints, cudaLabels.ptr(),
+                                       cudaCounters.ptr() + 1, mr, copy, stream,
+                                       m_cfg.useOneBlockImplementation);
+
+  // Sort the space point IDs by label and compute the bounds of each label
+  vecmem::data::vector_buffer<int> cudaSpacePointIds(numSpacePoints, mr);
+  vecmem::data::vector_buffer<int> cudaSortedSpacePointIds(numSpacePoints, mr);
+  vecmem::data::vector_buffer<int> cudaBounds(numSpacePoints + 1, mr);
+  copy(vecmem::ignore_event, vecmem::get_data(spacePointIds), cudaSpacePointIds,
+       vecmem::copy::type::host_to_device);
+  detail::findTrackCandidateBoundsAsync(
+      cudaLabels.ptr(), cudaSpacePointIds.ptr(), cudaSortedSpacePointIds.ptr(),
+      cudaBounds.ptr(), numSpacePoints, mr, stream);
+
+  // Copy the counters and the sorted space point IDs to the host
+  int counters[2]{};
+  copy(vecmem::ignore_event, cudaCounters,
+       vecmem::data::vector_view<int>(2, counters),
+       vecmem::copy::type::device_to_host);
+  copy(cudaSortedSpacePointIds, vecmem::get_data(spacePointIds),
+       vecmem::copy::type::device_to_host)
+      ->wait();
+  ACTS_CUDA_CHECK(cudaGetLastError());
+
+  if (m_cfg.doJunctionRemoval) {
+    if (counters[0] == 0) {
       ACTS_WARNING(
           "No edges remained after junction removal, this should not happen!");
       return {};
     }
-
-    ACTS_DEBUG("Removed " << numEdges - numEdgesOut
+    ACTS_DEBUG("Removed " << numEdges - counters[0]
                           << " edges in junction removal");
-    ACTS_DEBUG("Junction removal took " << ms(t0, t1) << " ms");
-    numEdges = numEdgesOut;
   }
 
-  vecmem::data::vector_buffer<int> cudaLabels(numSpacePoints, mr);
-
-  auto t0 = std::chrono::high_resolution_clock::now();
-  std::size_t numberLabels = detail::connectedComponentsCuda(
-      numEdges, cudaSrcPtr, cudaTgtPtr, numSpacePoints, cudaLabels.ptr(), mr,
-      copy, stream, m_cfg.useOneBlockImplementation);
-  auto t1 = std::chrono::high_resolution_clock::now();
-  ACTS_DEBUG("Connected components took " << ms(t0, t1) << " ms");
+  const auto numberLabels = static_cast<std::size_t>(counters[1]);
   ACTS_VERBOSE("Found " << numberLabels << " track candidates");
-
-  // Postprocess labels
-  vecmem::data::vector_buffer<int> cudaSpacePointIds(numSpacePoints, mr);
-  copy(vecmem::ignore_event, vecmem::get_data(spacePointIds), cudaSpacePointIds,
-       vecmem::copy::type::host_to_device);
-
-  // Allocate space for the bounds
-  vecmem::data::vector_buffer<int> cudaBounds(numberLabels + 1, mr);
-
-  // Compute the bounds of the track candidates
-  detail::findTrackCandidateBounds(cudaLabels.ptr(), cudaSpacePointIds.ptr(),
-                                   cudaBounds.ptr(), numSpacePoints,
-                                   numberLabels, mr, stream);
 
   // Copy the bounds to the host
   std::vector<int> bounds(numberLabels + 1);
-  copy(vecmem::ignore_event, cudaBounds, vecmem::get_data(bounds),
-       vecmem::copy::type::device_to_host);
-
-  // Copy the sorted space point IDs to the host
-  copy(cudaSpacePointIds, vecmem::get_data(spacePointIds),
-       vecmem::copy::type::device_to_host)
+  copy(vecmem::data::vector_view<const int>(numberLabels + 1, cudaBounds.ptr()),
+       vecmem::get_data(bounds), vecmem::copy::type::device_to_host)
       ->wait();
-  ACTS_CUDA_CHECK(cudaGetLastError());
 
   ACTS_DEBUG("Bounds size: " << bounds.size());
   if (numberLabels >= 6) {
