@@ -55,7 +55,7 @@ class EllipseBounds : public PlanarBounds {
                          double outerRy, double halfPhi = std::numbers::pi,
                          double averagePhi = 0.) noexcept(false)
       : m_values({innerRx, innerRy, outerRx, outerRy, halfPhi, averagePhi}),
-        m_boundingBox(m_values[eInnerRy], m_values[eOuterRy]) {
+        m_boundingBox(m_values[eOuterRx], m_values[eOuterRy]) {
     checkConsistency();
   }
 
@@ -64,7 +64,7 @@ class EllipseBounds : public PlanarBounds {
   /// @param values The parameter values
   explicit EllipseBounds(const std::array<double, eSize>& values) noexcept(
       false)
-      : m_values(values), m_boundingBox(values[eInnerRy], values[eOuterRy]) {
+      : m_values(values), m_boundingBox(values[eOuterRx], values[eOuterRy]) {
     checkConsistency();
   }
 
