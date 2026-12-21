@@ -11,7 +11,6 @@
 #include "Acts/Utilities/Logger.hpp"
 #include "ActsPlugins/Gnn/Stages.hpp"
 
-#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -51,6 +50,11 @@ namespace ActsPlugins {
 ///     output transform (2, the last one with out = 1).
 /// A file that does not match the supported architecture is rejected at
 /// construction.
+///
+/// The weights are copied to the device of the execution context at its first
+/// event. The per-event scratch buffers (about 160 bytes per edge and 256
+/// bytes per node) come from the memory resource of the execution context, so
+/// they share the memory pool of the rest of the pipeline.
 class CudaInteractionGnnEdgeClassifier final : public EdgeClassificationBase {
  public:
   /// Configuration struct for the CUDA InteractionGNN edge classifier
@@ -59,15 +63,10 @@ class CudaInteractionGnnEdgeClassifier final : public EdgeClassificationBase {
     std::string weightsPath;
     /// Classification score threshold for edge filtering
     float cut = 0.5;
-    /// CUDA device the weights are loaded on
-    int deviceId = 0;
-    /// Bytes of GPU memory the stage's own memory pool keeps between events.
-    /// The per-event scratch buffers (about 160 bytes per edge and 256 bytes
-    /// per node, for each event in flight) come from this pool. Memory up to
-    /// this size is reused by the next event instead of being returned to the
-    /// driver at every stream synchronization and allocated again, which
-    /// takes milliseconds per event. 0 returns all of it every time.
-    std::uint64_t memPoolReleaseThreshold = 1ull << 30;
+    /// Warps per block of the message passing kernels: 1 to 8, or 0 to
+    /// choose automatically (8, or 4 where the shared memory of 8 does not
+    /// fit, such as on compute capability 7.5).
+    int warpsPerBlock = 0;
   };
 
   /// Constructor

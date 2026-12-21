@@ -89,7 +89,7 @@ PYBIND11_MODULE(ActsPluginsPythonBindingsGnn, gnn) {
 #ifdef ACTS_GNN_WITH_CUDA
   ACTS_PYTHON_DECLARE_GNN_STAGE(CudaInteractionGnnEdgeClassifier,
                                 EdgeClassificationBase, gnn, weightsPath, cut,
-                                deviceId, memPoolReleaseThreshold);
+                                warpsPerBlock);
   ACTS_PYTHON_DECLARE_GNN_STAGE(CudaTrackBuilding, TrackBuildingBase, gnn,
                                 useOneBlockImplementation, doJunctionRemoval,
                                 minCandidateSize);
