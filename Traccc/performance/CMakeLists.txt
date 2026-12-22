@@ -77,14 +77,14 @@ target_link_libraries(
 
 # Truth propagation comparison. The detray validation tools need actsvg, and
 # they only exist if detray was configured with its SVG display.
-if(TARGET detray::validation_utils)
+if(TARGET detray::validation)
     target_sources(
         traccc_performance
         PRIVATE
             "include/traccc/performance/kalman_filter_comparison.hpp"
             "src/performance/kalman_filter_comparison.cpp"
     )
-    target_link_libraries(traccc_performance PUBLIC detray::validation_utils)
+    target_link_libraries(traccc_performance PUBLIC detray::validation)
 else()
     set(TRACCC_KF_COMPARISON_DIAGNOSTIC WARNING)
     if("$ENV{CI}")
@@ -92,7 +92,7 @@ else()
     endif()
     message(
         ${TRACCC_KF_COMPARISON_DIAGNOSTIC}
-        "Not building the Kálmán filter comparison: 'detray::validation_utils' not available (set DETRAY_BUILD_VALIDATION_TOOLS=ON, which needs actsvg)"
+        "Not building the Kálmán filter comparison: 'detray::validation' not available (set DETRAY_BUILD_VALIDATION_TOOLS=ON, which needs actsvg)"
     )
     unset(TRACCC_KF_COMPARISON_DIAGNOSTIC)
 endif()
