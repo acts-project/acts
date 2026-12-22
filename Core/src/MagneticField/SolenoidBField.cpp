@@ -108,7 +108,8 @@ double SolenoidBField::B_r(const Vector2& pos, double scale) const {
       scale * k * z /
       (4 * std::numbers::pi * std::sqrt(m_cfg.radius * r * r * r));
 
-  double B = (2. - k_2) / (2. - 2. * k_2) * ellint_2(k_2) - ellint_1(k_2);
+  // Boost takes the modulus k, not the parameter k^2
+  double B = (2. - k_2) / (2. - 2. * k_2) * ellint_2(k) - ellint_1(k);
 
   // pos[0] is still signed!
   return r / pos[0] * constant * B;
@@ -145,9 +146,10 @@ double SolenoidBField::B_z(const Vector2& pos, double scale) const {
   double k = std::sqrt(k_2);
   double constant =
       scale * k / (4 * std::numbers::pi * std::sqrt(m_cfg.radius * r));
+  // Boost takes the modulus k, not the parameter k^2
   double B = ((m_cfg.radius + r) * k_2 - 2. * r) / (2. * r * (1. - k_2)) *
-                 ellint_2(k_2) +
-             ellint_1(k_2);
+                 ellint_2(k) +
+             ellint_1(k);
 
   return constant * B;
 }
