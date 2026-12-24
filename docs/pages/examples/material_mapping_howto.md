@@ -99,8 +99,9 @@ python Examples/Scripts/MaterialMapping/writeMapConfig.py geometry-map.json conf
 In `config-map.json`, for every surface category you want to map:
 
 - set `"mapMaterial": true`
-- set the `"bins"` entries under `"binUtility" -> "binningdata"` to the
-  granularity you want
+- set the `"bins"` entries under `"binUtility" -> "binningdata"` (or under
+  `"axis_specs"` for `proto-grid` templates, e.g. from DD4hep `layer_material`)
+  to the granularity you want
 
 A homogeneous surface is `1 x 1`. Start coarse: bins with no hits produce no
 material, and a fine binning with too few recorded tracks gives you a map full

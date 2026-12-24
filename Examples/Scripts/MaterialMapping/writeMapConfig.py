@@ -34,7 +34,10 @@ def getSurfaceMaterial(mat):
     if "sensitive" in mat:
         outputmat["layer"] = mat["layer"]
         outputmat["sensitive"] = "X"
-    material["binUtility"] = mat["value"]["material"]["binUtility"]
+    # proto-grid templates (e.g. DD4hep layer_material) carry axis_specs instead
+    for key in ("binUtility", "axis_specs"):
+        if key in mat["value"]["material"]:
+            material[key] = mat["value"]["material"][key]
     material["mapMaterial"] = False
     material["mappingType"] = mat["value"]["material"]["mappingType"]
     bound["type"] = mat["value"]["bounds"]["type"]
@@ -103,7 +106,10 @@ with open(inFileName, "r") as json_file:
 
         if "sensitive" in entry:
             if "approach" not in entry:
-                if entry["value"]["material"]["binUtility"]["binningdata"] != None:
+                if (
+                    entry["value"]["material"].get("binUtility", {}).get("binningdata")
+                    != None
+                ):
                     if not entry["layer"] in typeSensitive:
                         typeSensitive[entry["layer"]] = []
                     if (
