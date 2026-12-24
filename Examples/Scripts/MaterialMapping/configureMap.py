@@ -32,6 +32,43 @@ else:
     confFileName = sys.argv[2]
 
 
+def binningAxes(material):
+    # proto-grid templates (e.g. DD4hep layer_material) carry axis_specs
+    # instead of a binUtility; only the bin counts are configurable
+    if "binUtility" in material:
+        return "binUtility", [
+            (axis.get("value"), axis)
+            for axis in material["binUtility"]["binningdata"] or []
+        ]
+    if "axis_specs" in material:
+        return "axis_specs", [
+            (axis.get("direction"), axis) for axis in material["axis_specs"]
+        ]
+    return None, []
+
+
+def copyBins(entry, conf):
+    entryKind, entryAxes = binningAxes(entry["value"]["material"])
+    confKind, confAxes = binningAxes(conf["value"]["material"])
+    if entryKind == confKind:
+        if len(entryAxes) == len(confAxes):
+            for (_, axis), (_, confAxis) in zip(entryAxes, confAxes):
+                axis["bins"] = confAxis["bins"]
+        return
+    # The representations may order the axes differently (e.g. phi/r vs r/phi
+    # on discs), so match them by direction
+    normalize = {"AxisRPhi": "AxisPhi"}
+    confBins = {
+        normalize.get(direction, direction): confAxis["bins"]
+        for direction, confAxis in confAxes
+        if direction is not None
+    }
+    for direction, axis in entryAxes:
+        direction = normalize.get(direction, direction)
+        if direction in confBins:
+            axis["bins"] = confBins[direction]
+
+
 with open(inFileName, "r+") as json_file:
     with open(confFileName, "r") as config_file:
         config = json.load(config_file)
@@ -57,14 +94,7 @@ with open(inFileName, "r+") as json_file:
                                 entry["value"]["material"]["mappingType"] = conf[
                                     "value"
                                 ]["material"]["mappingType"]
-                                ibin = 0
-                                for bin in entry["value"]["material"]["binUtility"][
-                                    "binningdata"
-                                ]:
-                                    bin["bins"] = conf["value"]["material"][
-                                        "binUtility"
-                                    ]["binningdata"][ibin]["bins"]
-                                    ibin = ibin + 1
+                                copyBins(entry, conf)
                                 continue
                         continue
 
@@ -83,14 +113,7 @@ with open(inFileName, "r+") as json_file:
                             entry["value"]["material"]["mappingType"] = conf["value"][
                                 "material"
                             ]["mappingType"]
-                            ibin = 0
-                            for bin in entry["value"]["material"]["binUtility"][
-                                "binningdata"
-                            ]:
-                                bin["bins"] = conf["value"]["material"]["binUtility"][
-                                    "binningdata"
-                                ][ibin]["bins"]
-                                ibin = ibin + 1
+                            copyBins(entry, conf)
                             continue
                     continue
 
@@ -109,14 +132,7 @@ with open(inFileName, "r+") as json_file:
                             entry["value"]["material"]["mappingType"] = conf["value"][
                                 "material"
                             ]["mappingType"]
-                            ibin = 0
-                            for bin in entry["value"]["material"]["binUtility"][
-                                "binningdata"
-                            ]:
-                                bin["bins"] = conf["value"]["material"]["binUtility"][
-                                    "binningdata"
-                                ][ibin]["bins"]
-                                ibin = ibin + 1
+                            copyBins(entry, conf)
                             continue
                     continue
 
@@ -136,14 +152,7 @@ with open(inFileName, "r+") as json_file:
                             entry["value"]["material"]["mappingType"] = conf["value"][
                                 "material"
                             ]["mappingType"]
-                            ibin = 0
-                            for bin in entry["value"]["material"]["binUtility"][
-                                "binningdata"
-                            ]:
-                                bin["bins"] = conf["value"]["material"]["binUtility"][
-                                    "binningdata"
-                                ][ibin]["bins"]
-                                ibin = ibin + 1
+                            copyBins(entry, conf)
                             continue
                     continue
         data["Volumes"] = config["Volumes"]
