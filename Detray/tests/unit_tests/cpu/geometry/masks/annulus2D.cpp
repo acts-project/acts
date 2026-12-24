@@ -130,6 +130,60 @@ GTEST_TEST(detray_masks, annulus2D) {
   // TODO: Check centroid against visualization
 }
 
+/// The global point overload (used by the navigation) has to agree with the
+/// local point overload
+GTEST_TEST(detray_masks, annulus2D_global_vs_local) {
+  constexpr scalar minR{7.2f * unit<scalar>::mm};
+  constexpr scalar maxR{12.0f * unit<scalar>::mm};
+  constexpr scalar minPhi{0.74195f};
+  constexpr scalar maxPhi{1.33970f};
+  const point3 offset = {-2.f, 2.f, 0.f};
+  constexpr scalar edge_tol{1.3f * unit<scalar>::mm};
+
+  struct test_point {
+    // Cartesian position in the module (beam) frame
+    point3 pos;
+    bool inside;
+    bool inside_edge;
+  };
+
+  const std::array<test_point, 6> points{{{{7.f, 7.f, 0.f}, true, true},
+                                          {{9.f, 7.f, 0.f}, true, true},
+                                          {{5.f, 5.f, 0.f}, false, true},
+                                          {{5.f, 4.f, 0.f}, false, true},
+                                          {{10.f, 3.f, 0.f}, false, false},
+                                          {{10.f, 10.f, 0.f}, false, false}}};
+
+  const test::transform3 identity{};
+
+  for (const scalar avg_phi : {0.f, 0.3f, -0.8f}) {
+    const mask<annulus2D, test_algebra> ann{
+        0u, minR, maxR, minPhi, maxPhi, avg_phi, offset[0], offset[1]};
+
+    for (const auto &[pos, inside, inside_edge] : points) {
+      // Move to the strip frame, which is rotated by the average phi
+      const point3 shifted = pos + offset;
+      const scalar r{vector::perp(shifted)};
+      const scalar phi{vector::phi(shifted) + avg_phi};
+
+      const point3 loc_p{r, phi, 0.f};
+      const point3 glob_p{r * math::cos(phi), r * math::sin(phi), 0.f};
+
+      const auto loc_res = ann.resolve(loc_p, tol, edge_tol);
+      const auto glob_res = ann.resolve(identity, glob_p, tol, edge_tol);
+
+      EXPECT_EQ(detray::get<check_type::e_precise>(loc_res), inside)
+          << "local: (" << pos[0] << ", " << pos[1] << "), phi " << avg_phi;
+      EXPECT_EQ(detray::get<check_type::e_precise>(glob_res), inside)
+          << "global: (" << pos[0] << ", " << pos[1] << "), phi " << avg_phi;
+      EXPECT_EQ(detray::get<check_type::e_with_edge>(loc_res), inside_edge)
+          << "local: (" << pos[0] << ", " << pos[1] << "), phi " << avg_phi;
+      EXPECT_EQ(detray::get<check_type::e_with_edge>(glob_res), inside_edge)
+          << "global: (" << pos[0] << ", " << pos[1] << "), phi " << avg_phi;
+    }
+  }
+}
+
 /// This tests the inside/outside method of the mask
 GTEST_TEST(detray_masks, annulus2D_ratio_test) {
   struct mask_check {

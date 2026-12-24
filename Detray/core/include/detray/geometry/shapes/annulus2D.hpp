@@ -169,9 +169,14 @@ class annulus2D {
     // Move point to local plane: Focal frame in cartesian coordinates
     const auto loc_3D{cartesian3D<algebra_t>::global_to_local(trf, glob_p, {})};
 
-    // Shift local 3D position into beam frame to check the radius
-    const scalar_t new_x{loc_3D[0] + bounds[e_shift_x]};
-    const scalar_t new_y{loc_3D[1] + bounds[e_shift_y]};
+    // Rotate by the average phi and shift the local 3D position into the beam
+    // frame to check the radius
+    const scalar_t cos_avg{math::cos(bounds[e_average_phi])};
+    const scalar_t sin_avg{math::sin(bounds[e_average_phi])};
+    const scalar_t new_x{cos_avg * loc_3D[0] + sin_avg * loc_3D[1] -
+                         bounds[e_shift_x]};
+    const scalar_t new_y{cos_avg * loc_3D[1] - sin_avg * loc_3D[0] -
+                         bounds[e_shift_y]};
 
     const scalar_t r_beam{math::sqrt(math::fma(new_x, new_x, new_y * new_y))};
 
@@ -268,8 +273,8 @@ class annulus2D {
           (phi_focal >= (bounds[e_min_phi_rel] - phi_tol_full)) &&
           (phi_focal <= (bounds[e_max_phi_rel] + phi_tol_full));
 
-      if (detail::any_of(inside_edge)) {
-        // If phi had not been calculated before, do it now
+      if (detail::any_of(phi_check_edge)) {
+        // If the radius had not been calculated before, do it now
         if (detail::is_invalid_value(r_beam2)) {
           r_beam2 = get_r2_beam_frame(bounds, loc_p);
         }
