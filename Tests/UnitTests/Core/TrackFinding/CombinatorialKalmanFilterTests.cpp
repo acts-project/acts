@@ -36,6 +36,7 @@
 #include "Acts/Propagator/Propagator.hpp"
 #include "Acts/Propagator/StraightLineStepper.hpp"
 #include "Acts/Surfaces/CurvilinearSurface.hpp"
+#include "Acts/Surfaces/DiscSurface.hpp"
 #include "Acts/Surfaces/RectangleBounds.hpp"
 #include "Acts/Surfaces/Surface.hpp"
 #include "Acts/TrackFinding/CkfTrackStateCreatorBase.hpp"
@@ -819,6 +820,84 @@ BOOST_AUTO_TEST_CASE(ZeroFieldBackward) {
   }
 }
 
+BOOST_AUTO_TEST_CASE(MaterialDiscSmoothing) {
+  Fixture f(0_T);
+  const auto& start = f.startParameters.front();
+
+  // The track follows +x. Tilt the disc to near grazing incidence, with
+  // global z tangential to the disc at the crossing (r, phi) = (radius, 0).
+  const double radius = 500_mm;
+  const Vector3 normal = Vector3(0.05, 1., 0.).normalized();
+  auto transform = CurvilinearSurface({-2.5_m, 0., 0.}, normal).transform();
+  transform.translate(Vector3(-radius, 0., 0.));
+  auto disc = Surface::makeShared<DiscSurface>(transform, 0_mm, 1_m);
+  disc->assignSurfaceMaterial(f.detector.store.surfaceMaterial);
+
+  // Offset the first sensor measurement along z to force a backward update.
+  const auto surfaces = measurementSurfaces(f);
+  BOOST_REQUIRE(!surfaces.empty());
+  const auto id = surfaces.front();
+  Fixture::TestSourceLinkContainer links;
+  links.emplace(id, TestSourceLink{eBoundLoc0, 0.2_mm, 25_um * 25_um, id});
+  TestTrackStateCreator creator;
+  creator.container = &links;
+  auto options = f.makeCkfOptions();
+  creator.connect(options.extensions.createTrackStates);
+  options.propagatorPlainOptions.navigation.registerAdditionalSurface(*disc);
+  options.targetSurface = f.detector.geometry->findSurface(id);
+
+  TrackContainer tc{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  auto result = f.ckf.findTracks(start, options, tc);
+  BOOST_REQUIRE(result.ok());
+  BOOST_REQUIRE_EQUAL(result->size(), 1u);
+  auto track = result->front();
+  BOOST_REQUIRE_EQUAL(track.nTrackStates(), 2u);
+  const auto hit = track.outermostTrackState();
+  BOOST_REQUIRE(hit.typeFlags().isMeasurement());
+  const auto material = tc.trackStateContainer().getTrackState(hit.previous());
+  BOOST_REQUIRE_EQUAL(&material.referenceSurface(), disc.get());
+  BOOST_CHECK(material.typeFlags().isMaterial());
+  BOOST_CHECK_CLOSE(material.filtered()[eBoundLoc0], radius, 1e-8);
+  BOOST_CHECK_SMALL(material.filtered()[eBoundLoc1], 1e-12);
+
+  // At the disc, dz = r dphi. Check both ends of the Jacobian chain.
+  BOOST_CHECK_CLOSE(material.jacobian()(eBoundLoc0, eBoundLoc0),
+                    1. / normal.x(), 1e-8);
+  BOOST_CHECK_CLOSE(material.jacobian()(eBoundLoc1, eBoundLoc1), 1. / radius,
+                    1e-8);
+  BOOST_CHECK_CLOSE(hit.jacobian()(eBoundLoc0, eBoundLoc1), radius, 1e-8);
+  const auto& cov = *start.covariance();
+  const double length = material.pathLength();
+  const double varZ = cov(eBoundLoc1, eBoundLoc1) +
+                      length * length * cov(eBoundDir1, eBoundDir1);
+  BOOST_CHECK_CLOSE(material.filteredCovariance()(eBoundLoc1, eBoundLoc1),
+                    varZ / (radius * radius), 1e-8);
+
+  // Extrapolate the measurement update back along the straight track.
+  // At theta = pi/2 the derivative of the z slope w.r.t. theta is -1.
+  BOOST_REQUIRE(smoothTrack(f.geoCtx, track).ok());
+  const BoundVector update = hit.filtered() - hit.predicted();
+  const double dz =
+      update[eBoundLoc0] + (hit.pathLength() - length) * update[eBoundDir1];
+  BOOST_CHECK_GT(dz, 0.05_mm);
+  const double dPhi =
+      material.smoothed()[eBoundLoc1] - material.filtered()[eBoundLoc1];
+  BOOST_CHECK_CLOSE(dPhi, dz / radius, 1e-5);
+
+  // Skipping the disc must fold its transport into the sensor state.
+  options.recordMaterialStates = false;
+  TrackContainer skipped{VectorTrackContainer{}, VectorMultiTrajectory{}};
+  auto skippedResult = f.ckf.findTracks(start, options, skipped);
+  BOOST_REQUIRE(skippedResult.ok());
+  BOOST_REQUIRE_EQUAL(skippedResult->size(), 1u);
+  BOOST_REQUIRE_EQUAL(skippedResult->front().nTrackStates(), 1u);
+  const auto onlyHit = skippedResult->front().outermostTrackState();
+  CHECK_CLOSE_ABS(onlyHit.jacobian(), hit.jacobian() * material.jacobian(),
+                  1e-8);
+  CHECK_CLOSE_ABS(onlyHit.predictedCovariance(), hit.predictedCovariance(),
+                  1e-8);
+}
+
 /// Puts material on the layer approach and sensitive surfaces
 class ApproachMaterialDecorator final : public IMaterialDecorator {
  public:
@@ -1101,6 +1180,11 @@ BOOST_AUTO_TEST_CASE(MaterialStatesRecordedByDefault) {
       BOOST_CHECK(flags.isMaterial());
       BOOST_CHECK(!flags.isHole());
       BOOST_CHECK(!flags.isOutlier());
+      // The telescope planes all have the same local axes. After the first
+      // plane a local displacement must carry over unchanged in zero field.
+      if (state.hasPrevious()) {
+        BOOST_CHECK(state.jacobian().topLeftCorner(2, 2).isIdentity(1e-10));
+      }
       ++nMaterialOnly;
     }
   }
