@@ -549,19 +549,13 @@ class CombinatorialKalmanFilter {
         return Result<void>::success();
       }
 
-      // Transport the covariance to the surface
-      BoundMatrix jacobian;
-      // Brem material handling needs bound components. Transport directly to
-      // bound: a curvilinear detour would clear the required path derivatives.
-      if (isMaterialOnly && !IsMultiStepper) {
-        jacobian = stepper.transportToCurvilinear(state.stepping);
-      } else {
-        auto transportRes = stepper.transportToBound(state.stepping, surface);
-        if (!transportRes.ok()) {
-          return transportRes.error();
-        }
-        jacobian = *transportRes;
+      // The covariance and Jacobian must use the same local coordinates as
+      // the bound parameters. Keep the transport identical for skipped states.
+      auto transportRes = stepper.transportToBound(state.stepping, surface);
+      if (!transportRes.ok()) {
+        return transportRes.error();
       }
+      const BoundMatrix& jacobian = *transportRes;
 
       // Update state and stepper with pre material effects
       const Result<void> materialPreRes = performMaterialInteraction(
