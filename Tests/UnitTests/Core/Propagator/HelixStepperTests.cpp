@@ -152,6 +152,53 @@ BOOST_AUTO_TEST_CASE(helix_stepper_full_turn) {
   }
 }
 
+/// A quarter turn checks the helix rotation direction against an
+/// independent analytical reference.
+BOOST_AUTO_TEST_CASE(helix_stepper_quarter_turn) {
+  const Vector3 pos(10., -20., 30.);
+  const Vector3 dir = Vector3(1., 1., 1.).normalized();
+  const double absQop = 1. / 1_GeV;
+
+  const std::array<Vector3, 2> fields = {Vector3(0., 0., 2_T),
+                                         Vector3(1_T, 2_T, 2_T)};
+
+  for (const Vector3& field : fields) {
+    const Vector3 b = field.normalized();
+    const Vector3 parallel = dir.dot(b) * b;
+    const Vector3 perpendicular = dir - parallel;
+    const Vector3 transverse = b.cross(perpendicular);
+
+    for (double chargeSign : {-1., 1.}) {
+      const double qop = chargeSign * absQop;
+      for (Direction propDir : {Direction::Forward(), Direction::Backward()}) {
+        const double k = -qop * field.norm();
+        const double h = (propDir == Direction::Forward() ? 1. : -1.) *
+                         std::numbers::pi / (2. * std::abs(k));
+        const Vector3 expectedDir = parallel + std::cos(k * h) * perpendicular +
+                                    std::sin(k * h) * transverse;
+        const Vector3 expectedPos = pos + h * parallel +
+                                    (std::sin(k * h) / k) * perpendicular +
+                                    ((1. - std::cos(k * h)) / k) * transverse;
+
+        auto bField = std::make_shared<ConstantBField>(field);
+        HelixStepper stepper(bField);
+
+        HelixStepper::Options options(tgContext, mfContext);
+        options.initialStepSize = std::abs(h);
+        options.maxStepSize = std::abs(h);
+
+        HelixStepper::State state = stepper.makeState(options);
+        stepper.initialize(state, makeParameters(pos, dir, qop, std::nullopt));
+
+        BOOST_REQUIRE(stepper.step(state, propDir, nullptr).ok());
+
+        CHECK_CLOSE_ABS(stepper.direction(state), expectedDir, 1e-12);
+        CHECK_CLOSE_ABS(stepper.position(state), expectedPos, 1e-9);
+      }
+    }
+  }
+}
+
 /// The helix with a vanishing field is a straight line.
 BOOST_AUTO_TEST_CASE(helix_stepper_straight_limit) {
   auto bField = std::make_shared<ConstantBField>(Vector3::Zero());
